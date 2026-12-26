@@ -373,6 +373,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Shader.made", shader::made),
     ("Shader.state", shader::state),
     ("Shader.time", shader::time),
+    ("Shader.limit", shader::limit),
     ("Shader.version", shader::version),
     ("Prelude.shaderRows", shader::rows),
     ("Look.shadows", look::shadows),

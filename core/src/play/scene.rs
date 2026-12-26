@@ -154,8 +154,9 @@ pub struct ModShaders {
     pub pictures: Vec<Picture>,
     /// Its settings' values now, in declaration order.
     pub settings: Vec<i32>,
-    /// Where the renderer says how long they take.
+    /// Where the renderer says how long they take, and how long they may take before they count as slow.
     pub took: Took,
+    pub may_take: Took,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -261,7 +262,7 @@ pub enum ShaderState {
     Slow,
 }
 
-/// How long a mod's shaders took in the last frame that was timed, in milliseconds: a place that is shared as `Status` is.
+/// How long a mod's shaders took in the last frame that was timed, or may take, in milliseconds: a place that is shared as `Status` is.
 #[derive(Clone, Debug)]
 pub struct Took(Arc<AtomicU32>);
 
