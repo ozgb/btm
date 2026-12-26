@@ -1,12 +1,12 @@
 //! The import group `scene` (`specs/client-lua.md`, section 4.15): the presentation's mods builds say what they are about to draw, and the
 //! core adds what tells one thing from another between frames.
 use super::api::{rows, unit_rows};
-use super::{shader, Client};
+use super::{look, shader, Client};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
 use crate::play::machine::{ai32, host, Native};
 use crate::play::mem::Mem;
-use crate::play::scene::{Kind, Layer, Scene, Thing, View};
+use crate::play::scene::{Kind, Layer, Scene, Status, Thing, View};
 use crate::play::view::layout::{PlayerView as PV, ViewDebris as VD, ViewExplodedPiece as VE, ViewFeature as VF, ViewProjectile as VP, ViewUnit as VU};
 use std::collections::HashMap;
 
@@ -204,7 +204,7 @@ fn view(h: &mut Host, rect: [i32; 4], camera: (i32, i32)) {
     let (target, steps) = (d.cur_name(), d.frame.steps as i64);
     let Some((s, m, _)) = scenes(h) else { return };
     s.ids.see(&m, steps);
-    s.now = Some(Box::new(Scene { view: View { target, rect, camera }, layers: Vec::new(), things: Vec::new(), shaders: Vec::new() }));
+    s.now = Some(Box::new(Scene { view: View { target, rect, camera }, layers: Vec::new(), things: Vec::new(), shaders: Vec::new(), looks: Vec::new(), shadows: true, looked: Status::default() }));
 }
 
 /// Ends what is open at the operation `at`, and leaves out what drew nothing.
@@ -276,8 +276,9 @@ pub fn take(h: &mut Host) -> Option<Box<Scene>> {
         close(now, at, true);
     }
     // what a script sent for a frame with no scene is gone with it
-    let shaders = h.client.as_deref_mut().map_or(Vec::new(), shader::of_frame);
-    now.map(|s| Box::new(Scene { shaders, ..*s }))
+    let (shaders, looked) = h.client.as_deref_mut().map_or(Default::default(), |cl| (shader::of_frame(cl), cl.looked.clone()));
+    let (looks, shadows) = look::of_frame(h, now.as_ref().map_or(&[], |s| &s.things));
+    now.map(|s| Box::new(Scene { shaders, looks, shadows, looked, ..*s }))
 }
 
 /// A call of the group as the presentation makes it.

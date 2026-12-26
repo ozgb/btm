@@ -81,7 +81,52 @@ pub struct View {
     pub camera: (i32, i32),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// How a renderer is to draw a unit or a feature in place of the game's way, as client scripts have it (`specs/client-lua.md`, section
+/// 4.19). It is of this player's picture alone. The numbers are finite and in the ranges of that section.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// To the right and down on the screen, in world pixels.
+    pub shift: [f32; 2],
+    /// Higher above its place, in the map's heights. The shadow stays on the ground.
+    pub up: f32,
+    /// How far it has turned about its foot from upright, towards the direction `toward` on the map, in radians: 0 is east, and a
+    /// quarter turn south.
+    pub lean: f32,
+    pub toward: f32,
+    /// How far its top is moved to the right and down. What is lower goes less far, by the curve of that section.
+    pub bend: [f32; 2],
+    /// The colour that its own are mixed with, and how much of it there is.
+    pub colour: [f32; 3],
+    pub tint: f32,
+    /// How much of the thing's own light and shade that colour has.
+    pub shade: f32,
+    pub alpha: f32,
+    /// How much is left of its shadow.
+    pub shadow: f32,
+    /// It gives its height to the shaders of mods where its alpha lets the world through too.
+    pub solid: bool,
+    /// Another colour for what is above a part of its height. It stands in for the game's effect on a unit under construction too.
+    pub split: Option<Split>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Split {
+    /// The part of the height, 0 to 1.
+    pub at: f32,
+    pub colour: [f32; 3],
+    pub tint: f32,
+    pub shade: f32,
+    pub alpha: f32,
+}
+
+impl Default for Look {
+    /// As the game draws it.
+    fn default() -> Look {
+        Look { shift: [0.0; 2], up: 0.0, lean: 0.0, toward: 0.0, bend: [0.0; 2], colour: [1.0; 3], tint: 0.0, shade: 0.0, alpha: 1.0, shadow: 1.0, solid: false, split: None }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     pub view: View,
     /// In the order of the operations, without gaps from the first layer's start to the frame's end. A layer may come more than once.
@@ -90,6 +135,13 @@ pub struct Scene {
     pub things: Vec<Thing>,
     /// The mods that have shaders, in the running order.
     pub shaders: Vec<ModShaders>,
+    /// The things that client scripts have drawn in another way, by their places in `things`, in that order. A carried unit's is its own,
+    /// and what moves its carrier moves it too.
+    pub looks: Vec<(usize, Look)>,
+    /// False: the shadows of all things are left out.
+    pub shadows: bool,
+    /// Where the renderer says whether it draws the looks.
+    pub looked: Status,
 }
 
 /// A mod's shaders, for a renderer that runs them on the world (`specs/client-lua.md`, section 4.16).
