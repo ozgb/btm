@@ -177,8 +177,9 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
 ### The mods build
 
 With btm's `mods` feature and a set other than the base set, the module that runs is its **mods build**
-(`specs/mods.md`, section 4.5), whose `data` also has `g_modRegion` last. It differs only in pass 3 of
-`UpdateSensorRadarAndCloak`, when a mod sets the option `no_allied_jamming`.
+(`specs/mods.md`, section 4.5), whose `data` also has `g_modRegion` last. It runs with the base set too in a match whose teams
+share their sight (`specs/engine-play.md`, section 4.2, item 5). It differs only in pass 3 of `UpdateSensorRadarAndCloak`, when a
+mod sets the option `no_allied_jamming`, and by "Shared sight" (section 4), when a player's `shareLos` marks another player.
 
 ### Arguments outside the block
 
@@ -716,6 +717,29 @@ Each eye *E* of the first `count_14277`, in order, with `expires` < `Game.ticks`
 off (whatever `mapFlags` is: Q5). Then the eyes that are left keep their order and move to the front of the
 table, each record copied whole with `screen` and `flagPtr` set to its new place's own fields, and `count_14277` becomes their number. The records past the new count keep
 what they held.
+
+### Shared sight
+
+btm's own rule, in the mods build only; 3.1c has no such rule. *Player p shares with q* when *p* ≠ *q*, both 0 to 9, and `Game.players`[*p*].`shareLos`[*q*]
+≠ 0 (`Player.shareLos`, 11 bytes). The core sets the marks at the match setup and nothing changes them after, so that a sight is taken
+off the same maps it was put on. With no mark set, the mods build does what the rest of this section says and nothing more.
+
+- **Sights.** Wherever this section puts a sight *S* on the map, takes it off or reveals its cells, for a unit's sight and an eye's
+  alike, the same is done once more for each player *q* that *S*.pl shares with, in the order of *q*, with *q* in the place of *S*.pl and
+  the same cache, mask and cells. So `explored` of *q* counts the sights of the players who share with *q* beside its own, and
+  `Game.visibilityMask` has bit *q* where they have seen. A sight goes to the players its own player shares with and no
+  further: it is not passed on by them.
+- **Wide counts.** The sights of a team can cover a cell more than 255 times, so each player who shares with any other also has a u16
+  for each cell of its explored map: *w*·*h* of them for player *p*, *w* and *h* the halves of `Game.width` and `Game.height`, at
+  5 × `Game.poolCount` + 2·*w*·*h*·*p* of the region. A sight changes that count, and the byte of `explored` becomes the count, or 255
+  when it is more; RECALCULATE sets the counts to what it fills `explored` with. `RegionSize` returns 2·*w*·*h* more for each player up to the last who shares; the marks have to go both ways.
+- **Pass 1** of `UpdateSensorRadarAndCloak` sets 0x300 for an alive unit whose player shares with *v*, too.
+- **Pass 2** is made for *pl*, then for each player that shares with *v*, in order, with that player's units in the place of *pl*'s. What it
+  leaves out by `playerIndex` stays *v*'s.
+- **Pass 3** leaves out the jammers of a player that shares with *v*, as it leaves out *v*'s own.
+
+All that reads `explored`, the visibility mask or the unit flags then answers for the shared sight: the visibility tests, the unit
+index and so the targets units choose by themselves, the sounds a player hears, and the radar snapshots.
 
 ### The unit index
 

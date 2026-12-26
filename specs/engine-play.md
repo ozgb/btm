@@ -182,6 +182,11 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
      record is as this item states. The 30-byte fields are judged whole;
    - for a human or computer slot, `allied[k]` is set to 1 for each slot *k* below the count that is not open and has the
      same ally group, when the group is not 5. `alliedBy` is not set here (game types 1 and 2);
+   - with the key `share_sight` not 0, which only a build with the `mods` feature takes, once every slot is set up (item 7 included):
+     `shareLos[k]` of slot *i* is set to 1 for each slot *k* other than *i* whose `allied[k]` in slot *i* is 1, and the match runs the mods build of
+     los_radar, also with the base set (`specs/los_radar.md`, "Shared sight"). The marks stay for the whole match, also when a mod
+     changes `allied`. The key is btm's own; its default is 0, which leaves the marks 0. A generated match between people has `share_sight 1`
+     when two of its players have the same team, and no such key otherwise;
    - a slot of a human controller makes `playerIndex` and `localPlayer` that slot, and the last one wins until the next
      item.
 6. **The local player** is the scenario's `local_player`, or else the lowest-numbered human slot that is not remote, or

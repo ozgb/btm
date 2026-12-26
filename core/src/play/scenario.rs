@@ -47,6 +47,8 @@ pub struct Scenario {
     pub mapping: u32,
     pub line_of_sight: u32,
     pub los_type: u32,
+    /// players of one team see what each other's units see (engine-play.md 4.2, item 5)
+    pub share_sight: bool,
     pub start_random: bool,
     pub player_slots: Option<u32>,
     pub local_player: Option<u32>,
@@ -126,6 +128,7 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
         mapping: 1,
         line_of_sight: 1,
         los_type: 1,
+        share_sight: false,
         start_random: false,
         player_slots: None,
         local_player: None,
@@ -189,6 +192,9 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             "mapping" => s.mapping = num("is not a number")? as u32,
             "line_of_sight" => s.line_of_sight = num("is not a number")? as u32,
             "los_type" => s.los_type = num("is not a number")? as u32,
+            // the mods build of los_radar reads the marks it sets
+            #[cfg(feature = "mods")]
+            "share_sight" => s.share_sight = num("is not a number")? != 0,
             "start_positions" => match val {
                 "fixed" => s.start_random = false,
                 "random" => s.start_random = true,

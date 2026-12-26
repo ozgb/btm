@@ -1,6 +1,6 @@
 [package]
 name = "los_radar"
-version = "0.4.0"
+version = "0.4.1"
 license = "MIT"
 edition = "2021"
 
@@ -8,7 +8,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [features]
-# The rule of specs/mods.md that leaves allies' jammers out, and the data word g_modRegion (manifest_mods.json).
+# The rule of specs/mods.md that leaves allies' jammers out, the shared sight of specs/los_radar.md, and the data word g_modRegion (manifest_mods.json).
 mods = []
 
 [profile.release]

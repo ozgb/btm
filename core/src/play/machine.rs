@@ -49,6 +49,19 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+thread_local! {
+    static SHARED_SIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes a machine with `make` for a match whose teams share their sight, when `on`: it loads the mods build of los_radar, also with
+/// the base set.
+pub fn with_shared_sight<T>(on: bool, make: impl FnOnce() -> T) -> T {
+    let was = SHARED_SIGHT.replace(on);
+    let made = make();
+    SHARED_SIGHT.set(was);
+    made
+}
+
 /// What a machine loads in place of the plain builds.
 #[derive(Clone, Copy, Default)]
 struct Builds {
@@ -58,10 +71,12 @@ struct Builds {
     mods: bool,
     /// The mods build of the presentation module: client mods run (`specs/client-lua.md`).
     client: bool,
+    /// The mods build of los_radar: teams share their sight (`specs/los_radar.md`, "Shared sight").
+    sight: bool,
 }
 
 /// The binary a machine loads for the module `name`.
-fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8] {
+fn module_bytes(name: &str, Builds { mp, mods, client, sight }: Builds) -> &'static [u8] {
     #[cfg(feature = "mods")]
     if name == "presentation" && client {
         return if mp { wasm_bytes!("presentation_mp_mods") } else { wasm_bytes!("presentation_mods") };
@@ -71,10 +86,10 @@ fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8
         return wasm_bytes!("presentation_mp");
     }
     #[cfg(feature = "mods")]
-    if let Some(b) = mods_build(name).filter(|_| mods) {
+    if let Some(b) = mods_build(name).filter(|_| mods || sight && name == "los_radar") {
         return b;
     }
-    let _ = mods;
+    let _ = (mods, sight);
     plain_module_bytes(name)
 }
 
@@ -1115,7 +1130,7 @@ impl Machine {
         let mods = self.store.data().mod_region.is_some();
         #[cfg(not(feature = "mods"))]
         let mods = false;
-        let builds = Builds { mp, mods, client };
+        let builds = Builds { mp, mods, client, sight: SHARED_SIGHT.get() };
         let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, builds))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;

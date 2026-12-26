@@ -715,7 +715,9 @@ it: each peer adds its own slot, the one thing that differs.
   colours are display only, and no command, record or sync hash has them (a guest that doesn't know the line keeps it in its own record, as a comment). Six hex digits or `-`, and at most ten values: a
   line with anything else gives no colours, and the peer says so. They are shown as `Draw.playerColor`'s are, which wins on
   its player's machine (`specs/client-lua.md`, section 4.18).
-- **Teams.** `playerN.team`; players of one team are allies for the whole match.
+- **Teams.** `playerN.team`; players of one team are allies for the whole match. When two players of the match have one
+  team, a build with the feature `mods` writes `share_sight 1`: each sees what its team's units see, on the map and on radar
+  (`specs/los_radar.md`, "Shared sight"). A build that doesn't know the key refuses the match text.
 - **Computer players** are slots with `playerN.controller ai`; every peer runs them itself.
 - **Game type** 2, the skirmish. In game type 3 the features module refuses weapon damage unless the viewed
   player is the host, and nobody is viewed during a tick (8.3).

@@ -1011,7 +1011,7 @@ impl<F: Front> Live<'_, F> {
         #[cfg(feature = "mods")]
         let _set = crate::mods::session::enter_match(&m.scenario)?;
         let sc = scenario::parse("match", &m.scenario)?;
-        let mut mach = Machine::new_live()?;
+        let mut mach = crate::play::machine::with_shared_sight(sc.share_sight, Machine::new_live)?;
         mach.init_state_sized(sc.block_bytes);
         let c = &mut mach.store;
         host(c).test_mode = true;

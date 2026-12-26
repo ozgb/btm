@@ -127,7 +127,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         session::expect_game_data(replayed.map(|m| m.game_data));
     }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
-    let mut m = Machine::new_with(use_pres)?;
+    let mut m = super::machine::with_shared_sight(sc.share_sight, || Machine::new_with(use_pres))?;
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let mode = match stem.as_str() {
@@ -909,6 +909,9 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
     super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);
+    if sc.share_sight {
+        super::eslots_players::share_sight(host(c));
+    }
     setup::put_player_names(host(c), sc, st.game_type);
     let map = st.map.clone();
     let campaign = st.campaign.clone();
