@@ -12,6 +12,8 @@ use super::*;
 
 #[path = "inputs_test.rs"]
 mod inputs;
+#[path = "pictures_test.rs"]
+mod pictures;
 
 const WORLD: [i32; 4] = [128, 32, 640, 448];
 const INVERT: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return 1.0 - btm_world(at); }";
@@ -52,9 +54,9 @@ impl Files {
         let part = |i: usize| self.4.get(i).copied().unwrap_or((At::End, Draws::Effect, 0));
         let shaders = self.1.iter().enumerate().map(|(i, text)| {
             let (at, draws, shapes) = part(i);
-            ModShader { name: "a.wgsl", text, on, at, draws, data: &self.3, shapes }
+            ModShader { name: "a.wgsl", text, on, at, draws, into: None, from: [None; READS], data: &self.3, shapes }
         });
-        ModEffects { name: self.0, settings: &self.2, shaders: shaders.collect() }
+        ModEffects { name: self.0, settings: &self.2, shaders: shaders.collect(), pictures: vec![] }
     }
 }
 
@@ -78,10 +80,14 @@ fn rects(name: &'static str, paint: &str, at: At, blend: Blend, all: &[([f32; 4]
 
 impl Stage {
     fn new() -> Option<Stage> {
-        let Ok((adapter, device, queue)) = windowless() else {
+        let Ok(gpu) = windowless() else {
             eprintln!("no graphics adapter: not checked");
             return None;
         };
+        Stage::on(gpu)
+    }
+
+    fn on((adapter, device, queue): (wgpu::Adapter, wgpu::Device, wgpu::Queue)) -> Option<Stage> {
         if let Some(why) = GpuRenderer::refusal(&adapter) {
             eprintln!("{why}: not checked");
             return None;
@@ -109,8 +115,13 @@ impl Stage {
 
     /// A frame where `draw` draws what comes before each place.
     fn staged(&mut self, scale: u32, mods: &[(&Files, bool)], draw: &mut dyn FnMut(&mut Stage, At)) -> Vec<u8> {
+        self.with(scale, &mods.iter().map(|(m, on)| m.mod_of(*on)).collect::<Vec<_>>(), false, draw)
+    }
+
+    /// The same of any mods, in the first frame of a match or in another.
+    fn with(&mut self, scale: u32, mods: &[ModEffects], new_match: bool, draw: &mut dyn FnMut(&mut Stage, At)) -> Vec<u8> {
         self.g.begin(&mut self.r, scale, 1);
-        self.g.set_effects(&mods.iter().map(|(m, on)| m.mod_of(*on)).collect::<Vec<_>>(), false, "screen");
+        self.g.set_effects(mods, new_match, "screen");
         self.item("fill screen 0 0 640 480 200");
         self.item("terrain screen 128 32 640 448 m 384 0");
         for at in [At::Ground, At::World, At::End] {
@@ -283,7 +294,7 @@ fn an_effect_reads_replaced_player_colours_and_makes_no_pixel_a_players() {
 
 #[test]
 fn a_file_is_checked_before_it_runs() {
-    let checked = |text: &[u8]| check(text, At::End, Draws::Effect);
+    let checked = |text: &[u8]| check(text, At::End, Draws::Effect, false, false);
     let why = |text: &str| checked(text.as_bytes()).unwrap_err();
     let reads = |text: &str| checked(text.as_bytes()).map(|c| (c.reads.world, c.reads.heights)).unwrap();
     assert_eq!((reads(INVERT), reads(HEIGHT_SEEN)), ((true, false), (false, true)));
@@ -306,7 +317,7 @@ fn a_file_is_checked_before_it_runs() {
 
 #[test]
 fn a_file_of_shapes_is_checked_before_it_runs() {
-    let checked = |text: &str, corners, blend| check(text.as_bytes(), At::End, Draws::Shapes(corners, blend));
+    let checked = |text: &str, corners, blend| check(text.as_bytes(), At::End, Draws::Shapes(corners, blend), false, false);
     let why = |text: &str| checked(text, 6, Blend::Over).unwrap_err();
     let (full, solid) = (format!("{RECTS}{PAINT}"), format!("{RECTS}fn paint(p: BtmPoint) -> BtmSolid {{ return BtmSolid(p.a, 9.0, vec3<f32>(0.0, 0.0, 1.0)); }}"));
     assert_eq!(checked(&full, 36, Blend::Add).unwrap().reads, Reads::default());
@@ -315,7 +326,7 @@ fn a_file_of_shapes_is_checked_before_it_runs() {
     assert!(checked(&full.replace("return p.a", "return vec4<f32>(btm_world(p.at), 1.0)"), 6, Blend::Over).unwrap().reads.world);
     assert!(checked(&full.replace("let r = btm_data(2 * shape)", "let r = btm_data(2 * shape) + btm_height(vec2<f32>(1.0))"), 6, Blend::Over).unwrap().reads.heights);
     // the example's
-    let sparks = |file: &[u8], at| check(file, at, Draws::Shapes(6, Blend::Over)).unwrap().reads;
+    let sparks = |file: &[u8], at| check(file, at, Draws::Shapes(6, Blend::Over), false, false).unwrap().reads;
     assert_eq!(sparks(include_bytes!("../../../mods/sparks/prints.wgsl"), At::Ground), Reads { cells: true, ..Reads::default() });
     assert_eq!(sparks(include_bytes!("../../../mods/sparks/sparks.wgsl"), At::World), Reads::default());
     let (corner, paint) = ("it has no fn corner(shape: i32, corner: i32) -> BtmCorner", "it has no fn paint(p: BtmPoint) -> vec4<f32>");
@@ -453,11 +464,11 @@ fn each_place_is_under_what_comes_after_it() {
 /// What is drawn on the world's things is under the fog, but what is read there could be drawn beside it.
 #[test]
 fn a_shader_on_the_things_cannot_read_what_the_fog_will_hide() {
-    let world = |text: &str, draws| check(text.as_bytes(), At::World, draws).map(|c| c.reads);
+    let world = |text: &str, draws| check(text.as_bytes(), At::World, draws, false, false).map(|c| c.reads);
     let copies = format!("{RECTS}fn paint(p: BtmPoint) -> vec4<f32> {{ return vec4<f32>(btm_world(p.at + 50.0), 1.0); }}");
     for (text, draws) in [(INVERT, Draws::Effect), (&copies, Draws::Shapes(6, Blend::Over))] {
         assert_eq!(world(text, draws).unwrap_err(), "it reads btm_world, which a shader at \"world\" can't: the picture has no fog there yet");
-        assert!([At::Ground, At::End].iter().all(|at| check(text.as_bytes(), *at, draws).is_ok()));
+        assert!([At::Ground, At::End].iter().all(|at| check(text.as_bytes(), *at, draws, false, false).is_ok()));
     }
     assert!(world(HEIGHT_SEEN, Draws::Effect).unwrap().heights && world(&format!("{RECTS}{PAINT}"), Draws::Shapes(6, Blend::Over)).is_ok());
 }
@@ -592,7 +603,7 @@ fn an_error_at_a_place_leaves_the_ones_after_it() {
     for (faulty, name) in ["G", "W", "E"].iter().enumerate() {
         s.frame(1, &[], |_| {});
         s.frame(1, &mods, |_| {});
-        s.g.effects.as_mut().unwrap().mods[faulty].shaders[0].own.destroy();
+        s.g.effects.as_mut().unwrap().mods[faulty].shaders[0].pipes.as_ref().unwrap().own.destroy();
         // in the very frame too: no shader before it at its place was read by it
         assert!(s.frame(1, &mods, |_| {}) == without[faulty], "{name}");
         let said = s.g.messages();
@@ -659,7 +670,7 @@ fn an_error_while_a_shader_runs_switches_off_its_mod_alone() {
         let mods = if faulty == 0 { [(&invert, true), (&half, true)] } else { [(&half, true), (&invert, true)] };
         s.frame(1, &[], |_| {});
         s.frame(1, &mods, |_| {});
-        s.g.effects.as_mut().unwrap().mods[faulty].shaders[0].own.destroy();
+        s.g.effects.as_mut().unwrap().mods[faulty].shaders[0].pipes.as_ref().unwrap().own.destroy();
         assert!(s.frame(1, &mods, |_| {}) == plain);
         let said = s.g.messages();
         assert!(said.len() == 1 && said[0].starts_with("mod Invert: the shader a.wgsl is off: the graphics adapter "), "{said:?}");

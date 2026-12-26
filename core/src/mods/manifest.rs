@@ -1,5 +1,5 @@
 //! The mod manifest (`specs/mods.md`, section 2, "The mod manifest"): reading and checking it.
-use crate::play::scene::{ShaderAt, ShaderBlend, ShaderPart};
+use crate::play::scene::{Picture, PictureSize, ShaderAt, ShaderBlend, ShaderPart, READS};
 use crate::play::view::tables::{DEFAULT_LIMIT, MAX_LIMIT};
 use super::json::{self, Json, JsonError};
 use super::{Digest, HOOKS};
@@ -69,6 +69,8 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub parts: Vec<Part>,
+    /// What its shaders draw into beside the world.
+    pub pictures: Vec<Picture>,
     pub requires: Vec<(String, i64)>,
     /// The COB value sets the `options` key turns on, and any option key this btm doesn't support.
     pub cob_value_sets: Vec<u32>,
@@ -128,6 +130,12 @@ const MAX_SHADERS: usize = 64;
 /// The corners of a shader's shapes: a multiple of 3 up to the most.
 const CORNERS: i64 = 6;
 const MAX_CORNERS: i64 = 36;
+/// The pictures a mod may have, the longest side of one with a size of its own, and the levels that this one has.
+const MAX_PICTURES: usize = 48;
+const MAX_SIDE: i64 = 4096;
+const MAX_LEVELS: i64 = 13;
+/// What the sides of the view are divided by in a size that goes by it.
+const PARTS: [&str; 7] = ["", "/2", "/4", "/8", "/16", "/32", "/64"];
 pub const IMPORTS: [&str; 9] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite", "Log"];
 
 fn people_text(s: &str, max: usize) -> bool {
@@ -231,7 +239,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 15] = ["format", "name", "version", "description", "readme", "parts", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 16] = ["format", "name", "version", "description", "readme", "parts", "pictures", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -264,8 +272,17 @@ fn check(v: &Json) -> Result<Manifest, String> {
             return Err("key readme is not a path in the mod's folder".to_string());
         }
     }
+    if let Some(p) = o.get("pictures") {
+        for (i, x) in o.arr_of("pictures", p, MAX_PICTURES)?.iter().enumerate() {
+            let p = picture(&format!("pictures[{i}]"), x)?;
+            if m.pictures.iter().any(|e| e.name == p.name) {
+                return Err(format!("key pictures[{i}].name repeats the name {}", p.name));
+            }
+            m.pictures.push(p);
+        }
+    }
     for (i, p) in o.arr_of("parts", o.need("parts")?, 4096)?.iter().enumerate() {
-        m.parts.push(part(&format!("parts[{i}]"), p)?);
+        m.parts.push(part(&format!("parts[{i}]"), p, &m.pictures)?);
     }
     let mut names: Vec<&str> = Vec::new();
     for (i, p) in m.parts.iter().enumerate() {
@@ -279,6 +296,7 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if m.shaders() > MAX_SHADERS {
         return Err(format!("key parts has more than {MAX_SHADERS} shader parts"));
     }
+    under_the_fog(&m)?;
     if let Some(r) = o.get("requires") {
         let Json::Obj(fields) = r else { return Err("key requires is not an object".to_string()) };
         for (k, n) in fields {
@@ -394,15 +412,84 @@ fn check(v: &Json) -> Result<Manifest, String> {
     Ok(m)
 }
 
-/// The keys of a shader part that say where it runs and what it draws.
-fn shader(o: &Obj) -> Result<ShaderPart, String> {
+/// A picture of the mod's own for its shaders.
+fn picture(at: &str, v: &Json) -> Result<Picture, String> {
+    let o = Obj::new(at, v, &["name", "size", "format", "keep", "repeat", "levels"])?;
+    let name = o.str_of("name", o.need("name")?)?;
+    if !ident(name, b"-.") {
+        return Err(format!("key {at}.name is not 1 to 64 letters, digits, _, - and ."));
+    }
+    let size = match o.need("size")? {
+        Json::Str(s) => {
+            let part = |of: &str| s.strip_prefix(of).and_then(|part| PARTS.iter().position(|p| *p == part)).map(|k| 1 << k);
+            part("view").map(PictureSize::View).or(part("world").map(PictureSize::World))
+        }
+        Json::Arr(sides) => match sides.iter().map(|n| n.int().filter(|n| (1..=MAX_SIDE).contains(n))).collect::<Option<Vec<_>>>().as_deref() {
+            Some([w, h]) => Some(PictureSize::Fixed(*w as u32, *h as u32)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let size = size.ok_or_else(|| format!("key {at}.size is not \"view\" or \"world\", one of these with {} after it, or a width and a height from 1 to {MAX_SIDE}", PARTS[1..].join(", ")))?;
+    let wide = match o.get("format").map(|f| o.str_of("format", f)).transpose()? {
+        None | Some("colour") => false,
+        Some("wide") => true,
+        Some(_) => return Err(format!("key {at}.format is not one of colour, wide")),
+    };
+    let flag = |k: &str| match o.get(k) {
+        None => Ok(false),
+        Some(Json::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("key {at}.{k} is not true or false")),
+    };
+    let levels = o.get("levels").map_or(Ok(1), |v| o.int_of("levels", v, 1, MAX_LEVELS))? as u32;
+    Ok(Picture { name: name.to_string(), size, wide, keep: flag("keep")?, repeat: flag("repeat")?, levels, made: Default::default() })
+}
+
+/// At "world" what the fog's black will cover is still there to be read. So a picture that is drawn there stays there: a shader after the
+/// fog, or of a later frame, could show it (`specs/client-lua.md`, section 4.16).
+fn under_the_fog(m: &Manifest) -> Result<(), String> {
+    let shaders = || m.parts.iter().enumerate().filter_map(|(i, p)| if let PartKind::Shader { part, .. } = &p.kind { Some((i, part)) } else { None });
+    for (k, p) in m.pictures.iter().enumerate() {
+        if !shaders().any(|(_, s)| s.at == ShaderAt::World && s.into == Some(k as u8)) {
+            continue;
+        }
+        if p.keep {
+            return Err(format!("key pictures[{k}].keep is on a picture that a shader at \"world\" draws into, before the fog"));
+        }
+        if let Some((i, _)) = shaders().find(|(_, s)| s.at != ShaderAt::World && s.reads.contains(&Some(k as u8))) {
+            return Err(format!("key parts[{i}].reads names {:?}, which a shader at \"world\" draws into, before the fog: only shaders at \"world\" can read it", p.name));
+        }
+    }
+    Ok(())
+}
+
+/// The keys of a shader part that say where it runs, what it draws and which of the mod's pictures it draws into and reads.
+fn shader(o: &Obj, pictures: &[Picture]) -> Result<ShaderPart, String> {
+    let named = |k: &str, v| -> Result<u8, String> {
+        let s = o.str_of(k, v)?;
+        pictures.iter().position(|p| p.name == s).map(|i| i as u8).ok_or_else(|| format!("key {} names {s:?}, which is not one of the mod's pictures", o.key(k)))
+    };
+    let into = o.get("into").map(|v| named("into", v)).transpose()?;
+    let mut reads = [None; READS];
+    if let Some(v) = o.get("reads") {
+        for (i, v) in o.arr_of("reads", v, READS)?.iter().enumerate() {
+            let p = Some(named("reads", v)?);
+            if reads.contains(&p) {
+                return Err(format!("key {} repeats the name {}", o.key("reads"), o.str_of("reads", v)?));
+            }
+            reads[i] = p;
+        }
+    }
     let one_of = |k: &str, names: &[&str]| -> Result<Option<usize>, String> {
         let Some(v) = o.get(k) else { return Ok(None) };
         let s = o.str_of(k, v)?;
         names.iter().position(|n| *n == s).map(Some).ok_or_else(|| format!("key {} is not one of {}", o.key(k), names.join(", ")))
     };
     let at = one_of("at", &["ground", "world", "end"])?.map_or(ShaderAt::End, |i| [ShaderAt::Ground, ShaderAt::World, ShaderAt::End][i]);
-    let blend = one_of("blend", &["over", "add", "max"])?.map(|i| [ShaderBlend::Over, ShaderBlend::Add, ShaderBlend::Max][i]);
+    let blend = one_of("blend", &["over", "add", "max", "add-max", "set"])?.map(|i| [ShaderBlend::Over, ShaderBlend::Add, ShaderBlend::Max, ShaderBlend::AddMax, ShaderBlend::Set][i]);
+    if into.is_none() && blend.is_some_and(|b| matches!(b, ShaderBlend::AddMax | ShaderBlend::Set)) {
+        return Err(format!("key {} is one for shapes that are drawn into a picture of the mod's, and the part has no into", o.key("blend")));
+    }
     let corners = o.get("corners").map(|v| o.int_of("corners", v, 3, MAX_CORNERS)).transpose()?;
     if corners.is_some_and(|n| n % 3 != 0) {
         return Err(format!("key {} is not a multiple of 3", o.key("corners")));
@@ -410,21 +497,22 @@ fn shader(o: &Obj) -> Result<ShaderPart, String> {
     let solid = match o.get("solid") {
         None | Some(Json::Bool(false)) => false,
         Some(Json::Bool(true)) if blend.is_some_and(|b| b != ShaderBlend::Over) => return Err(format!("key {} is on shapes that are not blended over", o.key("solid"))),
+        Some(Json::Bool(true)) if into.is_some() => return Err(format!("key {} is on a shader that draws into a picture, which has no heights", o.key("solid"))),
         Some(Json::Bool(true)) => true,
         Some(_) => return Err(format!("key {} is not true or false", o.key("solid"))),
     };
     let how = if solid { ShaderBlend::Solid } else { blend.unwrap_or_default() };
     let shapes = (solid || blend.is_some() || corners.is_some()).then_some((corners.unwrap_or(CORNERS) as u32, how));
-    Ok(ShaderPart { at, shapes })
+    Ok(ShaderPart { at, shapes, into, reads })
 }
 
 /// `part` with what its file says: whether it draws shapes, when no key does.
 pub fn shader_of(part: &ShaderPart, file: &[u8]) -> ShaderPart {
     let shapes = part.shapes.or_else(|| super::wgsl::draws_shapes(file).then_some((CORNERS as u32, ShaderBlend::Over)));
-    ShaderPart { at: part.at, shapes }
+    ShaderPart { shapes, ..*part }
 }
 
-fn part(at: &str, v: &Json) -> Result<Part, String> {
+fn part(at: &str, v: &Json, pictures: &[Picture]) -> Result<Part, String> {
     let Json::Obj(fields) = v else { return Err(format!("key {at} is not an object")) };
     let kind = match fields.iter().find(|(k, _)| k == "kind").map(|(_, v)| v) {
         Some(Json::Str(k)) => k.as_str(),
@@ -435,7 +523,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
     let allowed: &[&str] = match (kind, replaces) {
         ("data", _) => &["kind", "digest", "path", "synced", "when"],
         ("lua", _) => &["kind", "digest", "name", "synced", "when", "library"],
-        ("shader", _) => &["kind", "digest", "name", "when", "at", "corners", "blend", "solid"],
+        ("shader", _) => &["kind", "digest", "name", "when", "at", "corners", "blend", "solid", "into", "reads"],
         ("module", true) => &["kind", "digest", "name", "replaces"],
         ("module", false) => &["kind", "digest", "name", "fuel_budget", "imports"],
         _ => return Err(format!("key {at}.kind is not data, lua, shader or module")),
@@ -478,7 +566,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             PartKind::Data { path: p.to_string(), synced }
         }
         "lua" => PartKind::Lua { name: name(&o)?, synced, library },
-        "shader" => PartKind::Shader { name: name(&o)?, part: shader(&o)? },
+        "shader" => PartKind::Shader { name: name(&o)?, part: shader(&o, pictures)? },
         _ if replaces => {
             let r = o.str_of("replaces", o.need("replaces")?)?;
             PartKind::Module { name: name(&o)?, replaces: Some(r.to_string()), fuel_budget: 0, imports: Vec::new() }
@@ -940,7 +1028,7 @@ mod tests {
         for (more, why) in [
             (r#", "at": "sky""#, "key parts[0].at is not one of ground, world, end"),
             (r#", "at": 1"#, "key parts[0].at is not a string"),
-            (r#", "blend": "under""#, "key parts[0].blend is not one of over, add, max"),
+            (r#", "blend": "under""#, "key parts[0].blend is not one of over, add, max, add-max, set"),
             (r#", "corners": 0"#, "key parts[0].corners is not an integer from 3 to 36"),
             (r#", "corners": 39"#, "key parts[0].corners is not an integer from 3 to 36"),
             (r#", "corners": 4"#, "key parts[0].corners is not a multiple of 3"),
@@ -954,8 +1042,92 @@ mod tests {
         let file = b"fn corner(shape: i32, corner: i32) -> BtmCorner {}";
         assert_eq!(shader_of(&ShaderPart::default(), file).shapes, Some((6, ShaderBlend::Over)));
         assert_eq!(shader_of(&ShaderPart::default(), b"fn effect(").shapes, None);
-        let given = ShaderPart { at: ShaderAt::Ground, shapes: Some((9, ShaderBlend::Add)) };
+        let given = ShaderPart { at: ShaderAt::Ground, shapes: Some((9, ShaderBlend::Add)), into: Some(2), ..Default::default() };
         assert_eq!(shader_of(&given, b"fn effect("), given);
+    }
+
+    #[test]
+    fn a_mod_has_pictures_that_its_shaders_draw_into_and_read() {
+        let of = |pictures: &str, parts: &[&str]| {
+            let parts: Vec<_> = parts.iter().enumerate().map(|(i, more)| format!(r#"{{"kind": "shader", "digest": "{D}", "name": "{i}"{more}}}"#)).collect();
+            read(format!(r#"{{"format": 1, "name": "Glow", "version": "1", "pictures": {pictures}, "parts": [{}], "requires": {{"shaders": 1}}}}"#, parts.join(",")).as_bytes()).map_err(|b| b.what)
+        };
+        let all = r#"[{"name": "a", "size": "view"}, {"name": "b-1.x", "size": "world/64", "format": "wide", "keep": true}, {"name": "c", "size": [1, 4096], "format": "colour", "keep": false}]"#;
+        let m = of(all, &[r#", "into": "b-1.x", "reads": ["c", "b-1.x"]"#, r#", "reads": []"#, r#", "at": "world", "into": "a", "blend": "max""#, r#", "at": "world", "reads": ["a", "c"]"#]).unwrap();
+        let picture = |name: &str, size, wide, keep| Picture { name: name.into(), size, wide, keep, repeat: false, levels: 1, made: Default::default() };
+        assert_eq!(m.pictures, [picture("a", PictureSize::View(1), false, false), picture("b-1.x", PictureSize::World(64), true, true), picture("c", PictureSize::Fixed(1, 4096), false, false)]);
+        let parts: Vec<_> = m.parts.iter().map(|p| if let PartKind::Shader { part, .. } = &p.kind { (part.into, part.reads) } else { panic!() }).collect();
+        let these = |all: &[u8]| std::array::from_fn(|i| all.get(i).copied());
+        assert_eq!(parts, [(Some(1), these(&[2, 1])), (None, these(&[])), (Some(0), these(&[])), (None, these(&[0, 2]))]);
+        assert!(m.is_client_mod());
+        let many = |n: usize| format!("[{}]", (0..n).map(|i| format!(r#"{{"name": "p{i}", "size": "view/2"}}"#)).collect::<Vec<_>>().join(","));
+        let names = |n: usize| (0..n).map(|i| format!(r#""p{i}""#)).collect::<Vec<_>>().join(",");
+        assert!(of(&many(48), &[&format!(r#", "reads": [{}]"#, names(8))]).is_ok());
+        assert_eq!(of(&many(48), &[&format!(r#", "reads": [{}]"#, names(9))]).unwrap_err(), "key parts[0].reads has more than 8 entries");
+        let m = of(r#"[{"name": "a", "size": "view", "levels": 13, "repeat": true}]"#, &[r#", "into": "a", "blend": "add-max""#]).unwrap();
+        assert_eq!(m.pictures, [Picture { name: "a".into(), size: PictureSize::View(1), wide: false, keep: false, repeat: true, levels: 13, made: Default::default() }]);
+        assert!(matches!(&m.parts[0].kind, PartKind::Shader { part, .. } if part.shapes == Some((6, ShaderBlend::AddMax))));
+        let size = r#"key pictures[0].size is not "view" or "world", one of these with /2, /4, /8, /16, /32, /64 after it, or a width and a height from 1 to 4096"#;
+        for (pictures, why) in [
+            ("{}", "key pictures is not an array"),
+            (&many(49)[..], "key pictures has more than 48 entries"),
+            ("[1]", "pictures[0] is not an object"),
+            (r#"[{"size": "view"}]"#, "key pictures[0].name is missing"),
+            (r#"[{"name": "a b", "size": "view"}]"#, "key pictures[0].name is not 1 to 64 letters, digits, _, - and ."),
+            (r#"[{"name": "a", "size": "view"}, {"name": "a", "size": "view/2"}]"#, "key pictures[1].name repeats the name a"),
+            (r#"[{"name": "a"}]"#, "key pictures[0].size is missing"),
+            (r#"[{"name": "a", "size": "view/3"}]"#, size),
+            (r#"[{"name": "a", "size": "1/2"}]"#, size),
+            (r#"[{"name": "a", "size": "world/1"}]"#, size),
+            (r#"[{"name": "a", "size": 2}]"#, size),
+            (r#"[{"name": "a", "size": [4097, 1]}]"#, size),
+            (r#"[{"name": "a", "size": [0, 1]}]"#, size),
+            (r#"[{"name": "a", "size": [1, 1, 1]}]"#, size),
+            (r#"[{"name": "a", "size": [1, "1"]}]"#, size),
+            (r#"[{"name": "a", "size": "view", "format": "float"}]"#, "key pictures[0].format is not one of colour, wide"),
+            (r#"[{"name": "a", "size": "view", "keep": 1}]"#, "key pictures[0].keep is not true or false"),
+            (r#"[{"name": "a", "size": "view", "repeat": "x"}]"#, "key pictures[0].repeat is not true or false"),
+            (r#"[{"name": "a", "size": "view", "levels": 0}]"#, "key pictures[0].levels is not an integer from 1 to 13"),
+            (r#"[{"name": "a", "size": "view", "levels": 14}]"#, "key pictures[0].levels is not an integer from 1 to 13"),
+            (r#"[{"name": "a", "size": "view", "wide": true}]"#, "key pictures[0].wide is not a key of pictures[0]"),
+        ] {
+            assert_eq!(of(pictures, &[]).unwrap_err(), why);
+        }
+        for (part, why) in [
+            (r#", "into": "d""#, r#"key parts[0].into names "d", which is not one of the mod's pictures"#),
+            (r#", "into": ["a"]"#, "key parts[0].into is not a string"),
+            (r#", "reads": "a""#, "key parts[0].reads is not an array"),
+            (r#", "reads": [1]"#, "key parts[0].reads is not a string"),
+            (r#", "reads": ["a", "A"]"#, r#"key parts[0].reads names "A", which is not one of the mod's pictures"#),
+            (r#", "reads": ["a", "c", "a"]"#, "key parts[0].reads repeats the name a"),
+            (r#", "blend": "add-max""#, "key parts[0].blend is one for shapes that are drawn into a picture of the mod's, and the part has no into"),
+            (r#", "blend": "set""#, "key parts[0].blend is one for shapes that are drawn into a picture of the mod's, and the part has no into"),
+            (r#", "into": "a", "solid": true"#, "key parts[0].solid is on a shader that draws into a picture, which has no heights"),
+        ] {
+            assert_eq!(of(all, &[part]).unwrap_err(), why);
+        }
+        assert_eq!(bad(&format!(r#"{{"format": 1, "name": "x", "version": "1", "parts": [{{"kind": "lua", "digest": "{D}", "name": "a", "into": "b"}}]}}"#)), "key parts[0].into is not a key of parts[0]");
+    }
+
+    #[test]
+    fn what_is_drawn_before_the_fog_stays_before_it() {
+        let of = |keep: bool, parts: [&str; 3]| {
+            let parts: Vec<_> = parts.iter().enumerate().map(|(i, more)| format!(r#"{{"kind": "shader", "digest": "{D}", "name": "{i}"{more}}}"#)).collect();
+            read(format!(r#"{{"format": 1, "name": "x", "version": "1", "pictures": [{{"name": "other", "size": "view", "keep": true}}, {{"name": "p", "size": "view", "keep": {keep}}}], "parts": [{}]}}"#, parts.join(",")).as_bytes()).map(|_| ()).map_err(|b| b.what)
+        };
+        let (world, read) = (r#", "at": "world", "into": "p""#, r#", "reads": ["other", "p"]"#);
+        assert_eq!(of(false, [world, r#", "at": "world", "reads": ["p"]"#, r#", "reads": ["other"]"#]), Ok(()));
+        assert_eq!(of(true, [r#", "at": "ground", "into": "p""#, read, r#", "at": "world", "reads": ["p"]"#]), Ok(()));
+        assert_eq!(of(true, [world, "", ""]).unwrap_err(), r#"key pictures[1].keep is on a picture that a shader at "world" draws into, before the fog"#);
+        // one that runs before it too: a picture that isn't kept is blank by then, and the rule is the same for all
+        for at in ["", r#", "at": "end""#, r#", "at": "ground""#] {
+            let reader = format!("{read}{at}");
+            for (i, parts) in [(0, [&reader[..], world, ""]), (2, [world, "", &reader[..]])] {
+                assert_eq!(of(false, parts).unwrap_err(), format!(r#"key parts[{i}].reads names "p", which a shader at "world" draws into, before the fog: only shaders at "world" can read it"#));
+            }
+        }
+        // what a shader at "world" reads can go on, so the pictures that it draws into can't be read after it either
+        assert!(of(false, [world, r#", "at": "world", "reads": ["p"], "into": "other""#, ""]).unwrap_err().starts_with("key pictures[0].keep"));
     }
 
     #[test]

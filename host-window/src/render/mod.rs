@@ -14,6 +14,7 @@ mod effects;
 mod heights;
 mod mesh;
 mod models;
+mod pictures;
 mod pipelines;
 
 use std::collections::HashMap;
@@ -30,6 +31,7 @@ use pipelines::{Kind, Pipelines};
 
 pub use effects::{At, Became, Blend, Draws, Kept, ModEffects, ModShader, World};
 pub use heights::{Is, Over, Shows};
+pub use pictures::{ModPicture, Size};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;

@@ -32,7 +32,7 @@ fn picture(x: usize, y: usize) -> u8 {
 }
 
 /// A map of 64 by 64 cells with slopes, and 6 tiles that differ.
-fn hills() -> Tnt {
+pub(super) fn hills() -> Tnt {
     let (cells, places) = (64 * 64, 32 * 32);
     let mut d = vec![0u8; 64];
     let at = [0x2000, 64, 64, 64, 64 + 2 * places, 64 + 2 * places + 4 * cells, 0, 0, 0, 75];
@@ -523,7 +523,7 @@ fn a_zoomed_view_has_all_of_it() {
 
 #[test]
 fn only_what_a_running_shader_reads_is_drawn() {
-    let reads = |of: &str| check(seen(of)[0].as_bytes(), At::End, Draws::Effect).unwrap().reads;
+    let reads = |of: &str| check(seen(of)[0].as_bytes(), At::End, Draws::Effect, false, false).unwrap().reads;
     let none = Reads::default();
     assert_eq!(reads("btm_world(at) + btm_view.time"), Reads { world: true, ..none });
     assert_eq!(reads("vec3<f32>(btm_height(at))"), Reads { heights: true, ..none });
@@ -606,7 +606,7 @@ fn a_direction_is_kept_in_two_numbers() {
 #[test]
 fn the_low_sun_lights_what_faces_it_and_hills_throw_shadows() {
     let text = include_str!("../../../mods/low-sun/sun.wgsl");
-    assert_eq!(check(text.as_bytes(), At::End, Draws::Effect).unwrap().reads, Reads { world: true, heights: true, faces: true, units: true, cells: true, ..Reads::default() });
+    assert_eq!(check(text.as_bytes(), At::End, Draws::Effect, false, false).unwrap().reads, Reads { world: true, heights: true, faces: true, units: true, cells: true, ..Reads::default() });
     let Some(mut s) = hilly() else { return };
     s.r.pics.insert("@puff".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: vec![60; 400], ..Default::default() }));
     let mut lit = |settings: [i32; 5]| {

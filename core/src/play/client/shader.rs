@@ -1,5 +1,5 @@
 //! What a client script has of its mod's shaders (`specs/client-lua.md`, section 4.16): `Shader.send`, `Shader.state`,
-//! `Shader.time`, `Shader.version`, and what the prelude's `Shader.rows` calls.
+//! `Shader.time`, `Shader.made`, `Shader.version`, and what the prelude's `Shader.rows` calls.
 use super::api::{bad, int, opt_int, text, Columns, Out};
 use super::lua::{Arg, Enc};
 use super::{running, spend, Client, Cost};
@@ -17,7 +17,7 @@ const MAX_SENT_SHAPES: usize = 65536;
 const MAX_SHAPES: i32 = 65536;
 
 /// The minor version of what shaders and these functions have. The major one is `requires.shaders` of a mod's manifest.
-const MINOR: i32 = 2;
+const MINOR: i32 = 3;
 
 /// The place of the shader that argument 1 names among the running mod's.
 fn named(c: C, a: &[Arg]) -> Out<usize> {
@@ -103,6 +103,19 @@ pub fn time(c: C, _: &[Arg], o: &mut Enc) -> Out {
     Ok(())
 }
 
+/// How often the picture of that name was made, all 0.
+pub fn made(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let name = text(a, 0)?;
+    let cl = running(host(c)).0;
+    match cl.mods[cl.cur].def.pictures.iter().find(|p| p.name.as_bytes() == name) {
+        Some(p) => {
+            o.int(p.made.get() as i32);
+            Ok(())
+        }
+        None => bad(format!("the mod has no picture {}", String::from_utf8_lossy(name))),
+    }
+}
+
 pub fn version(_: C, _: &[Arg], o: &mut Enc) -> Out {
     o.int(MINOR);
     Ok(())
@@ -114,7 +127,7 @@ pub fn of_frame(cl: &mut Client) -> Vec<ModShaders> {
     for (k, d) in cl.defs.iter().enumerate().filter(|(_, d)| !d.shaders.is_empty()) {
         let mut sent = cl.mods.get_mut(k).map_or(Vec::new(), |m| std::mem::take(&mut m.sent)).into_iter();
         let shaders = d.shaders.iter().map(|s| Shader { name: s.name.clone(), text: s.text.clone(), part: s.part, on: d.uses(s), sent: sent.next().unwrap_or_default(), shown: s.shown.clone() });
-        out.push(ModShaders { name: d.name.clone(), shaders: shaders.collect(), settings: d.settings.iter().map(|s| s.word as i32).collect(), took: d.took.clone() });
+        out.push(ModShaders { name: d.name.clone(), shaders: shaders.collect(), pictures: d.pictures.clone(), settings: d.settings.iter().map(|s| s.word as i32).collect(), took: d.took.clone() });
     }
     out
 }

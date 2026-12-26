@@ -4,9 +4,9 @@ use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{At, Became, Blend, Draws, Frame, GpuRenderer, Is, Kept, ModEffects, ModShader, Over, Shows, World};
+use host_window::render::{At, Became, Blend, Draws, Frame, GpuRenderer, Is, Kept, ModEffects, ModPicture, ModShader, Over, Shows, Size, World};
 #[cfg(feature = "gpu-renderer")]
-use engine_core::play::scene::{Kind, Layer, Scene, ShaderAt, ShaderBlend, Thing};
+use engine_core::play::scene::{Kind, Layer, PictureSize, Scene, ShaderAt, ShaderBlend, Thing};
 use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
@@ -329,6 +329,9 @@ impl Drawer {
         self.ops(p);
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
+            for (k, m) in p.scene.as_deref().map_or(&[][..], |s| &s.shaders).iter().enumerate() {
+                m.pictures.iter().enumerate().for_each(|(i, p)| p.made.add(g.take_made(k, i)));
+            }
             self.players = None;
             return Shown::Drawn(g.finish(how.overlay));
         }
@@ -658,11 +661,24 @@ fn shader(s: &engine_core::play::scene::Shader) -> ModShader<'_> {
             ShaderBlend::Over => Blend::Over,
             ShaderBlend::Add => Blend::Add,
             ShaderBlend::Max => Blend::Max,
+            ShaderBlend::AddMax => Blend::AddMax,
+            ShaderBlend::Set => Blend::Set,
             ShaderBlend::Solid => Blend::Solid,
         };
         Draws::Shapes(corners, blend)
     });
-    ModShader { name: &s.name, text: &s.text, on: s.on, at, draws, data: &s.sent.data, shapes: s.sent.shapes }
+    ModShader { name: &s.name, text: &s.text, on: s.on, at, draws, into: s.part.into, from: s.part.reads, data: &s.sent.data, shapes: s.sent.shapes }
+}
+
+/// A mod's picture as the renderer takes it.
+#[cfg(feature = "gpu-renderer")]
+fn picture(p: &engine_core::play::scene::Picture) -> ModPicture<'_> {
+    let size = match p.size {
+        PictureSize::View(n) => Size::View(n),
+        PictureSize::World(n) => Size::World(n),
+        PictureSize::Fixed(w, h) => Size::Fixed(w, h),
+    };
+    ModPicture { name: &p.name, size, wide: p.wide, keep: p.keep, repeat: p.repeat, levels: p.levels }
 }
 
 /// Gives the renderer the mods' shaders as they are set in this frame, and the player what it says of them.
@@ -672,6 +688,7 @@ fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
         name: &m.name,
         settings: &m.settings,
         shaders: m.shaders.iter().map(shader).collect(),
+        pictures: m.pictures.iter().map(picture).collect(),
     });
     g.set_effects(&mods.collect::<Vec<_>>(), new_match, scene.map_or("screen", |s| &s.view.target));
     for m in g.messages() {
@@ -881,7 +898,7 @@ mod tests {
         let fog = lines.len();
         lines.extend(["fill screen 200 280 300 380 0", "fill screen 400 300 420 320 77"]);
         let layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..fog), (Layer::Fog, fog..fog + 1), (Layer::Interface, fog + 1..fog + 2)];
-        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), part: Default::default(), on: true, sent: Default::default(), shown: Default::default() }], settings: vec![], took: Default::default() }];
+        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), part: Default::default(), on: true, sent: Default::default(), shown: Default::default() }], pictures: vec![], settings: vec![], took: Default::default() }];
         let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0) };
         Packet {
             frame: 1,
@@ -1080,7 +1097,7 @@ mod tests {
             let s = p.scene.as_mut().unwrap();
             (s.view.target, s.view.rect) = ("view".into(), [128, 32, 1152, 864]);
             s.shaders[0].shaders[0].on = on.is_some();
-            s.shaders[0].shaders[0].part = ShaderPart { at: on.map_or(ShaderAt::End, |(at, _)| at), shapes: shapes.then_some((3, ShaderBlend::Over)) };
+            s.shaders[0].shaders[0].part = ShaderPart { at: on.map_or(ShaderAt::End, |(at, _)| at), shapes: shapes.then_some((3, ShaderBlend::Over)), ..Default::default() };
             s.shaders[0].shaders[0].sent.shapes = 1;
             let line = |l: &str| LiveOp::Line(l.into());
             p.ops = vec![

@@ -1626,10 +1626,12 @@ fn the_scene_covers_the_operations_and_tells_new_units_from_old() {
 
 #[test]
 fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
+    use crate::play::scene::{Picture, PictureSize};
     let _one = lock();
     let settings = vec![setting("haze", SettingKind::Bool { default: true }, 1), setting("strength", SettingKind::Int { default: 3, min: -9, max: 9 }, -3i32 as u32)];
     let shaders = vec![script("a", None), script("b", Some(0))];
-    let dusk = ScriptMod { digest: [6; 32], name: "Dusk".into(), on: true, shaders, settings, ..Default::default() };
+    let pictures = vec![Picture { name: "half".into(), size: PictureSize::View(2), wide: true, keep: false, repeat: true, levels: 3, made: Default::default() }];
+    let dusk = ScriptMod { digest: [6; 32], name: "Dusk".into(), on: true, shaders, pictures: pictures.clone(), settings, ..Default::default() };
     let mut g = Game::of(vec![told(7), dusk]);
     let seen = |g: &mut Game| {
         let h = g.m.store.data_mut();
@@ -1637,7 +1639,7 @@ fn the_scene_has_a_mods_shaders_as_the_menu_sets_them() {
         h.present.as_deref_mut().unwrap().disp.live = Some(Vec::new());
         scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
         let s = scene::take(h).unwrap().shaders;
-        assert_eq!((s.len(), s[0].name.as_str()), (1, "Dusk"));
+        assert_eq!((s.len(), s[0].name.as_str(), &s[0].pictures), (1, "Dusk", &pictures));
         (s[0].shaders.iter().map(|s| s.on).collect::<Vec<_>>(), s[0].settings.clone())
     };
     g.input(&[F10]);
@@ -1682,7 +1684,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     let main = "local n = 0
         Client.on('frame', function()
           n = n + 1
-          assert(Shader.version() == 2)
+          assert(Shader.version() == 3)
           if n == 1 then Shader.send('b.wgsl', string.pack('<ffffffff', 1, 2, 3, 4, 0/0, 1/0, -1/0, -0.5)) end
           if n == 2 then
             Shader.send('a.wgsl', ('x'):rep(4096)) Shader.send('a.wgsl', '')
@@ -1690,9 +1692,11 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
               assert(not pcall(Shader.send, bad[1], bad[2]))
             end
           end
-          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl') .. ' ' .. tostring(Shader.time()), 0)
+          assert(not pcall(Shader.made, 'a.wgsl') and not pcall(Shader.made))
+          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl') .. ' ' .. Shader.made('held') .. ' ' .. tostring(Shader.time()), 0)
         end)";
-    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)], ..Default::default() };
+    let pictures = ["other", "held"].map(|n| crate::play::scene::Picture { name: n.into(), size: crate::play::scene::PictureSize::World(1), wide: false, keep: true, repeat: false, levels: 1, made: Default::default() });
+    let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], pictures: pictures.to_vec(), settings: vec![setting("b", SettingKind::Bool { default: true }, 1)], ..Default::default() };
     let mut g = Game::of(vec![m]);
     let frame = |g: &mut Game, scene: bool| {
         g.input(&[]);
@@ -1707,6 +1711,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     };
     let first = frame(&mut g, true).unwrap();
     first.took.set(Some(2.5));
+    first.pictures[1].made.add(2);
     let first = first.shaders;
     let floats: Vec<f32> = first[1].sent.data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     assert_eq!((first[0].sent.data.len(), floats), (0, vec![1.0, 2.0, 3.0, 4.0, 0.0, f32::MAX, f32::MIN, -0.5]));
@@ -1718,7 +1723,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     g.input(&[]);
     let mut said = g.said(0);
     said.sort();
-    assert_eq!(said, ["on off 2.5", "on slow 2.5", "waiting waiting nil"]);
+    assert_eq!(said, ["on off 2 2.5", "on slow 2 2.5", "waiting waiting 0 nil"]);
 }
 
 /// A mod with a shader of shapes and an effect.
