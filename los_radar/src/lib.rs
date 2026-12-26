@@ -2398,13 +2398,13 @@ fn allied_jammer(_j: u32, _pidx: u32) -> bool {
 }
 
 // Full sensors (specs/los_radar.md, "The mods build"). Past the sight caches this build's region has a u16 with bit `p` set while player `p`
-// has them, a u16 with bit `v` set while `Unit.flags` shows the viewed player `v` every unit, and for each unit slot a byte: bits 8 and 9 of
-// the unit's flags as the passes left them for that player.
+// has them, a u16 with bit `v` set while `Unit.flags` shows the viewed player `v` every unit, a u16 with bit `p` set while player `p` sees
+// cloaked units, and for each unit slot a byte: bits 8 and 9 of the unit's flags as the passes left them for that player.
 
 /// The size of that. The counts of shared sight come after it (`wide_counts`).
 #[cfg(feature = "mods")]
 fn own_bytes(map: u32) -> i32 {
-    ri32(map).wrapping_add(4)
+    ri32(map).wrapping_add(6)
 }
 #[cfg(not(feature = "mods"))]
 #[inline(always)]
@@ -2419,7 +2419,7 @@ fn full_at() -> u32 {
 
 #[cfg(feature = "mods")]
 fn found_at(u: u32) -> u32 {
-    full_at() + 4 + (u - base() - ru32(gm(G_UNITS))) / UNIT_SIZE
+    full_at() + 6 + (u - base() - ru32(gm(G_UNITS))) / UNIT_SIZE
 }
 
 /// Whether the bit of player `p` is set in the u16 at `at`.
@@ -2485,17 +2485,22 @@ fn forget_found(u: u32) {
 #[inline(always)]
 fn forget_found(_u: u32) {}
 
-/// The change that only this build takes: `LOS_RADAR_SET_FULL_SENSORS`.
+/// The changes that only this build takes: `LOS_RADAR_SET_FULL_SENSORS`, and `LOS_RADAR_SET_SEE_CLOAKED`, whose u16 only the core's view reads.
 #[cfg(feature = "mods")]
 fn own_change(kind: u32, ev: u32, size: i32) -> i32 {
-    if kind != 65539 || size < 16 {
+    let at = match kind {
+        65539 => full_at(),
+        65540 => full_at() + 4,
+        _ => return 0,
+    };
+    if size < 16 {
         return 0;
     }
     let (p, on) = (ru32(ev + 8), ru32(ev + 12));
     if p > 9 || on > 1 {
         return 0;
     }
-    put(full_at(), p, on != 0);
+    put(at, p, on != 0);
     1
 }
 #[cfg(not(feature = "mods"))]
@@ -2569,7 +2574,7 @@ fn wide_size() -> i32 {
 fn wide_counts(_pl: u32) -> u32 {
     #[cfg(feature = "mods")]
     if shares_any(_pl) {
-        return full_at() + 4 + ru16(gm(G_POOLCOUNT)) + ru8(_pl + P_INDEX) * wide_stride() as u32;
+        return full_at() + 6 + ru16(gm(G_POOLCOUNT)) + ru8(_pl + P_INDEX) * wide_stride() as u32;
     }
     0
 }

@@ -52,6 +52,8 @@ pub(super) struct Env {
     pub sim: u32,
     /// The linear address of the economy module's region (0 when it has none): the account of unit slot k is at `48 * k`.
     pub econ_region: u32,
+    /// Whether a mod shows the viewer cloaked units (`LOS_RADAR_SET_SEE_CLOAKED`).
+    pub sees_cloaked: bool,
 }
 
 /// The sight of the viewer, for the tests of "in sight" (docs/view.md, "Words").
@@ -459,8 +461,9 @@ impl ViewCtl {
             let mut visible = mine || ctl;
             let mut passes3 = false;
             if !mine {
-                // the third rule (a unit not the viewer's): not cloaked, not under water without sonar, one corner in sight
-                passes3 = act & 4 == 0 && {
+                // the third rule (a unit not the viewer's): not cloaked, unless a mod shows the viewer those, not under water without sonar, one
+                // corner in sight
+                passes3 = (act & 4 == 0 || env.sees_cloaked) && {
                     let d = if defs != 0 { defs + G::UnitDef::SIZE * def_index as u32 } else { blk(rd.r32(u + G::Unit::def)) };
                     let (min_x, min_z, max_y) = (rd.i32(d + G::UnitDef::modelMinX), rd.i32(d + G::UnitDef::modelMinZ), rd.i32(d + G::UnitDef::modelMaxY));
                     let (sx, sy, sz) = (rd.i32(d + G::UnitDef::modelSizeX), rd.i32(d + G::UnitDef::modelSizeY), rd.i32(d + G::UnitDef::modelSizeZ));
