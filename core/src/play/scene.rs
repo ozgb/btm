@@ -107,12 +107,50 @@ pub struct Shader {
     pub name: String,
     /// The file. It is the same `Arc` as long as the mod is loaded.
     pub text: Arc<Vec<u8>>,
+    pub part: ShaderPart,
     /// The player has it switched on.
     pub on: bool,
-    /// What the mod's script sent it for this frame: little-endian `vec4<f32>`, at most 256, with no NaN and no infinity.
-    pub data: Vec<u8>,
+    /// What the mod's script sent it for this frame.
+    pub sent: Sent,
     /// Where the renderer says what became of it.
     pub shown: Status,
+}
+
+/// Where in a frame a shader runs, and what it draws, as its part in the manifest and its file say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShaderPart {
+    pub at: ShaderAt,
+    /// How many corners each shape has, and how they are put on the picture. None: it gives the whole picture anew.
+    pub shapes: Option<(u32, ShaderBlend)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShaderAt {
+    /// After the terrain and what scripts draw on the ground.
+    Ground,
+    /// After the things of the world.
+    World,
+    /// After all but the interface.
+    #[default]
+    End,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShaderBlend {
+    #[default]
+    Over,
+    Add,
+    Max,
+    /// Over, and with a height.
+    Solid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// Little-endian `vec4<f32>`, with no NaN and no infinity: at most 256, or 65536 for shapes.
+    pub data: Vec<u8>,
+    /// How many shapes are drawn.
+    pub shapes: u32,
 }
 
 /// What became of a shader, as the renderer that was given it last said.

@@ -1,5 +1,4 @@
 //! What a mod's shader reads of the world beside its picture (`specs/client-lua.md`, section 4.16): the version 1.1 names, on made pictures.
-use super::super::super::heights::Over;
 use super::*;
 
 /// A shader that shows this, a `vec3<f32>`.
@@ -479,9 +478,8 @@ fn a_zoomed_view_has_all_of_it() {
     let view = [128, 32, 384, 240];
     let mut zoomed = |of: &str, scale| {
         let m = mod_of(&seen(of));
-        let mods = [ModEffects { name: m.0, settings: &[], shaders: m.1.iter().map(|t| ModShader { name: "a.wgsl", text: t, on: true, data: &[] }).collect() }];
         s.g.begin(&mut s.r, 1, scale);
-        s.g.set_effects(&mods, false, "view");
+        s.g.set_effects(&[m.mod_of(true)], false, "view");
         // the interface's own, on the screen, where the view shows
         s.g.shows(Shows::Thing(200, Is::Shot));
         s.item("fill screen 0 0 640 480 200");
@@ -496,7 +494,7 @@ fn a_zoomed_view_has_all_of_it() {
         s.item("gray view 210 90 300 130");
         s.item("fill view 300 90 340 130 0");
         s.g.shows(Shows::Other);
-        s.g.run_effects(&World { rect: view, camera: (384, 0), time: 2.0 });
+        s.g.run_effects(At::End, &World { rect: view, camera: (384, 0), time: 2.0 });
         s.g.show_view("view", view, WORLD);
         s.g.finish(None);
         assert_eq!(s.g.messages(), Vec::<String>::new());
@@ -526,9 +524,9 @@ fn a_zoomed_view_has_all_of_it() {
 
 #[test]
 fn only_what_a_running_shader_reads_is_drawn() {
-    let reads = |of: &str| check(seen(of)[0].as_bytes()).unwrap().reads;
+    let reads = |of: &str| check(seen(of)[0].as_bytes(), At::End, Draws::Effect).unwrap().reads;
     let none = Reads::default();
-    assert_eq!(reads("btm_world(at) + btm_view.time"), none);
+    assert_eq!(reads("btm_world(at) + btm_view.time"), Reads { world: true, ..none });
     assert_eq!(reads("vec3<f32>(btm_height(at))"), Reads { heights: true, ..none });
     for of in ["btm_normal(at)", "vec3<f32>(f32(btm_kind(at) + BTM_WRECK))", "vec3<f32>(f32(btm_sight(at)))"] {
         assert_eq!(reads(of), Reads { faces: true, ..none });

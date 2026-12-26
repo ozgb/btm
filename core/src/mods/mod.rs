@@ -17,6 +17,7 @@ pub mod resolve;
 pub mod result;
 pub mod session;
 pub mod store;
+pub mod wgsl;
 
 #[cfg(test)]
 mod change_test;

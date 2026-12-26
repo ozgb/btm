@@ -17,6 +17,8 @@ use super::{texture, GpuRenderer, Step, FACES, HEIGHT, UNITS};
 /// What a shader reads, or all of a frame's do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reads {
+    /// The picture that is drawn so far.
+    pub world: bool,
     /// How high what shows is.
     pub heights: bool,
     /// Which way it faces, what it is, and the gray of the fog.
@@ -34,6 +36,7 @@ pub struct Reads {
 impl Reads {
     pub fn and(self, b: Reads) -> Reads {
         Reads {
+            world: self.world || b.world,
             heights: self.heights || b.heights,
             faces: self.faces || b.faces,
             ground: self.ground || b.ground,
@@ -166,7 +169,7 @@ impl Heights {
                 *t = None;
             }
             if wanted && t.is_none() {
-                *t = Some(scoped(device, || texture(device, "what shows", size, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING))?);
+                *t = Some(scoped(device, || texture(device, "what shows", size, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC))?);
                 self.blank = true;
             }
         }
@@ -174,9 +177,13 @@ impl Heights {
     }
 
     /// The targets that these read, which `fit` has made: the heights, which way things face, the ground's heights, and the units' numbers.
-    pub fn views(&self, reads: Reads) -> [Option<wgpu::TextureView>; 4] {
+    pub fn drawn(&self, reads: Reads) -> [Option<&wgpu::Texture>; 4] {
         let each = reads.each();
-        std::array::from_fn(|i| self.targets[i].as_ref().filter(|_| each[i]).map(|t| t.create_view(&Default::default())))
+        std::array::from_fn(|i| self.targets[i].as_ref().filter(|_| each[i]))
+    }
+
+    pub fn views(&self, reads: Reads) -> [Option<wgpu::TextureView>; 4] {
+        self.drawn(reads).map(|t| t.map(|t| t.create_view(&Default::default())))
     }
 
     /// The map's heights, a value for each cell.

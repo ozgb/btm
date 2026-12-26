@@ -28,7 +28,7 @@ use bytes::Bytes;
 use mesh::Meshes;
 use pipelines::{Kind, Pipelines};
 
-pub use effects::{Became, Kept, ModEffects, ModShader, World};
+pub use effects::{At, Became, Blend, Draws, Kept, ModEffects, ModShader, World};
 pub use heights::{Is, Over, Shows};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -748,6 +748,9 @@ impl GpuRenderer {
             self.fill_hole([0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         }
         self.flush();
+        if let Some(fx) = &self.effects {
+            fx.end_frame();
+        }
         if !self.shows_view {
             self.on.hole = None;
         }

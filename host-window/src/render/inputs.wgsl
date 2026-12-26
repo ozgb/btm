@@ -1,4 +1,4 @@
-// The inputs of a mod's shader, version 1.1 (specs/client-lua.md, section 4.16). This goes after the mod's own text, so that the lines
+// The inputs of a mod's shader, version 1.2 (specs/client-lua.md, section 4.16). This goes after the mod's own text, so that the lines
 // an error names are those of the mod's file. normals.wgsl goes after this.
 
 // What btm_kind gives.
@@ -9,6 +9,7 @@ const BTM_FEATURE: i32 = 3;
 const BTM_SHOT: i32 = 4;
 const BTM_BLAST: i32 = 5;
 const BTM_WRECK: i32 = 6;
+const BTM_MOD: i32 = 7;
 
 // What btm_over gives. 0 is nothing.
 const BTM_SHADOW: i32 = 1;
@@ -29,15 +30,13 @@ struct BtmView {
 }
 
 struct BtmOwn {
-    // Where the pass's target starts, and the world in the depth picture, in their pixels.
+    // Where the world starts in the pass's target and in the depth picture, in their pixels.
     origin: vec2<f32>,
     corner: vec2<f32>,
+    // The target's pixels for each world pixel, each way.
+    fine: vec2<f32>,
+    btm_pad: vec2<f32>,
     settings: array<vec4<i32>, 16>,
-}
-
-struct BtmSent {
-    count: i32,
-    values: array<vec4<f32>, 256>,
 }
 
 struct BtmMap {
@@ -52,7 +51,6 @@ struct BtmMap {
 @group(0) @binding(2) var btm_sampler: sampler;
 @group(0) @binding(3) var<uniform> btm_view: BtmView;
 @group(0) @binding(4) var<uniform> btm_own: BtmOwn;
-@group(0) @binding(5) var<uniform> btm_sent: BtmSent;
 // As faces.wgsl draws it: which way what shows faces, what it is, and whether the fog is gray there.
 @group(0) @binding(6) var btm_face_picture: texture_2d<f32>;
 @group(0) @binding(7) var btm_ground_picture: texture_2d<f32>;
@@ -126,14 +124,9 @@ fn btm_map_colour(point: vec2<f32>) -> vec3<f32> {
     return btm_map.colours[min(index, 255u)].rgb;
 }
 
-fn btm_count() -> i32 {
-    return btm_sent.count;
-}
-
-// The index stays inside the list even where it isn't used: a compiler for DX12 refuses a constant one that doesn't.
-fn btm_data(i: i32) -> vec4<f32> {
-    if (i < 0 || i >= btm_sent.count) { return vec4<f32>(0.0); }
-    return btm_sent.values[clamp(i, 0, 255)];
+// The world pixel under a pixel of the pass's target.
+fn btm_place(pixel: vec2<f32>) -> vec2<f32> {
+    return (pixel - btm_own.origin) / btm_own.fine;
 }
 
 fn btm_setting(n: i32) -> i32 {

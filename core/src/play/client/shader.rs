@@ -1,19 +1,22 @@
 //! What a client script has of its mod's shaders (`specs/client-lua.md`, section 4.16): `Shader.send`, `Shader.state` and `Shader.version`.
-use super::api::{bad, text, Out};
+use super::api::{bad, opt_int, text, Out};
 use super::lua::{Arg, Enc};
 use super::{running, spend, Client, Cost};
 use crate::play::host::Host;
 use crate::play::machine::host;
-use crate::play::scene::{ModShaders, Shader, ShaderState};
+use crate::play::scene::{ModShaders, Sent, Shader, ShaderState};
 use crate::wasm::Caller;
 
 type C<'a, 'b> = &'a mut Caller<'b, Host>;
 
-/// The most a script gives a shader for a frame: 256 `vec4<f32>`.
-const MAX_SENT: usize = 256 * 16;
+/// The most `vec4<f32>` that a script gives an effect for a frame, and a shader that draws shapes.
+const MAX_SENT: usize = 256;
+const MAX_SENT_SHAPES: usize = 65536;
+/// The most shapes that a shader draws in a frame.
+const MAX_SHAPES: i32 = 65536;
 
 /// The minor version of what shaders and these functions have. The major one is `requires.shaders` of a mod's manifest.
-const MINOR: i32 = 1;
+const MINOR: i32 = 2;
 
 /// The place of the shader that argument 1 names among the running mod's.
 fn named(c: C, a: &[Arg]) -> Out<usize> {
@@ -25,14 +28,29 @@ fn named(c: C, a: &[Arg]) -> Out<usize> {
     }
 }
 
-/// The numbers that the shader has in the next frame.
+/// Whether the running mod's shader `i` draws shapes.
+fn draws_shapes(c: C, i: usize) -> bool {
+    let cl = running(host(c)).0;
+    cl.mods[cl.cur].def.shaders[i].part.shapes.is_some()
+}
+
+/// The numbers that the shader has in the next frame, and how many shapes it draws.
 pub fn send(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let i = named(c, a)?;
     let data = text(a, 1)?;
-    if data.len() > MAX_SENT || data.len() % 16 != 0 {
-        return bad("a shader takes up to 256 times 16 bytes: four 32-bit floats each");
+    let of_shapes = draws_shapes(c, i);
+    let most = if of_shapes { MAX_SENT_SHAPES } else { MAX_SENT };
+    if data.len() > 16 * most || data.len() % 16 != 0 {
+        return bad(format!("{} up to {most} times 16 bytes: four 32-bit floats each", if of_shapes { "a shader of shapes takes" } else { "a shader takes" }));
     }
-    spend(c, Cost::Items, 1 + data.len() / 16)?;
+    let values = data.len() / 16;
+    let shapes = match opt_int(a, 2) {
+        _ if !of_shapes => 0,
+        Ok(None) => values as u32,
+        Ok(Some(n @ 0..=MAX_SHAPES)) => n as u32,
+        _ => return bad(format!("argument 3 is not a number of shapes from 0 to {MAX_SHAPES}")),
+    };
+    spend(c, Cost::Items, 1 + values.max(shapes as usize))?;
     // a shader may count on numbers: what isn't one is 0, and the infinities are the largest there are
     let clean = |b: &[u8; 4]| match f32::from_le_bytes(*b) {
         v if v.is_nan() => 0.0,
@@ -41,8 +59,8 @@ pub fn send(c: C, a: &[Arg], _: &mut Enc) -> Out {
     let data = data.as_chunks::<4>().0.iter().flat_map(|b| clean(b).to_le_bytes()).collect();
     let cl = running(host(c)).0;
     let m = &mut cl.mods[cl.cur];
-    m.sent.resize(m.def.shaders.len(), Vec::new());
-    m.sent[i] = data;
+    m.sent.resize(m.def.shaders.len(), Sent::default());
+    m.sent[i] = Sent { data, shapes };
     Ok(())
 }
 
@@ -73,7 +91,7 @@ pub fn of_frame(cl: &mut Client) -> Vec<ModShaders> {
     let mut out = Vec::new();
     for (k, d) in cl.defs.iter().enumerate().filter(|(_, d)| !d.shaders.is_empty()) {
         let mut sent = cl.mods.get_mut(k).map_or(Vec::new(), |m| std::mem::take(&mut m.sent)).into_iter();
-        let shaders = d.shaders.iter().map(|s| Shader { name: s.name.clone(), text: s.text.clone(), on: d.uses(s), data: sent.next().unwrap_or_default(), shown: s.shown.clone() });
+        let shaders = d.shaders.iter().map(|s| Shader { name: s.name.clone(), text: s.text.clone(), part: s.part, on: d.uses(s), sent: sent.next().unwrap_or_default(), shown: s.shown.clone() });
         out.push(ModShaders { name: d.name.clone(), shaders: shaders.collect(), settings: d.settings.iter().map(|s| s.word as i32).collect() });
     }
     out

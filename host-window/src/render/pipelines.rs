@@ -55,6 +55,18 @@ fn blend(colour: (F, F), alpha: (F, F)) -> Option<BlendState> {
     Some(BlendState { color: c(colour), alpha: c(alpha) })
 }
 
+/// The targets of a height, of which way it faces and of which unit it is, of a pass that gives them: where the alpha is 0 they stay as
+/// they are, and where it is 1 they are its. The gray of the fog, the second one's alpha, stays in either case.
+pub fn keep_by_alpha() -> [wgpu::ColorTargetState; 3] {
+    let keep = BlendComponent { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: BlendOperation::Add };
+    let most = BlendComponent { src_factor: F::One, dst_factor: F::One, operation: BlendOperation::Max };
+    [
+        wgpu::ColorTargetState { format: HEIGHT, blend: Some(BlendState { color: keep, alpha: keep }), write_mask: wgpu::ColorWrites::RED },
+        wgpu::ColorTargetState { format: FACES, blend: Some(BlendState { color: keep, alpha: most }), write_mask: wgpu::ColorWrites::COLOR },
+        wgpu::ColorTargetState { format: UNITS, blend: Some(BlendState { color: keep, alpha: keep }), write_mask: wgpu::ColorWrites::COLOR },
+    ]
+}
+
 impl Pipelines {
     pub fn new(device: &wgpu::Device) -> Pipelines {
         let stages = wgpu::ShaderStages::VERTEX_FRAGMENT;
@@ -153,26 +165,17 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         // the entry points that give a height, and which way that faces and which unit it is; the others leave these as they are
         let faces = fs.contains("_faces_");
         let gives = ground || faces || fs.contains("_height_");
-        let keep = BlendComponent { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: BlendOperation::Add };
-        let height = wgpu::ColorTargetState {
-            format: HEIGHT,
-            blend: gives.then_some(BlendState { color: keep, alpha: keep }),
-            write_mask: if gives { wgpu::ColorWrites::RED } else { wgpu::ColorWrites::empty() },
-        };
-        // those that say where the fog is gray, which stays said, and what lies over what shows
+        let [gives_height, gives_face, gives_unit] = keep_by_alpha();
+        let none = |format| wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::empty() };
+        let height = if gives { gives_height } else { none(HEIGHT) };
+        // those that say where the fog is gray, which stays said, and what lies over a thing, which leaves whose number it is
         let marks = fs.contains("_mark_");
-        let most = BlendComponent { src_factor: F::One, dst_factor: F::One, operation: BlendOperation::Max };
-        let face = wgpu::ColorTargetState {
-            format: FACES,
-            blend: (faces || marks).then_some(BlendState { color: keep, alpha: most }),
-            write_mask: if faces { wgpu::ColorWrites::COLOR } else if marks { wgpu::ColorWrites::ALPHA } else { wgpu::ColorWrites::empty() },
+        let some = |target: wgpu::ColorTargetState, marked| match (faces, marks) {
+            (true, _) => target,
+            (_, true) => wgpu::ColorTargetState { write_mask: marked, ..target },
+            _ => none(target.format),
         };
-        let unit = wgpu::ColorTargetState {
-            format: UNITS,
-            blend: (faces || marks).then_some(BlendState { color: keep, alpha: keep }),
-            // what lies over a thing leaves whose number it is
-            write_mask: if faces { wgpu::ColorWrites::COLOR } else if marks { wgpu::ColorWrites::BLUE } else { wgpu::ColorWrites::empty() },
-        };
+        let (face, unit) = (some(gives_face, wgpu::ColorWrites::ALPHA), some(gives_unit, wgpu::ColorWrites::BLUE));
         let targets = [Some(wgpu::ColorTargetState { format: COLOUR, blend, write_mask }), more.heights.then_some(height), more.faces.then_some(face), more.units.then_some(unit)];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(fs),
