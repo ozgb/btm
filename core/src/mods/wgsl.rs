@@ -2,6 +2,8 @@
 
 /// Whether a file draws shapes (`specs/client-lua.md`, section 4.16): it has a function `corner` or `paint`, and none is called `effect`.
 pub fn draws_shapes(file: &[u8]) -> bool {
+    // as the renderer reads it
+    let file = file.strip_prefix(b"\xef\xbb\xbf").unwrap_or(file);
     let (mut found, mut at, mut after_fn) = (false, 0, false);
     while at < file.len() {
         let rest = &file[at..];
@@ -52,6 +54,7 @@ mod tests {
         assert!(shapes("fn corner(shape: i32, corner: i32) -> BtmCorner {}\nfn paint(p: BtmPoint) -> vec4<f32> {}"));
         assert!(shapes("fn/* a /* b */ fn effect() */corner(){}") && shapes("// fn effect\nfn\n// so\npaint(p"));
         // an effect may have a function of that name, and a word of it is none
+        assert!(!shapes("\u{feff}fn effect() {} fn paint() {}") && shapes("\u{feff}fn paint() {}"));
         assert!(!shapes("fn corner() {} fn effect(at: vec2<f32>) {}") && !shapes("fn effect() {} fn paint() {}"));
         assert!(!shapes("fn corners() {} fn my_paint() {} let paint = 1; fn(paint)") && !shapes("// fn paint()") && !shapes("/* fn paint()") && !shapes(""));
     }
