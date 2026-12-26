@@ -377,6 +377,10 @@ fn lua_import(name: &str) -> Option<Native> {
             if let Some((name, f)) = api::NAMES.get(ai32(p, 0) as usize) {
                 match f(c, &args, &mut out) {
                     Ok(()) => {}
+                    Err(api::Fail::Lua(text)) if name.starts_with(api::FOR_PRELUDE) => {
+                        out.0.clear();
+                        out.str(text.as_bytes());
+                    }
                     Err(api::Fail::Lua(text)) => {
                         out.0.clear();
                         out.error(&format!("{}: {text}", name.trim_end_matches(['=', '[', ']'])));
@@ -673,6 +677,10 @@ fn start_mod<C: AsContextMut<Data = Host>>(c: &mut C, i: usize) -> Result<(), Er
     };
     client(c).mods[i].inst = Some(inst.clone());
     let mut r = inst.start(c);
+    if r.is_ok() {
+        client(c).script = (Arc::new(lua::PRELUDE.into()), 0);
+        r = inst.load(c, "btm/prelude.lua", false, LIMIT_LOAD);
+    }
     for (s, library) in def.libraries.iter().map(|s| (s, true)).chain(def.used().map(|s| (s, false))) {
         if r.is_err() {
             break;

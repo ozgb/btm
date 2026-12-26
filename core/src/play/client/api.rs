@@ -27,6 +27,9 @@ pub fn bad<T>(text: impl Into<String>) -> Out<T> {
     Err(Fail::Lua(text.into()))
 }
 
+/// The names of the functions that only prelude.lua can call. An error of theirs is a text they return.
+pub const FOR_PRELUDE: &str = "Prelude.";
+
 /// The API by name. A name that ends in `=` is a value read once at the start, one that ends in `[]` a table whose entries are made
 /// when they are first read.
 pub const NAMES: &[(&str, Api)] = &[
@@ -369,6 +372,13 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Shader.send", shader::send),
     ("Shader.state", shader::state),
     ("Shader.version", shader::version),
+    #[cfg(test)]
+    ("Prelude.rows", |_, a, o| {
+        let n = int(a, 0)? as usize;
+        let c = Columns::read(a, 1, n)?;
+        o.str(format!("{:?}", (0..n).map(|row| (0..c.len()).map(|k| c.at(k, row)).collect::<Vec<_>>()).collect::<Vec<_>>()).as_bytes());
+        Ok(())
+    }),
 ];
 
 // ---- the arguments
@@ -438,6 +448,35 @@ pub fn ints(a: &[Arg], i: usize) -> Out<&[i32]> {
         Some(Arg::Ints(v)) => Ok(v),
         Some(Arg::Strs(v)) if v.is_empty() => Ok(&[]),
         _ => bad(format!("argument {} is not a list of 32-bit integers", i + 1)),
+    }
+}
+
+/// Columns of numbers as prelude.lua's `column` packs them: each has a number for each row, or one for all rows.
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct Columns<'a>(Vec<&'a [[u8; 4]]>);
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl Columns<'_> {
+    /// Argument `i` as columns of `rows` rows.
+    pub fn read(a: &[Arg], i: usize, rows: usize) -> Out<Columns<'_>> {
+        let all: &[Vec<u8>] = match a.get(i) {
+            Some(Arg::Strs(v)) => v,
+            Some(Arg::Ints(v)) if v.is_empty() => &[],
+            _ => return bad(format!("argument {} is not columns of numbers", i + 1)),
+        };
+        if all.iter().any(|c| c.len() != 4 && c.len() != 4 * rows) {
+            return bad("a column is not of the rows' number");
+        }
+        Ok(Columns(all.iter().map(|c| c.as_chunks::<4>().0).collect()))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn at(&self, column: usize, row: usize) -> f32 {
+        let c = self.0[column];
+        f32::from_le_bytes(if c.len() == 1 { c[0] } else { c[row] })
     }
 }
 
