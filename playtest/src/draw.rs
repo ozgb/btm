@@ -4,9 +4,9 @@ use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Became, Frame, GpuRenderer, Is, Kept, Look, ModEffects, ModShader, Over, Paint, Shows, World};
+use host_window::render::{At, Became, Blend, Draws, Frame, GpuRenderer, Is, Kept, Look, ModEffects, ModShader, Over, Paint, Shows, World};
 #[cfg(feature = "gpu-renderer")]
-use engine_core::play::scene::{self, Kind, Layer, Scene, Thing};
+use engine_core::play::scene::{self, Kind, Layer, Scene, ShaderAt, ShaderBlend, Thing};
 use engine_core::play::scene::ShaderState;
 use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::live::Packet;
@@ -146,9 +146,9 @@ pub struct Drawer {
     /// A match was loaded since it drew one.
     #[cfg(feature = "gpu-renderer")]
     new_match: bool,
-    /// The operations of the last frame, if mods' shaders ran in it, and the first one after them.
+    /// The operations of the last frame, if mods' shaders ran in it, and the first one of its scene.
     #[cfg(feature = "gpu-renderer")]
-    over: Option<(Vec<LiveOp>, usize)>,
+    over: Option<Again>,
     /// The player was told that a mod's shaders don't run.
     told: bool,
 }
@@ -469,18 +469,25 @@ impl Drawer {
         }
         #[cfg(feature = "gpu-renderer")]
         {
-            self.over = world.and_then(|w| w.ran).map(|i| (ops, i));
+            // they don't run in a scene without a layer
+            self.over = world.and_then(|w| Some(Again { ops, from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
         }
     }
 
-    /// The last frame with the world as it was before the mods' shaders, where they ran: what stays when the rasteriser goes on from it.
+    /// The last frame with the world drawn again without the mods' shaders, where they ran: what stays when the rasteriser goes on from it.
+    /// The terrain covers what they left, and the fog the rest.
     #[cfg(feature = "gpu-renderer")]
     fn without_effects(&mut self) -> Option<Kept> {
-        let (ops, from) = self.over.take()?;
+        let Again { ops, from, view, looked } = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
         // what is drawn on other targets is there already, but for those that got a copy of the picture
         let mut copies = Vec::new();
+        let mut looked = looked.into_iter().peekable();
         for i in from..ops.len() {
+            if let Some(g) = &mut self.gpu {
+                let (own, shadow, cargo) = looked.next_if(|(k, _)| *k == i).map(|(_, l)| l).unwrap_or_default();
+                g.looks(view, own, shadow, cargo);
+            }
             match (&ops[i], &mut self.gpu) {
                 (LiveOp::Line(l), Some(g)) => {
                     let mut words = l.split(' ').skip(1);
@@ -655,19 +662,40 @@ fn not_drawn_twice(ops: &[LiveOp]) -> HashSet<&str> {
     drawn.intersection(&needed).copied().collect()
 }
 
+/// A mod's shader as the renderer takes it.
+#[cfg(feature = "gpu-renderer")]
+fn shader(s: &engine_core::play::scene::Shader) -> ModShader<'_> {
+    let at = match s.part.at {
+        ShaderAt::Ground => At::Ground,
+        ShaderAt::World => At::World,
+        ShaderAt::End => At::End,
+    };
+    let draws = s.part.shapes.map_or(Draws::Effect, |(corners, blend)| {
+        let blend = match blend {
+            ShaderBlend::Over => Blend::Over,
+            ShaderBlend::Add => Blend::Add,
+            ShaderBlend::Max => Blend::Max,
+            ShaderBlend::Solid => Blend::Solid,
+        };
+        Draws::Shapes(corners, blend)
+    });
+    ModShader { name: &s.name, text: &s.text, on: s.on, at, draws, data: &s.sent.data, shapes: s.sent.shapes }
+}
+
 /// Gives the renderer the mods' shaders as they are set in this frame, and the player what it says of them.
 #[cfg(feature = "gpu-renderer")]
 fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
     let mods = scene.map_or(&[][..], |s| &s.shaders).iter().map(|m| ModEffects {
         name: &m.name,
         settings: &m.settings,
-        shaders: m.shaders.iter().map(|s| ModShader { name: &s.name, text: &s.text, on: s.on, data: &s.data }).collect(),
+        shaders: m.shaders.iter().map(shader).collect(),
     });
     g.set_effects(&mods.collect::<Vec<_>>(), new_match, scene.map_or("screen", |s| &s.view.target));
     for m in g.messages() {
         eprintln!("btm-playtest: warning: {m}");
     }
     for (k, m) in scene.map_or(&[][..], |s| &s.shaders).iter().enumerate() {
+        m.took.set(g.took(k).map(|t| t.as_secs_f32() * 1e3));
         for (i, s) in m.shaders.iter().enumerate() {
             match g.became(k, i) {
                 Some(Became::Runs) => s.shown.set(ShaderState::On),
@@ -679,24 +707,50 @@ fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
     }
 }
 
-/// Tells the renderer, along a frame's operations, what they show, and runs the mods' shaders where the world is done.
+/// Tells the renderer, along a frame's operations, what they show, and runs the mods' shaders where each place in the frame is.
 #[cfg(feature = "gpu-renderer")]
 struct Around<'a> {
     scene: &'a Scene,
     /// The first thing and the first layer that don't end before the operation.
     thing: usize,
     layer: usize,
-    /// The end of the last layer that is not the interface's, when shaders run there.
-    end: Option<usize>,
-    /// The operation before which the shaders ran.
-    ran: Option<usize>,
+    /// The places that are still to come, each before an operation. A scene without a layer has none, and one without shaders either.
+    places: Vec<(usize, At)>,
+    looked: Vec<(usize, Looked)>,
+}
+
+/// How an operation was drawn: its own look, whether it is a shadow, and the looks of a model's cargo.
+#[cfg(feature = "gpu-renderer")]
+type Looked = (Look, bool, Vec<Look>);
+
+/// What draws the world of a frame again without the mods' shaders.
+#[cfg(feature = "gpu-renderer")]
+struct Again {
+    ops: Vec<LiveOp>,
+    /// The first operation of the world.
+    from: usize,
+    /// The battle's rect, and by operation what a script had drawn otherwise than the game's way.
+    view: [i32; 4],
+    looked: Vec<(usize, Looked)>,
+}
+
+/// The operations before which the shaders of each place run, in the order of the places, which is theirs too.
+#[cfg(feature = "gpu-renderer")]
+fn places(layers: &[(Layer, std::ops::Range<usize>)]) -> Vec<(usize, At)> {
+    let world: Vec<_> = layers.iter().filter(|(l, _)| *l != Layer::Interface).collect();
+    let (Some((_, first)), Some((_, last))) = (world.first(), world.last()) else { return Vec::new() };
+    let end_of = |of: &[&(Layer, std::ops::Range<usize>)], which: &[Layer]| of.iter().rfind(|(l, _)| which.contains(l)).map(|(_, r)| r.end);
+    let before = |which: Layer| &world[..world.iter().position(|(l, _)| *l == which).unwrap_or(world.len())];
+    let ground = end_of(before(Layer::World), &[Layer::Terrain, Layer::Ground]).unwrap_or(first.start);
+    // never after the fog, which hides what isn't to be told
+    let things = end_of(before(Layer::Fog), &[Layer::World]).unwrap_or(ground).max(ground);
+    vec![(ground, At::Ground), (things, At::World), (last.end, At::End)]
 }
 
 #[cfg(feature = "gpu-renderer")]
 impl<'a> Around<'a> {
     fn new(scene: &'a Scene, effects: bool) -> Around<'a> {
-        let end = scene.layers.iter().rfind(|(l, _)| *l != Layer::Interface).map(|(_, r)| r.end).filter(|_| effects);
-        Around { scene, thing: 0, layer: 0, ran: None, end }
+        Around { scene, thing: 0, layer: 0, places: if effects { places(&scene.layers) } else { Vec::new() }, looked: Vec::new() }
     }
 
     /// How the operation `i` is drawn, as the scripts have its thing. Asked for after `before`.
@@ -708,6 +762,9 @@ impl<'a> Around<'a> {
             Some(LiveOp::Line(l)) if l.starts_with("model ") => cargos_at(&ops[i + 1..]).map(|(k, _)| self.look(i + 1 + k)).collect(),
             _ => Vec::new(),
         };
+        if own != Look::default() || cargo.iter().any(|l| *l != Look::default()) {
+            self.looked.push((i, (own, shadow, cargo.clone())));
+        }
         g.looks(self.scene.view.rect, own, shadow, cargo);
     }
 
@@ -724,9 +781,9 @@ impl<'a> Around<'a> {
 
     /// The operation `i` is next.
     fn before(&mut self, g: &mut GpuRenderer, i: usize, tick: u32) {
-        if self.end == Some(i) {
-            (self.end, self.ran) = (None, Some(i));
-            g.run_effects(&World { rect: self.scene.view.rect, camera: self.scene.view.camera, time: tick as f32 / 30.0 });
+        let here = self.places.iter().take_while(|(p, _)| *p == i).count();
+        for (_, at) in self.places.drain(..here) {
+            g.run_effects(at, &World { rect: self.scene.view.rect, camera: self.scene.view.camera, time: tick as f32 / 30.0 });
         }
         g.shows(self.shows(i));
     }
@@ -886,7 +943,7 @@ mod colour_tests {
 mod tests {
     use super::*;
     use btm_raster::formats::Tnt;
-    use engine_core::play::scene::{ModShaders, Shader, View as Place};
+    use engine_core::play::scene::{ModShaders, Shader, ShaderPart, View as Place};
     use std::sync::Arc;
 
     /// A frame of a flat map 40 high, `with` a blast under the fog that the player doesn't see. The shader is `text`.
@@ -901,7 +958,7 @@ mod tests {
         let fog = lines.len();
         lines.extend(["fill screen 200 280 300 380 0", "fill screen 400 300 420 320 77"]);
         let layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..fog), (Layer::Fog, fog..fog + 1), (Layer::Interface, fog + 1..fog + 2)];
-        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), on: true, data: vec![], shown: Default::default() }], settings: vec![] }];
+        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), part: Default::default(), on: true, sent: Default::default(), shown: Default::default() }], settings: vec![], took: Default::default() }];
         let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0) };
         Packet {
             frame: 1,
@@ -926,8 +983,8 @@ mod tests {
         use host_window::render::Over as Lies;
         use Shows::*;
         assert_eq!(shows(s), [Other, Other, Thing(90, Is::Unit), Over(Lies::Smoke), Other, Fog, Other]);
-        assert_eq!(Around::new(s, true).end, Some(6));
-        assert_eq!(Around::new(s, false).end, None);
+        assert_eq!(Around::new(s, true).places, [(2, At::Ground), (5, At::World), (6, At::End)]);
+        assert_eq!(Around::new(s, false).places, []);
         s.things[0].shadow = true;
         s.things[2].seen = true;
         assert_eq!(shows(s)[2..5], [Over(Lies::Shadow), Over(Lies::Smoke), Thing(222, Is::Blast)]);
@@ -1115,6 +1172,30 @@ mod tests {
     }
 
     #[test]
+    fn the_rasteriser_goes_on_from_the_looks_without_effects() {
+        let Some(mut d) = drawer("looks-without") else { return };
+        with_tree(&mut d);
+        let mut left = |dark: bool, up: f32, shadows| {
+            let looked = || tree(&[scene::Look { up, ..Default::default() }], shadows);
+            let mut p = looked();
+            if dark {
+                p.scene.as_mut().unwrap().shaders = packet(&shader("btm_world(at) * 0.5"), false).scene.unwrap().shaders;
+            }
+            d.draw(&mut p, OnGpu::default());
+            // the red of the tree where it is 40 higher
+            let shown = d.gpu.as_ref().unwrap().read_shown()[(161 * 640 + 296) * 4];
+            d.draw(&mut Packet { ops: vec![], scene: None, map: None, ..looked() }, OnGpu::default());
+            (shown, d.r.targets["screen"].pix.clone())
+        };
+        for shadows in [true, false] {
+            let (alone, dark, own) = (left(false, 40.0, shadows), left(true, 40.0, shadows), left(false, 0.0, shadows));
+            assert_eq!((alone.0, dark.0, own.0), (200, 100, 50));
+            assert!(dark.1 == alone.1 && dark.1 != own.1);
+        }
+        assert_eq!(host_window::gpu::take_failure(), None);
+    }
+
+    #[test]
     fn a_look_on_a_zoomed_view_is_in_the_views_pixels() {
         let Some(mut d) = drawer("looks-zoomed") else { return };
         with_tree(&mut d);
@@ -1164,14 +1245,36 @@ mod tests {
     }
 
     #[test]
+    fn a_place_is_where_the_layers_put_it() {
+        use Layer::*;
+        // each layer of one operation, from the first on
+        let of = |layers: &[Layer]| places(&layers.iter().enumerate().map(|(i, l)| (*l, i + 1..i + 2)).collect::<Vec<_>>()).iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(of(&[Terrain, Ground, World, Marks, Scripts, Fog, Interface]), [3, 4, 7]);
+        // the last of the ground's before the things, and the last of the things' before the fog, whatever is between them
+        assert_eq!(of(&[Terrain, World, Interface, World, Ground, World, Fog, World, Fog, Interface]), [2, 7, 10]);
+        assert_eq!(of(&[Terrain, Interface, Ground, Interface, World]), [4, 6, 6]);
+        // without things, without a ground, and with a fog before the things
+        assert_eq!((of(&[Terrain, Fog]), of(&[World, Marks]), of(&[Marks]), of(&[Terrain, Fog, World])), (vec![2, 2, 3], vec![1, 2, 3], vec![1, 1, 2], vec![2, 2, 4]));
+        assert_eq!((of(&[]), of(&[Interface])), (vec![], vec![]));
+    }
+
+    #[test]
     fn the_rasteriser_goes_on_from_a_zoomed_view_without_effects() {
         let Some(mut d) = drawer("zoomed") else { return };
         // the battle on a view twice as large as the screen's, which shows it whole
-        let zoomed = |on: bool| {
-            let mut p = packet(&shader("btm_world(at) * 0.5"), false);
+        // half black over all of it, as an effect and as a shape
+        let half = shader("btm_world(at) * 0.5");
+        let shape = "fn corner(shape: i32, corner: i32) -> BtmCorner { return BtmCorner(vec2<f32>(f32(corner % 2), f32(corner / 2)) * 9000.0, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
+            fn paint(p: BtmPoint) -> vec4<f32> { return vec4<f32>(0.0, 0.0, 0.0, 0.5); }";
+        let shape = Arc::new(shape.as_bytes().to_vec());
+        let zoomed = |on: Option<(ShaderAt, bool)>| {
+            let shapes = on.is_some_and(|(_, shapes)| shapes);
+            let mut p = packet(if shapes { &shape } else { &half }, false);
             let s = p.scene.as_mut().unwrap();
             (s.view.target, s.view.rect) = ("view".into(), [128, 32, 1152, 864]);
-            s.shaders[0].shaders[0].on = on;
+            s.shaders[0].shaders[0].on = on.is_some();
+            s.shaders[0].shaders[0].part = ShaderPart { at: on.map_or(ShaderAt::End, |(at, _)| at), shapes: shapes.then_some((3, ShaderBlend::Over)) };
+            s.shaders[0].shaders[0].sent.shapes = 1;
             let line = |l: &str| LiveOp::Line(l.into());
             p.ops = vec![
                 LiveOp::View("view".into(), 1152, 896),
@@ -1188,16 +1291,20 @@ mod tests {
             s.layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..3), (Layer::Interface, 3..4), (Layer::Fog, 4..5), (Layer::Interface, 5..8)];
             p
         };
-        let mut left = [false, true].map(|on| {
+        let all = [None, Some((ShaderAt::Ground, false)), Some((ShaderAt::Ground, true)), Some((ShaderAt::World, true)), Some((ShaderAt::End, false)), Some((ShaderAt::End, true))];
+        let mut left = all.map(|on| {
             d.draw(&mut zoomed(on), OnGpu::default());
             let shown = d.gpu.as_ref().unwrap().read_shown();
             // the unit is at half its place in the view
             let unit = shown[((32 + (310 - 32) / 2) * 640 + 128 + (160 - 128) / 2) * 4];
-            assert!(unit.abs_diff(if on { 15 } else { 30 }) <= 1, "{on}: {unit}");
+            let drawn_on = matches!(on, Some((ShaderAt::World | ShaderAt::End, _)));
+            assert!(unit.abs_diff(if drawn_on { 15 } else { 30 }) <= 1, "{on:?}: {unit}");
+            let ground = shown[((32 + 300) * 640 + 128 + 300) * 4];
+            assert!(ground.abs_diff(if on.is_some() { 25 } else { 50 }) <= 1, "{on:?}: {ground}");
             d.draw(&mut Packet { ops: vec![], scene: None, map: None, ..zoomed(on) }, OnGpu::default());
             d.r.targets["screen"].pix.clone()
         });
-        assert!(left[0] == left[1]);
+        assert!(left.iter().all(|l| *l == left[0]));
         assert_eq!([(144, 171), (474, 275), (410, 310), (5, 5)].map(|(x, y)| std::mem::take(&mut left[1][y * 640 + x])), [30, 20, 77, 9]);
         assert_eq!(host_window::gpu::take_failure(), None);
     }

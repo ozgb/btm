@@ -9,7 +9,7 @@ use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
-use super::scene::{ShaderState, Status};
+use super::scene::{Sent, ShaderState, Status};
 use super::view::layout::{PlayerView as PV, ViewPlayer};
 use crate::mods::author::{self, Track};
 use crate::mods::session::{self, ScriptMod};
@@ -194,7 +194,7 @@ struct RunMod {
     /// By the game's colour, the one it gives in its place, and the turn it gave it in: the latest are used.
     player_colors: [Option<(u32, [u8; 3])>; COLORS],
     /// What its scripts gave each of its shaders for the next frame; empty when nothing.
-    sent: Vec<Vec<u8>>,
+    sent: Vec<Sent>,
     /// How its scripts have units and features drawn in the next frame.
     looks: look::Looks,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
@@ -643,6 +643,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     cl.costs = vec![Track::default(); cl.defs.len()];
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
     cl.defs.iter().flat_map(|d| &d.shaders).for_each(|s| s.shown.set(ShaderState::Waiting));
+    cl.defs.iter().for_each(|d| d.took.set(None));
     cl.looked.set(ShaderState::Waiting);
     for i in 0..count(c) {
         start_mod(c, i)?;

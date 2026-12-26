@@ -87,7 +87,7 @@ impl Game {
 }
 
 fn script(text: &str, when: Option<usize>) -> Script {
-    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when, shown: Default::default() }
+    Script { name: "main.lua".into(), text: Arc::new(text.as_bytes().to_vec()), when, part: Default::default(), shown: Default::default() }
 }
 
 fn setting(name: &str, kind: SettingKind, word: u32) -> Setting {
@@ -1854,7 +1854,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     let main = "local n = 0
         Client.on('frame', function()
           n = n + 1
-          assert(Shader.version() == 1)
+          assert(Shader.version() == 2)
           if n == 1 then Shader.send('b.wgsl', string.pack('<ffffffff', 1, 2, 3, 4, 0/0, 1/0, -1/0, -0.5)) end
           if n == 2 then
             Shader.send('a.wgsl', ('x'):rep(4096)) Shader.send('a.wgsl', '')
@@ -1862,7 +1862,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
               assert(not pcall(Shader.send, bad[1], bad[2]))
             end
           end
-          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
+          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl') .. ' ' .. tostring(Shader.time()), 0)
         end)";
     let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)], ..Default::default() };
     let mut g = Game::of(vec![m]);
@@ -1875,20 +1875,150 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
         if scene {
             scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
         }
-        scene::take(h).map(|mut s| s.shaders.remove(0).shaders)
+        scene::take(h).map(|mut s| s.shaders.remove(0))
     };
     let first = frame(&mut g, true).unwrap();
-    let floats: Vec<f32> = first[1].data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-    assert_eq!((first[0].data.len(), floats), (0, vec![1.0, 2.0, 3.0, 4.0, 0.0, f32::MAX, f32::MIN, -0.5]));
+    first.took.set(Some(2.5));
+    let first = first.shaders;
+    let floats: Vec<f32> = first[1].sent.data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    assert_eq!((first[0].sent.data.len(), floats), (0, vec![1.0, 2.0, 3.0, 4.0, 0.0, f32::MAX, f32::MIN, -0.5]));
     first[0].shown.set(ShaderState::On);
     first[1].shown.set(ShaderState::Slow);
     // the numbers were for one frame, and an empty text is none
-    assert!(frame(&mut g, true).unwrap().iter().all(|s| s.data.is_empty()));
+    assert!(frame(&mut g, true).unwrap().shaders.iter().all(|s| s.sent.data.is_empty()));
     g.client().defs[0].settings[0].word = 0;
     g.input(&[]);
     let mut said = g.said(0);
     said.sort();
-    assert_eq!(said, ["on off", "on slow", "waiting waiting"]);
+    assert_eq!(said, ["on off 2.5", "on slow 2.5", "waiting waiting nil"]);
+}
+
+/// A mod with a shader of shapes and an effect.
+fn shapes_mod(main: &str) -> ScriptMod {
+    use crate::play::scene::{ShaderBlend, ShaderPart};
+    let shader = |name: &str, shapes| Script { name: name.into(), part: ShaderPart { shapes, ..Default::default() }, ..script("", None) };
+    ScriptMod { digest: [6; 32], name: "Sparks".into(), on: true, scripts: vec![script(main, None)], shaders: vec![shader("s.wgsl", Some((6, ShaderBlend::Over))), shader("e.wgsl", None)], ..Default::default() }
+}
+
+/// What the mod's shaders were sent in the next frame.
+fn sent(g: &mut Game) -> Vec<crate::play::scene::Sent> {
+    g.input(&[]);
+    let h = g.m.store.data_mut();
+    let disp = &mut h.present.as_deref_mut().unwrap().disp;
+    disp.ensure();
+    disp.live = Some(Vec::new());
+    scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+    scene::take(h).unwrap().shaders.remove(0).shaders.into_iter().map(|s| s.sent).collect()
+}
+
+#[test]
+fn a_script_says_how_many_shapes_are_drawn() {
+    let _one = lock();
+    let main = "local n, said, some = 0, {}, string.pack('<ffffffff', 1, 2, 3, 4, 5, 6, 7, 8)
+        local calls = {
+          function() Shader.send('s.wgsl', some) Shader.send('e.wgsl', some, 1) end,
+          function() Shader.send('s.wgsl', some, 65536) end,
+          function() Shader.send('s.wgsl', '', 7) end,
+          function() Shader.send('s.wgsl', some) Shader.send('s.wgsl', some, 0) end,
+          function() Shader.send('s.wgsl', ('x'):rep(1048576), 1) end,
+          function()
+            for _, bad in ipairs({{some, -1}, {some, 65537}, {some, 1.5}, {some, 'x'}, {('x'):rep(1048592), 1}, {('x'):rep(15), 1}}) do
+              local ok, why = pcall(Shader.send, 's.wgsl', bad[1], bad[2])
+              assert(not ok)
+              said[#said + 1] = why:match('send: (.*)')
+            end
+            assert(not pcall(Shader.send, 'e.wgsl', ('x'):rep(4112)))
+          end,
+          -- the things drawn of a frame bound what its shaders are sent
+          function()
+            for i = 1, 4 do Shader.send('s.wgsl', '', 65535) end
+            said[#said + 1] = select(2, pcall(Shader.send, 's.wgsl', some, 1)):match('send: (.*)')
+            error(table.concat(said, '|'), 0)
+          end,
+        }
+        Client.on('frame', function() n = n + 1 if calls[n] then calls[n]() end end)";
+    let mut g = Game::of(vec![shapes_mod(main)]);
+    let mut of = || sent(&mut g).iter().map(|s| (s.data.len(), s.shapes)).collect::<Vec<_>>();
+    assert_eq!(of(), [(32, 2), (32, 0)]);
+    assert_eq!(of(), [(32, 65536), (0, 0)]);
+    assert_eq!(of(), [(0, 7), (0, 0)]);
+    assert_eq!(of(), [(32, 0), (0, 0)]);
+    assert_eq!(of(), [(1048576, 1), (0, 0)]);
+    assert_eq!(of(), [(0, 0); 2]);
+    assert_eq!(of(), [(0, 65535), (0, 0)]);
+    let count = "a shader draws from 0 to 65536 shapes";
+    let (many, odd) = ("a shader of shapes takes up to 65536 values of 16 bytes, four 32-bit floats each", "argument 2 is not a multiple of 16 bytes: four 32-bit floats for each value");
+    assert_eq!(g.said(0), [[count, count, count, count, many, odd, "more than 262144 things are drawn in a frame"].join("|")]);
+}
+
+#[test]
+fn a_script_gives_a_shader_columns_of_numbers() {
+    let _one = lock();
+    let main = "local n, said, long = 0, {}, {}
+        for i = 1, 65536 do long[i] = i end
+        local calls = {
+          -- by row, 4 columns a value, the missing ones 0; one number for all rows; and what is no number of a shader's
+          function() Shader.rows('s.wgsl', 2, {1, 2, 3}, 0.5, {5, 6}, {0/0, 1/0}, {7, 8}) end,
+          function() Shader.rows('e.wgsl', 3, long, 1) end,
+          function() Shader.rows('s.wgsl', 0, {}, 1) Shader.rows('e.wgsl', 0) end,
+          -- shapes without numbers, and the largest there are
+          function() Shader.rows('s.wgsl', 5) end,
+          function() Shader.rows('s.wgsl', 65536, long, long) end,
+          function()
+            local two = {1, 2}
+            for _, bad in ipairs({
+              {'x.wgsl', 1}, {'s.wgsl'}, {'s.wgsl', -1}, {'s.wgsl', 1.5}, {'s.wgsl', '2', two}, {'s.wgsl', 65537, 1}, {'s.wgsl', 3, 1, two}, {n = 4, 's.wgsl', 2, nil, two},
+              {'s.wgsl', 2, {1, 'x'}}, {'s.wgsl', 1, table.unpack(long, 1, 17)}, {'s.wgsl', 65536, long, 1, 1, 1, 1}, {'e.wgsl', 257, 1}, {n = 3, nil, 1, 1}, {two, 1},
+            }) do
+              local ok, why = pcall(Shader.rows, table.unpack(bad, 1, bad.n or #bad))
+              assert(not ok)
+              said[#said + 1] = why:match('rows: (.*)')
+            end
+            Shader.rows('s.wgsl', 1, two)
+            error(table.concat(said, '|'), 0)
+          end,
+          function() local there = 1 Shader.rows('s.wgsl', 1, 'x') end,
+        }
+        Client.on('frame', function() n = n + 1 if calls[n] then calls[n]() end end)";
+    let mut g = Game::of(vec![shapes_mod(main)]);
+    let floats = |b: &[u8]| b.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect::<Vec<_>>();
+    let mut of = || sent(&mut g).iter().map(|s| (floats(&s.data), s.shapes)).collect::<Vec<_>>();
+    assert_eq!(of(), [(vec![1.0, 0.5, 5.0, 0.0, 7.0, 0.0, 0.0, 0.0, 2.0, 0.5, 6.0, f32::MAX, 8.0, 0.0, 0.0, 0.0], 2), (vec![], 0)]);
+    assert_eq!(of(), [(vec![], 0), (vec![1.0, 1.0, 0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 3.0, 1.0, 0.0, 0.0], 0)]);
+    assert_eq!(of(), [(vec![], 0), (vec![], 0)]);
+    assert_eq!(of(), [(vec![], 5), (vec![], 0)]);
+    let most = of();
+    assert_eq!((most[0].0.len(), most[0].1, &most[0].0[262140..]), (262144, 65536, &[65536.0, 65536.0, 0.0, 0.0][..]));
+    assert_eq!(of(), [(vec![1.0, 0.0, 0.0, 0.0], 1), (vec![], 0)]);
+    let (rows, none) = ("argument 2 is not a number of rows from 0 to 65536", "is neither a list of numbers nor a number");
+    let want = [
+        "the mod has no shader x.wgsl", rows, rows, rows, rows, rows, "argument 4 has fewer than 3 numbers", &format!("argument 3 {none}"), "argument 3 is not a list of numbers",
+        "more than 16 columns", "a shader of shapes takes up to 65536 values of 16 bytes, four 32-bit floats each", "an effect takes up to 256 values of 16 bytes, four 32-bit floats each",
+        "argument 1 is not a string", "argument 1 is not a string",
+    ];
+    assert_eq!(g.said(0), [want.join("|")]);
+    // the line is the mod's own
+    sent(&mut g);
+    assert!(g.said(0).contains(&format!("main.lua:24: Shader.rows: argument 3 {none}")), "{:?}", g.said(0));
+}
+
+/// The instructions and the time that giving a shader its rows takes a mod.
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_a_shaders_rows() {
+    let _one = lock();
+    for (rows, columns, times) in [(1000, 8, 4), (8192, 8, 4), (8192, 16, 4), (65536, 4, 1)] {
+        let mut g = Game::of(vec![shapes_mod(&format!(
+            "local columns = {{}}
+             for k = 1, {columns} do columns[k] = {{}} for i = 1, {rows} do columns[k][i] = i + k / 8 end end
+             Client.on('frame', function() for _ = 1, {times} do Shader.rows('s.wgsl', {rows}, table.unpack(columns)) end end)"
+        ))]);
+        g.input(&[]);
+        let from = Instant::now();
+        (0..20).for_each(|_| drop(g.input(&[])));
+        println!("{rows} rows of {columns}: {} instructions, {:?}", g.client().mods[0].tally as f64 * 1000.0 / times as f64, from.elapsed() / (20 * times));
+        assert!(g.said(0).is_empty(), "{:?}", g.said(0));
+    }
 }
 
 #[test]
@@ -1904,7 +2034,7 @@ fn numbers_for_a_frame_without_a_scene_are_gone() {
     disp.live = Some(Vec::new());
     assert!(scene::take(h).is_none());
     scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
-    assert!(scene::take(h).unwrap().shaders[0].shaders[0].data.is_empty());
+    assert!(scene::take(h).unwrap().shaders[0].shaders[0].sent.data.is_empty());
 }
 
 #[test]

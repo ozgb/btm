@@ -1,4 +1,5 @@
 //! The mod manifest (`specs/mods.md`, section 2, "The mod manifest"): reading and checking it.
+use crate::play::scene::{ShaderAt, ShaderBlend, ShaderPart};
 use crate::play::view::tables::{DEFAULT_LIMIT, MAX_LIMIT};
 use super::json::{self, Json, JsonError};
 use super::{Digest, HOOKS};
@@ -9,7 +10,8 @@ pub enum PartKind {
     /// A library isn't run: the mod's scripts get it with `require`.
     Lua { name: String, synced: bool, library: bool },
     /// A WGSL file for the host's renderer (`specs/client-lua.md`, section 4.16), which only the player's own machine uses.
-    Shader { name: String },
+    /// Its part has shapes when a key for them is given; without one, the file says whether it draws any.
+    Shader { name: String, part: ShaderPart },
     Module { name: String, replaces: Option<String>, fuel_budget: u32, imports: Vec<String> },
 }
 
@@ -29,7 +31,7 @@ impl Part {
     /// The name of a `lua`, `shader` or `module` part.
     pub fn name(&self) -> Option<&str> {
         match &self.kind {
-            PartKind::Lua { name, .. } | PartKind::Shader { name } | PartKind::Module { name, .. } => Some(name),
+            PartKind::Lua { name, .. } | PartKind::Shader { name, .. } | PartKind::Module { name, .. } => Some(name),
             PartKind::Data { .. } => None,
         }
     }
@@ -122,7 +124,10 @@ pub const OPTIONS: [(&str, i64, i64); 6] = [
 ];
 pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("shaders", 1)];
 /// The shader parts a mod may have.
-const MAX_SHADERS: usize = 8;
+const MAX_SHADERS: usize = 64;
+/// The corners of a shader's shapes: a multiple of 3 up to the most.
+const CORNERS: i64 = 6;
+const MAX_CORNERS: i64 = 36;
 pub const IMPORTS: [&str; 9] = ["Random", "Send", "Outcome", "Self", "FindMod", "Store", "StoreSize", "StoreWrite", "Log"];
 
 fn people_text(s: &str, max: usize) -> bool {
@@ -389,6 +394,36 @@ fn check(v: &Json) -> Result<Manifest, String> {
     Ok(m)
 }
 
+/// The keys of a shader part that say where it runs and what it draws.
+fn shader(o: &Obj) -> Result<ShaderPart, String> {
+    let one_of = |k: &str, names: &[&str]| -> Result<Option<usize>, String> {
+        let Some(v) = o.get(k) else { return Ok(None) };
+        let s = o.str_of(k, v)?;
+        names.iter().position(|n| *n == s).map(Some).ok_or_else(|| format!("key {} is not one of {}", o.key(k), names.join(", ")))
+    };
+    let at = one_of("at", &["ground", "world", "end"])?.map_or(ShaderAt::End, |i| [ShaderAt::Ground, ShaderAt::World, ShaderAt::End][i]);
+    let blend = one_of("blend", &["over", "add", "max"])?.map(|i| [ShaderBlend::Over, ShaderBlend::Add, ShaderBlend::Max][i]);
+    let corners = o.get("corners").map(|v| o.int_of("corners", v, 3, MAX_CORNERS)).transpose()?;
+    if corners.is_some_and(|n| n % 3 != 0) {
+        return Err(format!("key {} is not a multiple of 3", o.key("corners")));
+    }
+    let solid = match o.get("solid") {
+        None | Some(Json::Bool(false)) => false,
+        Some(Json::Bool(true)) if blend.is_some_and(|b| b != ShaderBlend::Over) => return Err(format!("key {} is on shapes that are not blended over", o.key("solid"))),
+        Some(Json::Bool(true)) => true,
+        Some(_) => return Err(format!("key {} is not true or false", o.key("solid"))),
+    };
+    let how = if solid { ShaderBlend::Solid } else { blend.unwrap_or_default() };
+    let shapes = (solid || blend.is_some() || corners.is_some()).then_some((corners.unwrap_or(CORNERS) as u32, how));
+    Ok(ShaderPart { at, shapes })
+}
+
+/// `part` with what its file says: whether it draws shapes, when no key does.
+pub fn shader_of(part: &ShaderPart, file: &[u8]) -> ShaderPart {
+    let shapes = part.shapes.or_else(|| super::wgsl::draws_shapes(file).then_some((CORNERS as u32, ShaderBlend::Over)));
+    ShaderPart { at: part.at, shapes }
+}
+
 fn part(at: &str, v: &Json) -> Result<Part, String> {
     let Json::Obj(fields) = v else { return Err(format!("key {at} is not an object")) };
     let kind = match fields.iter().find(|(k, _)| k == "kind").map(|(_, v)| v) {
@@ -400,7 +435,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
     let allowed: &[&str] = match (kind, replaces) {
         ("data", _) => &["kind", "digest", "path", "synced", "when"],
         ("lua", _) => &["kind", "digest", "name", "synced", "when", "library"],
-        ("shader", _) => &["kind", "digest", "name", "when"],
+        ("shader", _) => &["kind", "digest", "name", "when", "at", "corners", "blend", "solid"],
         ("module", true) => &["kind", "digest", "name", "replaces"],
         ("module", false) => &["kind", "digest", "name", "fuel_budget", "imports"],
         _ => return Err(format!("key {at}.kind is not data, lua, shader or module")),
@@ -443,7 +478,7 @@ fn part(at: &str, v: &Json) -> Result<Part, String> {
             PartKind::Data { path: p.to_string(), synced }
         }
         "lua" => PartKind::Lua { name: name(&o)?, synced, library },
-        "shader" => PartKind::Shader { name: name(&o)? },
+        "shader" => PartKind::Shader { name: name(&o)?, part: shader(&o)? },
         _ if replaces => {
             let r = o.str_of("replaces", o.need("replaces")?)?;
             PartKind::Module { name: name(&o)?, replaces: Some(r.to_string()), fuel_budget: 0, imports: Vec::new() }
@@ -884,8 +919,43 @@ mod tests {
         assert_eq!(m(&part("a.wgsl", r#", "synced": false"#), "{}").unwrap_err(), "key parts[0].synced is not a key of parts[0]");
         assert!(m(&[part("a", ""), part("a", "")].join(","), "{}").unwrap_err().contains("repeats the name a"));
         let many = |n: usize| (0..n).map(|i| part(&i.to_string(), "")).collect::<Vec<_>>().join(",");
-        assert!(m(&many(8), "{}").is_ok());
-        assert_eq!(m(&many(9), "{}").unwrap_err(), "key parts has more than 8 shader parts");
+        assert!(m(&many(64), "{}").is_ok());
+        assert_eq!(m(&many(65), "{}").unwrap_err(), "key parts has more than 64 shader parts");
+    }
+
+    #[test]
+    fn a_shader_part_says_where_it_runs_and_how_its_shapes_are_drawn() {
+        let m = |more: &str| read(format!(r#"{{"format": 1, "name": "Sparks", "version": "1", "parts": [{{"kind": "shader", "digest": "{D}", "name": "a.wgsl"{more}}}], "requires": {{"shaders": 1}}}}"#).as_bytes()).map_err(|b| b.what);
+        let part = |more: &str| match &m(more).unwrap().parts[0].kind {
+            PartKind::Shader { part, .. } => (part.at, part.shapes),
+            k => panic!("{k:?}"),
+        };
+        assert_eq!(part(""), (ShaderAt::End, None));
+        assert_eq!(part(r#", "at": "end", "solid": false"#), (ShaderAt::End, None));
+        assert_eq!(part(r#", "at": "ground""#), (ShaderAt::Ground, None));
+        assert_eq!(part(r#", "at": "world", "blend": "over""#), (ShaderAt::World, Some((6, ShaderBlend::Over))));
+        assert_eq!(part(r#", "corners": 36, "blend": "max""#).1, Some((36, ShaderBlend::Max)));
+        assert_eq!(part(r#", "corners": 3, "blend": "add", "solid": false"#).1, Some((3, ShaderBlend::Add)));
+        assert_eq!(part(r#", "solid": true"#).1, Some((6, ShaderBlend::Solid)));
+        for (more, why) in [
+            (r#", "at": "sky""#, "key parts[0].at is not one of ground, world, end"),
+            (r#", "at": 1"#, "key parts[0].at is not a string"),
+            (r#", "blend": "under""#, "key parts[0].blend is not one of over, add, max"),
+            (r#", "corners": 0"#, "key parts[0].corners is not an integer from 3 to 36"),
+            (r#", "corners": 39"#, "key parts[0].corners is not an integer from 3 to 36"),
+            (r#", "corners": 4"#, "key parts[0].corners is not a multiple of 3"),
+            (r#", "solid": 1"#, "key parts[0].solid is not true or false"),
+            (r#", "solid": true, "blend": "add""#, "key parts[0].solid is on shapes that are not blended over"),
+            (r#", "shapes": 1"#, "key parts[0].shapes is not a key of parts[0]"),
+        ] {
+            assert_eq!(m(more).unwrap_err(), why);
+        }
+        // without a key for them the file says it
+        let file = b"fn corner(shape: i32, corner: i32) -> BtmCorner {}";
+        assert_eq!(shader_of(&ShaderPart::default(), file).shapes, Some((6, ShaderBlend::Over)));
+        assert_eq!(shader_of(&ShaderPart::default(), b"fn effect(").shapes, None);
+        let given = ShaderPart { at: ShaderAt::Ground, shapes: Some((9, ShaderBlend::Add)) };
+        assert_eq!(shader_of(&given, b"fn effect("), given);
     }
 
     #[test]

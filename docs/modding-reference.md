@@ -973,9 +973,11 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.map(w, h[, fog])`, `Image.refresh(image)` | A picture of the whole map, and the newest fog in it |
 | `Image.recolor(image, from, to)` | A copy with one colour changed |
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
-| `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
+| `Shader.rows(name, n, ...)` | Has one of the mod's [shaders](#shaders) draw *n* shapes in the next frame, up to 65536. Then come 1 to 16 columns, each a list of *n* numbers, or one number for all: `Shader.rows("rings.wgsl", units.n, units.x, units.y, units.z, 24)`. The first four columns of the shape *s* are `btm_data(s)`; with 5 to 8 columns they are `btm_data(2 * s)` and the others `btm_data(2 * s + 1)`, and so on. Give them again for each frame |
+| `Shader.send(name, bytes, shapes?)` | Gives one of the mod's [shaders](#shaders) values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. An effect takes up to 256, and shapes up to 65536. *shapes* is how many shapes to draw: without it, one for each value. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
-| `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 1. A btm with version 1.0 has no such function |
+| `Shader.time()` | How many milliseconds the graphics adapter took for all of the mod's shaders in one of the last frames, or `nil` when that isn't known. Over 10 for some seconds, and they are switched off: draw less before that |
+| `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 2. A btm with version 1.0 has no such function |
 | `Look.unit(id, fields)`, `Look.feature(cx, cz, fields)` | How the next frame draws a unit or a feature: a table of [fields](#looks-of-units-and-features) |
 | `Look.units(ids, columns)`, `Look.features(cxs, czs, columns)` | The same for many at once: each field is a list with a number for each of them, or one number for all |
 | `Look.shadows(on)` | `false` leaves out all shadows of the next frame |
@@ -1052,9 +1054,14 @@ end)
 
 ## Shaders
 
-A `shader` part is a WGSL file with a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn. [The user guide](../USER_GUIDE.md#shaders) has the manifest and a small example, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
+A `shader` part is a WGSL file of one of two kinds:
 
-A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_` or `BTM_`. A later version may add kinds, and more that lies over a place. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
+- An **effect** has a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn.
+- **Shapes** have two functions, and need version 1.2. `fn corner(shape: i32, corner: i32) -> BtmCorner` gives the place of each corner of each shape, and `fn paint(p: BtmPoint) -> vec4<f32>` the colour and the alpha of each pixel in it. A script says how many there are, with `Shader.rows` or `Shader.send`.
+
+A part's keys `at`, `corners`, `blend` and `solid` say where in the frame it is drawn, and how. [The user guide](../USER_GUIDE.md#shaders) has them and small examples, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
+
+A place is in pixels of the map from the view's top left corner. Colours go from 0 to 1. The names below are there without a declaration, and a mod's own names must not start with `btm_`, `BTM_` or `Btm`. A later version may add kinds, and more that lies over a place. Those from `btm_normal` to `btm_map_size` are of version 1.1: a script finds it with `Shader.version`, and on an older btm a shader that uses them is off.
 
 | Name | What it is |
 | --- | --- |
@@ -1062,7 +1069,7 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. A half transparent thing has one only with `solid` in its [look](#looks-of-units-and-features), and so with the next names up to `btm_unit`. 0 where it is black |
 | `btm_normal(at)` | Which way what shows there faces: a `vec3<f32>` of length 1, with *x* to the right, *y* up and *z* down the map. A flat picture, such as a tree, faces the viewer |
 | `btm_kind(at)` | What shows there, one of the next row's: an `i32`. What the player doesn't see now is the ground |
-| `BTM_BLACK`, `BTM_GROUND`, `BTM_UNIT`, `BTM_FEATURE`, `BTM_SHOT`, `BTM_BLAST`, `BTM_WRECK` | The kinds, from 0 to 6: black fog, the ground, a unit, a feature, a shot, an explosion or a flame, and a flying piece of a unit |
+| `BTM_BLACK`, `BTM_GROUND`, `BTM_UNIT`, `BTM_FEATURE`, `BTM_SHOT`, `BTM_BLAST`, `BTM_WRECK`, `BTM_MOD` | The kinds, from 0 to 7: black fog, the ground, a unit, a feature, a shot, an explosion or a flame, a flying piece of a unit, and a solid shape of a mod |
 | `btm_unit(at)` | The number of the unit that shows there, its `id` in `View.units`, and 0 where none does: an `i32`. A script can send facts about each unit with `Shader.send`, and the shader finds them by it |
 | `btm_over(at)` | What lies over it and has no height, one of the next row's, and 0 for nothing: an `i32`. What was drawn last decides |
 | `BTM_SHADOW`, `BTM_SMOKE`, `BTM_FLAME`, `BTM_SPARK`, `BTM_FOAM`, `BTM_LIGHT`, `BTM_GHOST` | What can lie over a place, from 1 to 7: a shadow, smoke, a half transparent flame, nano particles, a wake, an explosion's light, and anything else half transparent, such as a cloaked unit or one that a look lets the ground through |
@@ -1077,5 +1084,16 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | `btm_view.sea` | The height of the water |
 | `btm_view.scale` | How many pixels are drawn for each pixel of the map, each way |
 | `btm_setting(n)` | The value of the mod's *n*th setting, as `Client.setting` gives it: an `i32` |
-| `btm_count()` | How many values the script gave with `Shader.send` for this frame: an `i32` |
+| `btm_count()` | How many values the script gave for this frame: an `i32` |
 | `btm_data(i)` | One of them, from 0: a `vec4<f32>` |
+| `btm_shapes()` | How many shapes there are in this frame: an `i32`. Only for shapes |
+
+Shapes have these types:
+
+| Type | What it is |
+| --- | --- |
+| `BtmCorner(at, a, b, c)` | What `corner` gives. `at` is a place, as above. `a`, `b` and `c` are three `vec4<f32>` for `paint`, for whatever you like. A shape you don't want is put far away: `vec2<f32>(1e9)` |
+| `BtmPoint` | What `paint` is given: the pixel's place `at`, the number `shape` of its shape, and `a`, `b` and `c`, blended between the corners |
+| `BtmSolid(colour, height, normal)` | What `paint` gives in a part with `"solid": true`: the colour and alpha, how high the shape is there, and which way it faces. Where the alpha is 0.5 or more, `btm_height`, `btm_normal` and `btm_kind` of later shaders show the shape |
+
+A shader at `"world"` is under the fog, so it can't read `btm_world`, and `btm_sight` is 2 everywhere for it and for one at `"ground"`.

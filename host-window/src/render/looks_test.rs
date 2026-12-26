@@ -8,7 +8,7 @@ use btm_raster::formats::{Model, Picture, Tnt};
 use btm_raster::raster::Renderer;
 use btm_raster::{tables::Tables, vfs::Vfs};
 
-use super::super::{windowless, GpuRenderer, Is, ModEffects, ModShader, Over, Shows, World};
+use super::super::{windowless, At, Draws, GpuRenderer, Is, ModEffects, ModShader, Over, Shows, World};
 use super::*;
 
 const VIEW: [i32; 4] = [128, 32, 640, 448];
@@ -153,14 +153,15 @@ impl Stage {
     fn frame_by(&mut self, shader: &str, world: impl FnOnce(&mut Stage)) -> Shown {
         self.g.begin(&mut self.r, self.scale as u32, 1);
         let text = Arc::new(shader.as_bytes().to_vec());
-        let mods = [ModEffects { name: "Heights", settings: &[], shaders: vec![ModShader { name: "a.wgsl", text: &text, on: true, data: &[] }] }];
-        self.g.set_effects(if shader.is_empty() { &[] } else { &mods }, false, "screen");
+        let shader = ModShader { name: "a.wgsl", text: &text, on: true, at: At::End, draws: Draws::Effect, data: &[], shapes: 0 };
+        let mods = [ModEffects { name: "Heights", settings: &[], shaders: vec![shader] }];
+        self.g.set_effects(if text.is_empty() { &[] } else { &mods }, false, "screen");
         self.item(&format!("terrain screen 128 32 640 448 {} 0 0", self.map));
         self.g.shows(Shows::Thing(40, Is::Unit));
         world(self);
         self.g.looks(VIEW, Look::default(), false, vec![]);
         self.g.shows(Shows::Other);
-        self.g.run_effects(&World { rect: VIEW, camera: (0, 0), time: 0.0 });
+        self.g.run_effects(At::End, &World { rect: VIEW, camera: (0, 0), time: 0.0 });
         self.g.finish(None);
         Shown(self.g.read_shown(), self.scale)
     }

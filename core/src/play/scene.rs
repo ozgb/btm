@@ -3,7 +3,7 @@
 //!
 //! It describes only operations that are in the list. Places are the map's, 16.16.
 use std::ops::Range;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 
 /// A part of the frame, by what is drawn in it.
@@ -152,6 +152,8 @@ pub struct ModShaders {
     pub shaders: Vec<Shader>,
     /// Its settings' values now, in declaration order.
     pub settings: Vec<i32>,
+    /// Where the renderer says how long they take.
+    pub took: Took,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,12 +161,50 @@ pub struct Shader {
     pub name: String,
     /// The file. It is the same `Arc` as long as the mod is loaded.
     pub text: Arc<Vec<u8>>,
+    pub part: ShaderPart,
     /// The player has it switched on.
     pub on: bool,
-    /// What the mod's script sent it for this frame: little-endian `vec4<f32>`, at most 256, with no NaN and no infinity.
-    pub data: Vec<u8>,
+    /// What the mod's script sent it for this frame.
+    pub sent: Sent,
     /// Where the renderer says what became of it.
     pub shown: Status,
+}
+
+/// Where in a frame a shader runs, and what it draws, as its part in the manifest and its file say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShaderPart {
+    pub at: ShaderAt,
+    /// How many corners each shape has, and how they are put on the picture. None: it gives the whole picture anew.
+    pub shapes: Option<(u32, ShaderBlend)>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShaderAt {
+    /// After the terrain and what scripts draw on the ground.
+    Ground,
+    /// After the things of the world.
+    World,
+    /// After all but the interface.
+    #[default]
+    End,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShaderBlend {
+    #[default]
+    Over,
+    Add,
+    Max,
+    /// Over, and with a height.
+    Solid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// Little-endian `vec4<f32>`, with no NaN and no infinity: at most 256, or 65536 for shapes.
+    pub data: Vec<u8>,
+    /// How many shapes are drawn.
+    pub shapes: u32,
 }
 
 /// What became of a shader, as the renderer that was given it last said.
@@ -181,6 +221,34 @@ pub enum ShaderState {
     /// The mod's shaders took too long and were switched off.
     Slow,
 }
+
+/// How long a mod's shaders took in the last frame that was timed, in milliseconds: a place that is shared as `Status` is.
+#[derive(Clone, Debug)]
+pub struct Took(Arc<AtomicU32>);
+
+impl Took {
+    pub fn get(&self) -> Option<f32> {
+        Some(f32::from_bits(self.0.load(Ordering::Relaxed))).filter(|ms| !ms.is_nan())
+    }
+
+    pub fn set(&self, ms: Option<f32>) {
+        self.0.store(ms.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
+    }
+}
+
+impl Default for Took {
+    fn default() -> Took {
+        Took(Arc::new(AtomicU32::new(f32::NAN.to_bits())))
+    }
+}
+
+impl PartialEq for Took {
+    fn eq(&self, other: &Took) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for Took {}
 
 /// A place for `ShaderState` that the match and the renderer share, each on its own thread.
 #[derive(Clone, Debug, Default)]
