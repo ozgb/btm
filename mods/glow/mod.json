@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "Glow",
+  "version": "1",
+  "pictures": [
+    {"name": "near", "size": "world/2", "format": "wide"},
+    {"name": "mid", "size": "world/8", "format": "wide"},
+    {"name": "far", "size": "world/32", "format": "wide"},
+    {"name": "halo", "size": "world/4", "format": "wide"}
+  ],
+  "parts": [
+    {"kind": "shader", "digest": "ba57b82ef9294b3ad25e09f1876da75cbdc4990ee73977662465341e356434fa", "name": "bright.wgsl", "into": "near"},
+    {"kind": "shader", "digest": "e4b5a5cde4fd9476a71a80849929ff04b0de5e2644b5f895b286d06a84facf85", "name": "mid.wgsl", "reads": ["near"], "into": "mid"},
+    {"kind": "shader", "digest": "a837004516eedc1dcf2894672558836ced9377aa1c48dfa86d3c6f71a9335c77", "name": "far.wgsl", "reads": ["mid"], "into": "far"},
+    {"kind": "shader", "digest": "594e83d8fa37eb386d7148106ddb4da1a9f376d1cd9dbfcf67db79d8ce1a8b1e", "name": "halo.wgsl", "reads": ["near", "mid", "far"], "into": "halo"},
+    {"kind": "shader", "digest": "573e93c9c9ceb739530a3dc2b3c27a7f0813e26e1ea66132c48e54e24277acdd", "name": "glow.wgsl", "reads": ["halo"]}
+  ],
+  "requires": {"shaders": 1},
+  "settings": [
+    {"name": "strength", "type": "int", "default": 50, "min": 0, "max": 100, "scope": "client"},
+    {"name": "threshold", "type": "int", "default": 75, "min": 0, "max": 99, "scope": "client"}
+  ]
+}
