@@ -725,6 +725,41 @@ fn an_error_in_one_step_switches_off_what_counts_on_it() {
     assert_eq!(crate::gpu::take_failure(), None);
 }
 
+/// A step that failed counts for those that read its picture only while it is switched on and no other that works draws into it.
+#[test]
+fn a_step_that_failed_takes_others_along_while_it_is_in_use() {
+    let Some(mut s) = Stage::new() else { return };
+    let named = |name: &str, s: Step| Step { name: name.into(), ..s };
+    let steps = vec![
+        named("bad", effect("oops", Some(0), &[])),
+        named("good", effect("vec4<f32>(0.4)", Some(0), &[])),
+        named("next", effect("btm_picture(0, at) * 0.5", Some(1), &[0])),
+        named("last", effect("btm_picture(0, at).xyz", None, &[1])),
+    ];
+    let mut m = Steps("M", vec![picture("p", VIEW, true, false), picture("q", VIEW, true, false)], steps);
+    let mut see = |bad: bool, good: bool| {
+        (m.2[0].on, m.2[1].on) = (bad, good);
+        let pic = s.see(1, &[&m]);
+        let runs = [2, 3].map(|i| s.g.became(0, i) == Some(Became::Runs));
+        (world_at(&pic, 1, 100, 100), runs, s.g.messages())
+    };
+    let ground = see(true, true);
+    assert_eq!((ground.0, ground.1, ground.2.len()), ([51; 3], [true; 2], 1));
+    assert!(ground.2[0].starts_with("mod M: the shader bad is off: line 1: "));
+    // the player's setting has it off
+    assert_eq!(see(false, true), ([51; 3], [true; 2], vec![]));
+    // none draws into the picture, and none that failed should have
+    assert_eq!(see(false, false), ([0; 3], [true; 2], vec![]));
+    let (shown, runs, said) = see(true, false);
+    assert_eq!((shown, runs), ([50, 25, 94], [false; 2]));
+    assert_eq!(said, ["mod M: the shader next is off: it reads the picture p, and bad, which draws into it, is off", "mod M: the shader last is off: it reads the picture q, and next, which draws into it, is off"]);
+    // they run again when that is over, and the player is told once
+    assert_eq!(see(false, true), ([51; 3], [true; 2], vec![]));
+    assert_eq!(see(true, false), ([50, 25, 94], [false; 2], vec![]));
+    assert_eq!(see(true, true), ([51; 3], [true; 2], vec![]));
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
 #[test]
 fn pictures_that_take_too_much_are_not_made() {
     let Some(mut s) = Stage::new() else { return };

@@ -288,9 +288,17 @@ struct Loaded {
     /// Where the data goes, once there was any.
     sent: Option<wgpu::Buffer>,
     on: bool,
+    /// It works, and reads a picture that isn't there for it: see `Mod::follow`.
+    misled: bool,
+    /// The player was told so.
+    told: bool,
 }
 
 impl Loaded {
+    fn works(&self) -> bool {
+        self.on && self.pipes.is_some() && !self.misled
+    }
+
     fn solid(&self) -> bool {
         matches!(self.draws, Draws::Shapes(_, Blend::Solid))
     }
@@ -434,7 +442,7 @@ struct Mod {
 impl Mod {
     /// Its shaders that are switched on, and work.
     fn in_use(&self) -> impl Iterator<Item = &Loaded> {
-        self.shaders.iter().filter(|s| s.on && !self.off && s.pipes.is_some())
+        self.shaders.iter().filter(|s| !self.off && s.works())
     }
 
     /// Those that run in this frame. One with no shapes to draw does not.
@@ -446,13 +454,32 @@ impl Mod {
         self.running().filter(move |s| s.at == at)
     }
 
-    /// A shader that reads a picture and one that failed and draws into it, if there are such: that picture isn't what the first counts on.
-    fn misled(&self) -> Option<(usize, String)> {
-        self.shaders.iter().enumerate().filter(|(_, s)| s.pipes.is_some()).find_map(|(i, s)| {
-            let lost = |p: &Option<u8>| self.shaders.iter().find(|f| p.is_some() && f.into == *p && f.pipes.is_none()).map(|f| (*p, &f.name));
-            let (p, by) = s.from.iter().find_map(lost)?;
-            let name = p.and_then(|p| self.pictures.get(p as usize)).map_or("", |p| &p.name);
-            Some((i, format!("it reads the picture {name}, and {by}, which draws into it, is off")))
+    /// Finds the shaders that read a picture which would show them only the zeros of a step that is missing: one that is switched on and draws
+    /// into it failed, or is such a one itself, and no other that works does. They are off for as long as that is so. Gives a line for each the
+    /// first time.
+    fn follow(&mut self) -> Vec<String> {
+        self.shaders.iter_mut().for_each(|s| s.misled = false);
+        let mut said = Vec::new();
+        while let Some((i, p, by)) = self.misled() {
+            let picture = self.pictures.get(p as usize).map_or("", |p| &p.name);
+            let line = format!("mod {}: the shader {} is off: it reads the picture {picture}, and {}, which draws into it, is off", self.name, self.shaders[i].name, self.shaders[by].name);
+            let s = &mut self.shaders[i];
+            s.misled = true;
+            if !std::mem::replace(&mut s.told, true) {
+                said.push(line);
+            }
+        }
+        said
+    }
+
+    /// The next one of these: its place, the picture, and the place of the one that should have drawn it.
+    fn misled(&self) -> Option<(usize, u8, usize)> {
+        self.shaders.iter().enumerate().filter(|(_, s)| s.works()).find_map(|(i, s)| {
+            s.from.iter().flatten().find_map(|p| {
+                let mut into = self.shaders.iter().enumerate().filter(|(k, f)| *k != i && f.into == Some(*p) && f.on);
+                let (by, first) = into.next()?;
+                (!first.works() && into.all(|(_, f)| !f.works())).then_some((i, *p, by))
+            })
         })
     }
 }
@@ -599,17 +626,7 @@ impl Effects {
                 m.pictures.iter_mut().for_each(Own::drop_it);
                 self.said.push(format!("mod {}: the shader {} is off: {e}", m.name, s.name));
             }
-        }
-        self.follow();
-    }
-
-    /// Switches off the shaders that read what one that failed would have drawn, and those that read what these would have.
-    fn follow(&mut self) {
-        for m in &mut self.mods {
-            while let Some((i, e)) = m.misled() {
-                m.shaders[i].pipes = None;
-                self.said.push(format!("mod {}: the shader {} is off: {e}", m.name, m.shaders[i].name));
-            }
+            self.said.extend(m.follow());
         }
     }
 
@@ -913,6 +930,7 @@ impl GpuRenderer {
         Some(match m.shaders.get(i)?.pipes {
             None => Became::Failed,
             Some(_) if m.off => Became::Slow,
+            Some(_) if m.shaders[i].misled => Became::Failed,
             Some(_) => Became::Runs,
         })
     }
@@ -945,13 +963,11 @@ impl GpuRenderer {
         };
         if fx.mods.len() != mods.len() || !fx.mods.iter().zip(mods).all(|(m, n)| same(m, n)) {
             fx.mods = mods.iter().map(|m| self.load(&mut fx, m)).collect();
-            fx.follow();
         }
         if fx.mods.iter().any(|m| m.timer.as_ref().is_some_and(|t| t.state.load(Ordering::Acquire) == WAITING)) {
             let _ = self.device.poll(wgpu::PollType::Poll);
         }
         let period = self.queue.get_timestamp_period();
-        let mut refused = false;
         for (m, now) in fx.mods.iter_mut().zip(mods) {
             m.settings = now.settings.to_vec();
             for (s, now) in m.shaders.iter_mut().zip(&now.shaders) {
@@ -976,12 +992,14 @@ impl GpuRenderer {
                     match made {
                         Ok(b) => s.sent = Some(b),
                         Err(e) => {
-                            (s.pipes, refused) = (None, true);
+                            s.pipes = None;
                             fx.said.push(format!("mod {}: the shader {} is off: there is no memory for its numbers: {e}", m.name, s.name));
                         }
                     }
                 }
             }
+            // the player's settings may have changed which of them are in use
+            fx.said.extend(m.follow());
             // the time is of an earlier frame, in which they may have had more to draw than in this one
             let used = !m.off && m.shaders.iter().any(|s| s.on);
             if let Some(t) = &mut m.timer {
@@ -1007,16 +1025,13 @@ impl GpuRenderer {
             }
             m.used = used && !m.off;
             for (i, p) in m.pictures.iter_mut().enumerate() {
-                let used = !m.off && m.shaders.iter().any(|s| s.on && s.pipes.is_some() && s.pictures().any(|q| q == i));
+                let used = !m.off && m.shaders.iter().any(|s| s.works() && s.pictures().any(|q| q == i));
                 match p.keep {
                     _ if new_match || !used => p.drop_it(),
                     true => {}
                     false => p.clear(),
                 }
             }
-        }
-        if refused {
-            fx.follow();
         }
         self.world_on = on.to_string();
         // also of those that have no shapes to draw now: each set of reads has pipelines of its own, and making them takes too long for a
@@ -1058,7 +1073,7 @@ impl GpuRenderer {
                 fx.said.push(format!("mod {}: the shader {} is off: {e}", m.name, s.name));
             }
             let (pipes, reads) = made.ok().map_or((None, Reads::default()), |(p, reads)| (Some(p), reads));
-            shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), at: s.at, draws: s.draws, into: s.into, from: s.from, pipes, reads, data: Vec::new(), shapes: 0, sent: None, on: false });
+            shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), at: s.at, draws: s.draws, into: s.into, from: s.from, pipes, reads, data: Vec::new(), shapes: 0, sent: None, on: false, misled: false, told: false });
         }
         Mod { name: m.name.to_string(), shaders, pictures, settings: Vec::new(), timer: scoped(&self.device, || Timer::new(&self.device)).ok().flatten(), took: None, slow: Slow::default(), used: false, off: false }
     }

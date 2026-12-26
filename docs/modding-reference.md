@@ -1082,4 +1082,4 @@ How they behave:
 - A shader can read up to 8 pictures. The one it draws into can be among them: it reads that as it was before.
 - A kept picture is all 0 again when a match starts, when the view gets another size, and when the mod is switched off and on. A script sees it by `Shader.made`, and a shader that writes a 1 somewhere finds a 0 there.
 - A picture that a shader at `"world"` draws into can only be read by others at `"world"`, and can't be kept.
-- When a shader fails, those that read its picture are off too. The terminal says so.
+- When a shader fails, those that read its picture are off too, unless another shader draws into it. The terminal says so.
