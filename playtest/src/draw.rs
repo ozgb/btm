@@ -1172,25 +1172,25 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_without_the_shaders_has_the_looks() {
+    fn the_rasteriser_goes_on_from_the_looks_without_effects() {
         let Some(mut d) = drawer("looks-without") else { return };
         with_tree(&mut d);
-        let up = [scene::Look { up: 40.0, ..Default::default() }];
-        let mut looked = |shaders: bool, shadows| {
-            let mut p = tree(&up, shadows);
-            if shaders {
+        let mut left = |dark: bool, up: f32, shadows| {
+            let looked = || tree(&[scene::Look { up, ..Default::default() }], shadows);
+            let mut p = looked();
+            if dark {
                 p.scene.as_mut().unwrap().shaders = packet(&shader("btm_world(at) * 0.5"), false).scene.unwrap().shaders;
             }
             d.draw(&mut p, OnGpu::default());
-            let shown = d.gpu.as_ref().unwrap().read_shown();
-            let ran = d.without_effects().is_some();
-            (shown, ran, d.gpu.as_ref().unwrap().read_shown())
+            // the red of the tree where it is 40 higher
+            let shown = d.gpu.as_ref().unwrap().read_shown()[(161 * 640 + 296) * 4];
+            d.draw(&mut Packet { ops: vec![], scene: None, map: None, ..looked() }, OnGpu::default());
+            (shown, d.r.targets["screen"].pix.clone())
         };
         for shadows in [true, false] {
-            let (alone, ran, stays) = looked(false, shadows);
-            assert!(!ran && alone == stays);
-            let (dark, ran, stays) = looked(true, shadows);
-            assert!(ran && dark != alone && stays == alone);
+            let (alone, dark, own) = (left(false, 40.0, shadows), left(true, 40.0, shadows), left(false, 0.0, shadows));
+            assert_eq!((alone.0, dark.0, own.0), (200, 100, 50));
+            assert!(dark.1 == alone.1 && dark.1 != own.1);
         }
         assert_eq!(host_window::gpu::take_failure(), None);
     }
