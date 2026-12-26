@@ -607,7 +607,7 @@ fn a_direction_is_kept_in_two_numbers() {
 #[test]
 fn the_low_sun_lights_what_faces_it_and_hills_throw_shadows() {
     let text = include_str!("../../../mods/low-sun/sun.wgsl");
-    assert_eq!(check(text.as_bytes()).unwrap().reads, Reads { heights: true, faces: true, units: true, cells: true, ..Reads::default() });
+    assert_eq!(check(text.as_bytes(), At::End, Draws::Effect).unwrap().reads, Reads { world: true, heights: true, faces: true, units: true, cells: true, ..Reads::default() });
     let Some(mut s) = hilly() else { return };
     s.r.pics.insert("@puff".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: vec![60; 400], ..Default::default() }));
     let mut lit = |settings: [i32; 5]| {
