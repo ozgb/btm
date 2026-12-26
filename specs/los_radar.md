@@ -729,6 +729,10 @@ off the same maps it was put on. With no mark set, the mods build does what the 
   the same cache, mask and cells. So `explored` of *q* counts the sights of the players who share with *q* beside its own, and
   `Game.visibilityMask` has bit *q* where they have seen. A sight goes to the players its own player shares with and no
   further: it is not passed on by them.
+- **Wide counts.** The sights of a team can cover a cell more than 255 times, so each player who shares with any other also has a u16
+  for each cell of its explored map: *w*·*h* of them for player *p*, *w* and *h* the halves of `Game.width` and `Game.height`, at
+  5 × `Game.poolCount` + 2·*w*·*h*·*p* of the region. A sight changes that count, and the byte of `explored` becomes the count, or 255
+  when it is more; RECALCULATE sets the counts to what it fills `explored` with. `RegionSize` returns 2·*w*·*h* more for each player up to the last who shares; the marks have to go both ways.
 - **Pass 1** of `UpdateSensorRadarAndCloak` sets 0x300 for an alive unit whose player shares with *v*, too.
 - **Pass 2** is made for *pl*, then for each player that shares with *v*, in order, with that player's units in the place of *pl*'s. What it
   leaves out by `playerIndex` stays *v*'s.

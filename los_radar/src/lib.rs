@@ -454,8 +454,12 @@ fn add_sight(s: &Sight, delta: i32) {
     let xw = ri32(pl + P_EXPW);
     let cx = ri16(s.cx);
     let cy = ri16(s.cy);
+    let wide = wide_counts(pl);
     let bump = |i: i32| {
         let a = xa.wrapping_add(i as u32);
+        if wide != 0 {
+            return bump_wide(wide.wrapping_add((i as u32).wrapping_mul(2)), a, delta);
+        }
         w8(a, ru8(a).wrapping_add(delta as u32));
     };
     if map_flags() & 4 != 0 {
@@ -891,6 +895,7 @@ fn recalculate(reset: u32) {
                 w8(xa + i as u32, fill);
                 i += 1;
             }
+            fill_wide(pa, fill);
         }
     }
     let last = last_slot();
@@ -1674,7 +1679,7 @@ pub extern "C" fn ExpireEyeballs() {
 
 #[no_mangle]
 pub extern "C" fn RegionSize(map: u32) -> i32 {
-    ri32(map).wrapping_mul(5)
+    ri32(map).wrapping_mul(5).wrapping_add(wide_size())
 }
 
 #[no_mangle]
@@ -2429,6 +2434,59 @@ fn add_sights(s: &Sight, delta: i32) {
 #[inline(always)]
 fn reveal_all(s: &Sight) {
     each_viewer(s, reveal);
+}
+
+#[cfg(feature = "mods")]
+fn shares_any(p: u32) -> bool {
+    (0..10).any(|q| shares_sight(p, q))
+}
+
+/// The bytes of one player's wide counts: a u16 for each cell of an explored map.
+#[cfg(feature = "mods")]
+fn wide_stride() -> i32 {
+    (ri32(gm(G_WIDTH)) / 2).wrapping_mul(ri32(gm(G_HEIGHT)) / 2).wrapping_mul(2)
+}
+
+/// The bytes of the region after the sight caches.
+#[inline(always)]
+fn wide_size() -> i32 {
+    #[cfg(feature = "mods")]
+    if let Some(last) = (0..10).rev().find(|q| shares_any(player_addr(*q))) {
+        return wide_stride().wrapping_mul(last as i32 + 1);
+    }
+    0
+}
+
+/// The address of the wide counts of the player at `pl`, 0 for a player who shares no sight.
+#[inline(always)]
+fn wide_counts(_pl: u32) -> u32 {
+    #[cfg(feature = "mods")]
+    if shares_any(_pl) {
+        return region() + 5 * ru16(gm(G_POOLCOUNT)) + ru8(_pl + P_INDEX) * wide_stride() as u32;
+    }
+    0
+}
+
+/// Sets each wide count of the player at `pl` to `n`, as its explored map is.
+#[inline(always)]
+fn fill_wide(_pl: u32, _n: u32) {
+    #[cfg(feature = "mods")]
+    if shares_any(_pl) {
+        let c = wide_counts(_pl);
+        let mut i = 0;
+        while i < wide_stride() as u32 {
+            w16(c + i, _n);
+            i += 2;
+        }
+    }
+}
+
+/// Changes the count at `c`. The byte of the explored map at `a` follows it up to 255: a team has more units than a byte counts.
+#[inline(always)]
+fn bump_wide(c: u32, a: u32, delta: i32) {
+    let n = ru16(c).wrapping_add(delta as u32) & 0xffff;
+    w16(c, n);
+    w8(a, n.min(255));
 }
 
 /// Pass 2 for the units of the players who share their sight with the viewing player `v`.

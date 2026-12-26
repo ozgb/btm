@@ -142,6 +142,34 @@ fn a_team_sees_what_each_of_its_players_sees() {
 }
 
 #[test]
+fn a_cell_more_than_255_units_see_stays_seen() {
+    let dir = Dir::new("shared-sight-crowd");
+    // 140 units of each player of the team, all in sight of one place; then half of player 1's die
+    let mut crowd = String::new();
+    for k in 0..140 {
+        for p in 0..2 {
+            crowd += &format!("spawn 5 {p} REDCART {} {}\n", 800 + 24 * (k % 14) + 12 * p, 800 + 24 * (k / 14));
+        }
+    }
+    for k in 1..=70 {
+        crowd += &format!("order 40 1:REDCART:{} selfdestruct\n", k + 2);
+    }
+    // the circular line of sight: a unit counts once for a cell, so that no player's own count wraps
+    let play = |tag, key| dir.play(tag, &format!("{crowd}los_type 0\nlocal_player 0\n{key}"), &[30, 390]).0;
+    let (apart, shared) = (play("apart", ""), play("shared", "share_sight 1\n"));
+    let mut most = [0; 2];
+    for (t, (a, b)) in apart.iter().zip(&shared).enumerate() {
+        let both: Vec<u32> = a.sights(0).iter().zip(a.sights(1)).map(|(x, y)| *x as u32 + *y as u32).collect();
+        most[t] = *both.iter().max().unwrap();
+        for p in [0, 1] {
+            assert!(b.sights(p).iter().zip(&both).all(|(n, m)| *n as u32 == (*m).min(255)), "state {t}, player {p}: most {}", most[t]);
+        }
+    }
+    assert!(most[0] > 255, "the crowd is too small: {most:?}");
+    assert!(most[1] < most[0], "nobody died: {most:?}");
+}
+
+#[test]
 fn every_machine_computes_the_same_match() {
     let dir = Dir::new("shared-sight-sync");
     let hashes = [0, 1, 2].map(|p| dir.play(&format!("p{p}"), &format!("local_player {p}\nshare_sight 1\n"), &[]).1);
