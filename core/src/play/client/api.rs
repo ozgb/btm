@@ -371,6 +371,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.free", draw::image_free),
     ("Shader.send", shader::send),
     ("Shader.state", shader::state),
+    ("Shader.time", shader::time),
     ("Shader.version", shader::version),
     ("Prelude.shaderRows", shader::rows),
     #[cfg(test)]

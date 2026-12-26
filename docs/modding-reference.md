@@ -975,6 +975,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Shader.rows(name, n, ...)` | Has one of the mod's [shaders](#shaders) draw *n* shapes in the next frame, up to 65536. Then come 1 to 16 columns, each a list of *n* numbers, or one number for all: `Shader.rows("rings.wgsl", units.n, units.x, units.y, units.z, 24)`. The first four columns of the shape *s* are `btm_data(s)`; with 5 to 8 columns they are `btm_data(2 * s)` and the others `btm_data(2 * s + 1)`, and so on. Give them again for each frame |
 | `Shader.send(name, bytes, shapes?)` | Gives one of the mod's [shaders](#shaders) values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. An effect takes up to 256, and shapes up to 65536. *shapes* is how many shapes to draw: without it, one for each value. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+| `Shader.time()` | How many milliseconds the graphics adapter took for all of the mod's shaders in one of the last frames, or `nil` when that isn't known. Over 10 for some seconds, and they are switched off: draw less before that |
 | `Shader.version()` | The minor version of what [shaders](#shaders) can read and do: 2. A btm with version 1.0 has no such function |
 
 ## Sounds, messages and walls of the game

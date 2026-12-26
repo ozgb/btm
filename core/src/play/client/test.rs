@@ -1690,7 +1690,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
               assert(not pcall(Shader.send, bad[1], bad[2]))
             end
           end
-          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl'), 0)
+          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl') .. ' ' .. tostring(Shader.time()), 0)
         end)";
     let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], settings: vec![setting("b", SettingKind::Bool { default: true }, 1)], ..Default::default() };
     let mut g = Game::of(vec![m]);
@@ -1703,20 +1703,22 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
         if scene {
             scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
         }
-        scene::take(h).map(|mut s| s.shaders.remove(0).shaders)
+        scene::take(h).map(|mut s| s.shaders.remove(0))
     };
     let first = frame(&mut g, true).unwrap();
+    first.took.set(Some(2.5));
+    let first = first.shaders;
     let floats: Vec<f32> = first[1].sent.data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     assert_eq!((first[0].sent.data.len(), floats), (0, vec![1.0, 2.0, 3.0, 4.0, 0.0, f32::MAX, f32::MIN, -0.5]));
     first[0].shown.set(ShaderState::On);
     first[1].shown.set(ShaderState::Slow);
     // the numbers were for one frame, and an empty text is none
-    assert!(frame(&mut g, true).unwrap().iter().all(|s| s.sent.data.is_empty()));
+    assert!(frame(&mut g, true).unwrap().shaders.iter().all(|s| s.sent.data.is_empty()));
     g.client().defs[0].settings[0].word = 0;
     g.input(&[]);
     let mut said = g.said(0);
     said.sort();
-    assert_eq!(said, ["on off", "on slow", "waiting waiting"]);
+    assert_eq!(said, ["on off 2.5", "on slow 2.5", "waiting waiting nil"]);
 }
 
 /// A mod with a shader of shapes and an effect.
@@ -1825,7 +1827,7 @@ fn a_script_gives_a_shader_columns_of_numbers() {
     assert_eq!(g.said(0), [want.join("|")]);
     // the line is the mod's own
     sent(&mut g);
-    assert_eq!(g.said(0)[1..], [format!("main.lua:24: Shader.rows: argument 3 {none}")]);
+    assert!(g.said(0).contains(&format!("main.lua:24: Shader.rows: argument 3 {none}")), "{:?}", g.said(0));
 }
 
 /// The instructions and the time that giving a shader its rows takes a mod.

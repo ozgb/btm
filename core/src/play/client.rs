@@ -636,6 +636,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     cl.costs = vec![Track::default(); cl.defs.len()];
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
     cl.defs.iter().flat_map(|d| &d.shaders).for_each(|s| s.shown.set(ShaderState::Waiting));
+    cl.defs.iter().for_each(|d| d.took.set(None));
     for i in 0..count(c) {
         start_mod(c, i)?;
     }

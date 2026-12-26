@@ -127,6 +127,9 @@ pub(super) struct Given<'a> {
     pub palette: &'a [u8],
 }
 
+/// A function's name, the names and types of what it takes, and the type of what it gives.
+type Signature = (&'static str, &'static [(&'static str, &'static str)], &'static str);
+
 /// Why a mod's file is not one that btm runs, if it is not.
 fn check(file: &[u8], place: At, draws: Draws) -> Result<Checked, String> {
     if file.len() > LARGEST_FILE {
@@ -161,7 +164,7 @@ fn check(file: &[u8], place: At, draws: Draws) -> Result<Checked, String> {
         (naga::TypeInner::Struct { .. }, Some(name)) => name,
         _ => "",
     };
-    let functions: &[(&str, &[(&str, &str)], &str)] = match draws {
+    let functions: &[Signature] = match draws {
         Draws::Effect => &[("effect", &[("at", "vec2<f32>")], "vec3<f32>")],
         Draws::Shapes(_, blend) => &[
             ("corner", &[("shape", "i32"), ("corner", "i32")], "BtmCorner"),
@@ -300,7 +303,7 @@ impl Timer {
         })
     }
 
-    /// The time of the frame timed last, once it is here: of all its places together.
+    /// The time of the frame timed last, once it is here: of all its places together. It is none in a frame that the mod had nothing to draw in.
     fn take(&mut self, period: f32) -> Option<Duration> {
         let places = std::mem::take(&mut self.places);
         match self.state.load(Ordering::Acquire) {
@@ -313,8 +316,7 @@ impl Timer {
                 self.places = places;
                 return None;
             }
-            // of a frame that was given up
-            _ => return None,
+            _ => return (places == 0).then_some(Duration::ZERO),
         }
         let took = self.read.slice(..).get_mapped_range().ok().map(|b| {
             let time = |i: usize| u64::from_le_bytes(std::array::from_fn(|k| b[i * 8 + k]));
@@ -349,7 +351,11 @@ struct Mod {
     shaders: Vec<Loaded>,
     settings: Vec<i32>,
     timer: Option<Timer>,
+    /// How long they took in the last frame that was timed, while they are in use.
+    took: Option<Duration>,
     slow: Slow,
+    /// The player had one of them switched on in the last frame.
+    used: bool,
     /// It was too slow. The next match, or the player's switch off and on, starts it again.
     off: bool,
 }
@@ -724,6 +730,11 @@ impl GpuRenderer {
         })
     }
 
+    /// How long the shaders of the mod `m` took together in the last frame that the adapter timed, if it did and they are in use.
+    pub fn took(&self, m: usize) -> Option<Duration> {
+        self.effects.as_ref()?.mods.get(m)?.took
+    }
+
     /// What there is to tell the player of the mods' shaders since the last call.
     pub fn messages(&mut self) -> Vec<String> {
         self.effects.as_mut().map_or(Vec::new(), |fx| std::mem::take(&mut fx.said))
@@ -751,6 +762,11 @@ impl GpuRenderer {
                 s.shapes = now.shapes.min(SHAPES);
                 s.data.clear();
                 s.data.extend(&now.data[..now.data.len().min(if s.draws == Draws::Effect { SENT } else { SENT_SHAPES })]);
+                if !s.on {
+                    // one that isn't in use keeps no room
+                    (s.data, s.sent) = (Vec::new(), None);
+                    continue;
+                }
                 if s.draws != Draws::Effect {
                     if s.shapes > 0 && s.sent.as_ref().is_none_or(|b| b.size() < 16 + s.data.len() as u64) {
                         s.sent = Some(storage_buffer(&self.device, s.data.len()));
@@ -759,11 +775,13 @@ impl GpuRenderer {
                     s.sent = Some(uniform_buffer(&self.device, 16 + SENT as u64));
                 }
             }
-            let running = m.running().next().is_some();
+            // the time is of an earlier frame, in which they may have had more to draw than in this one
+            let used = !m.off && m.shaders.iter().any(|s| s.on);
             if let Some(t) = &mut m.timer {
-                if let Some(took) = t.take(period).filter(|_| running) {
+                if let Some(took) = t.take(period).filter(|_| used && m.used) {
                     let since = t.last.elapsed();
                     t.last = Instant::now();
+                    m.took = Some(took);
                     if m.slow.measured(took, fx.limit, since) {
                         m.off = true;
                         fx.said.push(format!(
@@ -776,8 +794,11 @@ impl GpuRenderer {
                 }
             }
             if new_match || m.shaders.iter().all(|s| !s.on) {
-                (m.off, m.slow) = (false, Slow::default());
+                (m.off, m.took, m.slow) = (false, None, Slow::default());
+            } else if m.off {
+                m.took = None;
             }
+            m.used = used && !m.off;
         }
         self.world_on = on.to_string();
         self.reads = fx.mods.iter().flat_map(Mod::running).fold(Reads::default(), |all, s| all.and(s.reads));
@@ -812,7 +833,7 @@ impl GpuRenderer {
             let own = uniform_buffer(&self.device, 32 + 4 * SETTINGS as u64);
             shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), at: s.at, draws: s.draws, pipes, reads, own, data: Vec::new(), shapes: 0, sent: None, on: false });
         }
-        Mod { name: m.name.to_string(), shaders, settings: Vec::new(), timer: Timer::new(&self.device), slow: Slow::default(), off: false }
+        Mod { name: m.name.to_string(), shaders, settings: Vec::new(), timer: Timer::new(&self.device), took: None, slow: Slow::default(), used: false, off: false }
     }
 
     fn ready_for(&mut self, reads: Reads) -> Result<(), String> {

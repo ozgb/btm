@@ -572,7 +572,7 @@ leaves by its own order before the last try lets the building begin. A carried u
   reaches a limit raises `instruction limit reached`.
 - **Fuel** is 1100000000 for a load and 110000000 for a callback.
 - **Costs outside the instructions** have caps for a mod in a frame: 16384 sites tested by `Site.test`, `Order.build` and `Draw.site` (which
-  tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
+  tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each and what is sent to shaders among them (section 4.16), and
   67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
   GAF frame with those of its parts, or their runs where they are more. `Client.save` and `Client.saved` count as reading a file of the text's length. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
@@ -810,9 +810,9 @@ blue. Hills throw soft shadows, which it finds along `btm_map_height`, those of 
 | `shadows` | int, 0 to 100 | 80 |
 | `outlines` | bool: a dark line around each unit | false |
 
-**Sparks** (`mods/sparks/`): two shaders that draw shapes (section 4.16, version 1.2), and a script that tells them where. `prints.wgsl`, at "ground", draws the prints of the units on land that the player sees move: one for each 10 world pixels a unit has gone, as wide as
-its footprint, fainter with its age and gone after 40 seconds, the last 4096. `sparks.wgsl`, at "world", throws 24 sparks from each explosion that isn't a splash, which fall and burn out within 1.5 seconds. The script gives the prints with `Shader.rows`, and of an explosion only its place and
-time, with `Shader.send`: the shader finds each spark's way by itself.
+**Sparks** (`mods/sparks/`): two shaders that draw shapes (section 4.16, version 1.2), and a script that tells them where. `prints.wgsl`, at "ground", draws what units leave on land where the player sees them move: a vehicle two bands of treads, as far apart as its model is wide, and a walker one foot
+after the other. They are pressed into the ground, dark with a bright edge away from the light, and gone after 40 seconds; the last 8192 are kept, a foot or a piece of one track being one each. A walker is a unit with the category word `KBOT`, or one without `TANK` that is at most 2 cells wide, as the commanders are; what hovers leaves nothing. `sparks.wgsl`,
+at "world" and with the blend "add", throws 24 sparks from each explosion that isn't a splash, which fall and burn out within 1.5 seconds. The script packs each print once and sends all of them in each frame with `Shader.send`; of an explosion it sends only the place and the time, and the shader finds each spark's way by itself.
 
 | Setting | Type | Default |
 | --- | --- | --- |
@@ -939,8 +939,8 @@ system may then reset the graphics adapter, and btm ends (`specs/host-window.md`
 another version, is refused before the match as `specs/mods.md`, section 4.14, says. A later major is for a change that would break a shader; names added to this list
 are none, so a mod's own names must not start with `btm_`, `BTM_` or `Btm`. What is added raises a minor version, which this spec alone names: it is 1.2, and no manifest gives it. A script asks for it with
 `Shader.version` below. A shader that uses a name which the btm it runs on doesn't have is not valid there, and is off as below. Version 1.1 added `btm_normal`, `btm_kind` and `btm_over` with their constants, `btm_unit`, `btm_sight`,
-`btm_ground`, `btm_map_height`, `btm_map_colour`, `btm_map_size` and `Shader.version`. Version 1.2 added shapes, with `btm_shapes` and `BTM_MOD`, the keys `at`, `corners`, `blend` and `solid` of a part, `Shader.rows` and the third argument of
-`Shader.send`, and made the shaders of a mod 32 where they were 8. A manifest that has one of these keys, or more than 8 shaders, is refused by a btm of an earlier version.
+`btm_ground`, `btm_map_height`, `btm_map_colour`, `btm_map_size` and `Shader.version`. Version 1.2 added shapes, with `btm_shapes` and `BTM_MOD`, the keys `at`, `corners`, `blend` and `solid` of a part, `Shader.rows`, `Shader.time` and the third argument of
+`Shader.send`, and made the shaders of a mod 64 where they were 8. A manifest that has one of these keys, or more than 8 shaders, is refused by a btm of an earlier version.
 
 **The file** is WGSL text in UTF-8, of at most 65536 bytes. That of an effect defines
 
@@ -1058,7 +1058,7 @@ A frame that the rasteriser draws has none: the menus, a covered view (section 4
 switched off, are left out. A change in the mod menu counts from the next frame.
 
 **Numbers from a script.** The mod's own unsynced scripts have `Shader.version()`, which gives the minor version of this section as an integer, 2. A btm with version 1.0 has no such function, so a script tests
-`Shader.version and Shader.version() >= 1`. They have three more functions, each with the `name` of one of the mod's shader parts first; another name is an error.
+`Shader.version and Shader.version() >= 1`. They have four more functions. All but `Shader.time` take the `name` of one of the mod's shader parts first; another name is an error.
 
 - `Shader.send(name, bytes[, shapes])`: the values of that shader's `btm_data` in the frame that is drawn next. *bytes* is a string of 32-bit little-endian floats, four for each value,
   as `string.pack("<ffff", ...)` makes them; a length that isn't a multiple of 16, or over 4096 for an effect and 1048576 for shapes, is an error. *shapes* is how many shapes are drawn, an integer from 0 to 65536, and another number is an error; left out, there is one for each value. An effect draws none and doesn't
@@ -1069,6 +1069,8 @@ switched off, are left out. A change in the mod menu counts from the next frame.
 - `Shader.state(name)`: what became of the shader, as a string. `"off"`: the player has it switched off, or its `when` is false. `"waiting"`: no frame was drawn since the match began. `"on"`: it runs.
   `"unavailable"`: the host runs no shaders, as with the software renderer or when the player hasn't allowed them. `"failed"` and `"slow"`: it was switched off as below. The host draws after the scripts have run, so a change
   can take a few frames to show here. A frame that no shader runs in, as above, changes nothing in it. It differs between players, and enters nothing but what a client script may do anyway.
+- `Shader.time()`, without a name: how long the graphics adapter took for all of the mod's shaders in one frame, at the three places together, in milliseconds as a float. It is what "A slow one" below goes by, so a script can give its shaders less to do before the mod is slow. It is of one frame and no mean, so it can jump from one to the next:
+  the last frame that was timed and whose time has come back, which is mostly two to four frames old. While a time is on its way no other frame is timed. A frame that none of them ran in took 0. It is `nil` while there is none: before the first has come, where the adapter can't time them or the host runs no shaders, and while they are switched off. Like `Shader.state` it differs between players, and it tells nothing of other mods.
 
 **What a shader can't know.** At "end" the picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
 Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
@@ -1097,7 +1099,7 @@ they work on, for the shaders that need them; in that frame no more shaders run 
 **A slow one.** Where the adapter can, the host times each mod's shaders on it. A mod is **slow** in a frame in which they took over 10 ms, those at all three places together. When it has been slow for 3 seconds longer than it was not, counted from 0, its shaders are switched off,
 with a line that names it, and the other mods' run on. One slow frame doesn't do that. The next match, and switching the mod off and on, start it again. An adapter that can't time them has no such limit.
 
-**Limits.** A mod has 32 shaders, 64 settings, and no texture or buffer of its own, so no mod takes another's share. For each frame its scripts give an effect at most 256 values, and shapes 65536 values and as many shapes. All that they send for a frame counts together towards the 262144 things of section 4.8, so it is at most 4 MiB. The pictures between the shaders are btm's and are shared: two, as large as the
+**Limits.** A mod has 64 shaders, 64 settings, and no texture or buffer of its own, so no mod takes another's share. For each frame its scripts give an effect at most 256 values, and shapes 65536 values and as many shapes. All that they send for a frame counts together towards the 262144 things of section 4.8, so it is at most 4 MiB. The pictures between the shaders are btm's and are shared: two, as large as the
 battle rect is drawn, and three more, as large as the screen or the zoomed view is, when a solid shape reads what it draws on.
 
 ### 4.17 Rules for what the game plays and shows

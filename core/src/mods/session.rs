@@ -5,7 +5,7 @@ use super::manifest::{Manifest, PartKind, SettingKind};
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
 use super::{hex, label, short, Digest};
-use crate::play::scene::{ShaderPart, Status};
+use crate::play::scene::{ShaderPart, Status, Took};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -38,6 +38,8 @@ pub struct ScriptMod {
     pub libraries: Vec<Script>,
     /// Its WGSL files, in the manifest's order.
     pub shaders: Vec<Script>,
+    /// How long these take.
+    pub took: Took,
     /// In declaration order.
     pub settings: Vec<Setting>,
 }
@@ -243,7 +245,7 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
             };
             Setting { name: s.name.clone(), kind: s.kind.clone(), word: v.word(), change }
         };
-        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), index, on, scripts, libraries: resolve::libraries(m, files), shaders, settings: m.setting_order.iter().map(setting).collect() });
+        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), index, on, scripts, libraries: resolve::libraries(m, files), shaders, took: Took::default(), settings: m.setting_order.iter().map(setting).collect() });
     };
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
         add(&m.digest, Some(i as u32), &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);

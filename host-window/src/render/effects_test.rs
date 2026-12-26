@@ -314,9 +314,10 @@ fn a_file_of_shapes_is_checked_before_it_runs() {
     // in either function, and also one that only finds a corner's place
     assert!(checked(&full.replace("return p.a", "return vec4<f32>(btm_world(p.at), 1.0)"), 6, Blend::Over).unwrap().reads.world);
     assert!(checked(&full.replace("let r = btm_data(2 * shape)", "let r = btm_data(2 * shape) + btm_height(vec2<f32>(1.0))"), 6, Blend::Over).unwrap().reads.heights);
-    for (file, at) in [(&include_bytes!("../../../mods/sparks/prints.wgsl")[..], At::Ground), (include_bytes!("../../../mods/sparks/sparks.wgsl"), At::World)] {
-        assert_eq!(check(file, at, Draws::Shapes(6, Blend::Over)).unwrap().reads, Reads::default());
-    }
+    // the example's
+    let sparks = |file: &[u8], at| check(file, at, Draws::Shapes(6, Blend::Over)).unwrap().reads;
+    assert_eq!(sparks(include_bytes!("../../../mods/sparks/prints.wgsl"), At::Ground), Reads { cells: true, ..Reads::default() });
+    assert_eq!(sparks(include_bytes!("../../../mods/sparks/sparks.wgsl"), At::World), Reads::default());
     let (corner, paint) = ("it has no fn corner(shape: i32, corner: i32) -> BtmCorner", "it has no fn paint(p: BtmPoint) -> vec4<f32>");
     assert_eq!((why(PAINT), why(RECTS), why(&solid)), (corner.into(), paint.into(), paint.into()));
     assert_eq!(checked(&full, 6, Blend::Solid).unwrap_err(), "it has no fn paint(p: BtmPoint) -> BtmSolid");
@@ -775,6 +776,55 @@ fn only_the_mod_that_stays_slow_is_switched_off() {
     // switched off and on again, it runs
     s.frame(1, &[(&a, false), (&b, true)], |_| {});
     assert!(s.frame(1, &[(&a, true), (&b, true)], |_| {}) == both);
+
+    // a frame's time counts in the next one, though that has no shapes, and that one took none
+    let some = rects("C", PAINT, At::World, Blend::Over, &[([0.0, 0.0, 500.0, 400.0], [1.0; 4])]);
+    let none = Files("C", some.1.clone(), vec![], vec![], vec![(some.4[0].0, some.4[0].1, 0)]);
+    let slowness = |s: &mut Stage, m: &Files, slow| {
+        let fx = s.g.effects.as_mut().unwrap();
+        (fx.limit, fx.mods[0].slow) = (Duration::ZERO, Slow(slow));
+        s.g.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        std::thread::sleep(ms(5));
+        s.frame(1, &[(m, true)], |_| {});
+        s.g.effects.as_ref().unwrap().mods[0].slow.0
+    };
+    s.frame(1, &[(&some, true)], |_| {});
+    assert_eq!(s.g.took(0), None);
+    assert!(slowness(&mut s, &none, ms(1000)) > ms(1000));
+    assert!(s.g.took(0) > Some(Duration::ZERO));
+    assert!(slowness(&mut s, &none, ms(1000)) < ms(1000));
+    assert_eq!(s.g.took(0), Some(Duration::ZERO));
+    s.frame(1, &[(&none, false)], |_| {});
+    assert_eq!(s.g.took(0), None);
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+/// How long the adapter takes for many shapes, on a world of 1536 by 1248 pixels, about as many as a view of 1920 by 1080 has.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_many_shapes_take() {
+    let Some(mut s) = Stage::new() else { return };
+    let soft = "fn paint(p: BtmPoint) -> vec4<f32> { return vec4<f32>(p.a.rgb, p.a.a * smoothstep(0.0, 1.0, fract(p.at.x))); }";
+    let solid = "fn paint(p: BtmPoint) -> BtmSolid { return BtmSolid(p.a, btm_height(p.at) + 1.0, vec3<f32>(0.0, 1.0, 0.0)); }";
+    for (n, side, blend) in [(8192, 6, Blend::Over), (8192, 6, Blend::Add), (8192, 6, Blend::Solid), (2048, 64, Blend::Over), (2048, 64, Blend::Add), (2048, 64, Blend::Solid)] {
+        let all = (0..n).map(|i| {
+            let [x, y] = [i * 7919 % 512, i * 104729 % 416].map(|v| v as f32);
+            ([x, y, x + side as f32, y + side as f32], [0.5, 0.4, 0.3, 0.5])
+        });
+        let mut mods = vec![rects("Many", if blend == Blend::Solid { solid } else { soft }, At::World, blend, &all.collect::<Vec<_>>())];
+        mods.push(files("Reads", &[HEIGHT_SEEN]));
+        let mods: Vec<_> = mods.iter().map(|m| (m, true)).collect();
+        let mut took = Vec::new();
+        for _ in 0..30 {
+            s.frame(3, &mods, |_| {});
+            s.g.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let ns = s.g.queue.get_timestamp_period();
+            took.extend(s.g.effects.as_mut().unwrap().mods[0].timer.as_mut().and_then(|t| t.take(ns)));
+        }
+        took.sort();
+        let ms = |i: usize| took.get(i).map_or(0.0, |t| t.as_secs_f64() * 1e3);
+        eprintln!("{n} of {side} by {side}, {blend:?}: {:.2} ms in the middle, {:.2} ms at most", ms(took.len() / 2), ms(took.len().saturating_sub(1)));
+    }
     assert_eq!(crate::gpu::take_failure(), None);
 }
 

@@ -678,6 +678,7 @@ fn set_effects(g: &mut GpuRenderer, scene: Option<&Scene>, new_match: bool) {
         eprintln!("btm-playtest: warning: {m}");
     }
     for (k, m) in scene.map_or(&[][..], |s| &s.shaders).iter().enumerate() {
+        m.took.set(g.took(k).map(|t| t.as_secs_f32() * 1e3));
         for (i, s) in m.shaders.iter().enumerate() {
             match g.became(k, i) {
                 Some(Became::Runs) => s.shown.set(ShaderState::On),
@@ -880,7 +881,7 @@ mod tests {
         let fog = lines.len();
         lines.extend(["fill screen 200 280 300 380 0", "fill screen 400 300 420 320 77"]);
         let layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..fog), (Layer::Fog, fog..fog + 1), (Layer::Interface, fog + 1..fog + 2)];
-        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), part: Default::default(), on: true, sent: Default::default(), shown: Default::default() }], settings: vec![] }];
+        let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), part: Default::default(), on: true, sent: Default::default(), shown: Default::default() }], settings: vec![], took: Default::default() }];
         let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0) };
         Packet {
             frame: 1,
