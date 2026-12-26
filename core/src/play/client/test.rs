@@ -235,6 +235,64 @@ fn a_failing_mod_is_dropped_and_the_others_run_on() {
 }
 
 #[test]
+fn the_prelude_packs_columns_out_of_a_mods_reach() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        // what a mod changes of the libraries doesn't reach it
+        "assert(Prelude == nil and host == nil and column == nil and MANY == nil)
+         string.pack, table.concat, table.unpack, string.rep, type = nil
+         local t = PreludeTest
+         local list = {}
+         for i = 1, 600 do list[i] = i + 0.5 end
+         Client.on('frame', function()
+           local one, all, long = t.column(2.25, 600), t.column(list, 600), t.column(list, 2)
+           assert(#one == 4 and #all == 2400 and long == all:sub(1, 8) and #t.column(list, 256) == 1024 and t.column({}, 0) == '')
+           local why = {}
+           for _, v in ipairs({{1, 2}, {1, 'x', 3}, 'x', true}) do why[#why + 1] = select(2, t.column(v, 3)) end
+           why[#why + 1] = select(2, t.column(nil, 3))
+           list[599] = {}
+           why[#why + 1] = select(2, t.column(list, 600))
+           list[599] = 599.5
+           -- an error of the host and one of the module
+           table.insert(why, 1, t.ask(t.host.rows, 3, {1.5}))
+           table.insert(why, 1, t.ask(t.host.rows, 2, {t.column(list, 3)}))
+           local said = t.ask(t.host.rows, 3, {t.column(-1.5, 3), t.column(list, 3)})
+           for _, w in ipairs(why) do said = said .. '|' .. w end
+           error(said, 0)
+         end)",
+        // the text has a load to itself
+        "local n = 0 while n < 1950000 do n = n + 1 end Client.on('frame', function() UI.camera(n // 1000, 1) end)",
+    ]);
+    g.input(&[]);
+    let list = "is neither a list of numbers nor a number";
+    let want = ["[[-1.5, 1.5], [-1.5, 2.5], [-1.5, 3.5]]", "a column is not of the rows' number", "bad argument #2 (a list of integers is expected)", "has fewer than 3 numbers", "is not a list of numbers", list, list, list, "is not a list of numbers"];
+    assert_eq!(g.said(0), [want.join("|")]);
+    assert_eq!(g.action(), [2, 2, 1950, 1]);
+}
+
+/// The firings of the count hook, 1000 instructions each, and the time that packing columns takes a mod.
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_packing_columns() {
+    let _one = lock();
+    for (rows, columns, times) in [(1000, 4, 200), (1000, 8, 200), (8192, 8, 40), (65536, 4, 5)] {
+        let mut g = Game::new(&[&format!(
+            "local columns = {{}}
+             for k = 1, {columns} do columns[k] = {{}} for i = 1, {rows} do columns[k][i] = i + k / 8 end end
+             Client.on('frame', function()
+               for _ = 1, {times} do local out = {{}} for k = 1, {columns} do out[k] = PreludeTest.column(columns[k], {rows}) end end
+             end)"
+        )]);
+        g.input(&[]);
+        let from = Instant::now();
+        (0..5).for_each(|_| drop(g.input(&[])));
+        let took = from.elapsed() / (5 * times);
+        println!("{rows} rows of {columns}: {} instructions, {took:?}", g.client().mods[0].tally as f64 * 1000.0 / times as f64);
+        assert!(g.said(0).is_empty(), "{:?}", g.said(0));
+    }
+}
+
+#[test]
 fn commands_stop_at_the_cap_and_at_locksteps_room() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function() local n = 0 for i = 1, 600 do if Order.give({1, 2, 3, 9}, 1, 40, 0, 40) then n = n + 1 end end error(n .. ' ' .. tostring(Order.give({9}, 1, 40, 0, 40)), 0) end)"]);
