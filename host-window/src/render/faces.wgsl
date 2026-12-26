@@ -1,12 +1,14 @@
 // ---------------------------------------------------------------- what shows, and which way it faces
 // Goes after heights.wgsl and normals.wgsl. The third target holds the direction (red and green), what it is (blue) and whether the
-// fog is gray there (alpha). A mod's shader reads it as inputs.wgsl says.
+// fog is gray there (alpha), and the fourth the number of the unit that shows, in two bytes. A mod's shader reads them as inputs.wgsl says.
+// A frame may lack any of the last three.
 
 struct WithFaces {
     @location(0) colour: vec4<f32>,
     @location(1) height: vec4<f32>,
-    // Where it is blended, its alpha 0 leaves what is there.
+    // Where these are blended, their alpha 0 leaves what is there.
     @location(2) face: vec4<f32>,
+    @location(3) unit: vec4<f32>,
 }
 
 const GROUND: u32 = 1u;
@@ -20,6 +22,11 @@ fn face(kept: vec2<f32>, what: u32, shown: bool) -> vec4<f32> {
     return vec4<f32>(kept, f32(what) / 1023.0, select(0.0, 1.0, shown));
 }
 
+// 0 for what is no unit.
+fn unit(number: u32, shown: bool) -> vec4<f32> {
+    return vec4<f32>(f32((number >> 8u) & 255u) / 255.0, f32(number & 255u) / 255.0, 0.0, select(0.0, 1.0, shown));
+}
+
 // A quad's last number has its height in the lower half, then 4 bits of what it shows, and 6 and 6 of which way it faces, 0 for a picture.
 @fragment
 fn over_faces_fs(q: QuadOut) -> WithFaces {
@@ -27,24 +34,26 @@ fn over_faces_fs(q: QuadOut) -> WithFaces {
     let own = q.what.w >> 20u;
     let kept = select(btm_folded(TO_VIEWER), vec2<f32>(f32(own & 63u), f32(own >> 6u)) * (511.0 / 31.0 / 1023.0), own != 0u);
     let height = q.what.w & 0xffffu;
-    return WithFaces(over_pixel(q), marked(height), face(kept, what, height != 0u && what != GRAY));
+    let shown = height != 0u && what != GRAY;
+    return WithFaces(over_pixel(q), marked(height), face(kept, what, shown), unit(u32(q.how.w), shown));
 }
 
 // These two change the alpha alone, which keeps the largest it is given.
 @fragment
 fn over_mark_fs(q: QuadOut) -> WithFaces {
-    return WithFaces(over_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, (q.what.w >> 16u) == GRAY)));
+    return WithFaces(over_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, (q.what.w >> 16u) == GRAY)), vec4<f32>(0.0));
 }
 
 @fragment
 fn gray_mark_fs(q: QuadOut) -> WithFaces {
-    return WithFaces(gray_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, (q.what.w >> 16u) == GRAY)));
+    return WithFaces(gray_pixel(q), vec4<f32>(0.0), vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, (q.what.w >> 16u) == GRAY)), vec4<f32>(0.0));
 }
 
 struct MeshFaces {
     @location(0) colour: vec4<f32>,
     @location(1) height: vec4<f32>,
     @location(2) face: vec4<f32>,
+    @location(3) unit: vec4<f32>,
     @builtin(frag_depth) depth: f32,
 }
 
@@ -56,7 +65,8 @@ fn mesh_faces_fs(m: MeshOut) -> MeshFaces {
     let p = mesh_pixel(m);
     let bits = items[m.item].bits;
     let height = bits >> 16u;
-    return MeshFaces(p.colour, marked(height) + vec4<f32>(m.z, 0.0, 0.0, 0.0), face(btm_folded(n), (bits >> 12u) & 15u, height != 0u), p.depth);
+    let shown = height != 0u;
+    return MeshFaces(p.colour, marked(height) + vec4<f32>(m.z, 0.0, 0.0, 0.0), face(btm_folded(n), (bits >> 12u) & 15u, shown), unit(items[m.item].colour >> 16u, shown), p.depth);
 }
 
 struct GroundFace {
@@ -85,7 +95,7 @@ fn ground_faces_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u3
 fn ground_faces_fs(o: GroundFace) -> WithFaces {
     if (cut(floor(o.pos.xy / g.scale), ground.clip)) { discard; }
     let n = normalize(vec3<f32>(-o.slope.x, 1.0, -o.slope.y));
-    return WithFaces(vec4<f32>(0.0), vec4<f32>(o.height, 0.0, 0.0, 1.0), face(btm_folded(n), GROUND, true));
+    return WithFaces(vec4<f32>(0.0), vec4<f32>(o.height, 0.0, 0.0, 1.0), face(btm_folded(n), GROUND, true), unit(0u, true));
 }
 
 // The ground alone, on a target of its own.

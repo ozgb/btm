@@ -1015,6 +1015,7 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | `btm_normal(at)` | Which way what shows there faces: a `vec3<f32>` of length 1, with *x* to the right, *y* up and *z* down the map. A flat picture, such as a tree, faces the viewer |
 | `btm_kind(at)` | What shows there, one of the next row's: an `i32`. What the player doesn't see now is the ground |
 | `BTM_BLACK`, `BTM_GROUND`, `BTM_UNIT`, `BTM_FEATURE`, `BTM_SHOT`, `BTM_BLAST`, `BTM_WRECK` | The kinds, from 0 to 6: black fog, the ground, a unit, a feature, a shot, an explosion or a flame, and a flying piece of a unit |
+| `btm_unit(at)` | The number of the unit that shows there, its `id` in `View.units`, and 0 where none does: an `i32`. A script can send facts about each unit with `Shader.send`, and the shader finds them by it |
 | `btm_sight(at)` | 0 where the fog is black, 1 where it is gray and 2 in sight: an `i32` |
 | `btm_ground(at)` | How high the ground is there, whatever stands on it |
 | `btm_map_height(point)` | How high the ground is at a point (*x*, *z*) of the map, on the view or off it |

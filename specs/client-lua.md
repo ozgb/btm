@@ -929,7 +929,7 @@ system may then reset the graphics adapter, and btm ends (`specs/host-window.md`
 **The version.** `requires` in the mod's manifest must have the key `shaders`, the major version of what this section gives a shader. It is 1. A mod with a shader and without the key, or with
 another version, is refused before the match as `specs/mods.md`, section 4.14, says. A later major is for a change that would break a shader; names added to this list
 are none, so a mod's own names must not start with `btm_` or `BTM_`. What is added raises a minor version, which this spec alone names: it is 1.1, and no manifest gives it. A script asks for it with
-`Shader.version` below. A shader that uses a name which the btm it runs on doesn't have is not valid there, and is off as below. Version 1.1 added `btm_normal`, `btm_kind` with its constants, `btm_sight`,
+`Shader.version` below. A shader that uses a name which the btm it runs on doesn't have is not valid there, and is off as below. Version 1.1 added `btm_normal`, `btm_kind` with its constants, `btm_unit`, `btm_sight`,
 `btm_ground`, `btm_map_height`, `btm_map_colour`, `btm_map_size` and `Shader.version`.
 
 **The file** is WGSL text in UTF-8, of at most 65536 bytes. It defines
@@ -944,6 +944,7 @@ which gives the new colour of the place `at`. It may have other functions, const
 | `btm_height(at: vec2<f32>) -> f32` | how high what shows at a place is, in world pixels as the map's heights are; past the edge, the edge's |
 | `btm_normal(at: vec2<f32>) -> vec3<f32>` | which way what shows at a place faces: a direction of length 1 in the map's axes, *x* to the right, *y* up and *z* down the map; past the edge, the edge's |
 | `btm_kind(at: vec2<f32>) -> i32` | what shows at a place, one of the constants below; past the edge, the edge's |
+| `btm_unit(at: vec2<f32>) -> i32` | the number of the unit that shows at a place, its `id` in `View.units` (section 4.5), and 0 where none does; past the edge, the edge's |
 | `btm_sight(at: vec2<f32>) -> i32` | 0 where the fog is black, 1 where it is gray, 2 where there is none; past the edge, the edge's |
 | `btm_ground(at: vec2<f32>) -> f32` | how high the ground is that shows at a place when nothing stands on it, under the black too; past the edge, the edge's |
 | `btm_map_height(point: vec2<f32>) -> f32` | how high the map's ground is at its point (*x*, *z*), in the view or not |
@@ -1004,9 +1005,14 @@ switched off, are left out. A change in the mod menu counts from the next frame.
 Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
 What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, and all of the layers 1, 3 and 4.
 
-`btm_normal` and `btm_kind` are of the same things as the height, at the same pixels. So a thing without flag 2, which the picture may show in the gray, is the ground to all three, and nothing under the black gives any of them. Neither
-says whose a unit is, which one, or of what type. `btm_ground` and the map's names tell only what the map's file does. `btm_sight` is of the fog as it is drawn, with its edges; a match that hides nothing of the map, or nothing that was explored, has no black or no gray.
-With the game's option for a dithered fog the gray is drawn as black dots. `btm_sight` is 1 on and between them, and the kind and the direction are of what the dots cover, but the height is 0 on a dot. A zoomed view (section 4.14) has all of these on its own surface, at the pixels it is drawn in.
+`btm_normal`, `btm_kind` and `btm_unit` are of the same things as the height, at the same pixels. So a thing without flag 2, which the picture may show in the gray, is the ground to all four, and nothing under the black gives any of them. The kind doesn't
+say whose a unit is or of what type. Its number doesn't either, but a script of the mod can look it up in `View.units` and send the shader what it needs with `Shader.send`.
+
+`btm_unit` names only units that `View.units` gives in the same frame, so it tells a mod nothing that its scripts can't read. The scene has a unit as a thing only when `View.units` has it: a unit of the player's, or one in sight, also while it is carried or under
+construction in a factory. What a unit carries, and what a factory builds, is a thing of its own with its own number. It is drawn with its carrier and has a height and a kind where that one has, but its number is 0 when it has no flag 2 itself, or
+when the view marks it unseen and `View.units` leaves it out. A cloaked unit is half transparent, so it gives what is behind it, also when it is the player's own. A piece that flies off is no unit any more, and a wreck that lies there is a feature: both give 0. A number is given
+again after its unit is gone (section 4.15), so what a shader keeps by it from frame to frame, a script has to clear. `btm_ground` and the map's names tell only what the map's file does. `btm_sight` is of the fog as it is drawn, with its edges; a match that hides nothing of the map, or nothing that was explored, has no black or no gray.
+With the game's option for a dithered fog the gray is drawn as black dots. `btm_sight` is 1 on and between them, and the kind, the direction and the unit's number are of what the dots cover, but the height is 0 on a dot. A zoomed view (section 4.14) has all of these on its own surface, at the pixels it is drawn in.
 
 **A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
 resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with

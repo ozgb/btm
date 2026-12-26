@@ -37,6 +37,8 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
+    /// The number of the unit it is (`unit_number`), which goes with the colour.
+    unit: u16,
     /// The upper half is what is added to the pieces' heights for the world's, and the 4 bits below it what the model is (`model_height`).
     bits: u32,
     water: f32,
@@ -84,7 +86,8 @@ impl GpuRenderer {
         let n = (self.items.len() / 80) as u32;
         self.items.f32s(&[it.origin[0], it.origin[1], it.z_add, slice as f32]);
         self.items.f32s(&it.clip.map(|c| c as f32));
-        self.items.u32s(&[it.pieces, it.light, it.colour, it.bits]);
+        // no model has so many colours that this makes one of another
+        self.items.u32s(&[it.pieces, it.light, it.colour.min(0xffff) | (it.unit as u32) << 16, it.bits]);
         self.items.f32s(&[it.water, it.faces as f32, it.alpha, it.level, it.low]);
         self.items.u32s(&[it.above as u32, it.below as u32, it.between as u32]);
         self.steps.push(Step::Mesh(kind, faces, n));
@@ -170,6 +173,7 @@ impl GpuRenderer {
             pieces,
             light,
             colour: it.colour as u32,
+            unit: 0,
             bits: replaced(r, it.colour),
             water: DRY,
             faces,
@@ -232,6 +236,7 @@ impl GpuRenderer {
             base.alpha = 0.5;
         } else {
             base.bits |= self.model_height(wy - bias);
+            base.unit = self.unit_number(0);
         }
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
@@ -275,7 +280,7 @@ impl GpuRenderer {
     /// The cargo of a model that is drawn as `base`.
     fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, no_depth: bool, cargos: &[Vec<&str>]) -> Vec<Carried> {
         let mut carried = Vec::new();
-        for c in cargos.iter().filter(|c| c.len() >= 6) {
+        for (n, c) in cargos.iter().enumerate().filter(|(_, c)| c.len() >= 6) {
             let Some(ci) = parse_mitem(&c[6..]) else { continue };
             let Some((model, mesh)) = self.mesh_of(r, &ci.model) else { continue };
             let [dx, dy, dz] = std::array::from_fn(|k| whole(ci.w[k].wrapping_sub(it.w[k])));
@@ -289,8 +294,10 @@ impl GpuRenderer {
             if no_depth {
                 item.alpha = 1.0;
             }
+            item.unit = 0;
             if item.alpha == 1.0 {
                 item.bits |= self.model_height(whole(ci.w[1]) - item.z_add as i32);
+                item.unit = self.unit_number(n + 1);
             }
             self.has_depth.insert(ci.key.clone(), true);
             let bands = (!no_depth && ci.build.to_bits() != 0).then(|| BuildBands::new(&ci, tick));
@@ -329,6 +336,7 @@ impl GpuRenderer {
             pieces: pieces.wrapping_sub(i as u32),
             light: NONE,
             colour: colour as u32,
+            unit: 0,
             // a projectile is in the game's own colour
             bits: NO_DEPTH | ALL_LIVE | self.model_height(0) | if kind == "debris" { replaced(r, colour) } else { 0 },
             water: DRY,

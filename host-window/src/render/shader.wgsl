@@ -28,6 +28,7 @@ struct Item {
     clip: vec4<f32>,
     pieces: u32,
     light: u32,
+    // The upper half is the unit's number, for faces.wgsl.
     colour: u32,
     // The upper half is for heights.wgsl, and the 4 bits below it for faces.wgsl.
     bits: u32,
@@ -317,7 +318,7 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     if ((v.at.y & 0x80000000u) == 0u) {
         let t = texrefs[v.at.y];
         var frame = 0u;
-        if (t.kind == 1u) { frame = it.colour; }
+        if (t.kind == 1u) { frame = it.colour & 0xffffu; }
         if (t.kind == 2u && !kept) { frame = t.now; }
         if (frame >= t.count) { return o; }
         o.rect = rects[t.first + frame];

@@ -1,5 +1,5 @@
 //! What the shaders of mods read beside the world's picture (`specs/client-lua.md`, section 4.16): how high what shows is, which way it
-//! faces, what it is and whether the fog is on it, each on a target as large as the frame, and the map's heights.
+//! faces, what it is, which unit, and whether the fog is on it, on targets as large as the frame, and the map's heights.
 //!
 //! Only what the player may know goes in: the ground, the things of the scene that are marked as seen, and 0 where the fog is black.
 //! What no shader of the frame reads is not drawn.
@@ -12,7 +12,7 @@ use super::effects::scoped;
 use super::bytes::Bytes;
 use super::draw::cut;
 use super::pipelines::{Kind, Pipelines, WithMore};
-use super::{texture, GpuRenderer, Step, FACES, HEIGHT};
+use super::{texture, GpuRenderer, Step, FACES, HEIGHT, UNITS};
 
 /// What a shader reads, or all of a frame's do.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +23,8 @@ pub struct Reads {
     pub faces: bool,
     /// How high the ground is, whatever stands on it.
     pub ground: bool,
+    /// The number of the unit that shows.
+    pub units: bool,
     /// The map's heights.
     pub cells: bool,
     /// The map's picture or its size.
@@ -31,21 +33,28 @@ pub struct Reads {
 
 impl Reads {
     pub fn and(self, b: Reads) -> Reads {
-        Reads { heights: self.heights || b.heights, faces: self.faces || b.faces, ground: self.ground || b.ground, cells: self.cells || b.cells, map: self.map || b.map }
+        Reads {
+            heights: self.heights || b.heights,
+            faces: self.faces || b.faces,
+            ground: self.ground || b.ground,
+            units: self.units || b.units,
+            cells: self.cells || b.cells,
+            map: self.map || b.map,
+        }
     }
 
     /// Whether something is drawn for it.
     pub fn drawn(&self) -> bool {
-        self.heights || self.faces || self.ground
+        self.heights || self.faces || self.ground || self.units
     }
 
     /// How many targets the world's pass has with these.
     pub fn targets(&self) -> usize {
-        if self.faces { 3 } else { 1 + self.heights as usize }
+        if self.units { 4 } else if self.faces { 3 } else { 1 + self.heights as usize }
     }
 
-    fn each(&self) -> [bool; 3] {
-        [self.heights, self.faces, self.ground]
+    fn each(&self) -> [bool; 4] {
+        [self.heights, self.faces, self.ground, self.units]
     }
 }
 
@@ -96,12 +105,12 @@ pub(super) fn facing([a, b, c]: [[f32; 3]; 3]) -> u32 {
 }
 
 pub(super) struct Heights {
-    /// For the heights, for which way things face, and for both.
-    pipes: [Option<WithMore>; 3],
+    /// For the heights, for which way things face, for the units' numbers, and for those of them that are read together.
+    pipes: [Option<WithMore>; 7],
     alone: Option<wgpu::RenderPipeline>,
     ground_layout: wgpu::BindGroupLayout,
     /// In the order of `Reads::each`.
-    targets: [Option<wgpu::Texture>; 3],
+    targets: [Option<wgpu::Texture>; 4],
     /// The frame's first pass is still to come.
     pub blank: bool,
     params: wgpu::Buffer,
@@ -116,7 +125,7 @@ impl Heights {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        Heights { pipes: [None, None, None], alone: None, ground_layout: pipes.ground_layout(device), targets: [None, None, None], blank: true, params, ground: None }
+        Heights { pipes: Default::default(), alone: None, ground_layout: pipes.ground_layout(device), targets: Default::default(), blank: true, params, ground: None }
     }
 
     /// Makes what draws the targets that these read, where it isn't made yet.
@@ -137,7 +146,7 @@ impl Heights {
 
     /// Makes the targets as large as the frame. True when they are to be cleared.
     pub fn fit(&mut self, device: &wgpu::Device, size: (u32, u32), reads: Reads) -> Result<bool, String> {
-        for ((t, wanted), format) in self.targets.iter_mut().zip(reads.each()).zip([HEIGHT, FACES, HEIGHT]) {
+        for ((t, wanted), format) in self.targets.iter_mut().zip(reads.each()).zip([HEIGHT, FACES, HEIGHT, UNITS]) {
             if t.as_ref().is_some_and(|t| (t.width(), t.height()) != size) {
                 *t = None;
             }
@@ -149,8 +158,8 @@ impl Heights {
         Ok(std::mem::take(&mut self.blank))
     }
 
-    /// The targets that these read, which `fit` has made: the heights, which way things face, and the ground's heights.
-    pub fn views(&self, reads: Reads) -> [Option<wgpu::TextureView>; 3] {
+    /// The targets that these read, which `fit` has made: the heights, which way things face, the ground's heights, and the units' numbers.
+    pub fn views(&self, reads: Reads) -> [Option<wgpu::TextureView>; 4] {
         let each = reads.each();
         std::array::from_fn(|i| self.targets[i].as_ref().filter(|_| each[i]).map(|t| t.create_view(&Default::default())))
     }
@@ -209,13 +218,33 @@ impl Heights {
 
 /// The place in `Heights::pipes` of those that draw what these read of the world's pass.
 fn which(reads: Reads) -> Option<usize> {
-    (reads.heights as usize + 2 * reads.faces as usize).checked_sub(1)
+    (reads.heights as usize + 2 * reads.faces as usize + 4 * reads.units as usize).checked_sub(1)
 }
 
 impl GpuRenderer {
     /// Says what the operations from here on show.
     pub fn shows(&mut self, what: Shows) {
         self.shows = what;
+        self.units.clear();
+    }
+
+    /// Whether a shader of this frame reads which unit shows.
+    pub fn wants_units(&self) -> bool {
+        self.reads.units
+    }
+
+    /// The numbers of the units that the next operation shows, after `shows`: its own, and after a model's those of its `cargo` lines.
+    /// 0 is for one that the player doesn't see.
+    pub fn units(&mut self, numbers: Vec<u16>) {
+        self.units = numbers;
+    }
+
+    /// The number of a unit that is drawn now: of the one itself, or of its `i`th cargo from 1. 0 when it is no unit, or no shader reads it.
+    pub(super) fn unit_number(&self, i: usize) -> u16 {
+        match self.shows {
+            Shows::Thing(_, Is::Unit) if self.reads.units && self.on_world() => self.units.get(i).copied().unwrap_or(0),
+            _ => 0,
+        }
     }
 
     /// Whether what is drawn now is the world's surface.
@@ -245,7 +274,7 @@ impl GpuRenderer {
 
     /// Whether black dots are the fog's gray now, which hide the height and nothing else.
     pub(super) fn dots_are_gray(&self) -> bool {
-        self.reads.faces && self.on_world() && self.shows == Shows::Fog
+        (self.reads.faces || self.reads.units) && self.on_world() && self.shows == Shows::Fog
     }
 
     /// The part of a model's bits that is about the heights: what is added to those of its pieces in the upper half, and below it what it is.

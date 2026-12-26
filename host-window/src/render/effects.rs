@@ -76,7 +76,7 @@ struct Checked {
 #[derive(Default)]
 pub(super) struct Given<'a> {
     /// `Heights::views`.
-    pub drawn: [Option<wgpu::TextureView>; 3],
+    pub drawn: [Option<wgpu::TextureView>; 4],
     pub cells: Option<&'a wgpu::TextureView>,
     /// The map's size in its pixels, its tiles' places and the tiles.
     pub map: Option<([f32; 2], [&'a wgpu::TextureView; 2])>,
@@ -128,7 +128,7 @@ fn check(file: &[u8]) -> Result<Checked, String> {
         return Err("it uses discard, and an effect gives each pixel a colour".into());
     }
     let read = |name: &str| module.global_variables.iter().any(|(h, v)| v.name.as_deref() == Some(name) && !used[h].is_empty());
-    let reads = Reads { heights: read("btm_depth_picture"), faces: read("btm_face_picture"), ground: read("btm_ground_picture"), cells: read("btm_cells"), map: read("btm_map") };
+    let reads = Reads { heights: read("btm_depth_picture"), faces: read("btm_face_picture"), ground: read("btm_ground_picture"), units: read("btm_unit_picture"), cells: read("btm_cells"), map: read("btm_map") };
     Ok(Checked { text, reads })
 }
 
@@ -265,7 +265,7 @@ impl Effects {
         let whole = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Uint, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
         let types = [
             picture(true), picture(false), wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), uniform, uniform, uniform,
-            picture(false), picture(false), picture(true), whole, whole, uniform,
+            picture(false), picture(false), picture(true), whole, whole, uniform, picture(false),
         ];
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("effect"), entries: &entries });
@@ -356,7 +356,7 @@ impl Effects {
             given.palette.as_chunks::<4>().0.iter().take(256).for_each(|c| b.f32s(&[c[0], c[1], c[2], 255].map(|v| v as f32 / 255.0)));
             queue.write_buffer(&self.map, 0, &b.0);
         }
-        let [heights, faces, ground] = [0, 1, 2].map(|i| given.drawn[i].as_ref().unwrap_or(&self.no_heights));
+        let [heights, faces, ground, units] = [0, 1, 2, 3].map(|i| given.drawn[i].as_ref().unwrap_or(&self.no_heights));
         let [tile_map, tiles] = given.map.map_or([&self.no_tiles; 2], |m| m.1);
 
         let mut enc = device.create_command_encoder(&Default::default());
@@ -404,6 +404,7 @@ impl Effects {
                         v(tile_map),
                         v(tiles),
                         self.map.as_entire_binding(),
+                        v(units),
                     ];
                     let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
                     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("effect"), layout: &self.layout, entries: &entries });
@@ -596,7 +597,7 @@ impl GpuRenderer {
         let heights = self.heights.as_ref();
         let terrain = self.terrain.as_ref();
         let given = Given {
-            drawn: heights.filter(|_| self.has_heights()).map_or([None, None, None], |h| h.views(self.reads)),
+            drawn: heights.filter(|_| self.has_heights()).map_or_else(Default::default, |h| h.views(self.reads)),
             cells: heights.filter(|_| self.reads.cells).and_then(Heights::cells),
             map: terrain.filter(|_| self.reads.map).map(|t| ([t.map.width, t.map.height].map(|c| c as f32 * 16.0), [&t.tile_map, &t.tiles])),
             palette: &self.palette,

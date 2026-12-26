@@ -229,6 +229,65 @@ fn what_shows_is_told_by_its_kind_and_the_fog() {
 }
 
 #[test]
+fn which_unit_shows_is_told_by_its_number() {
+    let Some(mut s) = hilly() else { return };
+    s.r.models.insert("flat".into(), Some(Rc::new(model_of([[-20, 20, -20], [20, 20, -20], [20, 20, 20], [-20, 20, 20]]))));
+    s.r.pics.insert("@tree".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: vec![60; 400], ..Default::default() }));
+    // the number's two bytes, alone and with the kind, which is drawn on another target
+    let alone = mod_of(&seen("vec3<f32>(f32(btm_unit(at) / 256), f32(btm_unit(at) % 256), 0.0) / 255.0"));
+    let kinds = mod_of(&seen("vec3<f32>(f32(btm_unit(at) / 256), f32(btm_unit(at) % 256), f32(btm_kind(at)) * 10.0) / 255.0"));
+    let world = |s: &mut Stage, cloak: u8| {
+        let unit = |s: &mut Stage, numbers: &[u16]| {
+            s.g.shows(Shows::Thing(90, Is::Unit));
+            s.g.units(numbers.to_vec());
+        };
+        for (i, n) in [1, 255, 256, 0x1234, 65535, 7, 8, 9].into_iter().enumerate() {
+            unit(s, &[n]);
+            s.item(&format!("fill screen {} 60 {} 80 30", 140 + 40 * i, 160 + 40 * i));
+        }
+        // one whose number isn't told, one that isn't seen, and things that are no units
+        s.g.shows(Shows::Thing(90, Is::Unit));
+        s.item("fill screen 460 60 480 80 30");
+        s.g.shows(Shows::Other);
+        s.g.units(vec![5]);
+        s.item("fill screen 500 60 520 80 30");
+        s.g.shows(Shows::Thing(90, Is::Wreck));
+        s.g.units(vec![5]);
+        s.item("fill screen 540 60 560 80 30");
+        // over the sixth a blast, over the seventh what is half transparent, and over the eighth an edge of the black
+        s.g.shows(Shows::Thing(90, Is::Blast));
+        s.item("fill screen 340 60 350 80 30");
+        s.item("sprite_blend screen 128 32 640 448 @tree 380 60");
+        // a model that carries another, 80 to its right
+        unit(s, &[300, 301]);
+        let line = |x: i32, key: &str| format!("model screen 128 32 640 448 x flat 200 200 {} {} 0 0 0 0 0 0 {cloak} 0,3f800000,0 {key} n z p,1,0,0,0,0,0,0", x << 16, 60 << 16);
+        let (carrier, cargo) = (line(0, "a"), line(80, "b"));
+        s.g.model(&mut s.r, &carrier.split(' ').collect::<Vec<_>>(), 0, &[cargo.split(' ').collect()]);
+        s.g.shows(Shows::Fog);
+        s.item("fill screen 434 50 445 90 0");
+        s.item("gray screen 130 50 200 90");
+        s.item("dither screen 260 50 280 90 0");
+        s.g.shows(Shows::Other);
+    };
+    for scale in [1, 2] {
+        let k = scale as usize;
+        for m in [&alone, &kinds] {
+            let pic = s.frame(scale, &[(m, true)], |s| world(s, 0));
+            let told = |x, y| { let c = at(&pic, k, x, y); c[0] as u32 * 256 + c[1] as u32 };
+            assert_eq!(std::array::from_fn(|i| told(150 + 40 * i, 70)), [1, 255, 256, 0x1234, 65535, 7, 8, 9, 0, 0, 0]);
+            assert_eq!([told(170, 70), told(345, 70), told(355, 70), told(385, 70), told(437, 70), told(265, 70), told(266, 70)], [0, 0, 7, 8, 0, 0x1234, 0x1234]);
+            assert_eq!([told(200, 190), told(280, 190), told(240, 190)], [300, 301, 0]);
+            let cloaked = s.frame(scale, &[(m, true)], |s| world(s, 1));
+            assert_eq!((at(&cloaked, k, 200, 190)[1], at(&cloaked, k, 280, 190)[1]), (0, 0));
+        }
+        let pic = s.frame(scale, &[(&kinds, true)], |s| world(s, 0));
+        assert_eq!([460, 500, 540].map(|x| at(&pic, k, x + 10, 70)[2]), [20, 10, 60]);
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
 fn a_flying_face_faces_as_it_has_turned() {
     let Some(mut s) = hilly() else { return };
     let normal = mod_of(&seen(NORMAL));
@@ -272,6 +331,7 @@ fn a_zoomed_view_has_all_of_it() {
         s.g.draw_on("view");
         s.item("terrain view 128 32 384 240 m 384 0");
         s.g.shows(Shows::Thing(90, Is::Unit));
+        s.g.units(vec![0x1234]);
         s.item("fill view 200 100 220 120 30");
         s.g.shows(Shows::Fog);
         s.item("gray view 210 90 300 130");
@@ -289,6 +349,8 @@ fn a_zoomed_view_has_all_of_it() {
         let kind = zoomed(KIND, scale);
         let told = |x, y| { let c = at(&kind, 1, on(x, y).0, on(x, y).1); (c[0], c[1]) };
         assert_eq!([told(205, 110), told(215, 110), told(250, 110), told(320, 110), told(180, 200)], [(20, 100), (20, 50), (10, 50), (0, 0), (10, 100)]);
+        let unit = zoomed("vec3<f32>(f32(btm_unit(at) / 256), f32(btm_unit(at) % 256), 0.0) / 255.0", scale);
+        assert_eq!([(205, 110), (215, 110), (180, 200), (320, 110)].map(|(x, y)| at(&unit, 1, on(x, y).0, on(x, y).1)), [[18, 52, 0], [18, 52, 0], [0; 3], [0; 3]]);
         let normal = zoomed(NORMAL, scale);
         close(at(&normal, 1, on(180, 200).0, on(180, 200).1), shown([-0.25, 1.0, 0.0]), "the ground");
         close(at(&normal, 1, on(205, 110).0, on(205, 110).1), shown([0.0, 2.0, 1.0]), "the thing");
@@ -313,6 +375,7 @@ fn only_what_a_running_shader_reads_is_drawn() {
         assert_eq!(reads(of), Reads { faces: true, ..none });
     }
     assert_eq!(reads("vec3<f32>(btm_ground(at))"), Reads { ground: true, ..none });
+    assert_eq!(reads("vec3<f32>(f32(btm_unit(at)))"), Reads { units: true, ..none });
     assert_eq!(reads("vec3<f32>(btm_map_height(at))"), Reads { cells: true, ..none });
     assert_eq!((reads("btm_map_colour(at)"), reads("btm_map_size().xyx")), (Reads { map: true, ..none }, Reads { map: true, ..none }));
 
@@ -322,7 +385,7 @@ fn only_what_a_running_shader_reads_is_drawn() {
     assert!(s.frame(1, &[(&same, true)], |_| {}) == plain);
     assert!(s.g.heights.is_none());
     // one that reads all of it and shows nothing of it: the world's own pixels are drawn with the other targets, and are the same
-    let all = "select(btm_world(at), vec3<f32>(btm_height(at) + btm_ground(at) + btm_map_height(at) + f32(btm_kind(at)), btm_map_size()) + btm_normal(at) + btm_map_colour(at), at.x < -1.0)";
+    let all = "select(btm_world(at), vec3<f32>(btm_height(at) + btm_ground(at) + btm_map_height(at) + f32(btm_kind(at) + btm_unit(at)), btm_map_size()) + btm_normal(at) + btm_map_colour(at), at.x < -1.0)";
     let world = |s: &mut Stage| {
         s.g.shows(Shows::Thing(90, Is::Unit));
         s.item("fill screen 200 100 220 120 30");

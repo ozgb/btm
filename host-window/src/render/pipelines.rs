@@ -3,7 +3,7 @@
 use wgpu::{BlendComponent, BlendFactor as F, BlendOperation, BlendState, CompareFunction as C};
 
 use super::heights::Reads;
-use super::{mesh, COLOUR, DEPTH, FACES, HEIGHT, QUAD};
+use super::{mesh, COLOUR, DEPTH, FACES, HEIGHT, QUAD, UNITS};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -30,7 +30,7 @@ pub struct Pipelines {
     pub overlay: wgpu::RenderPipeline,
 }
 
-/// The same with more targets: for the heights of what shows, for which way it faces, or for both.
+/// The same with more targets: for the heights of what shows, for which way it faces, for which unit it is, or for several of them.
 pub struct WithMore {
     kinds: Vec<(Kind, wgpu::RenderPipeline)>,
     pub ground: wgpu::RenderPipeline,
@@ -97,7 +97,7 @@ impl Pipelines {
     /// `of` says which of the targets there are, and has one of them.
     pub fn with_more(&self, device: &wgpu::Device, ground: &wgpu::BindGroupLayout, of: Reads) -> WithMore {
         let layout = self.with_ground(device, ground);
-        let text = if of.faces { WITH_FACES } else { concat!(include_str!("shader.wgsl"), include_str!("heights.wgsl")) };
+        let text = if of.faces || of.units { WITH_FACES } else { concat!(include_str!("shader.wgsl"), include_str!("heights.wgsl")) };
         let (kinds, ground) = kinds(device, [&self.pipe_layout, &layout], text, of);
         WithMore { kinds, ground }
     }
@@ -144,7 +144,7 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         };
         let buffers = [Some(buffer)];
         let ground = fs.starts_with("ground_");
-        // the entry points that give a height, and which way that faces; the others leave both as they are
+        // the entry points that give a height, and which way that faces and which unit it is; the others leave these as they are
         let faces = fs.contains("_faces_");
         let gives = ground || faces || fs.contains("_height_");
         let keep = BlendComponent { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: BlendOperation::Add };
@@ -161,7 +161,12 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
             blend: (faces || marks).then_some(BlendState { color: keep, alpha: most }),
             write_mask: if faces { wgpu::ColorWrites::COLOR } else if marks { wgpu::ColorWrites::ALPHA } else { wgpu::ColorWrites::empty() },
         };
-        let targets = [Some(wgpu::ColorTargetState { format: COLOUR, blend, write_mask }), more.heights.then_some(height), more.faces.then_some(face)];
+        let unit = wgpu::ColorTargetState {
+            format: UNITS,
+            blend: faces.then_some(BlendState { color: keep, alpha: keep }),
+            write_mask: if faces { wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN } else { wgpu::ColorWrites::empty() },
+        };
+        let targets = [Some(wgpu::ColorTargetState { format: COLOUR, blend, write_mask }), more.heights.then_some(height), more.faces.then_some(face), more.units.then_some(unit)];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(fs),
             layout: Some(layouts[ground as usize]),
@@ -197,7 +202,7 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
     let behind = blend((F::OneMinusDstAlpha, F::One), (F::OneMinusDstAlpha, F::One));
     let flat = Some((C::Always, false));
     let [over_fs, opaque_fs, gray_fs, mesh_fs, ground_fs] = match more {
-        Reads { faces: true, .. } => ["over_mark_fs", "over_faces_fs", "gray_mark_fs", "mesh_faces_fs", "ground_faces_fs"],
+        Reads { faces: true, .. } | Reads { units: true, .. } => ["over_mark_fs", "over_faces_fs", "gray_mark_fs", "mesh_faces_fs", "ground_faces_fs"],
         Reads { heights: true, .. } => ["over_fs", "over_height_fs", "gray_fs", "mesh_height_fs", "ground_fs"],
         _ => ["over_fs", "over_fs", "gray_fs", "mesh_fs", ""],
     };

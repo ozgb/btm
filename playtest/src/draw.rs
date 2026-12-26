@@ -382,6 +382,9 @@ impl Drawer {
             #[cfg(feature = "gpu-renderer")]
             if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
                 w.before(g, i, p.tick);
+                if g.wants_units() {
+                    g.units(w.units(&ops, i));
+                }
             }
             if let LiveOp::Line(l) = &ops[i] {
                 self.line(l, p.tick as i32, &ops[i + 1..]);
@@ -706,6 +709,21 @@ impl<'a> Around<'a> {
             _ => Shows::Other,
         }
     }
+
+    /// The numbers of the units that the operation shows, after `shows`: its own, and after a model's those of its `cargo` lines, each a
+    /// thing of its own. 0 for one that the player doesn't see.
+    fn units(&self, ops: &[LiveOp], i: usize) -> Vec<u16> {
+        let things = &self.scene.things[self.thing..];
+        let number = |i: usize| {
+            let shown = things.iter().take_while(|t| t.ops.start <= i).find(|t| t.ops.contains(&i));
+            shown.filter(|t| t.kind == Kind::Unit && t.seen && !t.shadow).and_then(|t| t.unit).unwrap_or(0)
+        };
+        let mut numbers = vec![number(i)];
+        if matches!(&ops[i], LiveOp::Line(l) if l.starts_with("model ")) {
+            numbers.extend(cargo_lines(&ops[i + 1..]).map(|(k, _)| number(i + 1 + k)));
+        }
+        numbers
+    }
 }
 
 /// What a thing is to a mod's shader, if it hides what is behind it.
@@ -746,14 +764,17 @@ fn scales(ops: &[LiveOp], shown: Option<f32>) -> (u32, u32) {
     })
 }
 
-/// The `cargo` lines of a `model` line, from the operations after it.
-fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
+/// The `cargo` lines of a `model` line, from the operations after it, with their places among these.
+fn cargo_lines(rest: &[LiveOp]) -> impl Iterator<Item = (usize, &str)> {
     rest.iter()
-        .filter_map(|o| if let LiveOp::Line(l) = o { Some(l) } else { None })
-        .take_while(|l| !l.starts_with("model "))
-        .filter(|l| l.starts_with("cargo "))
-        .map(|l| l.split(' ').collect())
-        .collect()
+        .enumerate()
+        .filter_map(|(i, o)| if let LiveOp::Line(l) = o { Some((i, &**l)) } else { None })
+        .take_while(|(_, l)| !l.starts_with("model "))
+        .filter(|(_, l)| l.starts_with("cargo "))
+}
+
+fn cargos(rest: &[LiveOp]) -> Vec<Vec<&str>> {
+    cargo_lines(rest).map(|(_, l)| l.split(' ').collect()).collect()
 }
 
 #[cfg(test)]
@@ -841,6 +862,21 @@ mod tests {
         // the same thing among the marks has none
         s.layers[1].0 = Layer::Marks;
         assert_eq!(shows(s)[4], Other);
+    }
+
+    #[test]
+    fn a_model_is_told_with_the_units_it_carries() {
+        let mut p = packet(&Arc::new(vec![]), false);
+        p.ops = ["fill screen 0 0 9 9 9", "model a", "cargo b", "fill screen 0 0 9 9 7", "cargo c", "model d", "cargo e", "fill screen 0 0 9 9 7"].map(|l| LiveOp::Line(l.into())).into();
+        let s = p.scene.as_mut().unwrap();
+        let first = s.things[0].clone();
+        let unit = |ops, kind, seen, unit| Thing { ops, kind, seen, unit: Some(unit), ..first.clone() };
+        // the second cargo is in no sight of the player's, and the last operation is of a selection box
+        s.things = vec![unit(1..2, Kind::Unit, true, 7), unit(2..4, Kind::Unit, true, 8), unit(4..5, Kind::Unit, false, 9), unit(5..6, Kind::Unit, true, 10), unit(6..7, Kind::Unit, true, 11), unit(7..8, Kind::Selection, true, 10)];
+        s.layers = vec![(Layer::World, 0..8)];
+        let mut a = Around::new(s);
+        let told: Vec<_> = (0..8).map(|i| { a.shows(i); a.units(&p.ops, i) }).collect();
+        assert_eq!(told, [vec![0], vec![7, 8, 0], vec![8], vec![8], vec![0], vec![10, 11], vec![11], vec![0]]);
     }
 
     /// The game's folder of a test, with a palette alone.

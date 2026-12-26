@@ -52,6 +52,8 @@ struct BtmMap {
 @group(0) @binding(9) var btm_tile_map: texture_2d<u32>;
 @group(0) @binding(10) var btm_tiles: texture_2d<u32>;
 @group(0) @binding(11) var<uniform> btm_map: BtmMap;
+// The number of the unit that shows, in two bytes.
+@group(0) @binding(12) var btm_unit_picture: texture_2d<f32>;
 
 fn btm_world(at: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(btm_world_picture, btm_sampler, at / btm_view.size, 0.0).rgb;
@@ -76,6 +78,11 @@ fn btm_normal(at: vec2<f32>) -> vec3<f32> {
 
 fn btm_kind(at: vec2<f32>) -> i32 {
     return i32(round(textureLoad(btm_face_picture, btm_pixel(at), 0).b * 1023.0));
+}
+
+fn btm_unit(at: vec2<f32>) -> i32 {
+    let n = vec2<i32>(round(textureLoad(btm_unit_picture, btm_pixel(at), 0).rg * 255.0));
+    return n.x * 256 + n.y;
 }
 
 fn btm_sight(at: vec2<f32>) -> i32 {

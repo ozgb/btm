@@ -56,6 +56,7 @@ pub(super) struct Quad {
     cells: [f32; 4],
     /// The kind and its bits, the page, the colour, and what it says of what it shows (`GpuRenderer::quad_height`).
     what: [u32; 4],
+    /// By the kind. The last is the unit's number in one that says what it shows.
     how: [f32; 4],
 }
 
@@ -98,6 +99,10 @@ impl GpuRenderer {
     /// Has the quad say what it shows. Which way it faces is there already, if it is a face's.
     fn say(&mut self, kind: Kind, q: &mut Quad) {
         q.what[3] = q.what[3] << 20 | self.quad_height(kind, q.how[1]);
+        let number = self.unit_number(0);
+        if number != 0 && q.what[3] & 0xffff != 0 {
+            q.how[3] = number as f32;
+        }
         if q.what[0] & CHECKED != 0 && self.dots_are_gray() {
             q.what[3] |= GRAY << 16;
             // the gray is between the dots too, where nothing is drawn

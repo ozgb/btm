@@ -37,6 +37,9 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const HEIGHT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// Of which way it faces, what it is and the gray of the fog (`faces.wgsl`).
 const FACES: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
+/// Of the number of the unit that shows, its higher byte first. No format of one 16-bit number can be blended on every adapter, which
+/// leaving a pixel as it is needs, and be exact.
+const UNITS: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
 /// The bytes of a quad.
 const QUAD: u64 = 128;
 /// More models than this in one pass would leave the depth buffer too coarse.
@@ -220,6 +223,8 @@ pub struct GpuRenderer {
     /// The target that the world is drawn on, and that the shaders run on.
     world_on: String,
     shows: Shows,
+    /// The numbers of the units that the next operation shows (`GpuRenderer::units`).
+    units: Vec<u16>,
 }
 
 fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -323,6 +328,7 @@ impl GpuRenderer {
             reads: heights::Reads::default(),
             world_on: "screen".to_string(),
             shows: Shows::Other,
+            units: Vec::new(),
         }
     }
 
@@ -943,7 +949,7 @@ impl GpuRenderer {
             fits => fits.is_some_and(|b| b == Ok(true)),
         };
         let heights = self.heights.as_ref().filter(|_| with_heights).map(|h| (h, h.views(reads)));
-        if let Some((h, [.., Some(alone)])) = &heights {
+        if let Some((h, [_, _, Some(alone), _])) = &heights {
             let cells = steps.iter().find_map(|s| if let Step::Ground(n) = s { Some(*n) } else { None });
             if blank || cells.is_some() {
                 h.draw_alone(&mut enc, &group, alone, cells.unwrap_or(0));
@@ -961,9 +967,9 @@ impl GpuRenderer {
             };
             let load = if std::mem::take(&mut self.on.fresh) { wgpu::LoadOp::Clear(colour) } else { wgpu::LoadOp::Load };
             let mut targets = vec![onto(&flat, load)];
-            if let Some((_, [height, face, _])) = &heights {
+            if let Some((_, [height, face, _, unit])) = &heights {
                 let load = if std::mem::take(&mut blank) { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
-                targets.extend([height, face].map(|v| v.as_ref().and_then(|v| onto(v, load))));
+                targets.extend([height, face, unit].map(|v| v.as_ref().and_then(|v| onto(v, load))));
                 targets.truncate(reads.targets());
             }
             let pipe = |k: Kind| more.map_or_else(|| self.pipes.of(k), |m| m.of(k));
