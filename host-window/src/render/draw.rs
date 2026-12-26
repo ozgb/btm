@@ -8,6 +8,7 @@ use btm_raster::raster::{circ_cos, circ_sin, decode_name, draw_line, fill_spans_
 
 use super::atlas::{Slot, PAGE};
 use super::heights::GRAY;
+use super::looks::{parts, Look};
 use super::pipelines::Kind;
 use super::{texture, GpuRenderer, Step, Terrain};
 
@@ -114,7 +115,12 @@ impl GpuRenderer {
     fn push(&mut self, kind: Kind, q: Quad) {
         // what only lies over the world leaves its height, though it hides its colour
         let lies = q.what[3] & 0xffff == 0 && !matches!(q.what[3] >> 16 & 15, 0 | GRAY);
-        let kind = if kind == Kind::Over && !lies && (q.what[0] & 0xff == TERRAIN || q.how[1] == 1.0) { Kind::Opaque } else { kind };
+        let kind = match kind {
+            Kind::Over if !lies && (q.what[0] & 0xff == TERRAIN || q.how[1] == 1.0) => Kind::Opaque,
+            // it has a height
+            Kind::Over if q.what[3] & 0xffff != 0 => Kind::Through,
+            _ => kind,
+        };
         let n = (self.quads.len() as u64 / super::QUAD) as u32;
         self.quads.f32s(q.at.as_flattened());
         self.quads.f32s(q.from.as_flattened());
@@ -357,6 +363,41 @@ impl GpuRenderer {
         self.put_cells(kind, s, at, clip, [what, s.page, 0, 0], how);
     }
 
+    /// A picture whose foot is at `at`, as the scripts have its thing drawn. `top` is how far the picture and its layers reach above it.
+    #[allow(clippy::too_many_arguments)]
+    fn put_posed(&mut self, p: &Picture, s: Slot, what: u32, alpha: f32, at: [i32; 2], top: i32) {
+        let (look, shadow) = (self.looks.own, self.looks.shadow);
+        let by = self.moved(&look, if shadow { 0.0 } else { look.up });
+        let pose = look.pose(shadow, top as f32);
+        let place = |u: i32, v: i32| {
+            let [x, y] = pose([(u - p.xo) as f32, (v - p.yo) as f32]);
+            [at[0] as f32 + by[0] + x, at[1] as f32 + by[1] + y]
+        };
+        // the rows above the first one that has the picture's own paint
+        let row = |part: f32| p.yo.saturating_sub((part * top as f32).round() as i32).clamp(0, p.h);
+        let (first, above) = look.split.filter(|_| !shadow).map_or((0, look.paint), |(part, above)| (row(part), above));
+        let mut rows = vec![0, first, p.h];
+        if look.bend != [0.0; 2] {
+            let n = parts(if shadow { look.bend.map(|b| b / 2.0) } else { look.bend });
+            rows.extend((0..n).map(|k| row(k as f32 / n as f32)));
+            rows.sort_unstable();
+        }
+        for (t, b) in rows.iter().copied().zip(rows[1..].iter().copied()) {
+            let paint = if t < first { above } else { look.paint };
+            let (tint, alpha) = if shadow { (0, alpha * look.shadow) } else { (paint.code(), alpha * paint.alpha) };
+            let at = [place(0, t), place(p.w, t), place(p.w, b), place(0, b)];
+            let edge = |k: usize, of: fn(f32, f32) -> f32| at.iter().map(|c| c[k]).reduce(of).unwrap_or(0.0);
+            let bounds = [edge(0, f32::min).floor(), edge(1, f32::min).floor(), edge(0, f32::max).ceil(), edge(1, f32::max).ceil()].map(|v| v as i32);
+            let clip = cut(cut(bounds, self.looks.view), [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
+            if t >= b || alpha == 0.0 && (shadow || !look.solid) || empty(clip) {
+                continue;
+            }
+            let from = [s.x as i32, s.y as i32 + t, (s.x + s.w) as i32, s.y as i32 + b];
+            let cells = floats([from[0], from[1], from[2] - 1, from[3] - 1]);
+            self.quad(Kind::Over, Quad { at, from: corners(from), clip, cells, what: [what, s.page, tint, 0], how: [1.0, alpha, paint.shade, 0.0] });
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn sprite(&mut self, r: &mut Renderer, kind: &str, name: &str, x: i32, y: i32, arg: i32, clip: Area) {
         // the pictures of the game's files stay sent; the ones made in play are sent in each frame that shows them
@@ -375,6 +416,8 @@ impl GpuRenderer {
             self.layers.insert(Rc::as_ptr(&p), (p.clone(), l.clone()));
             l
         };
+        let posed = matches!(kind, "sprite" | "sprite_opaque" | "sprite_blend") && self.looks.own != Look::default();
+        let top = layers.iter().map(|l| l.yo).max().unwrap_or(0);
         for l in &layers {
             let own = if layered && l.blend != 0 { Way::Blend } else { Way::Copy };
             let way = match kind {
@@ -399,6 +442,9 @@ impl GpuRenderer {
                 let page = if made { FRAME_PAGE } else { 0 };
                 let at = [left, top, left.saturating_add(l.w), top.saturating_add(l.h)];
                 self.put_cells(Kind::Lighten, s, at, clip, [LIGHTEN_ROWS | page | WHOLE, s.page, 0, 0], [0.0, 0.0, 0.0, arg as f32]);
+            } else if let (true, Some(s)) = (posed, slot) {
+                let what = PICTURE | if made { FRAME_PAGE } else { 0 } | if matches!(way, Way::Whole) { WHOLE } else { 0 };
+                self.put_posed(l, s, what, if matches!(way, Way::Blend) { 0.5 } else { 1.0 }, [x, y], top);
             } else {
                 self.put(l, slot, made, x, y, clip, way);
             }
@@ -577,6 +623,9 @@ impl GpuRenderer {
 
     fn draw_item(&mut self, r: &mut Renderer, tk: &[&str]) {
         if tk.len() < 6 {
+            return;
+        }
+        if self.looks.shadow && self.looks.own.shadow == 0.0 {
             return;
         }
         let a: Area = std::array::from_fn(|i| pnum(tk[2 + i]));

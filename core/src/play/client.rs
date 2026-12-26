@@ -9,7 +9,7 @@ use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
 use super::present::set_fuel;
 use super::routes::Module;
-use super::scene::{Sent, ShaderState};
+use super::scene::{Sent, ShaderState, Status};
 use super::view::layout::{PlayerView as PV, ViewPlayer};
 use crate::mods::author::{self, Track};
 use crate::mods::session::{self, ScriptMod};
@@ -23,6 +23,7 @@ use std::time::Instant;
 mod api;
 mod blasts;
 mod draw;
+mod look;
 mod lua;
 mod menu;
 mod motion;
@@ -194,13 +195,15 @@ struct RunMod {
     player_colors: [Option<(u32, [u8; 3])>; COLORS],
     /// What its scripts gave each of its shaders for the next frame; empty when nothing.
     sent: Vec<Sent>,
+    /// How its scripts have units and features drawn in the next frame.
+    looks: look::Looks,
     /// The GAF files read in this frame or load, by path; None for one that is missing or broken.
     banks: HashMap<Vec<u8>, Option<Arc<GafSource>>>,
 }
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), looks: Default::default(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
@@ -246,6 +249,8 @@ pub struct Client {
     /// The battle is being drawn on `VIEW_TARGET`.
     scaled: bool,
     scenes: scene::Scenes,
+    /// Whether the renderer draws the looks that scripts give.
+    looked: Status,
     /// The clip of the draw point that is running.
     layer: Option<[i32; 4]>,
     /// The commands lockstep still takes from this player, when a match between people has a limit.
@@ -452,6 +457,7 @@ impl Client {
             scaled_by: [None; 2],
             scaled: false,
             scenes: Default::default(),
+            looked: Default::default(),
             layer: None,
             room: None,
             pending: Vec::new(),
@@ -608,6 +614,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     m.cover = false;
     m.rules = Default::default();
     m.map_features = false;
+    m.looks = Default::default();
     tell(m, &format!("dropped until it is set anew in the mod menu, or the match ends: {why}"));
 }
 
@@ -637,6 +644,7 @@ fn start<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Error> {
     cl.mods = cl.defs.iter().map(|d| RunMod::new(d.clone(), 0)).collect();
     cl.defs.iter().flat_map(|d| &d.shaders).for_each(|s| s.shown.set(ShaderState::Waiting));
     cl.defs.iter().for_each(|d| d.took.set(None));
+    cl.looked.set(ShaderState::Waiting);
     for i in 0..count(c) {
         start_mod(c, i)?;
     }

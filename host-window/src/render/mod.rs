@@ -12,6 +12,7 @@ mod bytes;
 mod draw;
 mod effects;
 mod heights;
+mod looks;
 mod mesh;
 mod models;
 mod pictures;
@@ -31,6 +32,7 @@ use pipelines::{Kind, Pipelines};
 
 pub use effects::{At, Became, Blend, Draws, Kept, ModEffects, ModShader, World};
 pub use heights::{Is, Over, Shows};
+pub use looks::{Look, Paint};
 pub use pictures::{ModPicture, Size};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -227,6 +229,8 @@ pub struct GpuRenderer {
     shows: Shows,
     /// The numbers of the units that the next operation shows (`GpuRenderer::units`).
     units: Vec<u16>,
+    /// How the next operation is drawn.
+    looks: looks::Looks,
 }
 
 fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -331,6 +335,7 @@ impl GpuRenderer {
             world_on: "screen".to_string(),
             shows: Shows::Other,
             units: Vec::new(),
+            looks: Default::default(),
         }
     }
 

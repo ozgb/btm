@@ -11,6 +11,8 @@ pub enum Kind {
     Over,
     /// `Over` of what lets nothing through, which needs no blending.
     Opaque,
+    /// `Over` of what lets something through and gives its height all the same.
+    Through,
     Lighten,
     Gray,
     Model,
@@ -220,6 +222,7 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
     let mut kinds = vec![
         (Kind::Over, make(over_fs, false, over, all, flat, triangles)),
         (Kind::Opaque, make(opaque_fs, false, None, all, flat, triangles)),
+        (Kind::Through, make(opaque_fs, false, over, all, flat, triangles)),
         (Kind::Lighten, make(lighten_fs, false, blend((F::Dst, F::One), (F::Zero, F::One)), all, flat, triangles)),
         (Kind::Gray, make(gray_fs, false, None, all, flat, triangles)),
         (Kind::Model, make(mesh_fs, true, over, all, Some((C::GreaterEqual, true)), triangles)),

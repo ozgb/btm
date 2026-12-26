@@ -40,6 +40,31 @@ struct Item {
     above: i32,
     below: i32,
     between: i32,
+    // A colour that is mixed in, as `tinted` takes it, and those above the part `split` of the height, with their alpha.
+    tint: u32,
+    above_tint: u32,
+    above_alpha: f32,
+    split: f32,
+    // Gives the part of its height a point has.
+    up: vec3<f32>,
+    // How much of the light and shade each of the two tints has, a byte each, and `SOLID`.
+    more: u32,
+    // How far its top goes to the right and down.
+    bend: vec2<f32>,
+}
+
+// The item has a height where it lets the world through too.
+const SOLID: u32 = 0x10000u;
+// The item is what doesn't show of a solid one, at an alpha of 0, for its heights alone.
+const UNSEEN: u32 = 0x20000u;
+// Only what lets nothing through is drawn of the item: another has the rest.
+const DENSE: u32 = 0x40000u;
+
+// The colour with some of another in it: its red, green and blue, and how much. `shade` is how much of the light and shade that has.
+fn tinted(c: vec3<f32>, code: u32, shade: f32) -> vec3<f32> {
+    if (code == 0u) { return c; }
+    let by = unpack4x8unorm(code);
+    return mix(c, by.rgb * mix(1.0, dot(c, vec3<f32>(0.299, 0.587, 0.114)), shade), by.a);
 }
 
 struct TexRef {
@@ -184,12 +209,14 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
     if ((q.what.x & CHECKED) != 0u && ((i32(f.x) + i32(f.y) + i32(q.how.z)) & 1) != 0) { discard; }
     var index = q.what.z;
     var owner = 0u;
+    var tint = 0u;
     switch (q.what.x & 0xffu) {
         case PICTURE: {
             let t = cell(q);
             if (t.z == 0u) { discard; }
             index = t.x;
             owner = t.y;
+            tint = q.what.z;
         }
         case GLYPH: {
             let t = cell(q);
@@ -227,7 +254,7 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
         index = 0u;
         owner = 0u;
     }
-    return vec4<f32>(lit(colour(vec2<u32>(index, owner)), q.how.x) * q.how.y, q.how.y);
+    return vec4<f32>(tinted(lit(colour(vec2<u32>(index, owner)), q.how.x), tint, q.how.z) * q.how.y, q.how.y);
 }
 
 // The target times (1 + the colour).
@@ -297,6 +324,8 @@ struct MeshOut {
     @location(5) @interpolate(flat) order: f32,
     // 0 a piece drawn as it is, 1 one of the model's kept picture, 2 one that is smoothed.
     @location(6) @interpolate(flat) kept: u32,
+    // The part of its height it is at.
+    @location(7) @interpolate(linear) high: f32,
 }
 
 struct MeshPixel {
@@ -334,7 +363,14 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     }
 
     let h = vec4<f32>(v.p, 1.0);
-    let p = vec3<f32>(dot(piece.r0, h), dot(piece.r1, h), dot(piece.r2, h));
+    var p = vec3<f32>(dot(piece.r0, h), dot(piece.r1, h), dot(piece.r2, h));
+    o.high = dot(it.up, p);
+    if (any(it.bend != vec2<f32>(0.0))) {
+        // looks.rs's `bent`
+        let high = max(o.high, 0.0);
+        let by = it.bend * high * (0.7 + 0.3 * high);
+        p += vec3<f32>(by.x, 0.0, -by.y);
+    }
     var s = vec2<f32>(p.x, -p.z - p.y * 0.5);
     if ((it.bits & SKEWED) != 0u) { s = vec2<f32>(p.x + p.y * 0.25, -p.z - p.y * 0.25); }
     o.z = p.y + it.z_add;
@@ -366,6 +402,11 @@ fn mesh_cell(m: MeshOut, uv: vec2<f32>) -> vec2<u32> {
 @fragment
 fn mesh_fs(m: MeshOut) -> MeshPixel {
     return mesh_pixel(m);
+}
+
+// A hovering model is cut at its foot, which a leaned one has where its foot has gone.
+fn cut_off(m: MeshOut, it: Item) -> bool {
+    return (it.bits & HOVER) != 0u && select(m.z <= 125.0, m.high <= 0.0, any(it.up != vec3<f32>(0.0)));
 }
 
 fn mesh_pixel(m: MeshOut) -> MeshPixel {
@@ -413,11 +454,20 @@ fn mesh_pixel(m: MeshOut) -> MeshPixel {
         if ((it.bits & TINTED) == 0u) { discard; }
         c = lit(wet, light);
     }
-    if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }
+    if (cut_off(m, it)) { discard; }
+    var alpha = it.alpha;
+    if (m.high >= it.split) {
+        alpha = it.above_alpha;
+        c = tinted(c, it.above_tint, unpack4x8unorm(it.more).y);
+    } else {
+        c = tinted(c, it.tint, unpack4x8unorm(it.more).x);
+    }
+    if ((alpha == 0.0) != ((it.more & UNSEEN) != 0u)) { discard; }
+    if (alpha < 1.0 && (it.more & DENSE) != 0u) { discard; }
     // The game compares whole heights, and of two faces at one height the later one shows: faces lie a fraction above others.
     var d = (floor(clamp(m.z, 0.0, 255.0)) + m.order) / 258.0;
     if ((it.bits & NO_DEPTH) != 0u) { d = m.order; }
-    return MeshPixel(vec4<f32>(c * it.alpha, it.alpha), (it.slice + d) * g.slice);
+    return MeshPixel(vec4<f32>(c * alpha, alpha), (it.slice + d) * g.slice);
 }
 
 @fragment
@@ -429,8 +479,8 @@ fn shadow_pixel(m: MeshOut) -> vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
     if (m.z <= it.water) { discard; }
-    if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }
-    return vec4<f32>(0.0, 0.0, 0.0, 0.5);
+    if (cut_off(m, it)) { discard; }
+    return vec4<f32>(0.0, 0.0, 0.0, 0.5 * it.alpha);
 }
 
 @fragment
@@ -441,7 +491,7 @@ fn wire_fs(m: MeshOut) -> @location(0) vec4<f32> {
 fn wire_pixel(m: MeshOut) -> vec4<f32> {
     let it = items[m.item];
     if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
-    if ((it.bits & HOVER) != 0u && m.z <= 125.0) { discard; }
+    if (cut_off(m, it)) { discard; }
     if (m.z <= it.water) {
         if ((it.bits & TINTED) == 0u) { discard; }
         return vec4<f32>(g.tint[it.between].rgb * it.alpha, it.alpha);

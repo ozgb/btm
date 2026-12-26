@@ -24,6 +24,8 @@ pub struct Mesh {
     /// Per piece: its first vertex among the model's, and its number of faces.
     pub first_vertex: Vec<u32>,
     pub face_count: Vec<u32>,
+    /// How high it reaches above its place while its pieces are as the file has them.
+    pub top: f32,
 }
 
 struct Moving {
@@ -128,7 +130,15 @@ impl Meshes {
         let mut edges: Vec<u32> = Vec::new();
         let (mut faces, mut first_vertex, mut face_count) = (Vec::new(), Vec::new(), Vec::new());
         let mut light = 0;
+        let (mut high, mut top): (Vec<i32>, i32) = (Vec::new(), 0);
         for (pi, piece) in model.pieces.iter().enumerate() {
+            // where `place_pieces` has it with nothing moved
+            high.push(match piece.parent {
+                None if pi != 0 => 0,
+                None => piece.offset[1],
+                Some(p) => high[p].wrapping_add(piece.offset[1]),
+            });
+            top = piece.verts.iter().fold(top, |top, v| top.max(high[pi].wrapping_add(v[1])));
             let from = (self.indices.len() / 4) as u32;
             first_vertex.push(light);
             let skip = (piece.selection != -1) as usize;
@@ -174,7 +184,7 @@ impl Meshes {
         let end = (self.indices.len() / 4) as u32;
         self.indices.u32s(&edges);
         self.changed = true;
-        Mesh { faces, all_faces: start..end, all_edges: end..(self.indices.len() / 4) as u32, first_vertex, face_count }
+        Mesh { faces, all_faces: start..end, all_edges: end..(self.indices.len() / 4) as u32, first_vertex, face_count, top: top as f32 / 65536.0 }
     }
 }
 
@@ -204,6 +214,11 @@ impl Place {
         m
     }
 
+    /// A point (16.16) where this takes it.
+    pub fn turned(&self, v: [i32; 3]) -> [i32; 3] {
+        self.0.map(|r| ((0..3).map(|k| (r[k] * v[k] as f32) as f64).sum::<f64>() + r[3] as f64 * 65536.0) as i32)
+    }
+
     /// This place inside `outer`.
     pub fn within(&self, outer: &Place) -> Place {
         let mut m = [[0.0; 4]; 3];
@@ -216,8 +231,8 @@ impl Place {
     }
 }
 
-/// The pieces of an item as the shader takes them, in the model's order; the number of faces.
-pub fn place_pieces(out: &mut Bytes, model: &Model, mesh: &Mesh, it: &MItem) -> u32 {
+/// The pieces of an item as the shader takes them, in the model's order, all turned by `whole`; the number of faces.
+pub fn place_pieces(out: &mut Bytes, model: &Model, mesh: &Mesh, it: &MItem, whole: Option<&Place>) -> u32 {
     let n = model.pieces.len();
     let mut field = vec![None; n];
     let mut drawn = Vec::with_capacity(n);
@@ -257,7 +272,7 @@ pub fn place_pieces(out: &mut Bytes, model: &Model, mesh: &Mesh, it: &MItem) -> 
             Some(p) => Place::new(a, by).within(&places[p]),
         };
         places.push(place);
-        for row in &place.0 {
+        for row in &whole.map_or(place, |w| place.within(w)).0 {
             out.f32s(row);
         }
         out.u32s(&[field[i].map_or(0, |f| f.flags as u32 & 3), first[i], 0, 0]);

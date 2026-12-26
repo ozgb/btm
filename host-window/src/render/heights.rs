@@ -290,19 +290,21 @@ impl GpuRenderer {
     }
 
     /// What a quad says of what it shows: its height in the lower half, and what it is above that. One that lets the world through leaves
-    /// all of it as it is, and has no height and above that what lies over the world.
+    /// all of it as it is, unless its look is solid, and has no height and above that what lies over the world.
     pub(super) fn quad_height(&self, kind: Kind, alpha: f32) -> u32 {
         if !self.has_heights() {
             return 0;
         }
+        let look = self.looks.own;
+        let through = alpha != 1.0 && (!look.solid || self.looks.shadow);
         match (self.shows, kind) {
             (Shows::Over(what), Kind::Over | Kind::Lighten) => self.over(what) << 16,
             (Shows::Thing(..), Kind::Lighten) => self.over(Over::Light) << 16,
-            (Shows::Thing(_, Is::Shot | Is::Blast), Kind::Over) if alpha != 1.0 => self.over(Over::Flame) << 16,
-            (Shows::Thing(..), Kind::Over) if alpha != 1.0 => self.over(Over::Ghost) << 16,
+            (Shows::Thing(_, Is::Shot | Is::Blast), Kind::Over) if through => self.over(Over::Flame) << 16,
+            (Shows::Thing(..), Kind::Over) if through => self.over(Over::Ghost) << 16,
             (Shows::Fog, Kind::Gray) => GRAY << 16,
-            (_, Kind::Over) if alpha != 1.0 => 0,
-            (Shows::Thing(h, is), Kind::Over) => code(h) | (is as u32) << 16,
+            (_, Kind::Over) if through => 0,
+            (Shows::Thing(h, is), Kind::Over) => code(h + look.up.round() as i32) | (is as u32) << 16,
             (Shows::Fog, Kind::Over) => code(0),
             _ => 0,
         }
