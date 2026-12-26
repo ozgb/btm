@@ -819,7 +819,7 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 | `prints` | bool | true |
 | `sparks` | bool | true |
 
-**Glow** (`mods/glow/`): five effects (section 4.16, version 1.3) that put light around fire, by four pictures of the mod's own. The first finds what gives light: shots, explosions and flames, and the places of units that are brighter than `threshold`. Two spread it in smaller and smaller pictures, one puts the three widths together, and the last adds the light to the world: none where the fog is black, and half where it is gray.
+**Glow** (`mods/glow/`): five effects (section 4.16, version 1.3) that put light around fire, by four pictures of the mod's own. The first finds what gives light: shots, explosions, flames and nano particles, also half transparent ones, and the places of units that are brighter than `threshold`. Two spread it in smaller and smaller pictures, one puts the three widths together, and the last adds the light to the world: none where the fog is black, and half where it is gray.
 
 | Setting | Type | Default |
 | --- | --- | --- |

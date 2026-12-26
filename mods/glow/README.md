@@ -1,8 +1,8 @@
 # Glow
 
-A client mod with five shaders (`specs/client-lua.md`, sections 4.12 and 4.16) that puts light around shots, explosions and
-the brightest places of units. It shows how a look is made in several steps, with pictures of the mod's own
-that one shader draws and the next reads. The panels and the menus stay as they are.
+A client mod with five shaders (`specs/client-lua.md`, sections 4.12 and 4.16) that puts light around shots, explosions,
+flames, nano particles and the brightest places of units. It shows how a look is made in several steps, with pictures of the
+mod's own that one shader draws and the next reads. The panels and the menus stay as they are.
 
 | Step | File | Reads | Draws into |
 | --- | --- | --- | --- |

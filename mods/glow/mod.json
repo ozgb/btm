@@ -9,7 +9,7 @@
     {"name": "halo", "size": "world/4", "format": "wide"}
   ],
   "parts": [
-    {"kind": "shader", "digest": "ba57b82ef9294b3ad25e09f1876da75cbdc4990ee73977662465341e356434fa", "name": "bright.wgsl", "into": "near"},
+    {"kind": "shader", "digest": "50f974662e987a65777da5b3a0a75fad294c06bae5c058478081e9252bcf9712", "name": "bright.wgsl", "into": "near"},
     {"kind": "shader", "digest": "e4b5a5cde4fd9476a71a80849929ff04b0de5e2644b5f895b286d06a84facf85", "name": "mid.wgsl", "reads": ["near"], "into": "mid"},
     {"kind": "shader", "digest": "a837004516eedc1dcf2894672558836ced9377aa1c48dfa86d3c6f71a9335c77", "name": "far.wgsl", "reads": ["mid"], "into": "far"},
     {"kind": "shader", "digest": "594e83d8fa37eb386d7148106ddb4da1a9f376d1cd9dbfcf67db79d8ce1a8b1e", "name": "halo.wgsl", "reads": ["near", "mid", "far"], "into": "halo"},

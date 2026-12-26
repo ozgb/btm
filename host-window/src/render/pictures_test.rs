@@ -306,11 +306,12 @@ fn the_glow_puts_light_around_an_explosion_and_leaves_the_rest() {
         step(include_str!("../../../mods/glow/glow.wgsl"), None, &[3]),
     ];
     let m = Steps("Glow", pictures.to_vec(), steps);
-    let mut see = |settings: &[i32], blast: bool, scale| {
+    s.r.pics.insert("@fire".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: vec![255; 400], ..Default::default() }));
+    let mut see = |settings: &[i32], blast: Option<&str>, scale| {
         let pic = s.with(scale, &[ModEffects { settings, ..m.mod_of() }], false, &mut |s, at| {
-            if at == At::World && blast {
+            if let (At::World, Some(blast)) = (at, blast) {
                 s.g.shows(Shows::Thing(90, Is::Blast));
-                s.item("fill screen 260 120 280 140 255");
+                s.item(blast);
             }
             if at == At::World {
                 // black to the right of it
@@ -321,14 +322,16 @@ fn the_glow_puts_light_around_an_explosion_and_leaves_the_rest() {
         s.well();
         pic
     };
-    for scale in [1, 2] {
-        let (none, off, on) = (see(&[50, 75], false, scale), see(&[0, 75], true, scale), see(&[50, 75], true, scale));
+    // and a half transparent one, which has no kind
+    let blasts = [("fill screen 260 120 280 140 255", 60), ("sprite_blend screen 128 32 640 448 @fire 260 120", 15)];
+    for (scale, (blast, least)) in [1, 2].into_iter().flat_map(|s| blasts.map(|b| (s, b))) {
+        let (none, off, on) = (see(&[50, 75], None, scale), see(&[0, 75], Some(blast), scale), see(&[50, 75], Some(blast), scale));
         let sum = |p: &[u8], x| world_at(p, scale, x, 98).iter().map(|c| *c as i32).sum::<i32>();
         let ground = sum(&none, 100);
         assert!((sum(&off, 122) - ground).abs() <= 3, "{ground}");
         // less with every step away from it, over the ground that is the same everywhere, and none far off or on the black
         let away = [128, 120, 105, 90].map(|x| sum(&on, x) - sum(&off, x));
-        assert!(away.is_sorted_by(|a, b| a > b) && away[0] > 60 && away[3] >= 0, "{away:?}");
+        assert!(away.is_sorted_by(|a, b| a > b) && away[0] > least && away[3] >= 0, "{blast}: {away:?}");
         assert!((sum(&on, 400) - sum(&off, 400)).abs() <= 3);
         assert_eq!(world_at(&on, scale, 165, 98), [0; 3]);
     }
