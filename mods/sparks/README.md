@@ -11,7 +11,7 @@ burn out. It is short, to be read and changed: `main.lua` collects the places, `
 
 Both can be changed during a match in the mod menu (F10).
 
-It needs btm started with `--gpu-renderer` and `--mod-shaders`, and version 1.2 of what shaders can do, which came after btm 0.4.0.
+It needs btm started with `--gpu-renderer` and `--mod-shaders`, and version 1.2 of what shaders can do, which came after btm 0.4.1.
 Without the flags the world looks as it does without the mod. An older btm refuses the mod.
 
 To play it, put it in a mod store and name the digest D that the tool prints in `--mod-store STORE --client-mod D`:
