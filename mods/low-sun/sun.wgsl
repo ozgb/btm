@@ -22,10 +22,12 @@ fn to_sun() -> vec3<f32> {
 fn past_hills(point: vec3<f32>, sun: vec3<f32>) -> f32 {
     let way = sun / length(sun.xz);
     var open = 1.0;
-    for (var i = 1; i <= 28; i++) {
-        let far = f32(i) * 11.0;
+    for (var i = 1; i <= 12; i++) {
+        // the steps grow, as an edge far off has a soft shadow
+        let far = f32(i * (i + 4)) * 1.6;
         let p = point + way * far;
-        // an edge far off has a soft shadow
+        // no ground is higher than 255
+        if (open <= 0.0 || p.y > 255.0) { break; }
         open = min(open, 0.5 + (p.y + 3.0 - btm_map_height(p.xz)) / (4.0 + far * 0.12));
     }
     return smoothstep(0.0, 1.0, open);
@@ -61,7 +63,7 @@ fn effect(at: vec2<f32>) -> vec3<f32> {
 
     // Flat ground in the open keeps its brightness.
     var light = clamp(dot(faces, sun) / sun.y, 0.0, 1.5);
-    light *= mix(1.0, past_hills(point, sun), f32(btm_setting(SHADOWS)) / 100.0);
+    if (light > 0.0 && btm_setting(SHADOWS) > 0) { light *= mix(1.0, past_hills(point, sun), f32(btm_setting(SHADOWS)) / 100.0); }
     var lit = day * select(mix(SHADE, SUNLIGHT, light), mix(SUNLIGHT, SUNLIGHT * 1.35, (light - 1.0) * 2.0), light > 1.0);
     if (btm_setting(OUTLINES) == 1 && at_edge(at)) { lit *= 0.35; }
 
