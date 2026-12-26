@@ -106,7 +106,14 @@ pub struct Onto<'a> {
 const ZEROS: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
 
 impl Halving {
-    pub fn new(device: &wgpu::Device) -> Halving {
+    pub fn ready(device: &wgpu::Device, halving: &mut Option<Halving>) -> Result<(), String> {
+        if halving.is_none() {
+            *halving = Some(scoped(device, || Halving::new(device))?);
+        }
+        Ok(())
+    }
+
+    fn new(device: &wgpu::Device) -> Halving {
         let ty = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
         let entries = [wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("levels"), entries: &entries });
@@ -216,8 +223,8 @@ impl Own {
         self.made = None;
         let size = self.size.pixels(view);
         let levels = self.levels(size);
-        if levels > 1 && halving.is_none() {
-            *halving = Some(scoped(device, || Halving::new(device))?);
+        if levels > 1 {
+            Halving::ready(device, halving)?;
         }
         let halving = halving.as_ref().filter(|_| levels > 1);
         let sheets = scoped(device, || (0..1 + self.twice as usize).map(|_| Sheet::new(device, size, levels, self.format(), halving)).collect())?;

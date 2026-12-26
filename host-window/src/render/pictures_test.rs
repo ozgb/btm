@@ -294,6 +294,47 @@ fn a_shader_that_reads_all_there_is_uses_what_a_stage_has() {
 }
 
 #[test]
+fn the_glow_puts_light_around_an_explosion_and_leaves_the_rest() {
+    let Some(mut s) = Stage::new() else { return };
+    let pictures = [("near", 2), ("mid", 8), ("far", 32), ("halo", 4)].map(|(name, part)| picture(name, Size::World(part), true, false));
+    let step = |text: &str, into, from: &[u8]| Step { text: Arc::new(text.into()), ..effect("", into, from) };
+    let steps = vec![
+        step(include_str!("../../../mods/glow/bright.wgsl"), Some(0), &[]),
+        step(include_str!("../../../mods/glow/mid.wgsl"), Some(1), &[0]),
+        step(include_str!("../../../mods/glow/far.wgsl"), Some(2), &[1]),
+        step(include_str!("../../../mods/glow/halo.wgsl"), Some(3), &[0, 1, 2]),
+        step(include_str!("../../../mods/glow/glow.wgsl"), None, &[3]),
+    ];
+    let m = Steps("Glow", pictures.to_vec(), steps);
+    let mut see = |settings: &[i32], blast: bool, scale| {
+        let pic = s.with(scale, &[ModEffects { settings, ..m.mod_of() }], false, &mut |s, at| {
+            if at == At::World && blast {
+                s.g.shows(Shows::Thing(90, Is::Blast));
+                s.item("fill screen 260 120 280 140 255");
+            }
+            if at == At::World {
+                // black to the right of it
+                s.g.shows(Shows::Fog);
+                s.item("fill screen 290 32 400 300 0");
+            }
+        });
+        s.well();
+        pic
+    };
+    for scale in [1, 2] {
+        let (none, off, on) = (see(&[50, 75], false, scale), see(&[0, 75], true, scale), see(&[50, 75], true, scale));
+        let sum = |p: &[u8], x| world_at(p, scale, x, 98).iter().map(|c| *c as i32).sum::<i32>();
+        let ground = sum(&none, 100);
+        assert!((sum(&off, 122) - ground).abs() <= 3, "{ground}");
+        // less with every step away from it, over the ground that is the same everywhere, and none far off or on the black
+        let away = [128, 120, 105, 90].map(|x| sum(&on, x) - sum(&off, x));
+        assert!(away.is_sorted_by(|a, b| a > b) && away[0] > 60 && away[3] >= 0, "{away:?}");
+        assert!((sum(&on, 400) - sum(&off, 400)).abs() <= 3);
+        assert_eq!(world_at(&on, scale, 165, 98), [0; 3]);
+    }
+}
+
+#[test]
 fn a_picture_that_repeats_goes_on_from_its_other_side() {
     let Some(mut s) = Stage::new() else { return };
     // 0.1, 0.2, 0.3 and 0.4 across and as much down, in the two numbers

@@ -1041,6 +1041,10 @@ impl GpuRenderer {
         let mut shaders = Vec::new();
         let twice = |i: usize| m.shaders.iter().any(|s| s.into == Some(i as u8) && s.from.contains(&s.into));
         let pictures: Vec<_> = m.pictures.iter().enumerate().map(|(i, p)| Own::new(p, twice(i))).collect();
+        if m.pictures.iter().any(|p| p.levels > 1) {
+            // now, as a pipeline that is compiled in a battle holds it up. An error comes again when a picture is made, which tells the player
+            let _ = Halving::ready(&self.device, &mut fx.halving);
+        }
         for s in &m.shaders {
             let into = s.into.and_then(|p| pictures.get(p as usize)).map(Own::format);
             let mut made = fx.make(&self.device, s, into);
