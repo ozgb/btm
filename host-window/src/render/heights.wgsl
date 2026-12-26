@@ -14,7 +14,7 @@ fn marked(code: u32) -> vec4<f32> {
 
 @fragment
 fn over_height_fs(q: QuadOut) -> WithHeight {
-    return WithHeight(over_pixel(q), marked(q.what.w));
+    return WithHeight(over_pixel(q), marked(q.what.w & 0xffffu));
 }
 
 struct MeshHeight {
@@ -41,21 +41,33 @@ struct Ground {
 }
 
 @group(1) @binding(0) var<uniform> ground: Ground;
-@group(1) @binding(1) var cells: texture_2d<u32>;
+@group(1) @binding(1) var cells: texture_2d<f32>;
 
 struct GroundOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) @interpolate(linear) height: f32,
 }
 
+fn ground_corner(v: u32, n: u32) -> vec2<i32> {
+    var order = array<vec2<i32>, 6>(vec2<i32>(0, 0), vec2<i32>(1, 0), vec2<i32>(0, 1), vec2<i32>(0, 1), vec2<i32>(1, 0), vec2<i32>(1, 1));
+    return ground.first + vec2<i32>(i32(n) % ground.across, i32(n) / ground.across) + order[v];
+}
+
+// Past the map's last cells it goes on as high as they are.
+fn cell_height(c: vec2<i32>) -> f32 {
+    return round(textureLoad(cells, min(c, vec2<i32>(textureDimensions(cells)) - 1), 0).r * 255.0);
+}
+
+fn ground_place(c: vec2<i32>, h: f32) -> vec4<f32> {
+    return to_clip(vec2<f32>(c) * 16.0 - vec2<f32>(0.0, h * 0.5) + ground.corner, 0.0);
+}
+
 // The map's cells from north to south, so that a hill covers what is behind it.
 @vertex
 fn ground_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) n: u32) -> GroundOut {
-    var order = array<vec2<i32>, 6>(vec2<i32>(0, 0), vec2<i32>(1, 0), vec2<i32>(0, 1), vec2<i32>(0, 1), vec2<i32>(1, 0), vec2<i32>(1, 1));
-    let c = ground.first + vec2<i32>(i32(n) % ground.across, i32(n) / ground.across) + order[v];
-    let h = f32(textureLoad(cells, min(c, vec2<i32>(textureDimensions(cells)) - 1), 0).r);
-    let p = vec2<f32>(c) * 16.0 - vec2<f32>(0.0, h * 0.5) + ground.corner;
-    return GroundOut(to_clip(p, 0.0), h);
+    let c = ground_corner(v, n);
+    let h = cell_height(c);
+    return GroundOut(ground_place(c, h), h);
 }
 
 @fragment

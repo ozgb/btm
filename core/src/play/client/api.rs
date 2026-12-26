@@ -368,6 +368,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.free", draw::image_free),
     ("Shader.send", shader::send),
     ("Shader.state", shader::state),
+    ("Shader.version", shader::version),
 ];
 
 // ---- the arguments

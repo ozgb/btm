@@ -6,6 +6,7 @@ use btm_raster::model::{parse_mitem, pose, rot, whole, BuildBands, MItem};
 use btm_raster::raster::{decode_name, name_str, pnum, Renderer};
 use std::rc::Rc;
 
+use super::heights::facing;
 use super::mesh::{place_pieces, Mesh, Place, NONE};
 use super::pipelines::Kind;
 use super::{GpuRenderer, Step, SLICES};
@@ -36,7 +37,7 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
-    /// The upper half is what is added to the pieces' heights for the world's (`heights::code`).
+    /// The upper half is what is added to the pieces' heights for the world's, and the 4 bits below it what the model is (`model_height`).
     bits: u32,
     water: f32,
     faces: u32,
@@ -350,14 +351,16 @@ impl GpuRenderer {
         }
         const FACES: [[usize; 4]; 6] = [[1, 2, 3, 4], [3, 2, 7, 6], [1, 4, 5, 8], [2, 1, 8, 7], [4, 3, 6, 5], [5, 6, 7, 8]];
         let a = |i: usize| pnum(f[i]);
-        let points: [[f32; 2]; 8] = std::array::from_fn(|i| {
+        let points: [[f32; 3]; 8] = std::array::from_fn(|i| {
             let (x, rest) = f[7 + i].split_once(',').unwrap_or((f[7 + i], ""));
             let (y, z) = pair(rest);
             let v = rot([pnum(x), y, z], a(4), a(5), a(6));
-            let [x, y, z] = [v[0].wrapping_add(a(1)), v[1].wrapping_add(a(2)), a(3).wrapping_sub(v[2])].map(|c| c as f32 / 65536.0);
-            [128.0 + x, 32.0 + z - y / 2.0]
+            [v[0].wrapping_add(a(1)), v[1].wrapping_add(a(2)), a(3).wrapping_sub(v[2])].map(|c| c as f32 / 65536.0)
         });
-        let faces = FACES.map(|c| c.map(|i| points[i - 1]));
+        let faces = FACES.map(|c| {
+            let c = c.map(|i| points[i - 1]);
+            (c.map(|[x, y, z]| [128.0 + x, 32.0 + z - y / 2.0]), facing([c[0], c[1], c[2]]))
+        });
         let flat = f[0].strip_prefix('#').or_else(|| f[0].strip_prefix("%23")).map(|s| pnum(s) as u8);
         let p = if flat.is_none() { r.picture(f[0]) } else { None };
         let made = f[0].starts_with('@') || f[0].starts_with('?');

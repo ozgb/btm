@@ -1621,6 +1621,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     let main = "local n = 0
         Client.on('frame', function()
           n = n + 1
+          assert(Shader.version() == 1)
           if n == 1 then Shader.send('b.wgsl', string.pack('<ffffffff', 1, 2, 3, 4, 0/0, 1/0, -1/0, -0.5)) end
           if n == 2 then
             Shader.send('a.wgsl', ('x'):rep(4096)) Shader.send('a.wgsl', '')

@@ -7,6 +7,7 @@ use btm_raster::items::pair;
 use btm_raster::raster::{circ_cos, circ_sin, decode_name, draw_line, fill_spans_x, name_str, pnum, Clip, Renderer, Target, EV};
 
 use super::atlas::{Slot, PAGE};
+use super::heights::GRAY;
 use super::pipelines::Kind;
 use super::{texture, GpuRenderer, Step, Terrain};
 
@@ -53,7 +54,7 @@ pub(super) struct Quad {
     clip: Area,
     /// The first and the last cell of the picture on its page.
     cells: [f32; 4],
-    /// The kind and its bits, the page, the colour and the height of what it shows (`heights::code`).
+    /// The kind and its bits, the page, the colour, and what it says of what it shows (`GpuRenderer::quad_height`).
     what: [u32; 4],
     how: [f32; 4],
 }
@@ -80,7 +81,7 @@ fn faces_viewer(at: &[[f32; 2]; 4]) -> bool {
 
 impl GpuRenderer {
     fn quad(&mut self, kind: Kind, mut q: Quad) {
-        q.what[3] = self.quad_height(kind, q.how[1]);
+        self.say(kind, &mut q);
         if kind == Kind::Lighten {
             self.fill_hole(q.clip);
         }
@@ -92,6 +93,17 @@ impl GpuRenderer {
             self.drew(q.clip);
         }
         self.push(kind, q);
+    }
+
+    /// Has the quad say what it shows. Which way it faces is there already, if it is a face's.
+    fn say(&mut self, kind: Kind, q: &mut Quad) {
+        q.what[3] = q.what[3] << 20 | self.quad_height(kind, q.how[1]);
+        if q.what[0] & CHECKED != 0 && self.dots_are_gray() {
+            q.what[3] |= GRAY << 16;
+            // the gray is between the dots too, where nothing is drawn
+            let clear = Quad { what: [q.what[0] & !CHECKED, q.what[1], 0, GRAY << 16], how: [1.0, 0.0, 0.0, 0.0], ..*q };
+            self.push(Kind::Over, clear);
+        }
     }
 
     fn push(&mut self, kind: Kind, q: Quad) {
@@ -137,7 +149,7 @@ impl GpuRenderer {
         if self.since_copy.is_none() {
             return self.quad(Kind::Over, q);
         }
-        q.what[3] = self.quad_height(Kind::Over, q.how[1]);
+        self.say(Kind::Over, &mut q);
         self.on.read_back = false;
         self.blacks.push(q);
     }
@@ -495,21 +507,21 @@ impl GpuRenderer {
         );
     }
 
-    /// Whole faces of a picture or one colour, on four corners each.
-    pub(super) fn faces(&mut self, faces: &[[[f32; 2]; 4]], clip: Area, flat: Option<u8>, p: Option<(&Rc<Picture>, bool)>) {
+    /// Whole faces of a picture or one colour, on four corners each, with which way they face (`heights::facing`).
+    pub(super) fn faces(&mut self, faces: &[([[f32; 2]; 4], u32)], clip: Area, flat: Option<u8>, p: Option<(&Rc<Picture>, bool)>) {
         let clip = cut(clip, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         let slot = p.and_then(|(p, made)| if made { self.frame_slot(p) } else { self.kept_slot(p) });
-        for at in faces.iter().filter(|at| faces_viewer(at)) {
+        for (at, facing) in faces.iter().filter(|f| faces_viewer(&f.0)) {
             let how = [1.0, 1.0, 0.0, 0.0];
             if let Some(c) = flat {
-                self.quad(Kind::Over, Quad { at: *at, from: [[0.0; 2]; 4], clip, cells: [0.0; 4], what: [FLAT, 0, c as u32, 0], how });
+                self.quad(Kind::Over, Quad { at: *at, from: [[0.0; 2]; 4], clip, cells: [0.0; 4], what: [FLAT, 0, c as u32, *facing], how });
             } else if let Some(s) = slot {
                 let from = [s.x as i32, s.y as i32, (s.x + s.w) as i32, (s.y + s.h) as i32];
                 let cells = floats([from[0], from[1], from[2] - 1, from[3] - 1]);
                 let page = if p.is_some_and(|p| p.1) { FRAME_PAGE } else { 0 };
                 // the rasteriser's last row and column have no width
                 let from = corners([from[0], from[1], from[2] - 1, from[3] - 1]);
-                self.quad(Kind::Over, Quad { at: *at, from, clip, cells, what: [PICTURE | WHOLE | page, s.page, 0, 0], how });
+                self.quad(Kind::Over, Quad { at: *at, from, clip, cells, what: [PICTURE | WHOLE | page, s.page, 0, *facing], how });
             }
         }
     }

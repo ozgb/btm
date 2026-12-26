@@ -29,7 +29,7 @@ struct Item {
     pieces: u32,
     light: u32,
     colour: u32,
-    // The upper half is for heights.wgsl.
+    // The upper half is for heights.wgsl, and the 4 bits below it for faces.wgsl.
     bits: u32,
     water: f32,
     faces: f32,
@@ -246,6 +246,10 @@ fn lighten_fs(q: QuadOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn gray_fs(q: QuadOut) -> @location(0) vec4<f32> {
+    return gray_pixel(q);
+}
+
+fn gray_pixel(q: QuadOut) -> vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
     if ((q.what.x & 0xffu) == PICTURE && cell(q).z == 0u) { discard; }

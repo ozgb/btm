@@ -4,7 +4,7 @@ use btm_raster::owners::Owners;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
-use host_window::render::{Became, Frame, GpuRenderer, Kept, ModEffects, ModShader, Shows, World};
+use host_window::render::{Became, Frame, GpuRenderer, Is, Kept, ModEffects, ModShader, Shows, World};
 #[cfg(feature = "gpu-renderer")]
 use engine_core::play::scene::{Kind, Layer, Scene};
 use engine_core::play::scene::ShaderState;
@@ -702,15 +702,23 @@ impl<'a> Around<'a> {
         match (layer, things.get(self.thing).filter(|t| t.ops.contains(&i))) {
             (Some(Layer::Fog), _) => Shows::Fog,
             // what the game draws under the fog, or that has no place of its own, gives no height
-            (Some(Layer::World), Some(t)) if t.seen && !t.shadow && solid(t.kind) => Shows::Thing(t.at[1] >> 16),
+            (Some(Layer::World), Some(t)) if t.seen && !t.shadow => solid(t.kind).map_or(Shows::Other, |is| Shows::Thing(t.at[1] >> 16, is)),
             _ => Shows::Other,
         }
     }
 }
 
+/// What a thing is to a mod's shader, if it hides what is behind it.
 #[cfg(feature = "gpu-renderer")]
-fn solid(k: Kind) -> bool {
-    matches!(k, Kind::Unit | Kind::Feature | Kind::Shot | Kind::Blast | Kind::Shard | Kind::Piece | Kind::Flame)
+fn solid(k: Kind) -> Option<Is> {
+    Some(match k {
+        Kind::Unit => Is::Unit,
+        Kind::Feature => Is::Feature,
+        Kind::Shot => Is::Shot,
+        Kind::Blast | Kind::Flame => Is::Blast,
+        Kind::Shard | Kind::Piece => Is::Wreck,
+        Kind::Selection | Kind::Smoke | Kind::Nano | Kind::Wake => return None,
+    })
 }
 
 /// Whether the GPU renderer draws the frame: one with the battle, on the screen or on the target of a scaled view. The rasteriser
@@ -825,11 +833,11 @@ mod tests {
         let s = p.scene.as_mut().unwrap();
         let shows = |s: &Scene| (0..7).map({ let mut a = Around::new(s); move |i| a.shows(i) }).collect::<Vec<_>>();
         use Shows::*;
-        assert_eq!(shows(s), [Other, Other, Thing(90), Other, Other, Fog, Other]);
+        assert_eq!(shows(s), [Other, Other, Thing(90, Is::Unit), Other, Other, Fog, Other]);
         assert_eq!(Around::new(s).end, Some(6));
         s.things[0].shadow = true;
         s.things[2].seen = true;
-        assert_eq!(shows(s)[2..5], [Other, Other, Thing(222)]);
+        assert_eq!(shows(s)[2..5], [Other, Other, Thing(222, Is::Blast)]);
         // the same thing among the marks has none
         s.layers[1].0 = Layer::Marks;
         assert_eq!(shows(s)[4], Other);

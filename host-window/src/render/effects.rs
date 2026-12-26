@@ -8,7 +8,7 @@ use wgpu::naga;
 
 use super::bytes::Bytes;
 use super::draw::cut;
-use super::heights::Heights;
+use super::heights::{Heights, Reads};
 use super::{onto, texture, GpuRenderer, COLOUR, HEIGHT};
 
 /// The largest shader file, and the largest value in one, in bytes.
@@ -22,7 +22,7 @@ const SENT: usize = 4096;
 const SLOW: Duration = Duration::from_millis(10);
 const SUSTAINED: Duration = Duration::from_secs(3);
 
-const INPUTS: &str = include_str!("inputs.wgsl");
+const INPUTS: &str = concat!(include_str!("inputs.wgsl"), include_str!("normals.wgsl"));
 const ENTRY: &str = include_str!("entry.wgsl");
 
 /// A mod's shaders in a frame.
@@ -65,11 +65,23 @@ pub struct Kept {
     pub(super) rect: [i32; 4],
 }
 
-/// A file that may run: with btm's part, and whether it reads the heights.
+/// A file that may run: with btm's part, and what it reads beside the world's picture.
 #[derive(Debug)]
 struct Checked {
     text: String,
-    heights: bool,
+    reads: Reads,
+}
+
+/// What the shaders of a frame are given beside the world's picture. What none of them reads need not be there.
+#[derive(Default)]
+pub(super) struct Given<'a> {
+    /// `Heights::views`.
+    pub drawn: [Option<wgpu::TextureView>; 3],
+    pub cells: Option<&'a wgpu::TextureView>,
+    /// The map's size in its pixels, its tiles' places and the tiles.
+    pub map: Option<([f32; 2], [&'a wgpu::TextureView; 2])>,
+    /// 4 bytes a colour.
+    pub palette: &'a [u8],
 }
 
 /// Why a mod's file is not one that btm runs, if it is not.
@@ -115,8 +127,9 @@ fn check(file: &[u8]) -> Result<Checked, String> {
     if used.may_kill {
         return Err("it uses discard, and an effect gives each pixel a colour".into());
     }
-    let heights = module.global_variables.iter().any(|(h, v)| v.name.as_deref() == Some("btm_depth_picture") && !used[h].is_empty());
-    Ok(Checked { text, heights })
+    let read = |name: &str| module.global_variables.iter().any(|(h, v)| v.name.as_deref() == Some(name) && !used[h].is_empty());
+    let reads = Reads { heights: read("btm_depth_picture"), faces: read("btm_face_picture"), ground: read("btm_ground_picture"), cells: read("btm_cells"), map: read("btm_map") };
+    Ok(Checked { text, reads })
 }
 
 struct Loaded {
@@ -124,7 +137,7 @@ struct Loaded {
     text: Arc<Vec<u8>>,
     /// None: it failed, and is off.
     pipe: Option<wgpu::RenderPipeline>,
-    heights: bool,
+    reads: Reads,
     own: wgpu::Buffer,
     data: Vec<u8>,
     /// Where the data goes, once there was any.
@@ -225,8 +238,11 @@ pub(super) struct Effects {
     pipe_layout: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
     view: wgpu::Buffer,
-    /// In the place of the heights when no shader reads them.
+    /// In the place of the pictures that no shader reads: one of numbers, and one of whole ones.
     no_heights: wgpu::TextureView,
+    no_tiles: wgpu::TextureView,
+    /// The map's size and colours, for the shaders that read its picture.
+    map: wgpu::Buffer,
     /// In the place of a script's numbers when it gave none: a count of 0.
     nothing_sent: wgpu::Buffer,
     /// The world as large as it is shown: first as it was before the effects, then the ones that they draw and read by turns.
@@ -246,7 +262,11 @@ impl Effects {
     fn new(device: &wgpu::Device) -> Effects {
         let picture = |filterable| wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
         let uniform = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
-        let types = [picture(true), picture(false), wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), uniform, uniform, uniform];
+        let whole = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Uint, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+        let types = [
+            picture(true), picture(false), wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), uniform, uniform, uniform,
+            picture(false), picture(false), picture(true), whole, whole, uniform,
+        ];
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("effect"), entries: &entries });
         Effects {
@@ -256,6 +276,8 @@ impl Effects {
             view: uniform_buffer(device, 32),
             nothing_sent: uniform_buffer(device, 16 + SENT as u64),
             no_heights: texture(device, "no heights", (1, 1), HEIGHT, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default()),
+            no_tiles: texture(device, "no tiles", (1, 1), wgpu::TextureFormat::R8Uint, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default()),
+            map: uniform_buffer(device, 16 + 16 * 256),
             worlds: Vec::new(),
             ran: None,
             mods: Vec::new(),
@@ -265,7 +287,7 @@ impl Effects {
     }
 
     /// Checks and compiles a mod's file. An error is the text for the player.
-    fn make(&self, device: &wgpu::Device, file: &[u8]) -> Result<(wgpu::RenderPipeline, bool), String> {
+    fn make(&self, device: &wgpu::Device, file: &[u8]) -> Result<(wgpu::RenderPipeline, Reads), String> {
         let checked = check(file)?;
         let pipe = scoped(device, || {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("effect"), source: wgpu::ShaderSource::Wgsl(checked.text.into()) });
@@ -286,7 +308,7 @@ impl Effects {
                 cache: None,
             })
         })?;
-        Ok((pipe, checked.heights))
+        Ok((pipe, checked.reads))
     }
 
     /// Switches off, for as long as their mods are loaded, the shaders that `which` says, by the mod's place, whether it is in use, and the shader.
@@ -301,7 +323,7 @@ impl Effects {
 
     /// Runs them on the world in `target`, which is drawn `s` times its size, and gives the part of it that may have changed. After an
     /// error it is as it was.
-    fn draw(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), target: &wgpu::Texture, s: u32, heights: Option<&wgpu::TextureView>, world: &World, sea: i32) -> Result<Option<[i32; 4]>, Fault> {
+    fn draw(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), target: &wgpu::Texture, s: u32, given: &Given, world: &World, sea: i32) -> Result<Option<[i32; 4]>, Fault> {
         let rect = cut(world.rect, [0, 0, (target.width() / s) as i32, (target.height() / s) as i32]);
         if rect[0] >= rect[2] || rect[1] >= rect[3] {
             return Ok(None);
@@ -327,6 +349,15 @@ impl Effects {
         let mut b = Bytes::default();
         b.f32s(&[camera[0] as f32, camera[1] as f32, w as f32, h as f32, world.time, sea as f32, s as f32, 0.0]);
         queue.write_buffer(&self.view, 0, &b.0);
+        if self.mods.iter().flat_map(Mod::running).any(|s| s.reads.map) {
+            let mut b = Bytes::default();
+            b.f32s(&given.map.map_or([0.0; 2], |m| m.0));
+            b.f32s(&[0.0; 2]);
+            given.palette.as_chunks::<4>().0.iter().take(256).for_each(|c| b.f32s(&[c[0], c[1], c[2], 255].map(|v| v as f32 / 255.0)));
+            queue.write_buffer(&self.map, 0, &b.0);
+        }
+        let [heights, faces, ground] = [0, 1, 2].map(|i| given.drawn[i].as_ref().unwrap_or(&self.no_heights));
+        let [tile_map, tiles] = given.map.map_or([&self.no_tiles; 2], |m| m.1);
 
         let mut enc = device.create_command_encoder(&Default::default());
         enc.copy_texture_to_texture(
@@ -362,11 +393,17 @@ impl Effects {
                     let v = wgpu::BindingResource::TextureView;
                     let all = [
                         v(&worlds[if done == 0 { 0 } else { 2 - done % 2 }]),
-                        v(heights.unwrap_or(&self.no_heights)),
+                        v(heights),
                         wgpu::BindingResource::Sampler(&self.sampler),
                         self.view.as_entire_binding(),
                         e.own.as_entire_binding(),
                         e.sent.as_ref().filter(|_| !e.data.is_empty()).unwrap_or(&self.nothing_sent).as_entire_binding(),
+                        v(faces),
+                        v(ground),
+                        v(given.cells.unwrap_or(&self.no_heights)),
+                        v(tile_map),
+                        v(tiles),
+                        self.map.as_entire_binding(),
                     ];
                     let entries: Vec<_> = all.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect();
                     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("effect"), layout: &self.layout, entries: &entries });
@@ -502,38 +539,48 @@ impl GpuRenderer {
             }
         }
         self.world_on = on.to_string();
-        self.with_heights = fx.mods.iter().flat_map(Mod::running).any(|s| s.heights);
-        if let Some(h) = &mut self.heights {
-            h.blank = true;
-        }
+        self.reads = fx.mods.iter().flat_map(Mod::running).fold(Reads::default(), |all, s| all.and(s.reads));
         self.shows = super::Shows::Other;
         self.effects = Some(fx);
+        if let Some(h) = &mut self.heights {
+            h.blank = true;
+            if let Err(e) = h.ready(&self.device, &self.pipes, self.reads) {
+                self.drop_heights(&e);
+            }
+        }
     }
 
     fn load(&mut self, fx: &mut Effects, m: &ModEffects) -> Mod {
         let mut shaders = Vec::new();
         for s in &m.shaders {
             let mut made = fx.make(&self.device, s.text);
-            if matches!(made, Ok((_, true))) && self.heights.is_none() {
-                match scoped(&self.device, || Heights::new(&self.device, &self.pipes)) {
-                    Ok(h) => self.heights = Some(h),
-                    Err(e) => made = Err(format!("it reads the heights, which this adapter can't draw: {e}")),
+            let reads = made.as_ref().map_or(Reads::default(), |m| m.1);
+            if reads.drawn() || reads.cells {
+                if let Err(e) = self.ready_for(reads) {
+                    made = Err(format!("it reads the heights, which this adapter can't draw: {e}"));
                 }
             }
             if let Err(e) = &made {
                 fx.said.push(format!("mod {}: the shader {} is off: {e}", m.name, s.name));
             }
-            let heights = matches!(made, Ok((_, true)));
-            shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), pipe: made.ok().map(|p| p.0), heights, own: uniform_buffer(&self.device, 16 + 4 * SETTINGS as u64), data: Vec::new(), sent: None, on: false });
+            shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), pipe: made.ok().map(|p| p.0), reads, own: uniform_buffer(&self.device, 16 + 4 * SETTINGS as u64), data: Vec::new(), sent: None, on: false });
         }
         Mod { name: m.name.to_string(), shaders, settings: Vec::new(), timer: Timer::new(&self.device), slow: Slow::default(), off: false }
     }
 
-    /// The adapter can't draw the heights: the shaders that read them are off, also those not in use, as the heights aren't made again.
+    fn ready_for(&mut self, reads: Reads) -> Result<(), String> {
+        if self.heights.is_none() {
+            self.heights = Some(scoped(&self.device, || Heights::new(&self.device, &self.pipes))?);
+        }
+        self.heights.as_mut().map_or(Ok(()), |h| h.ready(&self.device, &self.pipes, reads))
+    }
+
+    /// The adapter can't draw the heights, or what else comes with them: the shaders that read any are off, also those not in use, as they
+    /// aren't made again.
     pub(super) fn drop_heights(&mut self, e: &str) {
-        (self.with_heights, self.heights) = (false, None);
+        (self.reads, self.heights) = (Reads { map: self.reads.map, ..Reads::default() }, None);
         if let Some(fx) = &mut self.effects {
-            fx.fail(e, |_, _, s| s.heights);
+            fx.fail(e, |_, _, s| s.reads.drawn() || s.reads.cells);
         }
     }
 
@@ -546,9 +593,16 @@ impl GpuRenderer {
         self.draw_on(&on);
         self.flush();
         let Some(mut fx) = self.effects.take() else { return };
-        let heights = self.heights.as_ref().filter(|_| self.has_heights()).map(Heights::view);
-        let sea = self.terrain.as_ref().map_or(0, |t| t.map.sea);
-        match fx.draw((&self.device, &self.queue), &self.on.screen.flat, self.on.scale, heights.as_ref(), world, sea) {
+        let heights = self.heights.as_ref();
+        let terrain = self.terrain.as_ref();
+        let given = Given {
+            drawn: heights.filter(|_| self.has_heights()).map_or([None, None, None], |h| h.views(self.reads)),
+            cells: heights.filter(|_| self.reads.cells).and_then(Heights::cells),
+            map: terrain.filter(|_| self.reads.map).map(|t| ([t.map.width, t.map.height].map(|c| c as f32 * 16.0), [&t.tile_map, &t.tiles])),
+            palette: &self.palette,
+        };
+        let sea = terrain.map_or(0, |t| t.map.sea);
+        match fx.draw((&self.device, &self.queue), &self.on.screen.flat, self.on.scale, &given, world, sea) {
             Ok(None) => {}
             Ok(Some(a)) => {
                 self.drew(a);

@@ -7,8 +7,11 @@ use btm_raster::formats::{Model, Picture, Tnt};
 use btm_raster::raster::Renderer;
 use btm_raster::{tables::Tables, vfs::Vfs};
 
-use super::super::{windowless, GpuRenderer, Shows};
+use super::super::{windowless, GpuRenderer, Is, Shows};
 use super::*;
+
+#[path = "inputs_test.rs"]
+mod inputs;
 
 const WORLD: [i32; 4] = [128, 32, 640, 448];
 const INVERT: &str = "fn effect(at: vec2<f32>) -> vec3<f32> { return 1.0 - btm_world(at); }";
@@ -142,7 +145,7 @@ fn an_effect_on_a_zoomed_view_changes_the_view_alone() {
         s.g.draw_on("screen");
         s.item("fill screen 10 10 20 20 60");
         s.g.draw_on("view");
-        s.g.shows(Shows::Thing(90));
+        s.g.shows(Shows::Thing(90, Is::Unit));
         s.item("fill view 200 100 220 120 30");
         s.g.shows(Shows::Other);
         s.g.run_effects(&World { rect: view, camera: (384, 0), time: 2.0 });
@@ -240,12 +243,12 @@ fn an_effect_reads_replaced_player_colours_and_makes_no_pixel_a_players() {
 #[test]
 fn a_file_is_checked_before_it_runs() {
     let why = |text: &str| check(text.as_bytes()).unwrap_err();
-    assert!(!check(INVERT.as_bytes()).unwrap().heights);
-    assert!(check(include_bytes!("../../../mods/dusk/dusk.wgsl")).unwrap().heights);
-    assert!(check(HEIGHT_SEEN.as_bytes()).unwrap().heights);
+    assert!(!check(INVERT.as_bytes()).unwrap().reads.heights);
+    assert!(check(include_bytes!("../../../mods/dusk/dusk.wgsl")).unwrap().reads.heights);
+    assert!(check(HEIGHT_SEEN.as_bytes()).unwrap().reads.heights);
     // through a function of the mod's, and with the byte order mark an editor may leave
     let through = "\u{feff}fn h(p: vec2<f32>) -> f32 { return btm_height(p); }\nfn effect(at: vec2<f32>) -> vec3<f32> { return vec3<f32>(h(at)); }";
-    assert!(check(through.as_bytes()).unwrap().heights);
+    assert!(check(through.as_bytes()).unwrap().reads.heights);
     assert!(why("// one\nfn effect(at: vec2<f32>) -> vec3<f32> {\n return vec3<f32>(at, oops);\n}").starts_with("line 3: "));
     assert!(why("fn effect(at: vec2<f32>) -> vec3<f32> { return at; }").starts_with("line 1: "));
     let missing = "it has no fn effect(at: vec2<f32>) -> vec3<f32>";
@@ -290,7 +293,7 @@ fn a_broken_shader_is_off_with_a_message_and_the_others_run() {
     let Some(mut s) = Stage::new() else { return };
     let plain = s.frame(1, &[], |_| {});
     // the first is no WGSL; only the adapter refuses the second, which asks for a picture that btm doesn't give
-    let own = "@group(0) @binding(9) var mine: texture_2d<f32>;\nfn effect(at: vec2<f32>) -> vec3<f32> { return textureLoad(mine, vec2<i32>(at), 0).rgb; }";
+    let own = "@group(0) @binding(99) var mine: texture_2d<f32>;\nfn effect(at: vec2<f32>) -> vec3<f32> { return textureLoad(mine, vec2<i32>(at), 0).rgb; }";
     let (broken, asks, invert) = (files("Broken", &["fn effect("]), files("Asks", &[own]), files("Invert", &[INVERT]));
     assert!(s.frame(1, &[(&broken, true), (&asks, true)], |_| {}) == plain);
     let said = s.g.messages();
@@ -331,7 +334,7 @@ fn an_error_while_a_shader_runs_switches_off_its_mod_alone() {
         s.g.drop_heights("no memory");
         let mut fx = s.g.effects.take().unwrap();
         fx.worlds.clear();
-        assert_eq!(fx.draw((&s.g.device, &s.g.queue), &s.g.on.screen.flat, 1, None, &World { rect: WORLD, camera: (384, 0), time: 2.0 }, 0), Ok(None));
+        assert_eq!(fx.draw((&s.g.device, &s.g.queue), &s.g.on.screen.flat, 1, &Given::default(), &World { rect: WORLD, camera: (384, 0), time: 2.0 }, 0), Ok(None));
         s.g.effects = Some(fx);
         assert_eq!(s.g.messages(), ["mod Heights: the shader a.wgsl is off: no memory"; 2]);
         assert!(s.frame(1, &[(&heights, on), (&heights, true)], |_| {}) == plain);
@@ -346,7 +349,7 @@ fn the_heights_tell_nothing_that_the_fog_hides() {
     let gray = |v: u8| [v; 3];
     // a thing at a height of 90, and one that the player doesn't see
     let things = |s: &mut Stage, unseen: bool| {
-        s.g.shows(Shows::Thing(90));
+        s.g.shows(Shows::Thing(90, Is::Unit));
         s.item("fill screen 140 300 160 320 30");
         // over the edge of the black
         s.item("fill screen 190 300 210 320 30");
@@ -397,7 +400,7 @@ fn a_model_gives_the_height_of_its_surface_unless_it_is_cloaked() {
     s.r.models.insert("flat".into(), Some(Rc::new(flat_model())));
     let heights = files("Heights", &[HEIGHT_SEEN]);
     let model = |s: &mut Stage, cloak: u8| {
-        s.g.shows(Shows::Thing(60));
+        s.g.shows(Shows::Thing(60, Is::Unit));
         let (up, key) = (60 << 16, format!("u{cloak}"));
         let line = format!("model screen 128 32 640 448 x flat 200 200 0 {up} 0 0 0 0 0 0 {cloak} 0,3f800000,0 {key} n z p,1,0,0,0,0,0,0");
         let tk: Vec<&str> = line.split(' ').collect();

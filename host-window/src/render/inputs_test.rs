@@ -1,0 +1,372 @@
+//! What a mod's shader reads of the world beside its picture (`specs/client-lua.md`, section 4.16): the version 1.1 names, on made pictures.
+use super::*;
+
+/// A shader that shows this, a `vec3<f32>`.
+fn seen(of: &str) -> Vec<String> {
+    vec![format!("fn effect(at: vec2<f32>) -> vec3<f32> {{ return {of}; }}")]
+}
+
+const NORMAL: &str = "btm_normal(at) * 0.5 + 0.5";
+/// The kind times 10, the sight times 50 and the ground's height, as bytes.
+const KIND: &str = "vec3<f32>(f32(btm_kind(at)) * 10.0, f32(btm_sight(at)) * 50.0, btm_ground(at)) / 255.0";
+
+fn mod_of(texts: &[String]) -> Files {
+    files("Seen", &texts.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// A direction as `NORMAL` shows it.
+fn shown(n: [f32; 3]) -> [u8; 3] {
+    let long = n.iter().map(|v| v * v).sum::<f32>().sqrt();
+    n.map(|v| ((v / long * 0.5 + 0.5) * 255.0).round() as u8)
+}
+
+/// How high the cells of `hills` are: up to the right, 4 a cell, and from cell 40 on down the map.
+fn hill(x: usize, z: usize) -> u8 {
+    if x < 40 { 4 * x as u8 } else { (3 * z) as u8 }
+}
+
+/// The colour number that the picture of `hills` has at a pixel.
+fn picture(x: usize, y: usize) -> u8 {
+    let tile = x / 32 % 2 + y / 32 % 3 * 2;
+    (tile * 40 + x % 32 / 8 * 4 + y % 32 / 8) as u8
+}
+
+/// A map of 64 by 64 cells with slopes, and 6 tiles that differ.
+fn hills() -> Tnt {
+    let (cells, places) = (64 * 64, 32 * 32);
+    let mut d = vec![0u8; 64];
+    let at = [0x2000, 64, 64, 64, 64 + 2 * places, 64 + 2 * places + 4 * cells, 0, 0, 0, 75];
+    for (i, v) in at.iter().enumerate() {
+        d[4 * i..4 * i + 4].copy_from_slice(&(*v as i32).to_le_bytes());
+    }
+    d.extend((0..places).flat_map(|i| ((i % 32 % 2 + i / 32 % 3 * 2) as u16).to_le_bytes()));
+    d.extend((0..cells).flat_map(|i| [hill(i % 64, i / 64), 0, 0, 0]));
+    for t in 0..6 {
+        d.extend((0..1024).map(|i| picture(t % 2 * 32 + i % 32, t / 2 * 32 + i / 32)));
+    }
+    Tnt::parse(d).unwrap()
+}
+
+/// The colour of an index in the palette of `Stage`.
+fn colour(i: u8) -> [u8; 3] {
+    [i, i / 2, i.wrapping_mul(7)]
+}
+
+fn hilly() -> Option<Stage> {
+    let mut s = Stage::new()?;
+    s.r.maps.insert("m".into(), Some(Rc::new(hills())));
+    Some(s)
+}
+
+fn close(a: [u8; 3], b: [u8; 3], what: &str) {
+    assert!(near(a, b), "{what}: {a:?} is not {b:?}");
+}
+
+#[test]
+fn the_ground_has_its_height_its_slope_and_the_maps_picture() {
+    let Some(mut s) = hilly() else { return };
+    // the place (100, 200) shows the picture's (484, 200), whose ground is at x 484 / 16 = 30.25 cells
+    let (x, y) = (228, 232);
+    let high = 4.0 * 30.25;
+    for scale in [1, 2] {
+        let k = scale as usize;
+        let mut see = |of: &str| s.frame(scale, &[(&mod_of(&seen(of)), true)], |_| {});
+        let one = |v: f32| [v.round() as u8; 3];
+        close(at(&see("vec3<f32>(btm_height(at) / 255.0)"), k, x, y), one(high), "height");
+        let ground = see("vec3<f32>(btm_ground(at) / 255.0)");
+        close(at(&ground, k, x, y), one(high), "ground");
+        assert!(ground == see("vec3<f32>(btm_height(at) / 255.0)"));
+        let normal = see(NORMAL);
+        close(at(&normal, k, x, y), shown([-0.25, 1.0, 0.0]), "a slope to the right");
+        // cell 50 is at the place (416, ..)
+        close(at(&normal, k, 128 + 416, y), shown([0.0, 1.0, -3.0 / 16.0]), "a slope down the map");
+        // the point of the ground that a place shows
+        let point = "btm_view.camera + at + vec2<f32>(0.0, btm_ground(at) / 2.0)";
+        close(at(&see(&format!("vec3<f32>(btm_map_height({point}) / 255.0)")), k, x, y), one(high), "the map's height");
+        // off the view on every side, and past the map's edges
+        let far = |x: f32, z: f32| format!("vec3<f32>(btm_map_height(vec2<f32>({x:.1}, {z:.1})) / 255.0)");
+        for (x, z, want) in [(40.0, 900.0, 10.0), (-500.0, 5.0, 0.0), (900.0, 680.0, 127.5), (9000.0, 9000.0, 189.0)] {
+            close(at(&see(&far(x, z)), k, 300, 300), one(want), "the map's height far off");
+        }
+        let picture_at = see("btm_map_colour(btm_view.camera + at)");
+        assert!(picture_at == see("btm_world(at)") && picture_at == s.frame(scale, &[], |_| {}), "the map's picture is what is drawn");
+        let mut see = |of: &str| s.frame(scale, &[(&mod_of(&seen(of)), true)], |_| {});
+        for (x, y) in [(3, 5), (1000, 1010), (77, 700)] {
+            let pic = see(&format!("btm_map_colour(vec2<f32>({x}.5, {y}.5))"));
+            close(at(&pic, k, 300, 300), colour(picture(x, y)), "the map's picture far off");
+        }
+        close(at(&see("btm_map_colour(vec2<f32>(-9.0, 5000.0))"), k, 300, 300), colour(picture(0, 1023)), "past the edge");
+        close(at(&see("vec3<f32>(btm_map_size() / vec2<f32>(1024.0, 2048.0), 0.0)"), k, 300, 300), [255, 128, 0], "the map's size");
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+/// A model of one face, given by its corners in a model file's axes: x to the left, y up and z down the map.
+fn model_of(face: [[i32; 3]; 4]) -> Model {
+    let mut d = vec![0u8; 52];
+    let words = |at: &[(usize, i32)], d: &mut Vec<u8>| at.iter().for_each(|(o, v)| d[*o..*o + 4].copy_from_slice(&v.to_le_bytes()));
+    let (vertices, faces, corners) = (52, 100, 164);
+    words(&[(0, 1), (4, 4), (8, 2), (12, -1), (28, 180), (36, vertices), (40, faces)], &mut d);
+    d.extend(face.iter().flatten().flat_map(|v| (v << 16).to_le_bytes()));
+    for i in 0..2 {
+        d.extend([30, 4, 0, corners + 8 * i, 0, 0, 0, 1].iter().flat_map(|v: &i32| v.to_le_bytes()));
+    }
+    d.extend([0u16, 1, 2, 3, 3, 2, 1, 0].iter().flat_map(|v| v.to_le_bytes()));
+    d.extend(*b"p\0");
+    Model::parse(&d).unwrap()
+}
+
+/// Draws the model at the screen's (200, 200), at a height of 60 and turned by this heading.
+fn stand(s: &mut Stage, name: &str, turn: i32, cloak: u8) {
+    s.g.shows(Shows::Thing(60, Is::Unit));
+    let line = format!("model screen 128 32 640 448 x {name} 200 200 0 {} 0 0 {turn} 0 0 0 {cloak} 0,3f800000,0 {name}{turn}{cloak} n z p,1,0,0,0,0,0,0", 60 << 16);
+    s.g.model(&mut s.r, &line.split(' ').collect::<Vec<_>>(), 0, &[]);
+    s.g.shows(Shows::Other);
+}
+
+#[test]
+fn a_model_faces_as_its_faces_do() {
+    let Some(mut s) = hilly() else { return };
+    let faces = [
+        ("flat", [[-20, 20, -20], [20, 20, -20], [20, 20, 20], [-20, 20, 20]], [0.0, 1.0, 0.0], (200, 190)),
+        ("roof", [[-20, 10, -20], [20, 30, -20], [20, 30, 20], [-20, 10, 20]], [0.5, 1.0, 0.0], (200, 190)),
+        ("ramp", [[-20, 30, -20], [20, 30, -20], [20, 10, 20], [-20, 10, 20]], [0.0, 1.0, 0.5], (200, 190)),
+        // its foot is at the row 200 and its top 20 above
+        ("wall", [[-20, 0, 0], [20, 0, 0], [20, 40, 0], [-20, 40, 0]], [0.0, 0.0, 1.0], (200, 190)),
+    ];
+    for (name, corners, ..) in faces {
+        s.r.models.insert(name.into(), Some(Rc::new(model_of(corners))));
+    }
+    let (normal, kind, height) = (mod_of(&seen(NORMAL)), mod_of(&seen(KIND)), files("Heights", &[HEIGHT_SEEN]));
+    for scale in [1, 3] {
+        let k = scale as usize;
+        for (name, _, want, (x, y)) in faces {
+            let pic = s.frame(scale, &[(&normal, true)], |s| stand(s, name, 0, 0));
+            close(at(&pic, k, x, y), shown(want), name);
+        }
+        // a quarter turned, the roof leans along the map, to where its heights go down
+        for turn in [16384, -16384] {
+            let [ways, high] = [&normal, &height].map(|m| s.frame(scale, &[(m, true)], |s| stand(s, "roof", turn, 0)));
+            let down = at(&high, k, 200, 186)[0] > at(&high, k, 200, 194)[0];
+            close(at(&ways, k, 200, 190), shown([0.0, 1.0, if down { 0.5 } else { -0.5 }]), "turned");
+        }
+        // the ground under it goes on under it, and a cloaked one is not there
+        let bare = s.frame(scale, &[(&kind, true)], |_| {});
+        let (solid, cloaked) = ([0, 1].map(|c| s.frame(scale, &[(&kind, true)], |s| stand(s, "flat", 0, c)))).into();
+        let (was, now) = (at(&bare, k, 200, 190), at(&solid, k, 200, 190));
+        assert_eq!((was[0], now[0], was[1], now[1], was[2]), (10, 20, 100, 100, now[2]));
+        assert!(cloaked == bare);
+    }
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn what_shows_is_told_by_its_kind_and_the_fog() {
+    let Some(mut s) = hilly() else { return };
+    let (kind, normal) = (mod_of(&seen(KIND)), mod_of(&seen(NORMAL)));
+    s.r.pics.insert("@tree".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: (0..400).map(|i| if i % 20 < 10 { 60 } else { 9 }).collect(), ..Default::default() }));
+    s.r.pics.insert("@gray".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: (0..400).map(|i| if i % 20 < 10 { 1 } else { 9 }).collect(), ..Default::default() }));
+    // things in a row, each 20 wide with 20 between them; `unseen` are two that the player doesn't see, and one under the black
+    let world = |s: &mut Stage, unseen: bool| {
+        for (i, is) in [Is::Unit, Is::Shot, Is::Blast, Is::Wreck].into_iter().enumerate() {
+            s.g.shows(Shows::Thing(90, is));
+            s.item(&format!("fill screen {0} 100 {1} 120 30", 140 + 40 * i, 160 + 40 * i));
+        }
+        s.g.shows(Shows::Thing(90, Is::Feature));
+        s.item("sprite screen 128 32 640 448 @tree 300 100");
+        // half in the gray, and one over the edge of the black
+        s.item("fill screen 390 100 410 120 30");
+        s.item("fill screen 490 100 510 120 30");
+        if unseen {
+            s.g.shows(Shows::Other);
+            s.item("fill screen 340 100 360 120 30");
+            s.item("fill screen 430 100 450 120 30");
+        }
+        // half transparent, and only a brighter light: neither hides anything
+        s.g.shows(Shows::Thing(90, Is::Blast));
+        s.item("sprite_blend screen 128 32 640 448 @tree 300 240");
+        s.item("fade screen 340 240 360 260 9");
+        s.g.shows(Shows::Fog);
+        s.item("gray screen 400 90 480 300");
+        s.item("sprite_gray screen 128 32 640 448 @gray 400 320");
+        s.item("fill screen 500 90 600 300 0");
+        s.item("dither screen 200 300 240 340 0");
+        s.g.shows(Shows::Other);
+    };
+    for scale in [1, 2] {
+        let k = scale as usize;
+        let pic = s.frame(scale, &[(&kind, true)], |s| world(s, false));
+        let told = |x, y| { let c = at(&pic, k, x, y); (c[0], c[1]) };
+        for (i, want) in [20, 40, 50, 60].into_iter().enumerate() {
+            assert_eq!((told(150 + 40 * i, 110), told(170 + 40 * i, 110)), ((want, 100), (10, 100)));
+        }
+        // the picture's own shape
+        assert_eq!((told(305, 110), told(315, 110)), ((30, 100), (10, 100)));
+        // the two halves of the thing at the gray, the gray, and the thing at the black
+        assert_eq!([told(395, 110), told(405, 110), told(450, 200), told(495, 110), told(505, 110), told(550, 200)], [(30, 100), (30, 50), (10, 50), (30, 100), (0, 0), (0, 0)]);
+        // a mask of the fog's, and dots
+        assert_eq!([told(405, 330), told(415, 330), told(220, 320), told(221, 320), told(250, 320)], [(10, 50), (10, 100), (10, 50), (10, 50), (10, 100)]);
+        // under what hides nothing
+        assert_eq!([told(305, 250), told(350, 250)], [(10, 100); 2]);
+        // the ground is the map's under the black too: the place (422, 168) shows the picture's (806, 168), at 50.375 cells
+        let z = |h: f32| 3.0 * (168.0 + h / 2.0) / 16.0;
+        let high = (0..60).fold(0.0, |h, _| z(h));
+        assert!(at(&pic, k, 550, 200)[2].abs_diff(high.round() as u8) <= 1, "{} {high}", at(&pic, k, 550, 200)[2]);
+        // what the player doesn't see changes nothing
+        assert!(s.frame(scale, &[(&kind, true)], |s| world(s, true)) == pic);
+
+        let ways = s.frame(scale, &[(&normal, true)], |s| world(s, false));
+        close(at(&ways, k, 150, 110), shown([0.0, 2.0, 1.0]), "a flat thing");
+        close(at(&ways, k, 305, 110), shown([0.0, 2.0, 1.0]), "a picture");
+        close(at(&ways, k, 170, 110), shown([-0.25, 1.0, 0.0]), "the ground between");
+        close(at(&ways, k, 450, 200), shown([0.0, 1.0, -3.0 / 16.0]), "the ground in the gray");
+        close(at(&ways, k, 550, 200), shown([0.0, 1.0, 0.0]), "the black");
+        assert!(s.frame(scale, &[(&normal, true)], |s| world(s, true)) == ways);
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn a_flying_face_faces_as_it_has_turned() {
+    let Some(mut s) = hilly() else { return };
+    let normal = mod_of(&seen(NORMAL));
+    // a box 40 wide and deep and 20 high, whose top is the first of the faces; at the map's (300, 60, 200) from the frame's corner
+    let corner = |x: i32, y: i32, z: i32| format!("{},{},{}", x << 16, y << 16, z << 16);
+    let corners = [[-20, 20, 20], [20, 20, 20], [20, 20, -20], [-20, 20, -20], [-20, 0, -20], [20, 0, -20], [20, 0, 20], [-20, 0, 20]].map(|[x, y, z]| corner(x, y, z)).join(" ");
+    let fly = |s: &mut Stage, lean: i32| {
+        s.g.shows(Shows::Thing(60, Is::Wreck));
+        s.item(&format!("shard screen 128 32 640 448 #30 {} {} {} {lean} 0 0 {corners}", 300 << 16, 60 << 16, 200 << 16));
+        s.g.shows(Shows::Other);
+    };
+    // the middle of the top is at the row 32 + 200 - 80 / 2
+    let flat = s.frame(1, &[(&normal, true)], |s| fly(s, 0));
+    close(at(&flat, 1, 428, 192), shown([0.0, 1.0, 0.0]), "the top");
+    // the side that is turned to the viewer
+    close(at(&flat, 1, 428, 217), shown([0.0, 0.0, 1.0]), "the front");
+    // an eighth of a turn, over to one side
+    let leant = s.frame(1, &[(&normal, true)], |s| fly(s, 8192));
+    let c = at(&leant, 1, 428, 192);
+    let side = shown([1.0, 1.0, 0.0]);
+    let other = shown([-1.0, 1.0, 0.0]);
+    let about = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 5);
+    assert!(about(c, side) || about(c, other), "{c:?}");
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn a_zoomed_view_has_all_of_it() {
+    let Some(mut s) = hilly() else { return };
+    let view = [128, 32, 384, 240];
+    let mut zoomed = |of: &str, scale| {
+        let m = mod_of(&seen(of));
+        let mods = [ModEffects { name: m.0, settings: &[], shaders: m.1.iter().map(|t| ModShader { name: "a.wgsl", text: t, on: true, data: &[] }).collect() }];
+        s.g.begin(&mut s.r, 1, scale);
+        s.g.set_effects(&mods, false, "view");
+        // the interface's own, on the screen, where the view shows
+        s.g.shows(Shows::Thing(200, Is::Shot));
+        s.item("fill screen 0 0 640 480 200");
+        s.g.shows(Shows::Other);
+        s.g.view("view", 384, 272);
+        s.g.draw_on("view");
+        s.item("terrain view 128 32 384 240 m 384 0");
+        s.g.shows(Shows::Thing(90, Is::Unit));
+        s.item("fill view 200 100 220 120 30");
+        s.g.shows(Shows::Fog);
+        s.item("gray view 210 90 300 130");
+        s.item("fill view 300 90 340 130 0");
+        s.g.shows(Shows::Other);
+        s.g.run_effects(&World { rect: view, camera: (384, 0), time: 2.0 });
+        s.g.show_view("view", view, WORLD);
+        s.g.finish(None);
+        assert_eq!(s.g.messages(), Vec::<String>::new());
+        s.g.read_shown()
+    };
+    // a pixel of the view is on 2 by 2 of the screen's
+    let on = |x: usize, y: usize| (128 + (x - 128) * 2 + 1, 32 + (y - 32) * 2 + 1);
+    for scale in [1, 2] {
+        let kind = zoomed(KIND, scale);
+        let told = |x, y| { let c = at(&kind, 1, on(x, y).0, on(x, y).1); (c[0], c[1]) };
+        assert_eq!([told(205, 110), told(215, 110), told(250, 110), told(320, 110), told(180, 200)], [(20, 100), (20, 50), (10, 50), (0, 0), (10, 100)]);
+        let normal = zoomed(NORMAL, scale);
+        close(at(&normal, 1, on(180, 200).0, on(180, 200).1), shown([-0.25, 1.0, 0.0]), "the ground");
+        close(at(&normal, 1, on(205, 110).0, on(205, 110).1), shown([0.0, 2.0, 1.0]), "the thing");
+        // the place (52, 168) shows the picture's (436, 168), at 27.25 cells
+        let ground = zoomed("vec3<f32>(btm_ground(at), btm_map_height(btm_view.camera + at), 0.0) / 255.0", scale);
+        close(at(&ground, 1, on(180, 200).0, on(180, 200).1), [109, 109, 0], "the ground's height");
+        let picture = zoomed("btm_map_colour(btm_view.camera + at)", scale);
+        assert!(picture != kind);
+        let there = at(&picture, 1, on(210, 110).0, on(210, 110).1);
+        close(there, colour(super::inputs::picture(384 + 82, 78)), "the map's picture under a thing");
+    }
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+#[test]
+fn only_what_a_running_shader_reads_is_drawn() {
+    let reads = |of: &str| check(seen(of)[0].as_bytes()).unwrap().reads;
+    let none = Reads::default();
+    assert_eq!(reads("btm_world(at) + btm_view.time"), none);
+    assert_eq!(reads("vec3<f32>(btm_height(at))"), Reads { heights: true, ..none });
+    for of in ["btm_normal(at)", "vec3<f32>(f32(btm_kind(at) + BTM_WRECK))", "vec3<f32>(f32(btm_sight(at)))"] {
+        assert_eq!(reads(of), Reads { faces: true, ..none });
+    }
+    assert_eq!(reads("vec3<f32>(btm_ground(at))"), Reads { ground: true, ..none });
+    assert_eq!(reads("vec3<f32>(btm_map_height(at))"), Reads { cells: true, ..none });
+    assert_eq!((reads("btm_map_colour(at)"), reads("btm_map_size().xyx")), (Reads { map: true, ..none }, Reads { map: true, ..none }));
+
+    let Some(mut s) = hilly() else { return };
+    let plain = s.frame(1, &[], |s| stand(s, "none", 0, 0));
+    let same = files("Same", &[SAME]);
+    assert!(s.frame(1, &[(&same, true)], |_| {}) == plain);
+    assert!(s.g.heights.is_none());
+    // one that reads all of it and shows nothing of it: the world's own pixels are drawn with the other targets, and are the same
+    let all = "select(btm_world(at), vec3<f32>(btm_height(at) + btm_ground(at) + btm_map_height(at) + f32(btm_kind(at)), btm_map_size()) + btm_normal(at) + btm_map_colour(at), at.x < -1.0)";
+    let world = |s: &mut Stage| {
+        s.g.shows(Shows::Thing(90, Is::Unit));
+        s.item("fill screen 200 100 220 120 30");
+        s.g.shows(Shows::Fog);
+        s.item("gray screen 210 90 300 130");
+        s.item("dither screen 200 300 240 340 1");
+        s.item("fill screen 300 90 340 130 0");
+        s.g.shows(Shows::Other);
+    };
+    for scale in [1, 2] {
+        let plain = s.frame(scale, &[], world);
+        for of in [all, "btm_world(at) + 0.0 * btm_normal(at)", "btm_world(at) + 0.0 * btm_ground(at)"] {
+            assert!(s.frame(scale, &[(&mod_of(&seen(of)), true)], world) == plain, "{of}");
+        }
+        // two mods that read different ones, and one of them alone after that
+        let (a, b) = (mod_of(&seen("vec3<f32>(btm_height(at) / 255.0)")), mod_of(&seen(KIND)));
+        let (only_a, only_b) = (s.frame(scale, &[(&a, true), (&b, false)], world), s.frame(scale, &[(&a, false), (&b, true)], world));
+        assert!(s.frame(scale, &[(&b, true), (&a, true)], world) == only_a);
+        assert!(s.frame(scale, &[(&a, true), (&b, true)], world) == only_b);
+        assert!(only_a != only_b);
+    }
+    assert_eq!(s.g.messages(), Vec::<String>::new());
+    assert_eq!(crate::gpu::take_failure(), None);
+}
+
+/// Each direction comes back from the two numbers that keep it, and the CPU's way of keeping one agrees.
+#[test]
+fn a_direction_is_kept_in_two_numbers() {
+    for (a, b, c, want) in [
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 5.0, 0.0], [0.0, 0.0, 1.0]),
+        ([3.0, 0.0, 0.0], [3.0, 0.0, 2.0], [4.0, 1.0, 0.0], [-0.7071, 0.7071, 0.0]),
+        // leans over to the viewer
+        ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 2.0, 1.0], [0.0, -0.4472, 0.8944]),
+    ] {
+        let f = super::super::super::heights::facing([a, b, c]);
+        let p = [f & 63, f >> 6].map(|v| v as f32 / 31.0 - 1.0);
+        let y = 1.0 - p[0].abs() - p[1].abs();
+        let t = (-y).max(0.0);
+        let q = p.map(|v| v - if v >= 0.0 { t } else { -t });
+        let long = (q[0] * q[0] + y * y + q[1] * q[1]).sqrt();
+        let got = [q[0], y, q[1]].map(|v| v / long);
+        assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.04), "{got:?} {want:?}");
+    }
+    assert_eq!(super::super::super::heights::facing([[1.0; 3]; 3]), 0);
+}

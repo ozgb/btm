@@ -2,7 +2,8 @@
 
 use wgpu::{BlendComponent, BlendFactor as F, BlendOperation, BlendState, CompareFunction as C};
 
-use super::{mesh, COLOUR, DEPTH, HEIGHT, QUAD};
+use super::heights::Reads;
+use super::{mesh, COLOUR, DEPTH, FACES, HEIGHT, QUAD};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -29,14 +30,13 @@ pub struct Pipelines {
     pub overlay: wgpu::RenderPipeline,
 }
 
-/// The same with a second target, for the heights of what shows.
-pub struct WithHeights {
+/// The same with more targets: for the heights of what shows, for which way it faces, or for both.
+pub struct WithMore {
     kinds: Vec<(Kind, wgpu::RenderPipeline)>,
     pub ground: wgpu::RenderPipeline,
-    pub ground_layout: wgpu::BindGroupLayout,
 }
 
-impl WithHeights {
+impl WithMore {
     pub fn of(&self, kind: Kind) -> &wgpu::RenderPipeline {
         &self.kinds[kind as usize].1
     }
@@ -74,22 +74,49 @@ impl Pipelines {
         let entries: Vec<_> = types.into_iter().enumerate().map(|(i, ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: stages, ty, count: None }).collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("frame"), entries: &entries });
         let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("frame"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-        let (kinds, overlay) = kinds(device, [&pipe_layout; 2], include_str!("shader.wgsl"), false);
+        let (kinds, overlay) = kinds(device, [&pipe_layout; 2], include_str!("shader.wgsl"), Reads::default());
         Pipelines { layout, pipe_layout, kinds, overlay }
     }
 
-    pub fn with_heights(&self, device: &wgpu::Device) -> WithHeights {
+    /// What the ground's heights are drawn from: its place and the map's cells.
+    pub fn ground_layout(&self, device: &wgpu::Device) -> wgpu::BindGroupLayout {
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
-        let ground_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ground"),
             entries: &[
                 entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
-                entry(1, wgpu::ShaderStages::VERTEX, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Uint, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                entry(1, wgpu::ShaderStages::VERTEX, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
             ],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("heights"), bind_group_layouts: &[Some(&self.layout), Some(&ground_layout)], immediate_size: 0 });
-        let (kinds, ground) = kinds(device, [&self.pipe_layout, &layout], concat!(include_str!("shader.wgsl"), include_str!("heights.wgsl")), true);
-        WithHeights { kinds, ground, ground_layout }
+        })
+    }
+
+    fn with_ground(&self, device: &wgpu::Device, ground: &wgpu::BindGroupLayout) -> wgpu::PipelineLayout {
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("heights"), bind_group_layouts: &[Some(&self.layout), Some(ground)], immediate_size: 0 })
+    }
+
+    /// `of` says which of the targets there are, and has one of them.
+    pub fn with_more(&self, device: &wgpu::Device, ground: &wgpu::BindGroupLayout, of: Reads) -> WithMore {
+        let layout = self.with_ground(device, ground);
+        let text = if of.faces { WITH_FACES } else { concat!(include_str!("shader.wgsl"), include_str!("heights.wgsl")) };
+        let (kinds, ground) = kinds(device, [&self.pipe_layout, &layout], text, of);
+        WithMore { kinds, ground }
+    }
+
+    /// Draws the ground's heights on a target that has nothing else.
+    pub fn ground_alone(&self, device: &wgpu::Device, ground: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+        let layout = self.with_ground(device, ground);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ground"), source: wgpu::ShaderSource::Wgsl(WITH_FACES.into()) });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ground"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("ground_vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("ground_alone_fs"), compilation_options: Default::default(), targets: &[Some(HEIGHT.into())] }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
     }
 
     pub fn of(&self, kind: Kind) -> &wgpu::RenderPipeline {
@@ -98,8 +125,10 @@ impl Pipelines {
     }
 }
 
-/// A pipeline of each kind, and one more, which has the second layout: the overlay's, or the ground's with `heights`.
-fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'static str, heights: bool) -> (Vec<(Kind, wgpu::RenderPipeline)>, wgpu::RenderPipeline) {
+const WITH_FACES: &str = concat!(include_str!("shader.wgsl"), include_str!("heights.wgsl"), include_str!("normals.wgsl"), include_str!("faces.wgsl"));
+
+/// A pipeline of each kind, and one more, which has the second layout: the overlay's, or the ground's with the targets that `more` has.
+fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'static str, more: Reads) -> (Vec<(Kind, wgpu::RenderPipeline)>, wgpu::RenderPipeline) {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("frame"),
         source: wgpu::ShaderSource::Wgsl(text.into()),
@@ -114,22 +143,31 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
             wgpu::VertexBufferLayout { array_stride: QUAD, step_mode: wgpu::VertexStepMode::Instance, attributes: &quad }
         };
         let buffers = [Some(buffer)];
-        let ground = fs == "ground_fs";
-        // the entry points that give a height; the others leave the heights as they are
-        let gives = ground || fs.contains("_height_");
+        let ground = fs.starts_with("ground_");
+        // the entry points that give a height, and which way that faces; the others leave both as they are
+        let faces = fs.contains("_faces_");
+        let gives = ground || faces || fs.contains("_height_");
         let keep = BlendComponent { src_factor: F::SrcAlpha, dst_factor: F::OneMinusSrcAlpha, operation: BlendOperation::Add };
         let height = wgpu::ColorTargetState {
             format: HEIGHT,
             blend: gives.then_some(BlendState { color: keep, alpha: keep }),
             write_mask: if gives { wgpu::ColorWrites::RED } else { wgpu::ColorWrites::empty() },
         };
-        let targets = [Some(wgpu::ColorTargetState { format: COLOUR, blend, write_mask }), Some(height)];
+        // those that say where the fog is gray, which stays said
+        let marks = fs.contains("_mark_");
+        let most = BlendComponent { src_factor: F::One, dst_factor: F::One, operation: BlendOperation::Max };
+        let face = wgpu::ColorTargetState {
+            format: FACES,
+            blend: (faces || marks).then_some(BlendState { color: keep, alpha: most }),
+            write_mask: if faces { wgpu::ColorWrites::COLOR } else if marks { wgpu::ColorWrites::ALPHA } else { wgpu::ColorWrites::empty() },
+        };
+        let targets = [Some(wgpu::ColorTargetState { format: COLOUR, blend, write_mask }), more.heights.then_some(height), more.faces.then_some(face)];
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(fs),
             layout: Some(layouts[ground as usize]),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some(if ground { "ground_vs" } else if meshes { "mesh_vs" } else { "quad_vs" }),
+                entry_point: Some(if ground && faces { "ground_faces_vs" } else if ground { "ground_vs" } else if meshes { "mesh_vs" } else { "quad_vs" }),
                 compilation_options: Default::default(),
                 buffers: if ground { &[] } else { &buffers },
             },
@@ -137,7 +175,7 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
                 module: &shader,
                 entry_point: Some(fs),
                 compilation_options: Default::default(),
-                targets: if heights { &targets } else { &targets[..1] },
+                targets: &targets[..more.targets()],
             }),
             // the rasteriser's spans have nothing between them on a face that goes round the other way
             primitive: wgpu::PrimitiveState { topology, front_face: wgpu::FrontFace::Cw, cull_mode: meshes.then_some(wgpu::Face::Back), ..Default::default() },
@@ -158,12 +196,16 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
     let over = blend((F::One, F::OneMinusSrcAlpha), (F::One, F::OneMinusSrcAlpha));
     let behind = blend((F::OneMinusDstAlpha, F::One), (F::OneMinusDstAlpha, F::One));
     let flat = Some((C::Always, false));
-    let (opaque_fs, mesh_fs) = if heights { ("over_height_fs", "mesh_height_fs") } else { ("over_fs", "mesh_fs") };
+    let [over_fs, opaque_fs, gray_fs, mesh_fs, ground_fs] = match more {
+        Reads { faces: true, .. } => ["over_mark_fs", "over_faces_fs", "gray_mark_fs", "mesh_faces_fs", "ground_faces_fs"],
+        Reads { heights: true, .. } => ["over_fs", "over_height_fs", "gray_fs", "mesh_height_fs", "ground_fs"],
+        _ => ["over_fs", "over_fs", "gray_fs", "mesh_fs", ""],
+    };
     let kinds = vec![
-        (Kind::Over, make("over_fs", false, over, all, flat, triangles)),
+        (Kind::Over, make(over_fs, false, over, all, flat, triangles)),
         (Kind::Opaque, make(opaque_fs, false, None, all, flat, triangles)),
         (Kind::Lighten, make("lighten_fs", false, blend((F::Dst, F::One), (F::Zero, F::One)), all, flat, triangles)),
-        (Kind::Gray, make("gray_fs", false, None, all, flat, triangles)),
+        (Kind::Gray, make(gray_fs, false, None, all, flat, triangles)),
         (Kind::Model, make(mesh_fs, true, over, all, Some((C::GreaterEqual, true)), triangles)),
         (Kind::ModelDepth, make("mesh_fs", true, None, none, Some((C::GreaterEqual, true)), triangles)),
         (Kind::ModelNearest, make(mesh_fs, true, over, all, Some((C::Equal, false)), triangles)),
@@ -171,6 +213,6 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         (Kind::Wire, make("wire_fs", true, over, all, Some((C::GreaterEqual, false)), lines)),
         (Kind::Fill, make("over_fs", false, behind, all, flat, triangles)),
     ];
-    let last = if heights { make("ground_fs", false, None, none, flat, triangles) } else { make("over_fs", false, over, all, None, triangles) };
+    let last = if ground_fs.is_empty() { make("over_fs", false, over, all, None, triangles) } else { make(ground_fs, false, None, none, flat, triangles) };
     (kinds, last)
 }
