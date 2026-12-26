@@ -559,7 +559,7 @@ fn move_sight(s: &Sight) {
             return;
         }
         if frame != 0 && mf & 2 != 0 {
-            add_sight(s, -1);
+            add_sights(s, -1);
         }
         w16(s.cx, x as u32);
         w16(s.cy, y as u32);
@@ -570,10 +570,10 @@ fn move_sight(s: &Sight) {
         }
         w8(s.cf, v as u32);
         if mf & 2 != 0 {
-            add_sight(s, 1);
+            add_sights(s, 1);
         }
         if mf & 1 != 0 {
-            reveal(s);
+            reveal_all(s);
         }
     } else {
         let (cx, cy) = circle_cell(s);
@@ -582,16 +582,16 @@ fn move_sight(s: &Sight) {
             return;
         }
         if mf & 2 != 0 {
-            add_sight(s, -1);
+            add_sights(s, -1);
         }
         w16(s.cx, cx as u32);
         w16(s.cy, cy as u32);
         w8(s.cf, i as u32);
         if mf & 2 != 0 {
-            add_sight(s, 1);
+            add_sights(s, 1);
         }
         if mf & 1 != 0 {
-            reveal(s);
+            reveal_all(s);
         }
     }
 }
@@ -608,8 +608,8 @@ fn place_sight(s: &Sight) {
         w16(s.cx, cx as u32);
         w16(s.cy, cy as u32);
         w8(s.cf, mask_index(s) as u32);
-        add_sight(s, 1);
-        reveal(s);
+        add_sights(s, 1);
+        reveal_all(s);
     }
 }
 
@@ -701,7 +701,7 @@ pub extern "C" fn Apply(ev: u32, size: i32) -> i32 {
             let s = unit_sight(ua);
             match kind {
                 128 => move_sight(&s),
-                129 => add_sight(&s, -1),
+                129 => add_sights(&s, -1),
                 _ => place_sight(&s),
             }
             1
@@ -1286,41 +1286,8 @@ fn each_in_range<F: FnMut(u32)>(pos: u32, range: i32, mut f: F) {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn UpdateSensorRadarAndCloak() {
-    let g = game();
-    if ru16(g + G_NUMPLAYERS) < 2 {
-        return;
-    }
-    let v = view_index();
-    let pl = player_addr(v);
-    let pidx = ru8(pl + P_INDEX);
-    let last = last_slot();
-    let sea = sea_level().wrapping_mul(65536);
-    // pass 1
-    let mut k = 1;
-    while k <= last {
-        let a = unit_at(k);
-        k += 1;
-        let f = ru32(a + U_FLAGS);
-        if f & ALIVE == 0 {
-            continue;
-        }
-        let mut f = f & !0x1000;
-        let ap = ru32(a + U_PLAYER);
-        let allied_share = ap != 0 && {
-            let apa = base() + ap;
-            ru8(apa + P_ALLIED + pidx) != 0 && ru8(info_of(apa) + I_FLAGS97) & 0x40 != 0
-        };
-        let watch = ru32(pl + P_ACTIVE) != 0 && ru8(info_of(pl) + I_FLAGS9B) & 0x40 != 0;
-        if ru8(a + U_PLAYERINDEX) == v || allied_share || watch {
-            f |= 0x300;
-        } else {
-            f &= !0x700;
-        }
-        w32(a + U_FLAGS, f);
-    }
-    // pass 2
+/// Pass 2 for the units of the player at `pl`: what their radar and sonar show the viewing player `v`.
+fn radar_of(pl: u32, v: u32, sea: i32) {
     let ub = ru32(pl + P_UNITSBEGIN);
     let ue = ru32(pl + P_UNITSEND);
     if ub != 0 && ue != 0 {
@@ -1363,6 +1330,45 @@ pub extern "C" fn UpdateSensorRadarAndCloak() {
             });
         }
     }
+}
+
+#[no_mangle]
+pub extern "C" fn UpdateSensorRadarAndCloak() {
+    let g = game();
+    if ru16(g + G_NUMPLAYERS) < 2 {
+        return;
+    }
+    let v = view_index();
+    let pl = player_addr(v);
+    let pidx = ru8(pl + P_INDEX);
+    let last = last_slot();
+    let sea = sea_level().wrapping_mul(65536);
+    // pass 1
+    let mut k = 1;
+    while k <= last {
+        let a = unit_at(k);
+        k += 1;
+        let f = ru32(a + U_FLAGS);
+        if f & ALIVE == 0 {
+            continue;
+        }
+        let mut f = f & !0x1000;
+        let ap = ru32(a + U_PLAYER);
+        let allied_share = ap != 0 && {
+            let apa = base() + ap;
+            ru8(apa + P_ALLIED + pidx) != 0 && ru8(info_of(apa) + I_FLAGS97) & 0x40 != 0 || shares_sight(apa, v)
+        };
+        let watch = ru32(pl + P_ACTIVE) != 0 && ru8(info_of(pl) + I_FLAGS9B) & 0x40 != 0;
+        if ru8(a + U_PLAYERINDEX) == v || allied_share || watch {
+            f |= 0x300;
+        } else {
+            f &= !0x700;
+        }
+        w32(a + U_FLAGS, f);
+    }
+    // pass 2
+    radar_of(pl, v, sea);
+    shared_radar(v, sea);
     // pass 3
     k = 1;
     while k <= last {
@@ -1638,7 +1644,7 @@ pub extern "C" fn ExpireEyeballs() {
     while i < n {
         let e = eyes + E_SIZE * i as u32;
         if ru32(e + 28) < ticks {
-            add_sight(&eye_sight(e), -1);
+            add_sights(&eye_sight(e), -1);
         }
         i += 1;
     }
@@ -2372,15 +2378,67 @@ pub extern "C" fn InitRadar() {
 pub static mut g_modRegion: u32 = 0;
 
 /// Whether pass 3 leaves the jammer `j` out because its player has allied the viewing player, of index `pidx`: the options
-/// record's `noAlliedJamming` (specs/mods.md, section 3.3).
+/// record's `noAlliedJamming` (specs/mods.md, section 3.3), or its player's shared sight.
 #[cfg(feature = "mods")]
 fn allied_jammer(j: u32, pidx: u32) -> bool {
     let region = unsafe { read_volatile(&raw const g_modRegion) };
     let p = ru32(j + U_PLAYER);
-    region != 0 && ru32(region + 64 + 4 * 13) != 0 && p != 0 && ru8(base() + p + P_ALLIED + pidx) != 0
+    let option = region != 0 && ru32(region + 64 + 4 * 13) != 0;
+    p != 0 && (option && ru8(base() + p + P_ALLIED + pidx) != 0 || shares_sight(base() + p, pidx))
 }
 #[cfg(not(feature = "mods"))]
 #[inline(always)]
 fn allied_jammer(_j: u32, _pidx: u32) -> bool {
     false
+}
+
+// ---- shared sight (specs/los_radar.md, "Shared sight")
+
+#[cfg(feature = "mods")]
+const P_SHARELOS: u32 = 286;
+
+/// Whether the player at `p` shares its sight with player `to`.
+#[cfg(feature = "mods")]
+fn shares_sight(p: u32, to: u32) -> bool {
+    ru8(p + P_SHARELOS + to) != 0
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn shares_sight(_p: u32, _to: u32) -> bool {
+    false
+}
+
+/// Calls `f` with the sight as its own player's, then as that of each player it is shared with.
+#[inline(always)]
+fn each_viewer<F: Fn(&Sight)>(s: &Sight, f: F) {
+    f(s);
+    #[cfg(feature = "mods")]
+    for q in 0..10 {
+        let pl = player_addr(q);
+        if pl != s.pl && shares_sight(s.pl, q) {
+            f(&Sight { pl, ..*s });
+        }
+    }
+}
+
+#[inline(always)]
+fn add_sights(s: &Sight, delta: i32) {
+    each_viewer(s, |s| add_sight(s, delta));
+}
+
+#[inline(always)]
+fn reveal_all(s: &Sight) {
+    each_viewer(s, reveal);
+}
+
+/// Pass 2 for the units of the players who share their sight with the viewing player `v`.
+#[inline(always)]
+fn shared_radar(_v: u32, _sea: i32) {
+    #[cfg(feature = "mods")]
+    for q in 0..10 {
+        let p = player_addr(q);
+        if q != _v && shares_sight(p, _v) {
+            radar_of(p, _v, _sea);
+        }
+    }
 }

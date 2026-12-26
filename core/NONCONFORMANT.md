@@ -9,6 +9,13 @@
 - **The check on the shipped presentation file runs in `build.sh` and again in `core/build_modules.sh` and `playtest/build-modules.sh`**, after the manifest is embedded for the multiplayer build; the specs name the check "last, on the file that ships" and do not say whether the second run is needed, so both run.
 - **Intermediate file `target/nan.wasm`** (not committed) holds the pass's output between the NaN pass and the fuel pass in each crate; the order (NaN pass first) is a choice, since the kit says either order gives the same bytes.
 
+## Teams share their sight
+
+- **A team sees what its players' units see, from the start of a match between people.** No spec of 3.1c's behaviour says so: it is btm's own rule. The match
+  text's `share_sight 1` marks `Player.shareLos` and runs the mods build of los_radar (`specs/engine-play.md` 4.2, item 5;
+  `specs/los_radar.md`, "Shared sight"). Such a match carries no chat, so there was no way to ask. Skirmishes, campaigns, scenarios without the
+  key and matches without a team of two are as before.
+
 ## Earlier decisions
 
 - **A stopped frame taken back** (`Sess::snapshot` and `restore`, `core/src/play/`): when a mouse release is delivered in a pass that is stopped and the presentation module then calls `Pause(0)`, the core takes the trial frame back (module memory, host display state, logs, counters), runs the pass's tick and makes the frame again, so that the pass has `steps` 1. The spec does not say how the reference orders this; a simpler rule readable from the scenario may exist. It moved 14 `display` `tick` differences.

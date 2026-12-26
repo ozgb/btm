@@ -567,7 +567,8 @@ The module set is every module that plays the logic or answers hooks, each by na
   targeting, orders, economy, features, los_radar, players and ai are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
-  The base set names the plain modules;
+  The base set names the plain modules, and runs them, but for the mods build of los_radar in a match whose teams share their
+  sight (`specs/engine-play.md`, section 4.2, item 5);
 - a mod's `module` part with `replaces` takes the place of the base module of that name, under that name, and must
   meet that module's manifest entry as the base module does (its exports, data words, imports and `raises`); the loader
   checks it as it checks the base module. A `replaces` that names no base module, and two parts of the set that replace
