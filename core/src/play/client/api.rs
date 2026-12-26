@@ -542,6 +542,12 @@ fn contact_rows(m: &Mem) -> Vec<u32> {
     v
 }
 
+/// The numbers of the units that stand on the minimap.
+fn on_minimap(m: &Mem) -> std::collections::HashSet<u16> {
+    let t = tables(m);
+    rows(m, PV::blipCount, t.units_n, t.blips, ViewBlip::SIZE).into_iter().map(|r| m.r16(r + ViewBlip::id as u32)).collect()
+}
+
 fn is_contact(m: &Mem, id: i32) -> bool {
     contact_rows(m).into_iter().any(|r| m.r16(r + ViewBlip::id as u32) as i32 == id)
 }
@@ -660,9 +666,12 @@ fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
         let ty = half(U::unitDefIndex)(r);
         is_type(h, ty) && m.r32(def_at(h, ty) + L::UnitDef::flags1) & HIDE_DAMAGE != 0
     };
+    // the minimap blinks each damaged unit on it, also one whose health the panel keeps back
+    let minimap = std::cell::OnceCell::new();
+    let blinks = |r: u32| minimap.get_or_init(|| on_minimap(&m)).contains(&m.r16(r + U::id as u32));
     use ViewUnit as U;
     let signed = |f: usize| move |r: u32| m.r16(r + f as u32) as i16 as i32;
-    let known: [Column; 21] = [
+    let known: [Column; 22] = [
         ("id", false, &half(U::id)),
         ("type", false, &half(U::unitDefIndex)),
         ("owner", false, &byte(U::owner)),
@@ -676,6 +685,7 @@ fn units(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ("speed", false, &|r| motion.map_or(0, |w| w.speed(half(U::id)(r) as u16))),
         ("moving", true, &|r| (byte(U::moved)(r) != 0) as i32),
         ("health", false, &|r| if ours(r) || !hides(r) { signed(U::health)(r).max(0) } else { -1 }),
+        ("damaged", false, &|r| if ours(r) || !hides(r) || blinks(r) { byte(U::recentlyDamaged)(r) } else { -1 }),
         ("kills", false, &|r| if ours(r) { half(U::killCount)(r) } else { 0 }),
         ("own", true, &is(1)),
         ("allied", true, &is(2)),
@@ -768,8 +778,9 @@ fn explosions(c: C, a: &[Arg], o: &mut Enc) -> Out {
         (true, true) => ground(h, place(D::x)(r), place(D::z)(r)) < sea,
         (splash, _) => splash,
     };
-    let known: [Column; 7] = [
+    let known: [Column; 8] = [
         ("id", false, &|r| ids[&r]),
+        ("picture", false, &|r| half(D::sprite)(r) as i32),
         ("x", false, &place(D::x)),
         ("y", false, &place(D::y)),
         ("z", false, &place(D::z)),
@@ -1034,8 +1045,15 @@ fn unit_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     t.key("modelWidth").int(width);
     t.key("modelLength").int(length);
     let weapons = h.game + L::Game::weapons;
-    let armed: Vec<i32> = (0..3).map(|i| m.r32(d + U::weapons + 4 * i)).filter(|w| *w != 0).map(|w| (h.blk(w).wrapping_sub(weapons) / L::WeaponDef::SIZE) as i32).filter(|w| *w != 0).collect();
+    // a key that names no weapon has the first one, which is none
+    let weapon = |f: u32| match m.r32(d + f) {
+        0 => 0,
+        w => (h.blk(w).wrapping_sub(weapons) / L::WeaponDef::SIZE) as i32,
+    };
+    let armed: Vec<i32> = (0..3).map(|i| weapon(U::weapons + 4 * i)).filter(|w| *w != 0).collect();
     t.key("weapons").ints(&armed);
+    t.key("explodeAs").int(weapon(U::explodeas));
+    t.key("selfDestructAs").int(weapon(U::selfdestructas));
     t.key("categories").map(words.len());
     for w in &words {
         t.e.str(&w.to_ascii_uppercase()).bool(true);
@@ -1063,6 +1081,8 @@ fn weapon_def(c: C, a: &[Arg], o: &mut Enc) -> Out {
     t.key("damage").int(m.r16(d + W::damage) as i32);
     t.key("velocity").float(m.r32(d + W::speed) as i32 as f64 / 65536.0);
     t.key("shake").int(m.r32(d + W::shakeMagnitude) as i32);
+    t.key("explosionPicture").int(blasts::picture(h, m.r32(d + W::explosionSeq)));
+    t.key("waterPicture").int(blasts::picture(h, m.r32(d + W::splash)));
     let flags = m.r32(d + W::flags);
     t.key("ballistic").bool(flags & 1 << 1 != 0);
     t.key("startSmoke").bool(flags & 1 << 9 != 0);

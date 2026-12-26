@@ -311,10 +311,10 @@ number of rows. A column, a definition's field or a state's field that says whet
 
 | Function | Rows | Columns |
 | --- | --- | --- |
-| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1`. The `health` of a unit that is dying is 0 |
+| `View.units(columns)` | the units the player's view shows: its own, those it controls, and those in sight. A unit the view marks unseen is left out | `id`, `type`, `owner`, `x`, `y`, `z` (world pixels), `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `damaged`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order` (the first order's kind, a standing one's too; 0 when it has none). Of a unit the player neither owns nor controls it gives what the interface's panel shows: `kills`, `group` and `order` are 0, and `health` is −1 when its type has `hidedamage=1`. The `health` of a unit that is dying is 0 |
 | `View.contacts(columns)` | radar and sonar contacts with no row in `View.units` | `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | projectiles in sight | `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own` |
-| `View.explosions(columns)` | the explosions in sight, splashes included | `id`, `x`, `y`, `z`, `frame`, `size`, `splash` |
+| `View.explosions(columns)` | the explosions in sight, splashes included | `id`, `picture`, `x`, `y`, `z`, `frame`, `size`, `splash` |
 | `View.features(columns)` | features on cells the player has explored | `type`, `cx`, `cz`, `x`, `y`, `z`, `seen` (in sight now) |
 | `View.orders(u, columns)` | the queue of a unit the player owns or controls; no row for any other | `kind`, `type` (a build's), `target` (−1 for none, or when the view doesn't show that unit), `x`, `y`, `z` (0 for an order with no place, and for one whose target the view doesn't show) |
 
@@ -323,6 +323,19 @@ footprint, and `y` the ground there; its sight is that of the middle of its nort
 
 `flying` is true for a unit in the air (bits 0 and 1 of the view's `flags` are 2), so not for an aircraft that has landed. `speed` is how fast the unit's place moved over the ground between the last two views, in pixels a
 second of 30 ticks, rounded; it is 0 for a unit that the view before didn't show, and in the first frame in which a script asks for it. `built` is how far the unit is built, from 0 to 1000 for a finished one, rounded down.
+
+`damaged` is the view's `recentlyDamaged`: 240 from any damage to the unit (`specs/weapons.md`; a paralyzer's too, and repair is none), then one less each tick down to 0
+(`specs/units.md`, `UpdateUnitBody`). So 240 − `damaged` is how many ticks ago the unit was last damaged, while it isn't 0. New damage sets it to 240
+again: a unit was damaged since a view of *p* ticks before when `damaged` is above what it was less *p*, and above 0. Damage that comes in a tick
+before the unit's own step of that tick shows as 239. The minimap blinks a unit while this isn't 0
+(`specs/presentation-battle.md`, section 4.E.12), whether or not its type has `hidedamage=1`: that key keeps back only the bar of the
+health. So for such a type `damaged` is given too when the unit is on the minimap (it has a row in the view's `blips`). It is −1, not told, for one
+that isn't there and that the player neither owns nor controls: a unit with only a corner in sight, for example. A script takes a −1, now or
+in the view before, as not known, and not as 0.
+
+A player who only watches reads the same columns by the same rules. It has no units, so `health` is −1 for each type with `hidedamage=1`; as watch mode
+puts every unit on the minimap (`specs/players.md`, "Watch mode"), `damaged` is told of all it sees. The number is the match's, the same on every machine at the same tick. A match loaded from a
+saved game goes on with the save's. In a replay no script runs (section 4.1), so nothing reads it there.
 
 A unit's `y` is its own height, in the air for an aircraft. `heading`, `pitch` and `bank` are its angles, 65536 to a turn: `heading` from 0 to 65535, the other two from
 -32768 to 32767. `moving` is true when its own movement changed its place in the last tick; it is false for a structure and for a unit that is carried.
@@ -339,6 +352,12 @@ read in sight, so an `id` that a script hasn't seen is a new explosion, and the 
 number of its picture's frame, from 0, and `size` that frame's longer side in pixels, 0 when it isn't known. `splash` is true for a splash
 of water: the picture is the game's own (index 0 of `specs/presentation-battle.md`, section 4.D.6.1), or a weapon's water explosion on a map without lava. One that is also the picture of an explosion counts where the ground is below the water.
 
+`picture` is the number of the explosion's picture, the index of `specs/presentation-battle.md`, section 4.D.6.1: 0 to 520, one number for one
+animation as long as the match lasts. The `explosionPicture` and `waterPicture` of `WeaponDefs` are such numbers: of the weapon's
+explosion, and of the one it has when it hits the water, or the lava of a map with lava. They are −1 for a weapon without that picture. Weapons with the same
+animation have the same number, so an equal number says that the explosion can be of that weapon, not that it is. A number means nothing in
+another match, which may have other weapons.
+
 | Function | Result |
 | --- | --- |
 | `View.player()`, `View.players(columns)` | the viewer's index; the players: `index`, `color`, `allied`, `metal`, `energy` (the last two 0 but for the viewer and the player it controls, as in the view: an ally's too) |
@@ -352,8 +371,8 @@ of water: the picture is the game's own (index 0 of `specs/presentation-battle.m
 | `View.wind()` | the wind now: its speed, its strength, and x and z, the wind the player's view holds (below) |
 | `Map.height(x, z)` | the ground's height at a world pixel |
 | `Map.metal(cx, cz, w, h)` | the metal of each cell of that rectangle as a string of bytes, row by row; 0 outside the map |
-| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `categories` (a table with each category word, in upper case, as a key) |
-| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), `kind` (a projectile's, above), `damage` (the default one), `velocity` (pixels a tick), `shake` (the key `shakemagnitude`), and the booleans `ballistic`, `startSmoke`, `targetable` and `interceptor`, the weapon file's keys of those names |
+| `UnitDefs[k]` | for each unit type *k* from 1 to the last, and `nil` past it: `custom` as in `specs/lua.md`, and `name`, `unitname`, `description`, `side`, `footprintX`, `footprintZ`, `energy`, `metal`, `health`, `builder`, `flying`, `mobile`, `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `movementClass`, `needsGeothermal`, `modelHeight`, `modelWidth`, `modelLength`, `buildRange`, `extractsMetal`, `radar`, `sonar`, `radarJammer`, `sonarJammer`, `cloakDistance`, `sight`, `weapons` (a list of weapon IDs), `explodeAs` and `selfDestructAs` (the weapon IDs of the keys `explodeas` and `selfdestructas`, 0 for a key that names no weapon), `categories` (a table with each category word, in upper case, as a key) |
+| `WeaponDefs[i]` | `custom`, `name`, `range`, `coverage`, `area`, `reload` (in ticks), `kind` (a projectile's, above), `damage` (the default one), `velocity` (pixels a tick), `shake` (the key `shakemagnitude`), `explosionPicture` and `waterPicture` (numbers to compare with an explosion's `picture`, above), and the booleans `ballistic`, `startSmoke`, `targetable` and `interceptor`, the weapon file's keys of those names |
 | `FeatureDefs[k]` | `name`, `category`, `height`, `model`, `flammable`, `footprintX`, `footprintZ`, `metal`, `energy`, `reclaimable`, `indestructible`, `geothermal` |
 
 A feature type's `category` is the key of that name in the feature's file, in lower case, and "" without one; `height` is the key `height` as the game keeps it, 0 to
@@ -367,6 +386,9 @@ their direction is given a meaning, the wind blows towards (x, z) from the middl
 player: the map's range and tidal strength are in its file, a generator shows what it makes, and smoke shows the wind. Before the
 wind's first change the speed is 0. The match's time is `Client.tick()`, 30 to a second at normal speed; in a match loaded from a
 saved game it goes on from the save's.
+
+`explodeAs` is the weapon that a unit of the type sets off when it dies, and `selfDestructAs` the one of its self-destruction, unless a mod of
+the match has it set off another (`DeathWeapon`, `specs/hooks.md`). The explosion where such a unit blew up has one of that weapon's two pictures.
 
 `needsGeothermal` is true for a type whose yard map has a cell that needs a geothermal feature under it
 (`specs/presentation-interface.md`, the yard map), and so can only be built on a vent.
@@ -616,9 +638,10 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.5. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.6. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4 and `if Draw.playerColor then` for 1.5, has all of that version. Version 1.5 added `Draw.playerColor`
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5 and `if WeaponDefs[0].explosionPicture then` for 1.6, has all of that version. Version 1.6 added
+the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
 `Client.textRule`, `View.result` and `UI.keepMapFeatures`, and let a sound started once the match is won or lost play on after it. Version 1.2 added `View.wind`,
@@ -788,7 +811,7 @@ ground near the sea's height, and glints move on the water. What is black stays 
 - The option that turns the game's sounds off doesn't reach `Client.sound`, only the volume of the effects does: a mod with sounds has a setting of its own.
 - A mod's unsynced data parts can't be switched on or off during a match, and what the mod menu sets isn't kept when the
   program ends.
-- Damage flashes on the megamap: the view tells of recent damage, and this version gives it no column.
+- Damage flashes of radar contacts on the megamap: the minimap blinks them as it does units in sight, and `View.contacts` has no column for it.
 - The menus have no client Lua.
 
 ### 4.14 The scales

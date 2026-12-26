@@ -749,6 +749,58 @@ fn another_players_units_show_what_the_panel_does() {
 }
 
 #[test]
+fn damage_is_told_where_the_minimap_shows_it() {
+    use crate::play::view::layout::ViewBlip;
+    let _one = lock();
+    // a script tells from the numbers alone which units were damaged since its last frame
+    let mut g = Game::new(&["local was, tick = {}, 0
+      Client.on('frame', function()
+        local u, hit, passed = View.units({'id', 'damaged', 'health'}), {}, Client.tick() - tick
+        for i = 1, u.n do
+          local id, d = u.id[i], u.damaged[i]
+          if (was[id] or -1) >= 0 and d > math.max(was[id] - passed, 0) then hit[#hit + 1] = id end
+          was[id] = d
+        end
+        tick = tick + passed
+        error(table.concat(u.damaged, ',') .. ' ' .. table.concat(u.health, ',') .. ' hit ' .. table.concat(hit, ','), 0)
+    end)"]);
+    const DEFS: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    h.mem.w32(h.blk(DEFS) + L::UnitDef::SIZE * 2 + L::UnitDef::flags1, 1 << 14);
+    h.mem.w32(VIEW_BASE + PV::unitCount as u32, 5);
+    let mem = h.mem;
+    let unit = |i: u32, f: usize| VIEW_BASE + PV::units as u32 + ViewUnit::SIZE as u32 * i + f as u32;
+    // the player's own, one it controls, and three others'; the second type hides its health. The minimap has the fourth, but neither the
+    // third, whose health is told, nor the last
+    for (i, (relation, ty)) in (0u32..).zip([(1u8, 2u16), (4, 2), (0, 1), (0, 2), (0, 2)]) {
+        mem.w16(unit(i, ViewUnit::id), i as u16 + 1);
+        mem.w8(unit(i, ViewUnit::relation), relation);
+        mem.w16(unit(i, ViewUnit::unitDefIndex), ty);
+        mem.w16(unit(i, ViewUnit::health), 90);
+    }
+    mem.w32(VIEW_BASE + PV::blipCount as u32, 1);
+    mem.w16(VIEW_BASE + (PV::blips + ViewBlip::id) as u32, 4);
+    let mut told = |tick: u32, damaged: [u8; 5]| -> String {
+        mem.w32(VIEW_BASE + PV::tick as u32, tick);
+        for (i, d) in (0u32..).zip(damaged) {
+            mem.w8(unit(i, ViewUnit::recentlyDamaged), d);
+        }
+        if let Some(m) = g.client().mods.first_mut() {
+            m.said.clear();
+            m.errors = 0;
+        }
+        g.input(&[]);
+        g.said(0).remove(0)
+    };
+    assert_eq!(told(1, [240, 0, 7, 200, 9]), "240,0,7,200,-1 90,90,90,-1,-1 hit ");
+    // three ticks later the first was damaged once more, one runs on, one ran out, and the fourth was damaged a tick ago
+    assert_eq!(told(4, [240, 0, 4, 239, 240]), "240,0,4,239,-1 90,90,90,-1,-1 hit 1,4");
+    assert_eq!(told(9, [235, 238, 0, 234, 235]), "235,238,0,234,-1 90,90,90,-1,-1 hit 2");
+}
+
+#[test]
 fn a_view_above_the_stock_limit_is_read_where_its_tables_are() {
     use crate::play::view::layout::{ViewBlip, ViewOrder};
     use crate::play::view::tables::{Tables, RECORD};
@@ -1129,6 +1181,57 @@ fn explosions_keep_their_numbers_and_unseen_ones_are_left_out() {
     assert_eq!(told(6, &[(3, 5, 100)]), "5,100,5,44,true");
     mem.w32(lava, 1);
     assert_eq!(told(7, &[(3, 6, 100)]), "5,100,6,44,false");
+}
+
+/// The view's own fill numbers the pictures, and `WeaponDefs` has the same numbers.
+#[test]
+fn an_explosions_picture_is_that_of_a_weapon() {
+    use L::{Debris as D, UnitDef as U, WeaponDef as W};
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('frame', function()
+        local e, t = View.explosions({'picture', 'x'}), {}
+        for i = 1, e.n do t[i] = e.picture[i] .. '@' .. e.x[i] end
+        for _, i in ipairs({2, 5, 6, 7}) do t[#t + 1] = WeaponDefs[i].explosionPicture .. ',' .. WeaponDefs[i].waterPicture end
+        for k = 1, 2 do t[#t + 1] = UnitDefs[k].explodeAs .. ',' .. UnitDefs[k].selfDestructAs end
+        error(table.concat(t, ' '), 0)
+    end)"]);
+    const DEFS: u32 = 0x40_0000;
+    let h = g.m.store.data_mut();
+    let sequences: Vec<u32> = (0..3).map(|i| h.blk(0x41_0000 + 1024 * i)).collect();
+    let weapon = |k: u32| h.game + L::Game::weapons + W::SIZE * k;
+    // the first is one of the game's own too, the second that of two weapons, and the third a splash before it is an explosion
+    h.gw32(L::Game::src1 + 4 * 3, sequences[0]);
+    for (k, explosion, splash) in [(2, 1, Some(0)), (5, 1, Some(2)), (7, 2, None)] {
+        h.mem.w32(weapon(k) + W::explosionSeq, sequences[explosion]);
+        h.mem.w32(weapon(k) + W::splash, splash.map_or(0, |s: usize| sequences[s]));
+    }
+    // the last has no picture
+    h.gw32(L::Game::count_1491b, 4);
+    for (i, sequence) in (0u32..).zip([sequences[2], sequences[0], sequences[1], 0]) {
+        let d = h.game + L::Game::debris + D::SIZE * i;
+        h.mem.w32(d + D::ref1 + 8, sequence);
+        h.mem.w32(d + D::pos, (100 + i) << 16);
+        h.mem.w32(d + D::pos + 8, 100 << 16);
+    }
+    crate::play::view::ViewCtl::new().fill_view(&mut g.m.store).unwrap();
+    let h = g.m.store.data_mut();
+    half_in_sight(h);
+    h.gw32(L::Game::unitDefCount, 3);
+    h.gw32(L::Game::defs, DEFS);
+    let offset = |k: u32| weapon_offset(h, k);
+    // the second type names no weapon: the load gives it the first one
+    for (ty, dies, destroyed) in [(1, offset(2), offset(7)), (2, offset(0), 0)] {
+        let d = h.blk(DEFS) + U::SIZE * ty;
+        h.mem.w32(d + U::explodeas, dies);
+        h.mem.w32(d + U::selfdestructas, destroyed);
+    }
+    g.input(&[]);
+    assert_eq!(g.said(0), ["19@100 3@101 14@102 14,3 14,19 -1,-1 19,-1 2,7 0,0"]);
+}
+
+/// A weapon's place in the match's block, as a unit type keeps it.
+fn weapon_offset(h: &Host, k: u32) -> u32 {
+    h.game + L::Game::weapons + L::WeaponDef::SIZE * k - (h.blk(4) - 4)
 }
 
 #[test]

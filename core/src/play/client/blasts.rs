@@ -114,6 +114,14 @@ fn sequence(h: &Host, sprite: u16) -> u32 {
     }
 }
 
+/// The index that the view gives explosions with this sequence: the first in the catalogue that has it, or -1 for no sequence.
+pub fn picture(h: &Host, of: u32) -> i32 {
+    if of == 0 {
+        return -1;
+    }
+    (0..=520).find(|s| sequence(h, *s) == of).map_or(-1, i32::from)
+}
+
 /// The longer side in pixels of a frame of a picture of the catalogue.
 pub fn picture_size(h: &Host, sprite: u16, frame: u16) -> i32 {
     let sequence = sequence(h, sprite);
