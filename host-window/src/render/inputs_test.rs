@@ -576,14 +576,22 @@ fn a_direction_is_kept_in_two_numbers() {
 #[test]
 fn the_low_sun_lights_what_faces_it_and_hills_throw_shadows() {
     let text = include_str!("../../../mods/low-sun/sun.wgsl");
-    assert_eq!(check(text.as_bytes()).unwrap().reads, Reads { heights: true, faces: true, cells: true, ..Reads::default() });
+    assert_eq!(check(text.as_bytes()).unwrap().reads, Reads { heights: true, faces: true, units: true, cells: true, ..Reads::default() });
     let Some(mut s) = hilly() else { return };
+    s.r.pics.insert("@puff".into(), Rc::new(Picture { w: 20, h: 20, transparent: 9, pix: vec![60; 400], ..Default::default() }));
     let mut lit = |settings: [i32; 5]| {
         let mut m = files("Low Sun", &[text]);
         m.2 = settings.to_vec();
         s.frame(1, &[(&m, true)], |s| {
             s.g.shows(Shows::Thing(90, Is::Shot));
             s.item("fill screen 300 100 320 120 200");
+            // on the hill's dark side: a flame that is half transparent, the light of an explosion, and smoke
+            s.g.shows(Shows::Thing(90, Is::Blast));
+            s.item("sprite_blend screen 128 32 640 448 @puff 400 222");
+            s.g.shows(Shows::Over(Over::Light));
+            s.item("fade screen 400 250 410 260 9");
+            s.g.shows(Shows::Over(Over::Smoke));
+            s.item("sprite_blend screen 128 32 640 448 @puff 400 272");
             s.g.shows(Shows::Fog);
             s.item("fill screen 500 90 600 300 0");
             s.g.shows(Shows::Other);
@@ -596,7 +604,10 @@ fn the_low_sun_lights_what_faces_it_and_hills_throw_shadows() {
     assert!(bright(&left, 228, 232) > bright(&day, 228, 232) && bright(&right, 228, 232) < bright(&day, 228, 232));
     // the low ground right behind its top
     let shadow = lit([100, 270, 32, 100, 0]);
-    assert!(bright(&shadow, 408, 232) < bright(&left, 408, 232));
+    assert!(bright(&shadow, 408, 215) < bright(&left, 408, 215));
+    // what gives light of its own keeps it there, and smoke has none
+    assert_eq!([225, 255].map(|y| at(&shadow, 1, 405, y)), [225, 255].map(|y| at(&day, 1, 405, y)));
+    assert!(bright(&shadow, 405, 275) < bright(&day, 405, 275));
     assert_eq!((at(&shadow, 1, 310, 110), at(&shadow, 1, 550, 200)), (colour(200), [0; 3]));
     assert_eq!(s.g.messages(), Vec::<String>::new());
     assert_eq!(crate::gpu::take_failure(), None);

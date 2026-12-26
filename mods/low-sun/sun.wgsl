@@ -44,8 +44,9 @@ fn at_edge(at: vec2<f32>) -> bool {
 fn effect(at: vec2<f32>) -> vec3<f32> {
     let day = btm_world(at);
     let kind = btm_kind(at);
-    // Nothing is known of the black, and shots and fire are lights of their own.
-    if (kind == BTM_BLACK || kind == BTM_SHOT || kind == BTM_BLAST) { return day; }
+    // Nothing is known of the black, and shots, fire and the light that explosions throw are lights of their own.
+    let over = btm_over(at);
+    if (kind == BTM_BLACK || kind == BTM_SHOT || kind == BTM_BLAST || over == BTM_FLAME || over == BTM_LIGHT) { return day; }
 
     let sun = to_sun();
     var faces = btm_normal(at);

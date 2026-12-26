@@ -1,8 +1,8 @@
 # Low Sun
 
 A client mod with one shader (`specs/client-lua.md`, sections 4.12 and 4.16) that lights the world from a low sun. Slopes, buildings
-and units are bright on the side that faces it and dark on the other, and hills throw long, soft shadows. Shots and explosions keep
-their own light, and the panels and the menus stay as they are.
+and units are bright on the side that faces it and dark on the other, and hills throw long, soft shadows. Shots, flames, explosions
+and the ground that they light up keep their own light, and the panels and the menus stay as they are.
 
 | Setting | Default | What it is |
 | --- | --- | --- |

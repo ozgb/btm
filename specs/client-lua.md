@@ -800,7 +800,7 @@ ground near the sea's height, and glints move on the water. What is black stays 
 | `mist` | int, 0 to 100 | 60 |
 
 **Low Sun** (`mods/low-sun/`): one shader (section 4.16, version 1.1) that lights the world from a low sun. Each place is as bright as it faces the sun, by `btm_normal`, and flat ground in the open keeps about its brightness; what turns away is dark and a little
-blue. Hills throw soft shadows, which it finds along `btm_map_height`, those of hills outside the view too. Shots, explosions and flames are left as they are, the water and the pictures of features are lit as flat ground, and in the gray the light is gray and half as strong.
+blue. Hills throw soft shadows, which it finds along `btm_map_height`, those of hills outside the view too. Shots, explosions, the light that they throw and flames are left as they are, the water and the pictures of features are lit as flat ground, and in the gray the light is gray and half as strong.
 
 | Setting | Type | Default |
 | --- | --- | --- |
