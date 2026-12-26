@@ -775,6 +775,15 @@ fn only_the_mod_that_stays_slow_is_switched_off() {
     let mut slow = Slow::default();
     let frames = (1..).find(|_| slow.measured(ms(11), SLOW, ms(33))).unwrap();
     assert_eq!(frames, 91);
+    let slow_after = |on, took| {
+        let mut slow = Slow::default();
+        (0..1000).any(|_| slow.measured(ms(took), limit_on(on), ms(33)))
+    };
+    use wgpu::DeviceType as T;
+    assert!(!slow_after(T::DiscreteGpu, 19) && slow_after(T::DiscreteGpu, 21));
+    for on in [T::IntegratedGpu, T::VirtualGpu, T::Cpu, T::Other] {
+        assert!(!slow_after(on, 9) && slow_after(on, 11), "{on:?}");
+    }
 
     let Some(mut s) = Stage::new() else { return };
     let (a, b) = (files("A", &[INVERT]), files("B", &["fn effect(at: vec2<f32>) -> vec3<f32> { return btm_world(at) * 0.5; }"]));
@@ -784,8 +793,12 @@ fn only_the_mod_that_stays_slow_is_switched_off() {
     let fx = s.g.effects.as_mut().unwrap();
     if fx.mods[0].timer.is_none() {
         eprintln!("the adapter has no timestamps: not checked");
+        assert_eq!(s.g.may_take(0), None);
         return;
     }
+    let limit = limit_on(s.g.device.adapter_info().device_type);
+    assert_eq!((fx.limit, s.g.may_take(0), s.g.may_take(1), s.g.may_take(2)), (limit, Some(limit), Some(limit), None));
+    let fx = s.g.effects.as_mut().unwrap();
     // any time is too long now, and A was slow for long already
     fx.limit = Duration::ZERO;
     fx.mods[0].slow = Slow(SUSTAINED);
@@ -799,7 +812,7 @@ fn only_the_mod_that_stays_slow_is_switched_off() {
     }
     assert!(said.len() == 1 && said[0].starts_with("mod A: its shaders are off"), "{said:?}");
     assert_eq!((s.g.became(0, 0), s.g.became(1, 0)), (Some(Became::Slow), Some(Became::Runs)));
-    s.g.effects.as_mut().unwrap().limit = SLOW;
+    s.g.effects.as_mut().unwrap().limit = limit;
     assert!(s.frame(1, &[(&a, true), (&b, true)], |_| {}) == only_b);
     // switched off and on again, it runs
     s.frame(1, &[(&a, false), (&b, true)], |_| {});

@@ -31,8 +31,10 @@ const SENT_SHAPES: usize = 1 << 20;
 /// The most shapes that a shader draws in a frame, and the most corners of one.
 const SHAPES: u32 = 65536;
 const CORNERS: u32 = 36;
-/// A mod whose shaders take longer than this in a frame is slow, and is switched off once it was slow for this much longer than not.
+/// A mod whose shaders take longer than this in a frame is slow, and is switched off once it was slow for `SUSTAINED` longer than not.
 const SLOW: Duration = Duration::from_millis(10);
+/// The same on a dedicated adapter, which has memory of its own and draws nothing but this.
+const SLOW_DEDICATED: Duration = Duration::from_millis(20);
 const SUSTAINED: Duration = Duration::from_secs(3);
 
 const INPUTS: &str = concat!(include_str!("inputs.wgsl"), include_str!("normals.wgsl"), include_str!("pictures.wgsl"));
@@ -313,6 +315,10 @@ impl Loaded {
     }
 }
 
+fn limit_on(adapter: wgpu::DeviceType) -> Duration {
+    if adapter == wgpu::DeviceType::DiscreteGpu { SLOW_DEDICATED } else { SLOW }
+}
+
 /// How long a mod has been slow.
 #[derive(Default)]
 struct Slow(Duration);
@@ -569,7 +575,7 @@ impl Effects {
             ran: None,
             mods: Vec::new(),
             said: Vec::new(),
-            limit: SLOW,
+            limit: limit_on(device.adapter_info().device_type),
             most: [MOST, MOST_OF_ALL],
         }
     }
@@ -940,6 +946,12 @@ impl GpuRenderer {
     /// How long the shaders of the mod `m` took together in the last frame that the adapter timed, if it did and they are in use.
     pub fn took(&self, m: usize) -> Option<Duration> {
         self.effects.as_ref()?.mods.get(m)?.took
+    }
+
+    /// How long the shaders of the mod `m` may take together in a frame before it is slow, where the adapter can time them.
+    pub fn may_take(&self, m: usize) -> Option<Duration> {
+        let fx = self.effects.as_ref()?;
+        fx.mods.get(m)?.timer.as_ref().map(|_| fx.limit)
     }
 
     /// How often the picture `i` of the mod `m` was made since the last call. It is all 0 then.

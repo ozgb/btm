@@ -1865,7 +1865,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
             end
           end
           assert(not pcall(Shader.made, 'a.wgsl') and not pcall(Shader.made))
-          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl') .. ' ' .. Shader.made('held') .. ' ' .. tostring(Shader.time()), 0)
+          error(Shader.state('a.wgsl') .. ' ' .. Shader.state('b.wgsl') .. ' ' .. Shader.made('held') .. ' ' .. tostring(Shader.time()) .. ' ' .. tostring(Shader.limit()), 0)
         end)";
     let pictures = ["other", "held"].map(|n| crate::play::scene::Picture { name: n.into(), size: crate::play::scene::PictureSize::World(1), wide: false, keep: true, repeat: false, levels: 1, made: Default::default() });
     let m = ScriptMod { digest: [6; 32], name: "Wave".into(), on: true, scripts: vec![script(main, None)], shaders: vec![named("a.wgsl", None), named("b.wgsl", Some(0))], pictures: pictures.to_vec(), settings: vec![setting("b", SettingKind::Bool { default: true }, 1)], ..Default::default() };
@@ -1883,6 +1883,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     };
     let first = frame(&mut g, true).unwrap();
     first.took.set(Some(2.5));
+    first.may_take.set(Some(20.0));
     first.pictures[1].made.add(2);
     let first = first.shaders;
     let floats: Vec<f32> = first[1].sent.data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
@@ -1895,7 +1896,7 @@ fn a_script_gives_its_shader_numbers_and_asks_what_became_of_it() {
     g.input(&[]);
     let mut said = g.said(0);
     said.sort();
-    assert_eq!(said, ["on off 2 2.5", "on slow 2 2.5", "waiting waiting 0 nil"]);
+    assert_eq!(said, ["on off 2 2.5 20.0", "on slow 2 2.5 20.0", "waiting waiting 0 nil nil"]);
 }
 
 /// A mod with a shader of shapes and an effect.

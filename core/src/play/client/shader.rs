@@ -1,11 +1,11 @@
 //! What a client script has of its mod's shaders (`specs/client-lua.md`, section 4.16): `Shader.send`, `Shader.state`,
-//! `Shader.time`, `Shader.made`, `Shader.version`, and what the prelude's `Shader.rows` calls.
+//! `Shader.time`, `Shader.limit`, `Shader.made`, `Shader.version`, and what the prelude's `Shader.rows` calls.
 use super::api::{bad, int, opt_int, text, Columns, Out};
 use super::lua::{Arg, Enc};
 use super::{running, spend, Client, Cost};
 use crate::play::host::Host;
 use crate::play::machine::host;
-use crate::play::scene::{ModShaders, Sent, Shader, ShaderState};
+use crate::play::scene::{ModShaders, Sent, Shader, ShaderState, Took};
 use crate::wasm::Caller;
 
 type C<'a, 'b> = &'a mut Caller<'b, Host>;
@@ -94,13 +94,23 @@ pub fn state(c: C, a: &[Arg], o: &mut Enc) -> Out {
     Ok(())
 }
 
-pub fn time(c: C, _: &[Arg], o: &mut Enc) -> Out {
-    let cl = running(host(c)).0;
-    match cl.defs[cl.cur].took.get() {
+fn milliseconds(t: &Took, o: &mut Enc) -> Out {
+    match t.get() {
         Some(ms) => o.float(ms as f64),
         None => o.nil(),
     };
     Ok(())
+}
+
+pub fn time(c: C, _: &[Arg], o: &mut Enc) -> Out {
+    let cl = running(host(c)).0;
+    milliseconds(&cl.defs[cl.cur].took, o)
+}
+
+/// How long they may take before the mod counts as slow.
+pub fn limit(c: C, _: &[Arg], o: &mut Enc) -> Out {
+    let cl = running(host(c)).0;
+    milliseconds(&cl.defs[cl.cur].may_take, o)
 }
 
 /// How often the picture of that name was made, all 0.
@@ -127,7 +137,7 @@ pub fn of_frame(cl: &mut Client) -> Vec<ModShaders> {
     for (k, d) in cl.defs.iter().enumerate().filter(|(_, d)| !d.shaders.is_empty()) {
         let mut sent = cl.mods.get_mut(k).map_or(Vec::new(), |m| std::mem::take(&mut m.sent)).into_iter();
         let shaders = d.shaders.iter().map(|s| Shader { name: s.name.clone(), text: s.text.clone(), part: s.part, on: d.uses(s), sent: sent.next().unwrap_or_default(), shown: s.shown.clone() });
-        out.push(ModShaders { name: d.name.clone(), shaders: shaders.collect(), pictures: d.pictures.clone(), settings: d.settings.iter().map(|s| s.word as i32).collect(), took: d.took.clone() });
+        out.push(ModShaders { name: d.name.clone(), shaders: shaders.collect(), pictures: d.pictures.clone(), settings: d.settings.iter().map(|s| s.word as i32).collect(), took: d.took.clone(), may_take: d.may_take.clone() });
     }
     out
 }
