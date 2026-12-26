@@ -830,7 +830,7 @@ fn an_adapter_without_memory_for_a_picture_goes_on_without_its_shaders() {
         let mut s = Stage::on((gpu.adapter.clone(), gpu.device.clone(), gpu.queue.clone()))?;
         let (plain, only_half) = (s.see(1, &[]), s.see(1, &[&half]));
         let refused = crate::gpu::take_failure().is_some() || !s.g.messages().is_empty();
-        (!refused).then(|| (s, plain, only_half, part))
+        (!refused).then_some((s, plain, only_half, part))
     });
     let Some((mut s, plain, only_half, part)) = made else { return eprintln!("no adapter: not checked") };
     // the small pictures are made first, so that they have their place before the large ones find none
@@ -840,16 +840,17 @@ fn an_adapter_without_memory_for_a_picture_goes_on_without_its_shaders() {
     if said.is_empty() {
         return eprintln!("all of it had a place, or this adapter tells no memory budget: not checked");
     }
-    // no shader of that place runs in this frame, and those that need no such picture in the next
+    // no shader of that place runs in this frame. In the next the other mod's do, and none of this one: what its pictures took is free again
     assert!(shown == plain);
     for _ in 0..4 {
         s.see(1, &[&half, &m]);
     }
     assert!(s.see(1, &[&half, &m]) == only_half);
-    let why = |k: &str| format!("is off: there is no memory for the picture {k}: the graphics adapter refuses it: ");
-    let more = s.g.messages();
-    assert!(said.iter().chain(&more).all(|m| m.starts_with("mod Large: the shader a.wgsl ") && (m.contains(&why("one")) || m.contains(&why("two")) || m.contains("which draws into it, is off"))), "{said:?} {more:?}");
-    assert_eq!((s.g.became(0, 0), s.g.became(1, 0), s.g.became(1, 3)), (Some(Became::Runs), Some(Became::Runs), Some(Became::Failed)));
+    let why = |k: &str| format!("mod Large: the shader a.wgsl is off: there is no memory for the picture {k}: the graphics adapter refuses it: ");
+    assert!(said.len() == 4 && ["one", "two"].iter().any(|k| said.iter().all(|m| m.starts_with(&why(k)))), "{said:?}");
+    assert_eq!(s.g.messages(), [""; 0]);
+    assert_eq!([0, 1].map(|i| s.g.became(0, i)), [Some(Became::Runs); 2]);
+    assert_eq!([0, 1, 2, 3].map(|i| s.g.became(1, i)), [Some(Became::Failed); 4]);
     assert_eq!(crate::gpu::take_failure(), None);
 }
 

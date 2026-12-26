@@ -531,6 +531,8 @@ enum Of {
     Mod(usize),
     /// This picture of its.
     Picture(usize, usize),
+    /// All of its pictures: the adapter has no memory for one of them, and the others may have taken what the rest of the frame needs.
+    Pictures(usize),
 }
 
 type Fault = (Of, String);
@@ -644,14 +646,14 @@ impl Effects {
             let all = self.mods.iter().map(taken).sum::<u64>();
             let mib = |b: u64| b.div_ceil(1 << 20);
             let large = format!("in a view of {} by {} pixels", view.pixels.0, view.pixels.1);
-            let made = if own + more > self.most[0] {
-                Err(format!("with it the mod's pictures take {} MiB {large}, and may take {}", mib(own + more), mib(self.most[0])))
+            let refused = if own + more > self.most[0] {
+                Err((Of::Picture(k, p), format!("with it the mod's pictures take {} MiB {large}, and may take {}", mib(own + more), mib(self.most[0]))))
             } else if all + more > self.most[1] {
-                Err(format!("with it the pictures of all mods take {} MiB {large}, and may take {}", mib(all + more), mib(self.most[1])))
+                Err((Of::Picture(k, p), format!("with it the pictures of all mods take {} MiB {large}, and may take {}", mib(all + more), mib(self.most[1]))))
             } else {
-                self.mods[k].pictures[p].make(device, view, &mut self.halving)
+                self.mods[k].pictures[p].make(device, view, &mut self.halving).map_err(|e| (Of::Pictures(k), e))
             };
-            made.map_err(|e| (Of::Picture(k, p), format!("there is no memory for the picture {}: {e}", self.mods[k].pictures[p].name)))?;
+            refused.map_err(|(of, e)| (of, format!("there is no memory for the picture {}: {e}", self.mods[k].pictures[p].name)))?;
         }
         Ok(())
     }
@@ -1117,6 +1119,7 @@ impl GpuRenderer {
                 Of::Place => used && s.at == at && s.reads != Reads::default(),
                 Of::Mod(k) => used && i == k,
                 Of::Picture(k, p) => i == k && s.pictures().any(|q| q == p),
+                Of::Pictures(k) => used && i == k && s.pictures().next().is_some(),
             });
         }
         if !matches!(drawn, Ok(None)) {
