@@ -1772,8 +1772,79 @@ fn a_script_says_how_many_shapes_are_drawn() {
     assert_eq!(of(), [(1048576, 1), (0, 0)]);
     assert_eq!(of(), [(0, 0); 2]);
     assert_eq!(of(), [(0, 65535), (0, 0)]);
-    let (count, size) = ("argument 3 is not a number of shapes from 0 to 65536", "a shader of shapes takes up to 65536 times 16 bytes: four 32-bit floats each");
-    assert_eq!(g.said(0), [[count, count, count, count, size, size, "more than 262144 things are drawn in a frame"].join("|")]);
+    let count = "a shader draws from 0 to 65536 shapes";
+    let (many, odd) = ("a shader of shapes takes up to 65536 values of 16 bytes, four 32-bit floats each", "argument 2 is not a multiple of 16 bytes: four 32-bit floats for each value");
+    assert_eq!(g.said(0), [[count, count, count, count, many, odd, "more than 262144 things are drawn in a frame"].join("|")]);
+}
+
+#[test]
+fn a_script_gives_a_shader_columns_of_numbers() {
+    let _one = lock();
+    let main = "local n, said, long = 0, {}, {}
+        for i = 1, 65536 do long[i] = i end
+        local calls = {
+          -- by row, 4 columns a value, the missing ones 0; one number for all rows; and what is no number of a shader's
+          function() Shader.rows('s.wgsl', 2, {1, 2, 3}, 0.5, {5, 6}, {0/0, 1/0}, {7, 8}) end,
+          function() Shader.rows('e.wgsl', 3, long, 1) end,
+          function() Shader.rows('s.wgsl', 0, {}, 1) Shader.rows('e.wgsl', 0) end,
+          -- shapes without numbers, and the largest there are
+          function() Shader.rows('s.wgsl', 5) end,
+          function() Shader.rows('s.wgsl', 65536, long, long) end,
+          function()
+            local two = {1, 2}
+            for _, bad in ipairs({
+              {'x.wgsl', 1}, {'s.wgsl'}, {'s.wgsl', -1}, {'s.wgsl', 1.5}, {'s.wgsl', '2', two}, {'s.wgsl', 65537, 1}, {'s.wgsl', 3, 1, two}, {n = 4, 's.wgsl', 2, nil, two},
+              {'s.wgsl', 2, {1, 'x'}}, {'s.wgsl', 1, table.unpack(long, 1, 17)}, {'s.wgsl', 65536, long, 1, 1, 1, 1}, {'e.wgsl', 257, 1}, {n = 3, nil, 1, 1}, {two, 1},
+            }) do
+              local ok, why = pcall(Shader.rows, table.unpack(bad, 1, bad.n or #bad))
+              assert(not ok)
+              said[#said + 1] = why:match('rows: (.*)')
+            end
+            Shader.rows('s.wgsl', 1, two)
+            error(table.concat(said, '|'), 0)
+          end,
+          function() local there = 1 Shader.rows('s.wgsl', 1, 'x') end,
+        }
+        Client.on('frame', function() n = n + 1 if calls[n] then calls[n]() end end)";
+    let mut g = Game::of(vec![shapes_mod(main)]);
+    let floats = |b: &[u8]| b.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect::<Vec<_>>();
+    let mut of = || sent(&mut g).iter().map(|s| (floats(&s.data), s.shapes)).collect::<Vec<_>>();
+    assert_eq!(of(), [(vec![1.0, 0.5, 5.0, 0.0, 7.0, 0.0, 0.0, 0.0, 2.0, 0.5, 6.0, f32::MAX, 8.0, 0.0, 0.0, 0.0], 2), (vec![], 0)]);
+    assert_eq!(of(), [(vec![], 0), (vec![1.0, 1.0, 0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 3.0, 1.0, 0.0, 0.0], 0)]);
+    assert_eq!(of(), [(vec![], 0), (vec![], 0)]);
+    assert_eq!(of(), [(vec![], 5), (vec![], 0)]);
+    let most = of();
+    assert_eq!((most[0].0.len(), most[0].1, &most[0].0[262140..]), (262144, 65536, &[65536.0, 65536.0, 0.0, 0.0][..]));
+    assert_eq!(of(), [(vec![1.0, 0.0, 0.0, 0.0], 1), (vec![], 0)]);
+    let (rows, none) = ("argument 2 is not a number of rows from 0 to 65536", "is neither a list of numbers nor a number");
+    let want = [
+        "the mod has no shader x.wgsl", rows, rows, rows, rows, rows, "argument 4 has fewer than 3 numbers", &format!("argument 3 {none}"), "argument 3 is not a list of numbers",
+        "more than 16 columns", "a shader of shapes takes up to 65536 values of 16 bytes, four 32-bit floats each", "an effect takes up to 256 values of 16 bytes, four 32-bit floats each",
+        "argument 1 is not a string", "argument 1 is not a string",
+    ];
+    assert_eq!(g.said(0), [want.join("|")]);
+    // the line is the mod's own
+    sent(&mut g);
+    assert_eq!(g.said(0)[1..], [format!("main.lua:24: Shader.rows: argument 3 {none}")]);
+}
+
+/// The instructions and the time that giving a shader its rows takes a mod.
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_a_shaders_rows() {
+    let _one = lock();
+    for (rows, columns, times) in [(1000, 8, 4), (8192, 8, 4), (8192, 16, 4), (65536, 4, 1)] {
+        let mut g = Game::of(vec![shapes_mod(&format!(
+            "local columns = {{}}
+             for k = 1, {columns} do columns[k] = {{}} for i = 1, {rows} do columns[k][i] = i + k / 8 end end
+             Client.on('frame', function() for _ = 1, {times} do Shader.rows('s.wgsl', {rows}, table.unpack(columns)) end end)"
+        ))]);
+        g.input(&[]);
+        let from = Instant::now();
+        (0..20).for_each(|_| drop(g.input(&[])));
+        println!("{rows} rows of {columns}: {} instructions, {:?}", g.client().mods[0].tally as f64 * 1000.0 / times as f64, from.elapsed() / (20 * times));
+        assert!(g.said(0).is_empty(), "{:?}", g.said(0));
+    }
 }
 
 #[test]

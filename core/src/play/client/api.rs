@@ -372,6 +372,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Shader.send", shader::send),
     ("Shader.state", shader::state),
     ("Shader.version", shader::version),
+    ("Prelude.shaderRows", shader::rows),
     #[cfg(test)]
     ("Prelude.rows", |_, a, o| {
         let n = int(a, 0)? as usize;
@@ -452,10 +453,8 @@ pub fn ints(a: &[Arg], i: usize) -> Out<&[i32]> {
 }
 
 /// Columns of numbers as prelude.lua's `column` packs them: each has a number for each row, or one for all rows.
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Columns<'a>(Vec<&'a [[u8; 4]]>);
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl Columns<'_> {
     /// Argument `i` as columns of `rows` rows.
     pub fn read(a: &[Arg], i: usize, rows: usize) -> Out<Columns<'_>> {

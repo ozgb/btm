@@ -44,3 +44,21 @@ local function column(value, n)
   end
   return concat(parts)
 end
+
+-- specs/client-lua.md, section 4.16. The host puts the columns together by row, as that would cost instructions for each number here.
+local collect, tointeger = table.pack, math.tointeger
+local MOST_ROWS, MOST_COLUMNS = 65536, 16
+
+function Shader.rows(name, n, ...)
+  local given, rows = collect(...), type(n) == "number" and tointeger(n)
+  if not rows or rows < 0 or rows > MOST_ROWS then error("Shader.rows: argument 2 is not a number of rows from 0 to " .. MOST_ROWS, 2) end
+  if given.n > MOST_COLUMNS then error("Shader.rows: more than " .. MOST_COLUMNS .. " columns", 2) end
+  local columns = {}
+  for k = 1, given.n do
+    local packed, wrong = column(given[k], rows)
+    if not packed then error("Shader.rows: argument " .. k + 2 .. " " .. wrong, 2) end
+    columns[k] = packed
+  end
+  local wrong = ask(host.shaderRows, name, rows, columns)
+  if wrong then error("Shader.rows: " .. wrong, 2) end
+end
