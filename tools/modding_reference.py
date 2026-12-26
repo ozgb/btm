@@ -43,7 +43,9 @@ def match_functions():
 
 def client_functions():
     names = body(read("core/src/play/client/api.rs"), "pub const NAMES", "\n];")
-    return {"Client.on"} | shared_functions() | {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M)}
+    names = {n.rstrip("=") for n in re.findall(r'^    \("([\w.]+(?:\[\]|=)?)", ', names, re.M) if not n.startswith("Prelude.")}
+    in_lua = re.findall(r"^function (\w+\.\w+)\(", read("core/src/play/client/prelude.lua"), re.M)
+    return {"Client.on"} | shared_functions() | names | set(in_lua)
 
 
 def callbacks():

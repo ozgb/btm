@@ -130,7 +130,7 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
 | `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.12) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
-| `client_lua` | the major of the client Lua runtime and its API, `specs/client-lua.md` | 1 (API version 1.6, its section 4.11) |
+| `client_lua` | the major of the client Lua runtime and its API, `specs/client-lua.md` | 1 (API version 1.7, its section 4.11) |
 | `shaders` | what a `shader` part is given and gives, `specs/client-lua.md`, section 4.16 | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
@@ -567,7 +567,8 @@ The module set is every module that plays the logic or answers hooks, each by na
   targeting, orders, economy, features, los_radar, players and ai are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
-  The base set names the plain modules;
+  The base set names the plain modules, and runs them, but for the mods build of los_radar in a match whose teams share their
+  sight (`specs/engine-play.md`, section 4.2, item 5);
 - a mod's `module` part with `replaces` takes the place of the base module of that name, under that name, and must
   meet that module's manifest entry as the base module does (its exports, data words, imports and `raises`); the loader
   checks it as it checks the base module. A `replaces` that names no base module, and two parts of the set that replace

@@ -572,7 +572,7 @@ leaves by its own order before the last try lets the building begin. A carried u
   reaches a limit raises `instruction limit reached`.
 - **Fuel** is 1100000000 for a load and 110000000 for a callback.
 - **Costs outside the instructions** have caps for a mod in a frame: 16384 sites tested by `Site.test`, `Order.build` and `Draw.site` (which
-  tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot or a repeated image being one each, and
+  tests a site once a match), 262144 units asked about by the order functions, 262144 things drawn, a dot, a repeated image or a look (section 4.19) being one each, and
   67108864 pixels of images made or refreshed. A call that would pass one is an error and does nothing. `Image.pcx` and `Image.gaf`
   count their pixels before they decode the picture, by its header: a PCX file's row as the longer of its width and its bytes per line, and a
   GAF frame with those of its parts, or their runs where they are more. `Client.save` and `Client.saved` count as reading a file of the text's length. `Client.file`, `Image.pcx` and `Image.gaf` count the file's bytes and 65536 more, whether or not they
@@ -638,9 +638,9 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.6. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.7. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5 and `if WeaponDefs[0].explosionPicture then` for 1.6, has all of that version. Version 1.6 added
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6 and `if Look then` for 1.7, has all of that version. Version 1.7 added `Look` (section 4.19). Version 1.6 added
 the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
@@ -791,6 +791,13 @@ player of index 0.
 | `player1` to `player10` | choice: game, volt (212, 255, 30), orange (255, 128, 0), pink (255, 105, 180), teal (0, 200, 180), lime (170, 255, 0), magenta (220, 0, 200), cyan (0, 220, 255), brown (139, 69, 19), olive (128, 128, 0), lavender (200, 170, 255), peach (255, 190, 150), crimson (150, 0, 40), pine (0, 90, 70), custom | game |
 | `custom_red`, `custom_green`, `custom_blue` | int, 0 to 255 | 255 |
 
+**Breeze** (`mods/breeze/`): trees that sway in the wind, by looks (section 4.19). In each frame it bends the features that have energy and no metal and aren't vents, for the view and a margin around it: the way the
+wind blows, further the higher they are and the stronger it is, in gusts that go over the map. In a calm it gives no look.
+
+| Setting | Type | Default |
+| --- | --- | --- |
+| `strength` | int, 0 to 300 | 100 |
+
 **Dusk** (`mods/dusk/`): one shader (section 4.16) that gives the world a low evening light. Dark colours turn blue and bright ones orange, the brightest stay, mist drifts over the
 ground near the sea's height, and glints move on the water. What is black stays black.
 
@@ -813,6 +820,7 @@ ground near the sea's height, and glints move on the water. What is black stays 
   program ends.
 - Damage flashes of radar contacts on the megamap: the minimap blinks them as it does units in sight, and `View.contacts` has no column for it.
 - The menus have no client Lua.
+- **Looks of other things.** Projectiles, explosions, flying pieces and particles have none (section 4.19), and a unit has one for all its pieces.
 
 ### 4.14 The scales
 
@@ -855,7 +863,7 @@ banners, the game's menus and the mod menu are drawn on the screen, at the UI sc
 ### 4.15 The scene
 
 In a match with a script mod the core says with each battle frame **what the frame's draw operations show**: the *scene*. It is for a host's own
-renderer, which may use it for effects or leave it out. The operations are the same, in the same order, with it and without it, and it is in
+renderer, which may use it for effects and for looks (section 4.19) or leave it out. The operations are the same, in the same order, with it and without it, and it is in
 no command, record or hash. No script and no module can read it; a mod's shaders are given a part of it (section 4.16). The menus, and a match without a script mod, have none.
 
 The mods build of the presentation tells it through the import group `scene`, major 1. Each call is about the operations from there on:
@@ -959,7 +967,8 @@ switched off, are left out. A change in the mod menu counts from the next frame.
 
 **What an effect can't know.** The picture has the fog on it already. The heights are of the ground, and of the units, features, projectiles, explosions, flying pieces and faces, and flames with flag 2 of section 4.15. That flag is about a thing's own place, so a unit with only an edge in sight gives none.
 Of a unit, a piece and a wreck that is a model they are those of its surface, and of a picture that of its place. Where the fog is black, and past the map's edge, the height is 0. Where the fog is gray it is the ground's, or of a thing with flag 2 that reaches there, which the gray shows as well.
-What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, things without flag 2, and all of the layers 1, 3 and 4.
+A look (section 4.19) moves the heights of its thing with it.
+What has no height leaves the one behind it: shadows, smoke, nano and wake particles, whatever is half transparent, by a look too if that isn't `solid`, things without flag 2, and all of the layers 1, 3 and 4.
 
 **A shader that fails.** Each is checked and compiled when its match's first battle frame is drawn, used or not. One that is not valid, lacks `effect`, uses `discard`, an optional WGSL feature or a
 resource of its own, has a type of more than 65536 bytes, or that the adapter refuses is off for as long as the mod is loaded. The host writes a line that names the mod, the file and what is wrong, with
@@ -1046,6 +1055,74 @@ the same colours to all.
   panels and the score panel, and the dots of the minimap. A replaced colour keeps the shades that light and texture give it (`specs/host-display.md`, "Replaced player
   colours").
   A mod's effects (section 4.16) read the world in the replaced colours. A picture that stays when the match ends is in the game's own.
+
+### 4.19 Looks
+
+A script can have a unit or a feature drawn in another way than the game's: moved, higher, leaned, bent, in another colour, half transparent, or in two parts, one above the
+other. It is for a host with a renderer on the graphics adapter (`specs/host-window.md`, section 4.4); the software renderer draws the game's own picture, and the mod
+runs all the same. A look is of the picture alone: the thing stays where it is for orders, clicks, selection, shots and every read, and for its selection box, its bars and what a script draws. It changes no
+command, record or hash.
+
+- `Look.unit(id, fields)`: the unit of that number, as `View.units` gives it, in the frame that is drawn next.
+- `Look.feature(cx, cz, fields)`: the feature of that cell, as `View.features` gives it.
+- `Look.units(ids, columns)` and `Look.features(cxs, czs, columns)`: the same for many at once. *ids*, *cxs* and *czs* are lists, the last two of one length.
+- `Look.shadows(on)`: with `false` no unit or feature has a shadow in the frame that is drawn next, and no projectile, piece or anything else either.
+- `Look.state()`: what became of the looks, as a string. `"waiting"`: no frame was drawn since the match began. `"on"`: the renderer draws them. `"unavailable"`: it doesn't.
+  As with `Shader.state`, it is that of the last frame.
+
+*fields* is a table with a number for each field that is to change. In *columns* each is a number for all the things, or a list with a number for each, whose numbers after the last thing's count for nothing:
+
+| Field | Range | Without it | What it is |
+| --- | --- | --- | --- |
+| `x`, `y` | −4096 to 4096 | 0 | how far to the right and down on the screen it is drawn, in world pixels, with its shadow |
+| `up` | −4096 to 4096 | 0 | how much higher it is, as the map's heights are. A height of 2 is drawn a pixel up. Its shadow stays on the ground |
+| `lean` | an angle | 0 | how far it is turned about its foot, in radians. 0 is upright, π/2 lies on the ground |
+| `toward` | an angle | 0 | the way it leans, on the map: 0 is east and π/2 south, as `math.atan(z, x)` gives it |
+| `bendX`, `bendY` | −4096 to 4096 | 0 | how far its top is moved to the right and down, in world pixels. Its foot stays, and what is at the part *h* of its height goes *h* × (0.7 + 0.3 × *h*) of the way |
+| `red`, `green`, `blue` | 0 to 1 | 1 | a colour |
+| `tint` | 0 to 1 | 0 | how much of that colour is mixed in: with 1 it is all there is |
+| `shade` | 0 to 1 | 0 | how much of the thing's own light and shade that colour has. With 0 it is the same all over, with 1 it is as bright as the thing is at each place |
+| `alpha` | 0 to 1 | 1 | how much of the thing shows over what is behind it. With 0 it is not drawn. Its shadow has no part in this |
+| `shadow` | 0 to 1 | 1 | how much is left of its shadow |
+| `solid` | 0 to 1 | 0 | whether shaders have its height where its alpha lets something through too, or all of it: 0 is no and anything else yes. It holds above the split as well |
+| `split` | 0 to 1 | none | the part of the thing's height, from its foot, above which it has the `above` fields in place of the colour, the tint, the shade and the alpha. With 1 there is nothing above it, not even a piece that a model's animation raises over its height at rest |
+| `aboveRed`, `aboveGreen`, `aboveBlue`, `aboveTint`, `aboveShade`, `aboveAlpha` | 0 to 1 | the thing's own | those, above the split |
+
+**The colours.** Where the thing's own colour is *c*, in its light and with its parts from 0 to 1, and the given one is *g*, it gets *c* × (1 − `tint`) + *g* × (1 − `shade` + `shade` × *b*) × `tint`,
+where *b* is the brightness 0.299 × red + 0.587 × green + 0.114 × blue of *c*. What shows is that × `alpha` + what is behind × (1 − `alpha`). So `aboveTint` 1, `aboveShade` 0.87 and `aboveAlpha` 0.38 make
+the part above the split a coloured glass that still shows the model's faces.
+
+**Errors.** A call with a field of another name, a number that is infinite, not a number or past a 32-bit float, a list that is too short or holds something else, or an *id* or a cell that is no whole number is an error, which names the line that called.
+It gives nothing to any of its things. A number out of its range is brought to the nearer end, and an angle has its whole turns left out.
+
+**Which things.** The scene's units and features (section 4.15). A unit that another carries, or that stands in a factory, is one of its own. A look for a number or a cell that has no thing in the frame does nothing and says nothing: this is no way to
+learn of one. So does one for a feature on a cell that the player hasn't explored, where the black covers it and a moved picture would come out from under it. Everything is drawn under layer 5 as before, so what is moved into the fog is
+under it. Which things are drawn, and in what order, goes by where they are and not by where a look takes them: one that a look moves from the view's far outside into it isn't drawn.
+
+**When.** A look is for one frame, like the values of `Shader.send`; a script gives it again in each. It can be given from any callback of the frame, before or after the drawing. "frame" is called in a pause too, so a look lasts through one, and an animation
+by `Client.tick` stands still in it. In a frame with a covered view (section 4.6), which has no units or features, it does nothing. What is given at the script's load is for the first frame.
+
+**Several calls and several mods.** A look is made of its fields. A later call for the same thing replaces the fields it names and leaves the others, and the fields of a mod later in the running order replace those of an earlier one, so one mod can tint what another moves. The same
+order decides between two mods' `Look.shadows`. The looks of a mod end with it: when it is dropped, switched off or started anew (section 4.10).
+
+**Costs.** A call counts one, and each of its things one, towards the things drawn of section 4.8. `Look.shadows` and `Look.state` cost nothing.
+
+**What a model shows.** The lean, and then the bend, move the points of the model itself, so a building's faces are lit as they are turned, its shadow falls from where the points are, and what it hides and what hides it follow. A bend leaves the light as it was. Its shadow gets longer with `lean` and stays where it
+is with `up`, as that of an airplane does. What a unit carries goes with it, by the carrier's `x`, `y`, `up`, `lean` and `bend`, and takes none of its colours; a look of its own comes on top. Such a unit has no shadow.
+The sea is where it was: what `up` lifts out of it is dry, and what it sinks in it is under more of it. A thing that stands on land or flies has none of the sea over it, however low.
+
+**What a picture shows**, as trees and most wrecks are: the picture is turned or sheared about its foot. A painted tree is seen from above already, so one that lies is 1.3 times as long as it stood, and one that falls towards the viewer or away gets shorter on the way and then longer. Its
+shadow's picture is turned to where the top's shadow falls, and a bend takes it half as far as the picture itself. A bent picture is within a quarter of a world pixel of where the table has it.
+
+**The part above the split** is the general form of "what isn't built yet": with `split` at `View.units`' `built` / 1000 and `aboveAlpha` below 1, a site is a ghost that fills from the ground up. For a unit under construction it stands in the place of the game's own effect, its rising bands
+and outline; without `split` that effect stays, whatever else the look has. It works for anything else as well, as for a wreck that sinks into the ground or a unit that is half in water of another colour. The height is that of the model at rest or of the picture, so the split goes with what leans.
+
+**With shaders.** A mod's effects (section 4.16) see the picture with the looks. `btm_height` follows a moved, raised or leaned thing, and gives the ground's where a look leaves it half transparent, as for anything else that is.
+With `solid` it gives the thing's own there as well, down to an alpha of 0, so an effect can draw on the part that isn't built, or draw a thing itself that a look has taken out of the picture. A cloaked unit has a height with it too. `solid`
+changes no colour. Where some of a thing has an alpha of 0 and another part of it shows there, or what it carries or is carried by, the height is of what shows. A shadow has none.
+
+**What it needs.** The renderer alone. A look runs nothing of the mod on the graphics adapter, so it doesn't need the player's leave for mod shaders. With no look and no `Look.shadows(false)` a frame is drawn as if this section were not there. When the
+adapter fails in a frame and the software renderer takes over, that frame is without looks.
 
 ## 5. Exactness
 

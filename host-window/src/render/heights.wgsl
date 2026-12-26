@@ -26,7 +26,10 @@ struct MeshHeight {
 @fragment
 fn mesh_height_fs(m: MeshOut) -> MeshHeight {
     let p = mesh_pixel(m);
-    return MeshHeight(p.colour, marked(items[m.item].bits >> 16u) + vec4<f32>(m.z, 0.0, 0.0, 0.0), p.depth);
+    // what lets the world through leaves its height, unless its look is solid
+    let it = items[m.item];
+    let code = select(0u, it.bits >> 16u, p.colour.a >= 1.0 || (it.more & SOLID) != 0u);
+    return MeshHeight(p.colour, marked(code) + vec4<f32>(m.z, 0.0, 0.0, 0.0), p.depth);
 }
 
 struct Ground {

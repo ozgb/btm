@@ -7,6 +7,12 @@ pub const WASM: &[u8] = include_bytes!("../../../modules/lua_client.wasm");
 pub const LOAD_FUEL: i64 = 1_100_000_000;
 pub const CALL_FUEL: i64 = 110_000_000;
 const INBOX: usize = 4096;
+/// What of the API is written in Lua: every state runs it before a mod's own texts.
+#[cfg(not(test))]
+pub const PRELUDE: &str = include_str!("prelude.lua");
+/// With what the tests call of it, which a mod can't reach.
+#[cfg(test)]
+pub const PRELUDE: &str = concat!(include_str!("prelude.lua"), "PreludeTest = {host = host, ask = ask, column = column}\n");
 const RECORD_INBOX: u32 = 48;
 /// The module's own arena, which bounds every length a script can give.
 pub const ARENA: usize = 16_777_216;

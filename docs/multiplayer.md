@@ -36,7 +36,8 @@ whether your router opened the port. The room has four seats:
 
 - **Each player chooses their own side, colour and team.** A click on your side button changes ARM to CORE and back;
   a click on your colour square gives the next colour nobody else has; a click on your team button (under "Team")
-  goes through "-" (no team), 1, 2, 3 and 4. Players with the same team number are allies.
+  goes through "-" (no team), 1, 2, 3 and 4. Players with the same team number are allies,
+  and see what each other's units and radar see.
 - **Computer players.** The host clicks an "Open" seat and a computer player takes it; a click on "Computer" opens
   the seat again. The host sets the computer players' sides, colours and teams. People who join take only open
   seats.
@@ -72,7 +73,7 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--map NAME` | the map. `--scenario FILE` gives a whole scenario file in its place |
 | `--players N` | how many seats the match has, people and computer players together, 2 to 10 (default 2) |
 | `--sides ARM,CORE` | the side of each seat, in the order of their slots (default: ARM and CORE in turn) |
-| `--teams 1,2` | the team of each seat, in slot order: 0 is no team, 1 to 4 a team (default: no teams) |
+| `--teams 1,2` | the team of each seat, in slot order: 0 is no team, 1 to 4 a team (default: no teams). A team shares its sight and radar |
 | `--colors 0,1` | the colour of each seat, in slot order, 0 to 9, each different (default: the slot's number) |
 | `--player-colors D4FF1E,-` | any red, green and blue to show each seat in, in slot order, as six hex digits; `-` keeps the game's colour. All players see them, and they change nothing in the match |
 | `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |

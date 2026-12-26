@@ -112,7 +112,7 @@ These do one thing and exit. Each stands alone on the command line:
 | `--port P` | The UDP port to use (default: any free one) |
 | `--players N` | Host: the number of seats, people and computer players together, 2 to 10 (default 2) |
 | `--sides ARM,CORE` | Host: the side of each seat |
-| `--teams 1,2` | Host: the team of each seat, 1 to 4, or 0 for none |
+| `--teams 1,2` | Host: the team of each seat, 1 to 4, or 0 for none. Players of one team are allies and share their sight and radar |
 | `--colors 0,1` | Host: the colour of each seat, 0 to 9, all different |
 | `--player-colors D4FF1E,-` | Host: any red, green and blue to show each seat in, as six hex digits, or `-` for the game's own colour. Every player sees them, but a client mod that sets player colours wins on its own player's screen |
 | `--ai 2,3` | Host: the seats of computer players, counted from 0 |
@@ -304,6 +304,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
 | [Scale](mods/scale/README.md) | `--client-mod` | Makes the panels and the text larger on a dense screen, and the battle view larger or smaller. Both sizes are in the [mod menu](#the-mod-menu). Text looks most even at 200%, 300% or 400%. The mouse wheel can zoom too, with `wheel_zoom` on |
+| [Breeze](mods/breeze/README.md) | `--client-mod` | Trees sway in the wind of the map. How far is a setting in the [mod menu](#the-mod-menu). It needs `--gpu-renderer` |
 | [Dusk](mods/dusk/README.md) | `--client-mod` | Gives the world a low evening light, with a shader. It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |

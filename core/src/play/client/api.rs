@@ -1,6 +1,6 @@
 //! The functions and definitions a client script sees (`specs/client-lua.md`, sections 4.3 to 4.5), but the drawing ones (`draw.rs`).
 use super::lua::{Arg, Enc};
-use super::{blasts, draw, ground, map_size, offered, read_file, running, say, shader, spend, test_sites, word, scene::CRUISE, Cost, State, BOXED, COVERED, DIALOG, FILE_COST, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
+use super::{blasts, draw, ground, look, map_size, offered, read_file, running, say, shader, spend, test_sites, word, scene::CRUISE, Cost, State, BOXED, COVERED, DIALOG, FILE_COST, MAX_ACTIONS, MAX_ACTION_WORDS, MAX_COMMANDS, MAX_SELECTED, RIGHT_CLICK, SCALE, TYPING, ZOOM};
 use crate::mods::hooks::store_of;
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::layout_gen as L;
@@ -26,6 +26,9 @@ type Api = fn(&mut Caller<'_, Host>, &[Arg], &mut Enc) -> Out;
 pub fn bad<T>(text: impl Into<String>) -> Out<T> {
     Err(Fail::Lua(text.into()))
 }
+
+/// The names of the functions that only prelude.lua can call. An error of theirs is a text they return.
+pub const FOR_PRELUDE: &str = "Prelude.";
 
 /// The API by name. A name that ends in `=` is a value read once at the start, one that ends in `[]` a table whose entries are made
 /// when they are first read.
@@ -368,6 +371,17 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Image.free", draw::image_free),
     ("Shader.send", shader::send),
     ("Shader.state", shader::state),
+    ("Look.shadows", look::shadows),
+    ("Look.state", look::state),
+    // Look.unit, Look.feature, Look.units and Look.features are in prelude.lua
+    ("Prelude.look", look::give),
+    #[cfg(test)]
+    ("Prelude.rows", |_, a, o| {
+        let n = int(a, 0)? as usize;
+        let c = Columns::read(a, 1, n)?;
+        o.str(format!("{:?}", (0..n).map(|row| (0..c.len()).map(|k| c.at(k, row)).collect::<Vec<_>>()).collect::<Vec<_>>()).as_bytes());
+        Ok(())
+    }),
 ];
 
 // ---- the arguments
@@ -437,6 +451,39 @@ pub fn ints(a: &[Arg], i: usize) -> Out<&[i32]> {
         Some(Arg::Ints(v)) => Ok(v),
         Some(Arg::Strs(v)) if v.is_empty() => Ok(&[]),
         _ => bad(format!("argument {} is not a list of 32-bit integers", i + 1)),
+    }
+}
+
+/// Columns of numbers as prelude.lua's `column` packs them: each has a number for each row, or one for all rows.
+pub struct Columns<'a>(Vec<&'a [[u8; 4]]>);
+
+impl Columns<'_> {
+    /// Argument `i` as columns of `rows` rows.
+    pub fn read(a: &[Arg], i: usize, rows: usize) -> Out<Columns<'_>> {
+        let all: &[Vec<u8>] = match a.get(i) {
+            Some(Arg::Strs(v)) => v,
+            Some(Arg::Ints(v)) if v.is_empty() => &[],
+            _ => return bad(format!("argument {} is not columns of numbers", i + 1)),
+        };
+        if all.iter().any(|c| c.len() != 4 && c.len() != 4 * rows) {
+            return bad("a column is not of the rows' number");
+        }
+        Ok(Columns(all.iter().map(|c| c.as_chunks::<4>().0).collect()))
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// How many numbers a column has.
+    pub fn rows(&self, column: usize) -> usize {
+        self.0[column].len()
+    }
+
+    pub fn at(&self, column: usize, row: usize) -> f32 {
+        let c = self.0[column];
+        f32::from_le_bytes(if c.len() == 1 { c[0] } else { c[row] })
     }
 }
 
@@ -789,6 +836,11 @@ fn explosions(c: C, a: &[Arg], o: &mut Enc) -> Out {
         ("splash", true, &|r| splash(r) as i32),
     ];
     columns(at(a, 0), &rows, &known, o)
+}
+
+/// Whether the player has seen the middle of a cell, as a row of `View.features` must be.
+pub fn explored(h: &Host, cx: u16, cz: u16) -> bool {
+    sight(h, 16 * cx as i32 + 8, 16 * cz as i32 + 8) != 0
 }
 
 fn features(c: C, a: &[Arg], o: &mut Enc) -> Out {

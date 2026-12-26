@@ -289,6 +289,11 @@ impl Generated {
             2 => t.push_str("line_of_sight 0\n"),
             _ => {}
         }
+        // a program without the feature mods can't play the key
+        let team = |s: &u8| self.teams.get(*s as usize).copied().filter(|k| (1..=4).contains(k));
+        if cfg!(feature = "mods") && lobby_slots.iter().enumerate().any(|(p, s)| team(s).is_some_and(|k| lobby_slots[..p].iter().any(|o| team(o) == Some(k)))) {
+            t.push_str("share_sight 1\n");
+        }
         for (p, s) in lobby_slots.iter().enumerate() {
             let side = self.sides.get(*s as usize).map(|x| x.as_str()).unwrap_or(if p % 2 == 0 { "ARM" } else { "CORE" });
             let who = if self.ai.get(*s as usize).copied().unwrap_or(false) { "ai" } else { "human" };
@@ -2840,6 +2845,11 @@ mod tests {
         let t = g.text(&[0, 3]);
         assert!(t.contains("player0.controller human\nplayer0.side ARM\nplayer0.team 1\nplayer1.controller ai\nplayer1.side CORE\nplayer1.color 7\nplayer1.team 2\n"), "{t}");
         assert!(!t.contains("player0.color") && !t.contains("player2."));
+        assert!(!t.contains("share_sight"), "nobody has an ally: {t}");
+        // two players of one team see what the other sees; seats without a team are no team
+        g.teams = vec![0, 2, 0, 2];
+        assert_eq!(g.text(&[0, 1, 3]).contains("commander_death 0\nshare_sight 1\nplayer0."), cfg!(feature = "mods"));
+        assert!(!g.text(&[0, 1, 2]).contains("share_sight"));
     }
 
     fn args(s: &str) -> Result<Args, String> {

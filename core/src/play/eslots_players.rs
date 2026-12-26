@@ -254,6 +254,18 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     h.gw8(L::Game::playerIndex, lp as u8);
 }
 
+/// Marks each player's sight as shared with its allies of the set-up (engine-play.md 4.2, item 5). The marks stay as they are for the
+/// match: a sight is taken off the maps it was put on.
+pub fn share_sight(h: &Host) {
+    for i in 0..10u32 {
+        for k in (0..10u32).filter(|k| *k != i) {
+            if h.mem.r8(player_addr(h, i) + L::Player::allied + k) != 0 {
+                h.mem.w8(player_addr(h, i) + L::Player::shareLos + k, 1);
+            }
+        }
+    }
+}
+
 fn init_player_resources_slot<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     init_player_resources(c);
     Ok(())

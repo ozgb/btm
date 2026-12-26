@@ -10,6 +10,7 @@ Everything a mod's scripts can call, each hook, and each change a match script c
 - [Match scripts: changes](#match-scripts-changes)
 - [Client scripts: callbacks](#client-scripts-callbacks)
 - [Client scripts: functions](#client-scripts-functions)
+- [Looks of units and features](#looks-of-units-and-features)
 - [Shaders](#shaders)
 
 Words used below:
@@ -976,6 +977,10 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Image.size(image)`, `Image.free(image)` | A picture's width and height, and gives it up |
 | `Shader.send(name, bytes)` | Gives one of the mod's [shaders](#shaders) up to 256 values for the next frame, four floats each: `string.pack("<ffff", x, z, radius, strength)`. Send them again for each frame |
 | `Shader.state(name)` | What became of a shader: `"on"`, `"off"`, `"waiting"`, `"unavailable"`, `"failed"` or `"slow"` |
+| `Look.unit(id, fields)`, `Look.feature(cx, cz, fields)` | How the next frame draws a unit or a feature: a table of [fields](#looks-of-units-and-features) |
+| `Look.units(ids, columns)`, `Look.features(cxs, czs, columns)` | The same for many at once: each field is a list with a number for each of them, or one number for all |
+| `Look.shadows(on)` | `false` leaves out all shadows of the next frame |
+| `Look.state()` | Whether looks are drawn: `"on"`, `"waiting"` before the first frame, or `"unavailable"` without the GPU renderer |
 
 ## Sounds, messages and walls of the game
 
@@ -1003,6 +1008,49 @@ Client.on("frame", function()
 end)
 ```
 
+## Looks of units and features
+
+A look says how the next frame draws a unit or a feature. Only the picture changes, and only on this player's screen: orders, clicks and shots go to where the thing is. Give the looks again for each frame. The player needs `--gpu-renderer`, but not `--mod-shaders`; without it the picture is the normal one. [client-lua.md](../specs/client-lua.md), section 4.19, has the exact rules.
+
+| Field | What it is |
+| --- | --- |
+| `x`, `y` | How far it is moved to the right and down on the screen, in pixels, with its shadow |
+| `up` | How much higher it is. Its shadow stays on the ground |
+| `lean`, `toward` | How far it is turned about its foot, and which way it leans, both in radians: a `lean` of `math.pi / 2` lies on the ground, and `toward` is 0 for east and `math.pi / 2` for south |
+| `bendX`, `bendY` | How far its top is moved to the right and down. Its foot stays, and what is between goes along by a curve |
+| `red`, `green`, `blue`, `tint` | A colour, and how much of it is mixed in, each from 0 to 1 |
+| `shade` | How much of the thing's own light and shade that colour keeps, from 0 to 1. With 0 a full `tint` is one flat colour |
+| `alpha` | How much of the thing shows, from 0 to 1 |
+| `shadow` | How much is left of its shadow, from 0 to 1 |
+| `solid` | 1: `btm_height` of [shaders](#shaders) has the thing's height also where its alpha is below 1, even at 0. Otherwise a half transparent thing has the height of what is behind it |
+| `split` | The part of its height, from 0 to 1, above which the next fields hold. On a unit under construction it takes the place of the game's own effect |
+| `aboveRed`, `aboveGreen`, `aboveBlue`, `aboveTint`, `aboveShade`, `aboveAlpha` | The colour, the tint, the shade and the alpha above the split |
+
+A field that you leave out is the game's. A thing that the frame doesn't show is left alone, without an error. When two mods give the same thing a look, the fields of the later one in the list win.
+
+```lua
+if not Look then return end -- an older btm
+
+local seen = {} -- the tick at which each unit was first seen
+
+Client.on("frame", function()
+  local units = View.units({"id", "built"})
+  local tick = Client.tick()
+  for i = 1, units.n do
+    local id = units.id[i]
+    seen[id] = seen[id] or tick
+    local age = (tick - seen[id]) / 30
+    if units.built[i] < 1000 then
+      -- what isn't built yet is blue glass in the model's own light and shade
+      Look.unit(id, {split = units.built[i] / 1000, aboveRed = 0.3, aboveGreen = 0.7, aboveBlue = 1, aboveTint = 1, aboveShade = 0.8, aboveAlpha = 0.4})
+    elseif age < 1 then
+      -- it falls from the sky in a second
+      Look.unit(id, {up = 400 * (1 - age * age)})
+    end
+  end
+end)
+```
+
 ## Shaders
 
 A `shader` part is a WGSL file with a function `fn effect(at: vec2<f32>) -> vec3<f32>`. It gives the new colour of each place of the battle view, before the panels are drawn. [The user guide](../USER_GUIDE.md#shaders) has the manifest and a small example, and [client-lua.md](../specs/client-lua.md), section 4.16, the exact rules.
@@ -1012,7 +1060,7 @@ A place is in pixels of the map from the view's top left corner. Colours go from
 | Name | What it is |
 | --- | --- |
 | `btm_world(at)` | The colour of the world at a place: a `vec3<f32>`, with the fog on it |
-| `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. 0 where it is black |
+| `btm_height(at)` | How high what shows there is: the ground, or a unit, shot, tree or explosion in sight. A half transparent thing has one only with `solid` in its [look](#looks-of-units-and-features). 0 where it is black |
 | `btm_view.camera` | The place of the view's corner on the map: a `vec2<f32>`. Add it to *at* for a pattern that stays on the ground |
 | `btm_view.size` | The size of the view |
 | `btm_view.time` | The match's time in seconds. It stands still in a pause |
