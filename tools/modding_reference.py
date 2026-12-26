@@ -61,7 +61,7 @@ def fields():
     """The columns or fields of each function that gives a table of them, by its name in the page."""
     api = read("core/src/play/client/api.rs")
     out = {}
-    for f in ["units", "contacts", "projectiles", "features", "orders", "players"]:
+    for f in ["units", "contacts", "projectiles", "explosions", "features", "orders", "players"]:
         out[f"View.{f}"] = set(re.findall(r'\("(\w+)", (?:false|true), ', body(api, f"\nfn {f}(")))
     for f, name in [("unit_def", "UnitDefs[]"), ("weapon_def", "WeaponDefs[]"), ("feature_def", "FeatureDefs[]"), ("ui_state", "UI.state")]:
         code = body(api, f"\nfn {f}(")
