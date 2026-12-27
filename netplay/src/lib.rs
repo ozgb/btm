@@ -2870,7 +2870,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (game, out) = (dir.join("game"), dir.join("out"));
         std::fs::create_dir_all(&game).unwrap();
-        let mut a = args("--game G --out O --host --map M --players 2 --ai 1 --lan --port 0").unwrap();
+        let mut a = args("--game G --out O --host --map M --players 2 --ai 1 --advertise 127.0.0.1 --port 0").unwrap();
         a.game = game.display().to_string();
         a.out = out.display().to_string();
         let Ok(Start::Connected(c)) = connect(&a) else { panic!("the match didn't start") };

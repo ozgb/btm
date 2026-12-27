@@ -1020,7 +1020,7 @@ impl<F: Front> Live<'_, F> {
         // without it this match would differ from the other players'. What to do comes first: the menus cut a long reason short
         let lost = if ls.others() { files.lost() } else { Vec::new() };
         if !lost.is_empty() {
-            return Err(format!("put back into the game folder, or restart btm if you removed it on purpose; btm read it earlier and can't now: {}", lost.join(", ")));
+            return Err(format!("put back into the game folder and try again, or restart btm if you removed it on purpose; btm read it earlier and can't now: {}", lost.join(", ")));
         }
         #[cfg(feature = "mods")]
         crate::mods::session::layer(&mut files)?;
