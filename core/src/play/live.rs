@@ -237,8 +237,10 @@ impl<'f, F: Front> Live<'f, F> {
 
 /// How `Live::play` ended.
 enum Played {
-    /// The match is over, or the player left it for the menus.
+    /// The match is over.
     Over,
+    /// The player left it for the menus.
+    Left,
     /// The session ends.
     Quit,
     /// The match starts again, with the mods as their folders are now.
@@ -346,9 +348,10 @@ impl<F: Front> Live<'_, F> {
             crate::mods::author::draw(host(c));
         }
         #[cfg(feature = "mods")]
-        let (scene, player_colors) = (super::super::client::scene::take(host(c)), super::super::client::player_colors(host(c)));
+        let scene = super::super::client::scene::take(host(c));
         #[cfg(not(feature = "mods"))]
-        let (scene, player_colors) = (None, host(c).present.as_ref().map_or([None; 10], |p| p.player_colors));
+        let scene = None;
+        let player_colors = present::shown_player_colors(host(c));
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
@@ -462,7 +465,7 @@ impl<F: Front> Live<'_, F> {
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
                 host(c).present.get_or_insert_with(Default::default).match_left();
-                return Ok(Played::Over);
+                return Ok(if over { Played::Over } else { Played::Left });
             }
         }
     }
@@ -683,7 +686,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
             crate::mods::author::forget(None);
         }
         match ended {
-            Played::Over => {}
+            Played::Over | Played::Left => {}
             Played::Quit => return Ok(None),
             #[cfg(feature = "mods")]
             Played::Again(r) => {
@@ -692,8 +695,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
                 return Ok(snap.map(|snap| Again { rec, game_seed: msc.game_seed, text, snap, left, frame: ms.frame }));
             }
         }
-        #[cfg(feature = "mods")]
-        super::super::client::end_match(host(c));
+        present::end_match_colors(host(c), matches!(ended, Played::Over));
         live.sound_orders = vec![SoundOrder::StopAll];
         last_tick = host(c).tick;
         s = live_sess(&sc);
@@ -906,10 +908,8 @@ impl<F: Front> Live<'_, F> {
                     self.front.status(None);
                 }
                 removal::remove_match(c, &mut digest)?;
-                // the screens after the match have no client mods and show the game's own colours
-                #[cfg(feature = "mods")]
-                super::super::client::end_match(host(c));
-                host(c).present.get_or_insert_with(Default::default).player_colors = [None; 10];
+                // the screens after the match have no client mods, and keep the colours the match was shown in
+                present::end_match_colors(host(c), true);
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it
