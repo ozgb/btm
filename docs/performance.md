@@ -87,7 +87,8 @@ A run of the play-test with no window measures each frame: the game's work on it
 where `steps` is the ticks run for the frame and `wait_us` how long the drawing side waited for it, and prints the
 median, the 99th percentile and the longest of both times at the end. The percentiles leave out the frames before tick 2,
 which load the match; their lines are in the file. A frame that hitches is found there, and `CORE_PROFILE=1` then says
-what was called.
+what was called. A frame that follows another with no wait between them, as while a match loads, has a game time
+that counts from the same start, so it includes the earlier frame's: the two lines of the load are not to be added.
 
 `bench/brawl150.txt` is 150 units a side fighting in the first player's view from the first tick (in a live match the
 `order` lines of the other scenarios are not applied, and the view starts away from their fights):
