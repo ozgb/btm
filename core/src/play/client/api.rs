@@ -259,6 +259,12 @@ pub const NAMES: &[(&str, Api)] = &[
         cl.mods[cl.cur].map_features = on;
         Ok(())
     }),
+    ("UI.keepPanel", |c, a, _| {
+        let on = flag(a, 0);
+        let cl = running(host(c)).0;
+        cl.mods[cl.cur].keep_panel = on;
+        Ok(())
+    }),
     ("UI.pointAt", |c, a, _| {
         if matches!(a.first(), None | Some(Arg::Nil)) {
             return queue(c, 5, &[]);

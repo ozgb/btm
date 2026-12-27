@@ -198,6 +198,8 @@ pub struct PresentState {
     pub sides: Vec<String>,
     /// By the game's colour, the red, green and blue the match's host gave in its place.
     pub player_colors: [Option<[u8; 3]>; 10],
+    /// The colours the match that ended last was shown in, for its end screens.
+    end_colors: [Option<[u8; 3]>; 10],
     /// Decides whether the core accepts a `StartMatch` whose basic checks (4.7: null names, bytes, slot count, side names, not while a
     /// match is loaded or pending) passed. The lead supplies the data checks (the map, the mission and the campaign exist, enough start
     /// positions) and, for the gate, the comparison of `MatchRecord.setup` with the scenario's. None: accept.
@@ -240,6 +242,7 @@ impl PresentState {
     /// The core calls it once the match of an accepted `StartMatch` is loaded (the next accepted call is judged against a loaded match).
     pub fn match_started(&mut self) {
         self.start_pending = false;
+        self.end_colors = [None; 10];
     }
     /// The core calls it once it has removed a match the player left: no frame says ENDED for a leave, so none clears `match_loaded`.
     pub fn match_left(&mut self) {
@@ -252,6 +255,32 @@ impl PresentState {
     pub fn display_list(&self) -> &str {
         self.disp.list.as_deref().unwrap_or("")
     }
+}
+
+/// The end state of the presentation module (`presentation/src/fe_end.rs`): -1 when it shows no end screen.
+const END_STATE: u32 = 0x17e9_0000;
+
+/// By the game's colour, the red, green and blue a frame shows it in: a running mod's, else the match host's. On the end screens
+/// of a match, those it was shown in.
+pub fn shown_player_colors(h: &Host) -> [Option<[u8; 3]>; 10] {
+    #[cfg(feature = "mods")]
+    let mut shown = super::client::player_colors(h);
+    #[cfg(not(feature = "mods"))]
+    let mut shown = h.present.as_ref().map_or([None; 10], |p| p.player_colors);
+    if let Some(p) = h.present.as_deref().filter(|p| p.end_colors != [None; 10] && h.mem.r32(END_STATE) as i32 >= 0) {
+        shown = std::array::from_fn(|c| shown[c].or(p.end_colors[c]));
+    }
+    shown
+}
+
+/// The match is over: its client mods and its host's colours go. Its end screens, if it was `decided` and not left, show the players
+/// in the colours it showed them in.
+pub fn end_match_colors(h: &mut Host, decided: bool) {
+    let shown = if decided { shown_player_colors(h) } else { [None; 10] };
+    #[cfg(feature = "mods")]
+    super::client::end_match(h);
+    let p = h.present.get_or_insert_with(Default::default);
+    (p.player_colors, p.end_colors) = ([None; 10], shown);
 }
 
 /// The text of the five files.

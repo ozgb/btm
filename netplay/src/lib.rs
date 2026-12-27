@@ -2098,6 +2098,62 @@ fn stamp() -> String {
     format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// Does `work` while another thread keeps this guest answering its host. Between the welcome and the network thread a guest
+/// loads its mods, which reads every file of theirs (map packs: hundreds of megabytes), and the host drops a guest that says
+/// nothing for `DROP_MS`: the match then never starts, and the guest ends with "connection to host lost". A guest that
+/// leaves meanwhile (`cancel`) says goodbye at once, so that its seat is free. Also says why the start has failed, if it has:
+/// the host removed the guest (it says so only then), or the guest left.
+#[cfg(any(feature = "mods", test))]
+fn answering<R>(sock: &UdpSocket, guest: &mut Guest<SocketAddr>, epoch: Instant, secret: &[u8], nonce: &[u8; 16], cancel: Option<&std::sync::atomic::AtomicBool>, work: impl FnOnce() -> R) -> (R, Option<&'static str>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// Ends the other thread, when `work` panics too.
+    struct Done<'a>(&'a AtomicBool);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    let (done, removed, left) = (AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false));
+    let out = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut buf = [0u8; 2048];
+            loop {
+                // read before the look at `cancel`, so that a leave just before the work ends is still said
+                let last = done.load(Ordering::SeqCst);
+                if !left.load(Ordering::SeqCst) && cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+                    // a few times, since a datagram may be lost; the guest sends nothing more after it
+                    for _ in 0..3 {
+                        for (to, d) in guest.bye() {
+                            let _ = sock.send_to(&d, to);
+                        }
+                    }
+                    left.store(true, Ordering::SeqCst);
+                }
+                if last {
+                    break;
+                }
+                let got = recv_within(sock, &mut buf, Duration::from_millis(10)).ok();
+                let now = epoch.elapsed().as_millis() as u64;
+                if let Some((n, from)) = got.filter(|(n, _)| *n <= packet::MAX_DATAGRAM) {
+                    if Lobby::open(secret, nonce, &buf[..n]).is_some_and(|l| l.state == LobbyState::Kicked) {
+                        removed.store(true, Ordering::SeqCst);
+                    }
+                    guest.receive(&from, &buf[..n], now);
+                }
+                for (to, d) in guest.poll(now, false) {
+                    let _ = sock.send_to(&d, to);
+                }
+            }
+        });
+        let _done = Done(&done);
+        work()
+    });
+    let why = if removed.load(Ordering::SeqCst) { Some(REMOVED) } else { left.load(Ordering::SeqCst).then_some("left") };
+    (out, why)
+}
+
+const REMOVED: &str = "the host removed this player from the match";
+
 /// What a guest has when the host has welcomed it and sent the match.
 struct Joined {
     guest: Guest<SocketAddr>,
@@ -2187,7 +2243,7 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], slot: 
             }
         }
     };
-    let removed = "the host removed this player from the match";
+    let removed = REMOVED;
     // the host's `Bye` of this link: it left its lobby, and says so at once
     let host_left = |d: &[u8]| packet::open(&to_guest, d).is_ok_and(|p| p.ty == Type::Bye && p.link == link);
     let closed = "the host closed the game";
@@ -2581,7 +2637,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         eprintln!("netplay: this build is {}", build_commit_short());
         eprintln!("netplay: joining the host at {to}");
         let key = mac::stretch(&sec, invite::VERSION);
-        let j = match join_host(&sock, to, &key, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
+        #[cfg_attr(not(feature = "mods"), allow(unused_mut))]
+        let mut j = match join_host(&sock, to, &key, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
             Ok(j) => j,
             Err(why) => {
                 // said in the words the match's end is said in, so that one reader serves both
@@ -2610,7 +2667,16 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         }
         // every refusal of the guest's mods comes before it loads, so that it leaves as section 4.11 says
         #[cfg(feature = "mods")]
-        match engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None)) {
+        let (loaded, gone) = answering(&sock, &mut j.guest, epoch, &key, &j.nonce, a.cancel.as_deref(), || engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None)));
+        #[cfg(feature = "mods")]
+        if let Some(why) = gone {
+            let msg = format!("lockstep: ended before tick 1: {why}");
+            eprintln!("{msg}");
+            write_reason(&a.out, &msg);
+            return Ok(Start::Failed(msg));
+        }
+        #[cfg(feature = "mods")]
+        match loaded {
             Ok(s) => guest_session = Some(s),
             Err(why) => {
                 eprintln!("{why}");
@@ -2787,6 +2853,53 @@ mod tests {
         });
         let (n, from) = recv_within(&a, &mut buf, Duration::from_secs(20)).unwrap();
         assert_eq!((&buf[..n], from), (&b"hello"[..], sender.join().unwrap()));
+    }
+
+    /// A host's socket and a guest of it, with keys and a nonce of zeros.
+    fn a_guest_of_a_host() -> (UdpSocket, UdpSocket, Guest<SocketAddr>) {
+        let (host, sock) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+        let guest = Guest::new(1, host.local_addr().unwrap(), [0; 32], [0; 32], 1, 0);
+        (host, sock, guest)
+    }
+
+    /// Whether the host hears `n` more datagrams.
+    fn heard(host: &UdpSocket, n: usize) -> bool {
+        let mut buf = [0u8; 2048];
+        (0..n).all(|_| recv_within(host, &mut buf, Duration::from_secs(20)).is_ok())
+    }
+
+    #[test]
+    fn a_guest_answers_its_host_while_it_works() {
+        let (host, sock, mut guest) = a_guest_of_a_host();
+        // the work goes on until the host has heard the guest several times, as it must while a guest loads
+        assert_eq!(answering(&sock, &mut guest, Instant::now(), &[0; 32], &[0; 16], None, || heard(&host, 5)), (true, None));
+    }
+
+    #[test]
+    fn a_guest_that_leaves_while_it_works_says_goodbye_at_once() {
+        let (host, sock, mut guest) = a_guest_of_a_host();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let work = || {
+            assert!(heard(&host, 1));
+            cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            // the work goes on: the host has the goodbye before it ends
+            let mut buf = [0u8; 2048];
+            std::iter::from_fn(|| recv_within(&host, &mut buf, Duration::from_secs(20)).ok().map(|(n, _)| packet::open(&[0; 32], &buf[..n]).is_ok_and(|p| p.ty == Type::Bye))).take(100).any(|bye| bye)
+        };
+        assert_eq!(answering(&sock, &mut guest, Instant::now(), &[0; 32], &[0; 16], Some(&cancel), work), (true, Some("left")));
+    }
+
+    #[test]
+    fn a_guest_heeds_a_removal_while_it_works() {
+        let (host, sock, mut guest) = a_guest_of_a_host();
+        let kick = Lobby { rev: 1, seats: Vec::new(), map: String::new(), state: LobbyState::Kicked, extra: Vec::new() }.seal(&[0; 32], &[0; 16]);
+        let to = sock.local_addr().unwrap();
+        let work = || {
+            host.send_to(&kick, to).unwrap();
+            // the guest sends every 100 ms: by the fifth datagram it has long read the host's word
+            heard(&host, 5)
+        };
+        assert_eq!(answering(&sock, &mut guest, Instant::now(), &[0; 32], &[0; 16], None, work), (true, Some(REMOVED)));
     }
 
     #[test]

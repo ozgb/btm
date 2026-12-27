@@ -162,6 +162,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 5 | (none) | no pointed place |
 | 6 | scale | the UI scale, in thousandths (section 4.14) |
 | 7 | zoom, or zoom, x, y | the zoom, in thousandths, and the place in view coordinates that stays where it is; without one, the battle rect's middle |
+| 8 | 1 or 0 | the selected units' panel is kept, or no longer (section 4.17.4). No script queues it: the host gives it, ahead of the queue, when what the running mods want together changes, and so never while none asks |
 
 ### Input kinds 64 to 66
 
@@ -432,6 +433,7 @@ script can't write it, and no function names a mod: an argument past those below
 | `UI.zoom(z[, x, y])` | queues action 7: the zoom, a number above 0, and the place that stays where it is |
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
 | `UI.keepMapFeatures(on)` | whether this mod has the map's walls shown out of sight (section 4.17.3) |
+| `UI.keepPanel(on)` | whether this mod has the selected units' panel open again after the game closed it (section 4.17.4) |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
 
@@ -638,9 +640,9 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.8. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.9. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7 and `if Shader.limit then` for 1.8, has all of that version. Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8 and `if UI.keepPanel then` for 1.9, has all of that version. Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
 the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
@@ -653,9 +655,9 @@ the fields `canHover`, `floater`, `amphibious`, `waterline`, `minWaterDepth`, `m
 
 ### 4.12 The reference mods
 
-Nine client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. An example of
+Ten client mods live in btm's own repository, in its `mods` folder, beside those of `specs/mods.md`, section 4.18. An example of
 section 4.3's reads is in `mods/examples/weather/`: the match's time, the wind and the tides in a corner of the screen, the corner its one
-setting. The nine are
+setting. The ten are
 not part of the base game and run only when a player loads them, or a set lists them. They are written from the
 descriptions of what the TADR features do. What they do is observable, so it is stated here, with the default settings.
 
@@ -826,6 +828,8 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 | `prints` | bool | true |
 | `sparks` | bool | true |
 
+**Keep Panel** (`mods/keep-panel/`): `UI.keepPanel(true)` (section 4.17.4), and nothing else. It has no setting.
+
 **Glow** (`mods/glow/`): five effects (section 4.16, version 1.3) that put light around fire, by four pictures of the mod's own. The first finds what gives light: shots, explosions, flames and nano particles, also half transparent ones, and the places of units that are brighter than `threshold`. Two spread it in smaller and smaller pictures, one puts the three widths together, and the last adds the light to the world: none where the fog is black, and half where it is gray.
 
 | Setting | Type | Default |
@@ -837,7 +841,7 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 
 - **True colours in drawings.** The draw functions and images take palette indices, so what a script draws in a replaced player colour is in
   the nearest one of the palette.
-- **Player colours outside a match.** The lobby, the skirmish menu and the screens after a match show the game's ten.
+- **Player colours outside a match.** The lobby and the menus show the game's ten; only the screens that end a match keep others (section 4.18).
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
 - A script keeps only one text from one match to the next (`Client.save`).
@@ -1227,6 +1231,28 @@ takes its type and is drawn, or a row is put in for it, in map order. A feature 
 rows are changed in the player's own view before the frame is drawn, so `View.features` has them too, with `seen` false. The
 simulation and the commands do not read them.
 
+#### 4.17.4 The selected units' panel
+
+When a commander dies under the commander-death rule and the match goes on, `SIM_EVENT_POP_TO_GAME_LAYOUT` closes every layer
+above the side's main layout, the orders or build page of the selected units among them (`specs/presentation-interface.md`,
+section 4.4.8). The units stay selected, and the page stays closed until something else asks for a panel refresh, such as a
+click on a unit. 3.1c does the same, and so does btm with no mod that asks for anything else.
+
+With `UI.keepPanel(true)` of any running mod, the page is opened again. This is a deliberate difference from 3.1c that only a
+mod can bring about.
+
+- **What closes is what closes without the rule.** The event still closes every dialog and menu that is open, and leaves the
+  order mode and the type being placed as they are.
+- **When.** After the panel refresh of the frame (`specs/presentation-interface.md`, section 4.4.2), so in the frame of the
+  event. While a dialog, a menu, a message box or the chat line is open over the battle, which is one that opened after the
+  event, the page waits, and opens once the main layout is the top layer again.
+- **What.** The page that a refresh with no focus unit gives for the units selected by then: a builder's build page where it
+  had one open, else the orders page; with nothing selected, no page.
+- **The order mode.** The button of the mode, when the page has it, is shown pressed.
+
+A match that ends with the event is treated in the same way: the page is back until the match is dropped. The rule changes what
+is on the player's own screen and nothing else: no command, record or hash. The select speech isn't said again.
+
 ### 4.18 Player colours
 
 A script can show a player in any red, green and blue, with `Draw.playerColor`. A match still has the game's ten colours, which the menus,
@@ -1238,7 +1264,9 @@ the same colours to all.
   colour, so two players of one colour are both shown in the new one. A
   player that has left the match keeps its colour, and can be given one. For a slot that has had no player in the match it does nothing.
 - **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
-  or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used, else
+  or the match ends. The screens that end a match (`specs/presentation-frontend.md`, 4.F) show the colours it was last shown in,
+  also when a campaign's briefing has been shown between; the menus don't, and neither do the screens after a match that was left.
+  The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used, else
   the one that the match's host gave that player. The host's colours come with the match to every player's machine and are shown as a
   script's are, by the player's number of colour, in a build without client scripts too.
   A script can give a new one each frame. What the game doesn't draw anew in each frame, the dots of the minimap and the logos of the panels, can take it

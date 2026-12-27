@@ -245,6 +245,9 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 - Guest: no new bundle for 300 ms while not paused gives the notice "waiting for the host". No valid packet
   from the host for 15 s ends the match on that guest with "connection to host lost".
+- A guest keeps sending while it reads and checks its mods after the welcome, which may take longer than the
+  drop timeout with large map packs: the host would else drop it as silent. A player who leaves meanwhile says
+  `Bye` at once.
 - Host: while a guest's acknowledged tick is 90 ticks (3 s) behind the last tick closed, the host closes no
   tick and its notice names that guest. A guest silent for the drop timeout (15 s; `--drop-ms N` on
   `btm-netplay`, 0 waits for ever), or behind for 30 s, is dropped: its link is closed and a `Leave` for its slot

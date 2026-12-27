@@ -132,11 +132,17 @@ pub fn expect_game_data(d: Option<Digest>) {
 }
 
 /// Notes the game data digest of a mounted namespace, when the session needs one for its record (section 4.8); a replay
-/// whose record names other game data is warned of.
+/// whose record names other game data is warned of. A match between people has the digest from `note_game_data_of` before
+/// it mounts, and its record states that one, so it is not made again: the digest reads every archive.
 pub fn note_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
-    if !needs_v2() && lock(&EXPECTED_GAME_DATA).is_none() {
+    let replaying = lock(&EXPECTED_GAME_DATA).is_some();
+    if !replaying && (!needs_v2() || lock(&GAME_DATA).is_some()) {
         return Ok(());
     }
+    digest_game_data(files)
+}
+
+fn digest_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
     let d = super::gamedata::of_files(files)?;
     *lock(&GAME_DATA) = Some(d);
     if let Some(want) = *lock(&EXPECTED_GAME_DATA) {
@@ -147,14 +153,15 @@ pub fn note_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
     Ok(())
 }
 
-/// The game data digest of the namespace mounted at `game`, for a program that writes a record without mounting it.
+/// The game data digest of the namespace mounted at `game`, for a program that writes a record without mounting it. It is
+/// over the archives one `mount` adds, as a replay of the record mounts them.
 pub fn note_game_data_of(game: &std::path::Path) -> Result<(), String> {
     if !needs_v2() {
         return Ok(());
     }
     let mut files = files::vfs::GameFiles::new(game);
     files.mount();
-    note_game_data(&files)
+    digest_game_data(&files)
 }
 
 fn needs_v2() -> bool {

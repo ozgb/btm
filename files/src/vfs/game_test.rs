@@ -7,6 +7,8 @@
     clippy::panic
 )]
 
+use std::time::Duration;
+
 use super::hpi_write::ArchiveFile;
 use super::test_support::{authored_archive, write_file, TempDir};
 use super::{FindSource, GameFiles, LoadOutcome, ReadAtOutcome, ReadOutcome};
@@ -151,10 +153,12 @@ fn the_disk_comes_first_then_an_earlier_archive() {
 }
 
 #[test]
-fn a_file_added_or_removed_after_a_lookup_is_seen_by_the_next() {
+fn a_file_added_or_removed_is_seen_once_its_directory_is_looked_at_again() {
     let dir = TempDir::new();
     write_file(dir.join("units/arm.fbi"), "disk");
-    let files = GameFiles::new(dir.path());
+    let mut files = GameFiles::new(dir.path());
+    // every lookup looks, so this is of the listings kept by modification time
+    files.trust_for = Duration::ZERO;
     assert_eq!(
         files.load(b"units\\arm.fbi"),
         LoadOutcome::Data(b"disk".to_vec())
@@ -170,6 +174,49 @@ fn a_file_added_or_removed_after_a_lookup_is_seen_by_the_next() {
     assert_eq!(files.load(b"units\\arm.fbi"), LoadOutcome::Nothing);
     write_file(dir.join("maps/a.ota"), "map");
     assert_eq!(files.length_by_name(b"maps\\a.ota"), 3);
+}
+
+#[test]
+fn a_trusted_look_at_a_directory_is_kept_until_it_is_forgotten() {
+    let dir = TempDir::new();
+    write_file(dir.join("units/arm.fbi"), "disk");
+    let mut files = GameFiles::new(dir.path());
+    files.trust_for = Duration::from_secs(3600);
+    let disk = LoadOutcome::Data(b"disk".to_vec());
+    assert_eq!(files.load(b"units\\arm.fbi"), disk);
+    assert_eq!(files.load(b"units\\core.fbi"), LoadOutcome::Nothing);
+    assert_eq!(files.load(b"maps\\a.ota"), LoadOutcome::Nothing);
+    write_file(dir.join("units/core.fbi"), "core");
+    write_file(dir.join("maps/a.ota"), "map");
+    assert_eq!(files.load(b"units\\core.fbi"), LoadOutcome::Nothing);
+    assert_eq!(files.load(b"maps\\a.ota"), LoadOutcome::Nothing);
+    files.forget_disk();
+    assert_eq!(files.length_by_name(b"units\\core.fbi"), 4);
+    assert_eq!(files.length_by_name(b"maps\\a.ota"), 3);
+    // What is gone is gone at once: the file itself is still looked at.
+    std::fs::remove_file(dir.join("units/arm.fbi")).unwrap();
+    assert_eq!(files.load(b"units\\arm.fbi"), LoadOutcome::Nothing);
+    std::fs::remove_dir_all(dir.join("maps")).unwrap();
+    assert_eq!(files.load(b"maps\\a.ota"), LoadOutcome::Nothing);
+    assert_eq!(files.length_by_name(b"maps\\a.ota"), 0);
+    // A mount looks again.
+    write_file(dir.join("guis/a.gui"), "gui");
+    write_file(dir.join("units/new.fbi"), "new");
+    assert_eq!(files.load(b"units\\new.fbi"), LoadOutcome::Nothing);
+    files.mount();
+    assert_eq!(files.length_by_name(b"units\\new.fbi"), 3);
+    assert_eq!(files.length_by_name(b"guis\\a.gui"), 3);
+}
+
+#[test]
+fn a_new_file_is_seen_after_the_time_a_look_is_trusted() {
+    let dir = TempDir::new();
+    write_file(dir.join("units/arm.fbi"), "disk");
+    let files = GameFiles::new(dir.path());
+    assert_eq!(files.load(b"units\\core.fbi"), LoadOutcome::Nothing);
+    write_file(dir.join("units/core.fbi"), "core");
+    std::thread::sleep(files.trust_for + Duration::from_millis(50));
+    assert_eq!(files.length_by_name(b"units\\core.fbi"), 4);
 }
 
 #[test]

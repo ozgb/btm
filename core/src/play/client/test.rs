@@ -133,6 +133,28 @@ fn actions_come_in_the_order_they_were_queued() {
 }
 
 #[test]
+fn the_presentation_is_told_of_the_kept_panel_only_when_that_changes() {
+    let _one = lock();
+    // no script asks: no action
+    let mut g = Game::new(&["Client.on('frame', function() end)"]);
+    g.input(&[]);
+    assert!(g.action().is_empty());
+    let mut g = Game::new(&["UI.keepPanel(true)", "UI.keepPanel(true) Client.on('frame', function() UI.camera(1, 1) end)"]);
+    let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [vec![8, 1, 1], vec![2, 2, 1, 1]]);
+    // one of the two is switched off, and then the other
+    g.client().defs[0].on = false;
+    g.client().mods[0].stale = true;
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[2, 2, 1, 1]]);
+    g.client().defs[1].on = false;
+    g.client().mods[1].stale = true;
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[8, 1, 0]]);
+}
+
+#[test]
 fn the_scales_are_queued_in_thousandths() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function()
@@ -513,6 +535,43 @@ fn a_mods_player_colour_wins_over_the_hosts() {
     assert_eq!(shown(&g), (Some([1, 2, 3]), Some([9, 9, 9]), 2));
     g.input(&[]);
     assert_eq!(shown(&g), (Some([212, 255, 30]), Some([9, 9, 9]), 2));
+}
+
+/// The statistics screen is the presentation module's, after the match and its client mods are over.
+#[test]
+fn the_end_screens_keep_the_colours_of_the_match() {
+    use crate::play::present::{end_match_colors, shown_player_colors};
+    const END_STATE: u32 = 0x17e9_0000;
+    let _one = lock();
+    let mut g = Game::new(&["Draw.playerColor(1, 1, 2, 3)"]);
+    let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE) as u32;
+    let h = g.m.store.data_mut();
+    h.mem.w8(player + ViewPlayer::active as u32, 1);
+    h.mem.w8(player + ViewPlayer::type_ as u32, 1);
+    h.mem.w8(player + ViewPlayer::color as u32, 4);
+    h.present.get_or_insert_with(Default::default).player_colors[6] = Some([9, 9, 9]);
+    g.input(&[]);
+    let shown = |h: &Host| {
+        let c = shown_player_colors(h);
+        (c[4], c[6])
+    };
+    let h = g.m.store.data_mut();
+    h.mem.w32(END_STATE, 0);
+    end_match_colors(h, true);
+    let kept = (Some([1, 2, 3]), Some([9, 9, 9]));
+    assert_eq!(shown(h), kept);
+    // the screen is left for the menus, which show the game's colours, and opens again from a campaign's briefing
+    h.mem.w32(END_STATE, -1i32 as u32);
+    assert_eq!(shown(h), (None, None));
+    h.mem.w32(END_STATE, 5);
+    assert_eq!(shown(h), kept);
+    // the next match doesn't have them
+    h.present.as_mut().unwrap().match_started();
+    assert_eq!(shown(h), (None, None));
+    // nor do the menus after a match that was left, where the module still has an end state from before
+    h.present.as_mut().unwrap().player_colors[6] = Some([9, 9, 9]);
+    end_match_colors(h, false);
+    assert_eq!(shown(h), (None, None));
 }
 
 #[test]
@@ -2400,4 +2459,38 @@ fn the_examples_rules_and_result_work() {
         heard.extend(started(g.m.store.data_mut()));
     }
     assert_eq!((heard.len(), heard[0].keep, g.said(0).len()), (1, true, 0));
+}
+
+/// The scene names operations by their places in the list: a `fill` is not widened into one of another layer or thing, though it
+/// goes on from it.
+#[test]
+fn a_fill_is_not_widened_across_a_place_the_scene_keeps() {
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    let disp = &mut h.present.as_deref_mut().unwrap().disp;
+    disp.ensure();
+    disp.live = Some(Vec::new());
+    let mut x = 0;
+    let mut fill = |h: &mut Host| {
+        h.present.as_deref_mut().unwrap().disp.add("fill", [x, 40, x + 8, 48], "0", None);
+        x += 8;
+    };
+    fill(h);
+    scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+    fill(h);
+    scene::call(h, "Layer", &[0]);
+    fill(h);
+    fill(h);
+    scene::call(h, "Layer", &[2]);
+    scene::call(h, "Thing", &[0, 1, 2, 0, 0, 0]);
+    fill(h);
+    scene::call(h, "Thing", &[0, 2, 2, 0, 0, 0]);
+    fill(h);
+    scene::call(h, "Layer", &[5]);
+    fill(h);
+    let s = scene::take(h).unwrap();
+    assert_eq!(h.present.as_deref().unwrap().disp.live.as_ref().unwrap().len(), 6);
+    assert_eq!(s.layers.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(), [2..3, 3..5, 5..6]);
+    assert_eq!(s.things.iter().map(|t| t.ops.clone()).collect::<Vec<_>>(), [3..4, 4..5]);
 }

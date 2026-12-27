@@ -1195,7 +1195,7 @@ pub unsafe fn event(ev: usize, _tick: i32) {
         20 => {
             // SIM_EVENT_POP_TO_GAME_LAYOUT: closes to the main layout, whether or not a dialog is open
             gui::pop_to_main();
-            u().focus_unit = -1;
+            u().focus_unit = -1; #[cfg(feature = "mods")] crate::mods::popped();
         }
         17 => {
             // SIM_EVENT_DESELECT_IF_INELIGIBLE: the unit leaves the selection when it is no longer an own selectable unit

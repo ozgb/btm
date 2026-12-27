@@ -41,7 +41,7 @@ pub trait Front {
     fn present(&mut self, p: Packet) -> bool;
     /// Blocks while the window has no focus; false ends the session.
     fn wait_active(&mut self) -> bool;
-    /// False runs as fast as it can, one tick a frame.
+    /// False runs as fast as it can, one tick a frame; a match between people waits for that tick (`play_net`).
     fn realtime(&self) -> bool;
     /// A player sits at it, so the client mods keep their texts in the player's own folder (`specs/client-lua.md`, section 4.3); false for a
     /// run by a script.
@@ -237,8 +237,10 @@ impl<'f, F: Front> Live<'f, F> {
 
 /// How `Live::play` ended.
 enum Played {
-    /// The match is over, or the player left it for the menus.
+    /// The match is over.
     Over,
+    /// The player left it for the menus.
+    Left,
     /// The session ends.
     Quit,
     /// The match starts again, with the mods as their folders are now.
@@ -346,9 +348,10 @@ impl<F: Front> Live<'_, F> {
             crate::mods::author::draw(host(c));
         }
         #[cfg(feature = "mods")]
-        let (scene, player_colors) = (super::super::client::scene::take(host(c)), super::super::client::player_colors(host(c)));
+        let scene = super::super::client::scene::take(host(c));
         #[cfg(not(feature = "mods"))]
-        let (scene, player_colors) = (None, host(c).present.as_ref().map_or([None; 10], |p| p.player_colors));
+        let scene = None;
+        let player_colors = present::shown_player_colors(host(c));
         let st = host(c).present.get_or_insert_with(Default::default);
         let p = Packet {
             frame: s.frame,
@@ -462,7 +465,7 @@ impl<F: Front> Live<'_, F> {
                 removal::remove_match(c, &mut digest)?;
                 s.push_outside(c, Outside::Removal);
                 host(c).present.get_or_insert_with(Default::default).match_left();
-                return Ok(Played::Over);
+                return Ok(if over { Played::Over } else { Played::Left });
             }
         }
     }
@@ -683,7 +686,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
             crate::mods::author::forget(None);
         }
         match ended {
-            Played::Over => {}
+            Played::Over | Played::Left => {}
             Played::Quit => return Ok(None),
             #[cfg(feature = "mods")]
             Played::Again(r) => {
@@ -692,8 +695,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
                 return Ok(snap.map(|snap| Again { rec, game_seed: msc.game_seed, text, snap, left, frame: ms.frame }));
             }
         }
-        #[cfg(feature = "mods")]
-        super::super::client::end_match(host(c));
+        present::end_match_colors(host(c), matches!(ended, Played::Over));
         live.sound_orders = vec![SoundOrder::StopAll];
         last_tick = host(c).tick;
         s = live_sess(&sc);
@@ -750,6 +752,8 @@ impl<F: Front> Live<'_, F> {
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
         let mut n = 0u32;
+        // the last frame of the started match had no tick
+        let mut still = false;
         let mut ending = lh::Ending::new(sc.ticks);
         // what the player is told of the session (waiting, paused), given to the front when it changes
         let mut said: Option<String> = None;
@@ -781,8 +785,17 @@ impl<F: Front> Live<'_, F> {
             let mut steps = 0;
             let mut ended: Option<String> = None;
             let mut decided: Option<lh::Standing> = None;
+            // A run at no set pace (`--headless` without `--realtime`) draws frames as fast as it can, and `--frames` counts them: its
+            // frames wait for their tick, so that the run is as long in ticks on every machine. A second at most, so that joining and
+            // loading cost few frames; once the match stands still (paused, no tick to come) 10 ms, so that it does not crawl.
+            let patience = Duration::from_millis(if still { 10 } else { 1000 });
+            let wait = (!self.front.realtime()).then(|| Instant::now() + patience);
             while steps < 5 && ended.is_none() && decided.is_none() {
                 let cmds = match ls.gate(n + 1) {
+                    Gate::Wait if steps == 0 && wait.is_some_and(|until| Instant::now() < until) => {
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue;
+                    }
                     Gate::Wait => break,
                     Gate::Ended(why) => {
                         ended = Some(why);
@@ -835,6 +848,7 @@ impl<F: Front> Live<'_, F> {
                     decided = Some(ending.standing().clone());
                 }
             }
+            still = n > 0 && steps == 0;
             // the host went while the decided match waited for its end: it ends here, with its result
             if ending.waiting() && ended.as_deref().is_some_and(|why| ls.host_gone(why)) {
                 if !lockstep::is_sync_tick(n, every) {
@@ -877,9 +891,6 @@ impl<F: Front> Live<'_, F> {
                 }
                 // the others are still joining or loading: a frame with no view, as before the load, keeps the window alive and
                 // lets the player close it
-                if !self.front.realtime() {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
                 if let Next::Quit = self.frame(c, s, 0, 0, false, 0)? {
                     return Ok("the player closed the match".to_string());
                 }
@@ -906,10 +917,8 @@ impl<F: Front> Live<'_, F> {
                     self.front.status(None);
                 }
                 removal::remove_match(c, &mut digest)?;
-                // the screens after the match have no client mods and show the game's own colours
-                #[cfg(feature = "mods")]
-                super::super::client::end_match(host(c));
-                host(c).present.get_or_insert_with(Default::default).player_colors = [None; 10];
+                // the screens after the match have no client mods, and keep the colours the match was shown in
+                present::end_match_colors(host(c), true);
                 s.push_outside(c, Outside::Removal);
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it
