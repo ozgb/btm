@@ -1017,10 +1017,10 @@ impl<F: Front> Live<'_, F> {
         host(c).test_mode = true;
         let mut files = files::vfs::GameFiles::new(game);
         mount_all(&mut files);
-        // without it this match would differ from the other players'
-        let lost = files.lost();
+        // without it this match would differ from the other players'. What to do comes first: the menus cut a long reason short
+        let lost = if ls.alone() { Vec::new() } else { files.lost() };
         if !lost.is_empty() {
-            return Err(format!("can't read {} in the game folder, which btm read earlier: put it back, or restart btm", lost.join(", ")));
+            return Err(format!("put back into the game folder, or restart btm if you removed it on purpose; btm read it earlier and can't now: {}", lost.join(", ")));
         }
         #[cfg(feature = "mods")]
         crate::mods::session::layer(&mut files)?;
