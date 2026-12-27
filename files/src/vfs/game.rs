@@ -33,10 +33,13 @@ pub struct MountOutcome {
     pub mounted: Vec<String>,
 }
 
-/// The archives this program has opened, by game directory as it was given and then by file name in lower case, with the
-/// name as it was. A directory spelled another way is another one here, so that no file is taken for one of a directory
-/// it isn't in.
-static OPENED: Mutex<BTreeMap<PathBuf, BTreeMap<Vec<u8>, String>>> = Mutex::new(BTreeMap::new());
+/// File names as bytes: in lower case, and as they were.
+type Names = BTreeMap<Vec<u8>, Vec<u8>>;
+
+/// The archives this program has opened, by game directory as it was given and then by the bytes of the file's name, in
+/// lower case and as they were. A directory spelled another way is another one here, so that no file is taken for one of a
+/// directory it isn't in.
+static OPENED: Mutex<BTreeMap<PathBuf, Names>> = Mutex::new(BTreeMap::new());
 /// The paths, in lower case, that have been said not to open.
 static SAID: Mutex<BTreeSet<Vec<u8>>> = Mutex::new(BTreeSet::new());
 
@@ -108,6 +111,8 @@ pub enum ReadAtOutcome {
 struct Mounted {
     /// The file name as the disk holds it.
     name: String,
+    /// The bytes of that name, which `name` doesn't keep where they are no UTF-8.
+    file: Vec<u8>,
     /// The full path, ASCII-folded to lower case, which tells an archive is mounted.
     key: Vec<u8>,
     archive: Archive,
@@ -146,7 +151,7 @@ pub struct GameFiles {
     root: PathBuf,
     archives: Vec<Mounted>,
     /// The names of the archives that a `mount` of this namespace couldn't open or refused.
-    failed: BTreeSet<String>,
+    failed: BTreeSet<Vec<u8>>,
     handles: HashMap<i64, Handle>,
     next_handle: i64,
     /// The disk listings kept by `listing`, with each directory's modification time.
@@ -295,13 +300,14 @@ impl GameFiles {
                         continue;
                     }
                 };
-                lock(&OPENED).entry(self.root.clone()).or_default().insert(
-                    name.to_ascii_lowercase(),
-                    String::from_utf8_lossy(name).into_owned(),
-                );
+                lock(&OPENED)
+                    .entry(self.root.clone())
+                    .or_default()
+                    .insert(name.to_ascii_lowercase(), name.clone());
                 lock(&SAID).remove(&key);
                 self.archives.push(Mounted {
                     name: String::from_utf8_lossy(name).into_owned(),
+                    file: name.clone(),
                     key,
                     archive,
                     hidden: HashSet::new(),
@@ -317,8 +323,7 @@ impl GameFiles {
 
     /// Notes that the archive `name` didn't mount. Whether the program ever opens it is for `lost` to say.
     fn fail(&mut self, name: &[u8]) {
-        self.failed
-            .insert(String::from_utf8_lossy(name).into_owned());
+        self.failed.insert(name.to_vec());
     }
 
     /// The archives of this game directory that the program has opened before and that are not mounted here as they should
@@ -330,13 +335,13 @@ impl GameFiles {
             let here = |name: &[u8]| {
                 self.archives
                     .iter()
-                    .any(|m| m.name.as_bytes().to_ascii_lowercase() == name)
+                    .any(|m| m.file.to_ascii_lowercase() == name)
             };
             lost.extend(
                 files
                     .iter()
                     .filter(|(folded, was)| !here(folded) || self.failed.contains(*was))
-                    .map(|(_, was)| was.clone()),
+                    .map(|(_, was)| String::from_utf8_lossy(was).into_owned()),
             );
         }
         lost.into_iter().collect()

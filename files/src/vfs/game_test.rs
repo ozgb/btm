@@ -463,3 +463,18 @@ fn an_archive_first_opened_by_a_later_pass_is_lost() {
     assert_eq!(files.mount().mounted, ["b.ccx", "a.ccx"]);
     assert_eq!(files.lost(), ["a.ccx"]);
 }
+
+/// A name from an old zip is bytes of a code page and no UTF-8. macOS takes no such name.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_archive_whose_name_is_no_utf8_is_lost_only_when_it_is_gone() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = TempDir::new();
+    let path = dir.path().join(std::ffi::OsStr::from_bytes(b"Caf\xe9.ufo"));
+    write_file(path.clone(), archive(&[("a.txt", "one")], false));
+    let files = mounted_all(dir.path());
+    assert_eq!((files.archive_count(), files.lost().len()), (1, 0));
+    assert!(mounted_all(dir.path()).lost().is_empty());
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(mounted_all(dir.path()).lost(), ["Caf\u{fffd}.ufo"]);
+}
