@@ -2401,3 +2401,37 @@ fn the_examples_rules_and_result_work() {
     }
     assert_eq!((heard.len(), heard[0].keep, g.said(0).len()), (1, true, 0));
 }
+
+/// The scene names operations by their places in the list: a `fill` is not widened into one of another layer or thing, though it
+/// goes on from it.
+#[test]
+fn a_fill_is_not_widened_across_a_place_the_scene_keeps() {
+    let _one = lock();
+    let mut g = Game::new(&[""]);
+    let h = g.m.store.data_mut();
+    let disp = &mut h.present.as_deref_mut().unwrap().disp;
+    disp.ensure();
+    disp.live = Some(Vec::new());
+    let mut x = 0;
+    let mut fill = |h: &mut Host| {
+        h.present.as_deref_mut().unwrap().disp.add("fill", [x, 40, x + 8, 48], "0", None);
+        x += 8;
+    };
+    fill(h);
+    scene::call(h, "View", &[128, 32, 640, 448, 0, 0]);
+    fill(h);
+    scene::call(h, "Layer", &[0]);
+    fill(h);
+    fill(h);
+    scene::call(h, "Layer", &[2]);
+    scene::call(h, "Thing", &[0, 1, 2, 0, 0, 0]);
+    fill(h);
+    scene::call(h, "Thing", &[0, 2, 2, 0, 0, 0]);
+    fill(h);
+    scene::call(h, "Layer", &[5]);
+    fill(h);
+    let s = scene::take(h).unwrap();
+    assert_eq!(h.present.as_deref().unwrap().disp.live.as_ref().unwrap().len(), 6);
+    assert_eq!(s.layers.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>(), [2..3, 3..5, 5..6]);
+    assert_eq!(s.things.iter().map(|t| t.ops.clone()).collect::<Vec<_>>(), [3..4, 4..5]);
+}
