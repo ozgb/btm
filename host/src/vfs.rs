@@ -326,7 +326,19 @@ pub struct Vfs {
     hidden: Vec<Vec<Vec<u8>>>,
 }
 
-type ModFile = std::sync::Arc<Vec<u8>>;
+/// A mod's data file: its bytes, or what gives them when the file is first read.
+pub trait ModData: Send + Sync {
+    /// The whole file; None for one that can't be read.
+    fn bytes(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<Vec<u8>>>;
+}
+
+impl ModData for Vec<u8> {
+    fn bytes(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<Vec<u8>>> {
+        Some(self)
+    }
+}
+
+pub type ModFile = std::sync::Arc<dyn ModData>;
 
 /// The mods' data files that every later mount layers over the game's (`specs/mods.md`, section 4.4), the first to win first.
 static MOD_FILES: std::sync::Mutex<Vec<(Vec<Vec<u8>>, ModFile)>> = std::sync::Mutex::new(Vec::new());
@@ -446,7 +458,7 @@ impl Vfs {
             return None;
         }
         if let Some((_, f)) = self.mods.iter().find(|(p, _)| *p == comps) {
-            return Some(f.to_vec()).filter(|d| !d.is_empty());
+            return f.clone().bytes().map(|d| d.to_vec()).filter(|d| !d.is_empty());
         }
         if self.is_hidden(&comps) {
             return None;

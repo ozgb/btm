@@ -383,3 +383,145 @@ fn the_loader_writes_one_line_for_each_call_and_stops_at_a_fatal_error() {
     );
     assert_eq!(lines[4], "fatal\tnull");
 }
+
+/// Makes the system refuse to open `path` until what is returned is dropped.
+#[cfg(windows)]
+fn unopenable(path: &std::path::Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .unwrap()
+}
+
+#[cfg(unix)]
+fn unopenable(path: &std::path::Path) -> std::path::PathBuf {
+    std::fs::remove_file(path).unwrap();
+    std::os::unix::fs::symlink("nowhere", path).unwrap();
+    path.to_path_buf()
+}
+
+fn mounted_all(dir: &std::path::Path) -> GameFiles {
+    let mut f = GameFiles::new(dir);
+    let mut n = 0;
+    while f.mount().mounted.len() > n {
+        n = f.archive_count();
+    }
+    f
+}
+
+#[cfg(any(windows, unix))]
+#[test]
+fn an_archive_that_was_read_before_and_cannot_be_opened_is_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    write_file(dir.join("a.ccx"), &good);
+    write_file(dir.join("b.ccx"), &good);
+    write_file(dir.join("c.ccx"), &good);
+    // one that never opened is left out and is not lost
+    let never = unopenable(&dir.join("c.ccx"));
+    let first = mounted_all(dir.path());
+    assert_eq!((first.archive_count(), first.lost().len()), (2, 0));
+    // its handles go, so that the file can be locked against every other
+    drop(first);
+    let now = unopenable(&dir.join("b.ccx"));
+    let mut second = GameFiles::new(dir.path());
+    assert_eq!(second.mount().mounted, ["a.ccx"]);
+    assert_eq!(second.lost(), ["b.ccx"]);
+    drop((never, now));
+    // one that a later pass opens is mounted behind those it should come before
+    #[cfg(windows)]
+    {
+        assert_eq!(second.mount().mounted, ["a.ccx", "b.ccx", "c.ccx"]);
+        // and one that had never opened before counts too, once a later pass has opened it
+        assert_eq!(second.lost(), ["b.ccx", "c.ccx"]);
+    }
+}
+
+#[test]
+fn an_archive_that_was_read_before_and_is_gone_is_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    let game = dir.join("game");
+    std::fs::create_dir(&game).unwrap();
+    for name in ["a.ccx", "b.ccx", "c.ufo"] {
+        write_file(game.join(name), &good);
+    }
+    assert!(mounted_all(&game).lost().is_empty());
+    std::fs::remove_file(game.join("a.ccx")).unwrap();
+    std::fs::rename(game.join("b.ccx"), game.join("b.old")).unwrap();
+    assert_eq!(mounted_all(&game).lost(), ["a.ccx", "b.ccx"]);
+    // the whole folder can't be listed
+    std::fs::rename(&game, dir.join("moved")).unwrap();
+    assert_eq!(mounted_all(&game).lost(), ["a.ccx", "b.ccx", "c.ufo"]);
+}
+
+#[test]
+fn an_archive_that_was_read_before_and_opens_but_is_refused_is_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    write_file(dir.join("a.ccx"), &good);
+    assert!(mounted_all(dir.path()).lost().is_empty());
+    write_file(dir.join("a.ccx"), "no archive any more");
+    assert_eq!(mounted_all(dir.path()).lost(), ["a.ccx"]);
+}
+
+#[test]
+fn what_is_all_there_is_not_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    let other = TempDir::new();
+    write_file(other.join("only-there.ccx"), &good);
+    assert!(mounted_all(other.path()).lost().is_empty());
+    for n in 1..=12 {
+        write_file(dir.join(format!("h{n:02}.hpi")), &good);
+    }
+    // one mount takes ten: the rest are for the next, and another game folder's are no concern of this one
+    let mut once = GameFiles::new(dir.path());
+    once.mount();
+    assert!(mounted_all(dir.path()).lost().is_empty());
+    once.mount();
+    assert!(once.lost().is_empty());
+    // the same file under a name that differs in case only
+    std::fs::rename(dir.join("h01.hpi"), dir.join("H01.HPI")).unwrap();
+    assert!(mounted_all(dir.path()).lost().is_empty());
+}
+
+#[cfg(any(windows, unix))]
+#[test]
+fn an_archive_first_opened_by_a_later_pass_is_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    write_file(dir.join("a.ccx"), &good);
+    write_file(dir.join("b.ccx"), &good);
+    // no mount of the program has opened it yet
+    let locked = unopenable(&dir.join("a.ccx"));
+    let mut files = GameFiles::new(dir.path());
+    assert_eq!(files.mount().mounted, ["b.ccx"]);
+    assert!(files.lost().is_empty(), "never opened");
+    drop(locked);
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(dir.join("a.ccx")).unwrap();
+        write_file(dir.join("a.ccx"), &good);
+    }
+    // behind the one it should come before
+    assert_eq!(files.mount().mounted, ["b.ccx", "a.ccx"]);
+    assert_eq!(files.lost(), ["a.ccx"]);
+}
+
+/// A name from an old zip is bytes of a code page and no UTF-8. macOS takes no such name.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_archive_whose_name_is_no_utf8_is_lost_only_when_it_is_gone() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = TempDir::new();
+    let path = dir.path().join(std::ffi::OsStr::from_bytes(b"Caf\xe9.ufo"));
+    write_file(path.clone(), archive(&[("a.txt", "one")], false));
+    let files = mounted_all(dir.path());
+    assert_eq!((files.archive_count(), files.lost().len()), (1, 0));
+    assert!(mounted_all(dir.path()).lost().is_empty());
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(mounted_all(dir.path()).lost(), ["Caf\u{fffd}.ufo"]);
+}

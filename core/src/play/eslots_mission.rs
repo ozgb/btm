@@ -265,6 +265,12 @@ fn refresh_exists(h: &mut Host, rec: u32) {
     h.mem.w32(rec + L::Mission::exists, len as u32);
 }
 
+/// The path of the loaded mission's terrain.
+#[cfg(feature = "mods")]
+pub(super) fn map_file(h: &Host) -> Vec<u8> {
+    name_of(h, mrec(h), 1)
+}
+
 fn name_of(h: &Host, rec: u32, i: usize) -> Vec<u8> {
     h.mem.field_str(rec + L::Mission::names + 256 * i as u32, 256)
 }

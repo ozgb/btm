@@ -73,7 +73,11 @@ fn of_paths(archives: &[(String, PathBuf)], threads: usize) -> Result<Digest, St
 
 /// The digest of a file's bytes, to its end, read into `piece` a part at a time.
 pub(super) fn file_digest(path: &Path, piece: &mut [u8]) -> std::io::Result<Digest> {
-    let mut file = std::fs::File::open(path)?;
+    reader_digest(&mut std::fs::File::open(path)?, piece)
+}
+
+/// The digest of what `file` gives, to its end, read into `piece` a part at a time.
+pub(super) fn reader_digest(file: &mut impl Read, piece: &mut [u8]) -> std::io::Result<Digest> {
     let mut hash = sha2::Sha256::new();
     loop {
         match file.read(piece) {

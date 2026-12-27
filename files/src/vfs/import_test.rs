@@ -29,7 +29,7 @@ fn blob(dir: &TempDir, digest: &str) -> Vec<u8> {
 }
 
 /// The `(path, bytes)` of every part of an imported mod, in order.
-fn parts(dir: &TempDir, made: &Imported) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+fn parts(dir: &TempDir, made: &Imported) -> Vec<(Vec<u8>, crate::vfs::ModFile)> {
     let manifest = String::from_utf8(blob(dir, &made.digest)).unwrap();
     let field = |line: &str, key: &str| {
         let rest = line.split_once(&format!("\"{key}\": \"")).unwrap().1;
@@ -40,7 +40,10 @@ fn parts(dir: &TempDir, made: &Imported) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
         .filter(|l| l.contains("\"kind\": \"data\""))
         .map(|l| {
             let bytes = blob(dir, &field(l, "digest"));
-            (field(l, "path").into_bytes(), Arc::new(bytes))
+            (
+                field(l, "path").into_bytes(),
+                Arc::new(bytes) as crate::vfs::ModFile,
+            )
         })
         .collect()
 }
@@ -173,7 +176,7 @@ fn a_file_that_cannot_be_unpacked_refuses_the_archive_unless_left_out() {
     };
     let made = import(&patch, &store, &options).unwrap();
     assert_eq!((made.parts, made.left_out.len()), (1, 1));
-    assert_eq!(*parts(&dir, &made)[0].1, b"good");
+    assert_eq!(parts(&dir, &made)[0].1.held(), Some(&b"good"[..]));
 }
 
 #[test]

@@ -17,6 +17,7 @@ pub mod resolve;
 pub mod result;
 pub mod session;
 pub mod store;
+pub(crate) mod stored;
 pub mod wgsl;
 
 #[cfg(test)]

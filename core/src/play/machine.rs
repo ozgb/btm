@@ -1322,7 +1322,8 @@ impl Machine {
                     exports.push(e.clone());
                 }
             }
-            let wasm: &[u8] = &m.files[part];
+            // a module's file is held: only a map's terrain isn't
+            let wasm: &[u8] = m.files[part].held().unwrap_or_default();
             let base = bases[j];
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{who}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {

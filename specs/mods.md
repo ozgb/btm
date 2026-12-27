@@ -497,8 +497,18 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   import. A directory that is renamed to is not hidden unless `--hide` names it too: without that, the game's own files
   in it stay beside the mod's.
 - **Reading.** btm reads the store only while it resolves a set (section 4.3), replays a record (section 4.8) or loads a
-  saved game (section 4.9). It checks the digest of every file it reads; a file whose bytes don't have the digest of its
-  name counts as missing, and the message says it doesn't match.
+  saved game (section 4.9), but for a map's terrain (below). It checks the digest of every file it reads; a file whose
+  bytes don't have the digest of its name counts as missing, and the message says it doesn't match.
+- **A map's terrain.** A `data` part whose path, with `A` to `Z` turned into `a` to `z`, starts with `maps/` and ends with
+  `.tnt` is read and checked like any other file while the set is resolved. btm need not hold its bytes from then on: it
+  may read the file again when the game first opens that path, so that a match holds the terrain of the map it plays and
+  not of every map of a pack. It checks the digest again then. A match has read its map before it starts, gets the bytes
+  that were resolved, and reads the store no more. One that can't read them, or whose file no longer has the part's
+  digest, doesn't start, with a message that names the part: a match between people goes back to its lobby, and
+  otherwise btm ends. Outside a match, as for a map's picture in a menu, such a file is listed with its length, its bytes
+  read as not there and btm prints why; it never gives other bytes. btm may keep the file open from the resolution on,
+  and a system may then refuse another program's writes into it, and let a deleted or replaced file still be read as it
+  was. Where btm doesn't, a deleted part is one that can't be read.
 - **A missing file** refuses the set, naming the mod and the digest that is missing (section 4.14). btm never fetches a
   file and never writes the store.
 - **A mod folder** (`--mod-dir`) is a mod as its maker keeps it: the manifest, in a file with the name mod.json, and the file of each part, at the
@@ -753,7 +763,7 @@ The causes, in the order of section 4.3:
 
 | Cause | The line names |
 | --- | --- |
-| a manifest, a part or a module not in the store, or a stored file whose bytes don't match its digest | the mod, and the digest |
+| a manifest, a part or a module not in the store, a stored file that can't be read, or one whose bytes don't match its digest | the mod, and the digest; for a file that can't be read, why |
 | a manifest that section 2 refuses | the mod, and the first key that is wrong |
 | a version in `requires` that this btm doesn't support, or a key it doesn't know | the mod, the key, the version needed and the version this btm has: `mods: TADR keys 0.1 (9c1e05a7b3f2) needs hooks version 2; this btm has hooks version 1` |
 | a `shader` part in a mod whose `requires` has no `shaders` (section 2) | the mod, and that the version is missing |

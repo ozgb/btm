@@ -893,6 +893,10 @@ pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scena
     Ok(())
 }
 
+/// How the message of a match that couldn't read its map begins.
+#[cfg(feature = "mods")]
+pub const NO_MAP: &str = "can't load the map: ";
+
 /// The part of 4.2 that sets the game record: the players (items 5 to 9) and the mission.
 pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &mut setup::Setup) -> Result<(), String> {
     use super::eslots_mission as em;
@@ -921,6 +925,15 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         Err(em::MissionError::NoMission) => return Err(format!("testmode: no mission named \"{}\"", st.map)),
         Err(em::MissionError::NoCampaign) => return Err(format!("testmode: no campaign named \"{}\"", st.campaign.clone().unwrap_or_default())),
         Err(em::MissionError::Fatal(s)) => return Err(s),
+    }
+    // a map of a mod may still be in the store: a match reads it now, or doesn't start
+    #[cfg(feature = "mods")]
+    {
+        let h = host(c);
+        let terrain = em::map_file(h);
+        if let Some(f) = h.files.as_mut() {
+            f.hold_mod_file(&terrain).map_err(|why| format!("{NO_MAP}{why}"))?;
+        }
     }
     if st.game_type != 1 {
         let n = em::start_position_count(c);

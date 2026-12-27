@@ -17,7 +17,9 @@ def put(store, data):
     digest = hashlib.sha256(data).hexdigest()
     at = store / "blobs" / digest[:2] / digest
     at.parent.mkdir(parents=True, exist_ok=True)
-    at.write_bytes(data)
+    # a file that is there already is left alone: a running btm may hold it open, which on Windows refuses a write
+    if not (at.is_file() and at.read_bytes() == data):
+        at.write_bytes(data)
     return digest
 
 

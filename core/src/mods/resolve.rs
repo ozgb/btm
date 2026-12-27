@@ -4,9 +4,10 @@ use super::input::Entry;
 use super::manifest::{self, Manifest, PartKind, SettingKind};
 use super::session::Script;
 use super::store::Store;
+use files::vfs::ModFile;
+use std::sync::Arc;
 use super::{label, sha256, short, Digest, HOOKS};
 use crate::play::scene::Status;
-use std::sync::Arc;
 
 /// A setting's value for the match.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,8 +44,8 @@ pub struct Mod {
     pub manifest: Manifest,
     /// Every declared setting's value, in declaration order.
     pub values: Vec<Value>,
-    /// The file of each part, in the order of `parts`.
-    pub files: Vec<Arc<Vec<u8>>>,
+    /// The file of each part, in the order of `parts`: the bytes, but for a map's `.tnt`, which is read when it is opened.
+    pub files: Vec<ModFile>,
 }
 
 impl Mod {
@@ -53,7 +54,7 @@ impl Mod {
     }
 
     /// The mod's synced data files, in the order of its parts.
-    pub fn synced_data(&self) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+    pub fn synced_data(&self) -> Vec<(Vec<u8>, ModFile)> {
         let mut v = Vec::new();
         for (p, f) in self.manifest.parts.iter().zip(&self.files) {
             if let PartKind::Data { path, synced: true } = &p.kind {
@@ -133,7 +134,7 @@ impl Resolved {
     }
 
     /// The synced data files of the set as the files service layers them: the latest mod first, each mod's in the order of its parts.
-    pub fn data_files(&self) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+    pub fn data_files(&self) -> Vec<(Vec<u8>, ModFile)> {
         self.mods.iter().rev().flat_map(Mod::synced_data).collect()
     }
 
@@ -149,7 +150,7 @@ impl Resolved {
 }
 
 /// The unsynced data files of one mod that a player's client settings turn on, in the order of its parts.
-pub fn unsynced_data(m: &Manifest, files: &[Arc<Vec<u8>>], values: &[Value]) -> Vec<(Vec<u8>, Arc<Vec<u8>>)> {
+pub fn unsynced_data(m: &Manifest, files: &[ModFile], values: &[Value]) -> Vec<(Vec<u8>, ModFile)> {
     used_parts(m, files, values)
         .filter_map(|(k, f)| match k {
             PartKind::Data { path, synced: false } => Some((path.as_bytes().to_vec(), f.clone())),
@@ -159,30 +160,30 @@ pub fn unsynced_data(m: &Manifest, files: &[Arc<Vec<u8>>], values: &[Value]) -> 
 }
 
 /// The unsynced scripts and the shaders of one mod (`specs/client-lua.md`, section 1), used or not, each in the order of its parts.
-pub fn unsynced_scripts(m: &Manifest, files: &[Arc<Vec<u8>>]) -> (Vec<Script>, Vec<Script>) {
+pub fn unsynced_scripts(m: &Manifest, files: &[ModFile]) -> (Vec<Script>, Vec<Script>) {
     let place = |when: &String| m.setting_order.iter().position(|(client, i)| *client && m.client_settings[*i].name == *when);
     let (mut scripts, mut shaders) = (Vec::new(), Vec::new());
     for (p, f) in m.parts.iter().zip(files) {
         let (name, list, part) = match &p.kind {
             PartKind::Lua { name, synced: false, library: false } => (name, &mut scripts, Default::default()),
-            PartKind::Shader { name, part } => (name, &mut shaders, manifest::shader_of(part, f)),
+            PartKind::Shader { name, part } => (name, &mut shaders, manifest::shader_of(part, &whole(f))),
             _ => continue,
         };
-        list.push(Script { name: name.clone(), text: f.clone(), when: p.when.as_ref().and_then(place), part, shown: Status::default() });
+        list.push(Script { name: name.clone(), text: whole(f), when: p.when.as_ref().and_then(place), part, shown: Status::default() });
     }
     (scripts, shaders)
 }
 
 /// The libraries that one mod's unsynced scripts can require: the synced ones too.
-pub fn libraries(m: &Manifest, files: &[Arc<Vec<u8>>]) -> Vec<Script> {
-    let of = |(p, f): (&manifest::Part, &Arc<Vec<u8>>)| match &p.kind {
-        PartKind::Lua { name, library: true, .. } => Some(Script { name: name.clone(), text: f.clone(), when: None, part: Default::default(), shown: Status::default() }),
+pub fn libraries(m: &Manifest, files: &[ModFile]) -> Vec<Script> {
+    let of = |(p, f): (&manifest::Part, &ModFile)| match &p.kind {
+        PartKind::Lua { name, library: true, .. } => Some(Script { name: name.clone(), text: whole(f), when: None, part: Default::default(), shown: Status::default() }),
         _ => None,
     };
     m.parts.iter().zip(files).filter_map(of).collect()
 }
 
-fn used_parts<'a>(m: &'a Manifest, files: &'a [Arc<Vec<u8>>], values: &'a [Value]) -> impl Iterator<Item = (&'a PartKind, &'a Arc<Vec<u8>>)> {
+fn used_parts<'a>(m: &'a Manifest, files: &'a [ModFile], values: &'a [Value]) -> impl Iterator<Item = (&'a PartKind, &'a ModFile)> {
     let on = move |w: &str| m.client_settings.iter().zip(values).any(|(s, v)| s.name == w && *v == Value::Bool(true));
     m.parts.iter().zip(files).filter(move |(p, _)| p.when.as_deref().is_none_or(on)).map(|(p, f)| (&p.kind, f))
 }
@@ -236,9 +237,20 @@ fn default_value(kind: &SettingKind) -> Value {
     }
 }
 
+/// Whether a data part's path is a map's terrain, which is read from the store only when it is opened (section 4.2).
+fn is_map_terrain(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.starts_with("maps/") && p.ends_with(".tnt")
+}
+
+/// The bytes of a part that isn't a map's terrain, which is held in memory.
+fn whole(f: &ModFile) -> Arc<Vec<u8>> {
+    f.clone().bytes().unwrap_or_default()
+}
+
 /// Reads one mod from the store and checks it, as section 4.3, step 1, does: its manifest, `requires`, its parts' files and
 /// the rest of its keys. The settings are not given here.
-pub fn read_mod(store: &Store, digest: &Digest) -> Result<(Manifest, Vec<Arc<Vec<u8>>>), String> {
+pub fn read_mod(store: &Store, digest: &Digest) -> Result<(Manifest, Vec<ModFile>), String> {
     let bytes = match store.read(digest) {
         Ok(b) => b,
         Err(e) => return refuse(format!("{}: the manifest {}", short(digest), e.text(digest))),
@@ -253,8 +265,13 @@ pub fn read_mod(store: &Store, digest: &Digest) -> Result<(Manifest, Vec<Arc<Vec
     }
     let mut files = Vec::with_capacity(m.parts.len());
     for p in &m.parts {
-        match store.read_shared(&p.digest) {
-            Ok(b) => files.push(b),
+        // a map pack's terrain is most of it, and a match plays one map
+        let file = match &p.kind {
+            PartKind::Data { path, .. } if is_map_terrain(path) => store.open_part(&p.digest),
+            _ => store.read_shared(&p.digest).map(|b| b as ModFile),
+        };
+        match file {
+            Ok(f) => files.push(f),
             Err(e) => return refuse(format!("{who}: the part {}", e.text(&p.digest))),
         }
     }
@@ -324,7 +341,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
             }
             if let Some(export) = &h.export {
                 let p = m.manifest.parts.iter().position(|p| p.name() == Some(h.part.as_str())).expect("checked with the manifest");
-                if !wasm_exports(&m.files[p]).contains(export) {
+                if !wasm_exports(&whole(&m.files[p])).contains(export) {
                     return refuse(format!("{}: hook {}: module {} has no export {export}", m.label(), h.hook, h.part));
                 }
             }

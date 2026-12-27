@@ -8,16 +8,17 @@
 //! game splits an archive path at `\` only, takes the last stored entry of a name and
 //! lists in stored order, which the overlay of [`super::Fs`] does not.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::hpi::ChunkCache;
 use super::hpi::{HpiRecord, TreeKind};
 use super::wildcard::match_wildcard;
-use super::{host, Archive, ArchiveOptions};
+use super::{host, Archive, ArchiveOptions, Error};
 
 /// The most `.hpi` archives one mount adds.
 const HPI_BUDGET: usize = 10;
@@ -32,6 +33,20 @@ const ATTR_DIRECTORY: u32 = 0x10;
 pub struct MountOutcome {
     /// The file names of every mounted archive in search order.
     pub mounted: Vec<String>,
+}
+
+/// File names as bytes: in lower case, and as they were.
+type Names = BTreeMap<Vec<u8>, Vec<u8>>;
+
+/// The archives this program has opened, by game directory as it was given and then by the bytes of the file's name, in
+/// lower case and as they were. A directory spelled another way is another one here, so that no file is taken for one of a
+/// directory it isn't in.
+static OPENED: Mutex<BTreeMap<PathBuf, Names>> = Mutex::new(BTreeMap::new());
+/// The paths, in lower case, that have been said not to open.
+static SAID: Mutex<BTreeSet<Vec<u8>>> = Mutex::new(BTreeSet::new());
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Where a search result came from.
@@ -98,6 +113,8 @@ pub enum ReadAtOutcome {
 struct Mounted {
     /// The file name as the disk holds it.
     name: String,
+    /// The bytes of that name, which `name` doesn't keep where they are no UTF-8.
+    file: Vec<u8>,
     /// The full path, ASCII-folded to lower case, which tells an archive is mounted.
     key: Vec<u8>,
     archive: Archive,
@@ -135,6 +152,8 @@ enum Found {
 pub struct GameFiles {
     root: PathBuf,
     archives: Vec<Mounted>,
+    /// The names of the archives that a `mount` of this namespace couldn't open or refused.
+    failed: BTreeSet<Vec<u8>>,
     handles: HashMap<i64, Handle>,
     next_handle: i64,
     /// The decoded chunks the mounted archives share.
@@ -151,6 +170,9 @@ pub struct GameFiles {
     /// The mods' files as the presentation reads them, used while `viewing`.
     #[cfg(feature = "mods")]
     view: mod_layer::Layer,
+    /// The file `hold_mod_file` read last.
+    #[cfg(feature = "mods")]
+    pinned: Option<std::sync::Arc<Vec<u8>>>,
     #[cfg(feature = "mods")]
     viewing: bool,
     /// The folded paths of the game's own data that the mods hide.
@@ -160,6 +182,8 @@ pub struct GameFiles {
 
 #[cfg(feature = "mods")]
 mod mod_layer;
+#[cfg(feature = "mods")]
+pub use mod_layer::{ModData, ModFile};
 
 /// A disk directory's entries as `read_disk_dir` gives them, shared.
 type Listing = std::sync::Arc<Vec<(Vec<u8>, OsString)>>;
@@ -223,6 +247,7 @@ impl GameFiles {
         GameFiles {
             root: root.into(),
             archives: Vec::new(),
+            failed: BTreeSet::new(),
             handles: HashMap::new(),
             next_handle: 1,
             chunks: Default::default(),
@@ -233,6 +258,8 @@ impl GameFiles {
             mods: mod_layer::Layer::default(),
             #[cfg(feature = "mods")]
             view: mod_layer::Layer::default(),
+            #[cfg(feature = "mods")]
+            pinned: None,
             #[cfg(feature = "mods")]
             viewing: false,
             #[cfg(feature = "mods")]
@@ -297,7 +324,8 @@ impl GameFiles {
     /// of the game directory; then the file entries that the disk or an earlier archive
     /// hides are marked. An archive that cannot be opened or whose header or footer is
     /// refused is skipped, and so is one already mounted. A second call goes on with
-    /// what is left.
+    /// what is left. An archive whose file the system won't open is skipped too, and
+    /// that is printed, once.
     pub fn mount(&mut self) -> MountOutcome {
         self.forget_disk();
         let listing = read_disk_dir(&self.root);
@@ -321,12 +349,30 @@ impl GameFiles {
                 if self.archives.iter().any(|mounted| mounted.key == key) {
                     continue;
                 }
-                let Ok(mut archive) = Archive::open(&full, ArchiveOptions::default()) else {
-                    continue;
+                let mut archive = match Archive::open(&full, ArchiveOptions::default()) {
+                    Ok(archive) => archive,
+                    // the system won't open or read the file, which is not the game's refusal of it
+                    Err(error @ (Error::Open { .. } | Error::Io { .. })) if !full.is_dir() => {
+                        if lock(&SAID).insert(key.clone()) {
+                            eprintln!("btm: an archive is left out: {error}");
+                        }
+                        self.fail(name);
+                        continue;
+                    }
+                    Err(_) => {
+                        self.fail(name);
+                        continue;
+                    }
                 };
+                lock(&OPENED)
+                    .entry(self.root.clone())
+                    .or_default()
+                    .insert(name.to_ascii_lowercase(), name.clone());
+                lock(&SAID).remove(&key);
                 archive.chunks = self.chunks.clone();
                 self.archives.push(Mounted {
                     name: String::from_utf8_lossy(name).into_owned(),
+                    file: name.clone(),
                     key,
                     archive,
                     hidden: HashSet::new(),
@@ -338,6 +384,32 @@ impl GameFiles {
         MountOutcome {
             mounted: self.archives.iter().map(|m| m.name.clone()).collect(),
         }
+    }
+
+    /// Notes that the archive `name` didn't mount. Whether the program ever opens it is for `lost` to say.
+    fn fail(&mut self, name: &[u8]) {
+        self.failed.insert(name.to_vec());
+    }
+
+    /// The archives of this game directory that the program has opened before and that are not mounted here as they should
+    /// be: gone, not listed, not readable, refused, or left out by one `mount` and so mounted behind those a later one
+    /// should have followed. Ask once the mounting is finished, as one `mount` leaves `.hpi` archives for the next.
+    pub fn lost(&self) -> Vec<String> {
+        let mut lost = BTreeSet::new();
+        if let Some(files) = lock(&OPENED).get(&self.root) {
+            let here = |name: &[u8]| {
+                self.archives
+                    .iter()
+                    .any(|m| m.file.to_ascii_lowercase() == name)
+            };
+            lost.extend(
+                files
+                    .iter()
+                    .filter(|(folded, was)| !here(folded) || self.failed.contains(*was))
+                    .map(|(_, was)| String::from_utf8_lossy(was).into_owned()),
+            );
+        }
+        lost.into_iter().collect()
     }
 
     /// The number of mounted archives.
@@ -527,7 +599,7 @@ impl GameFiles {
             },
             #[cfg(feature = "mods")]
             Found::Mod(index) => Handle::Mod {
-                bytes: self.layer().bytes(index),
+                bytes: self.layer().bytes(index)?,
                 position: 0,
             },
         };
@@ -710,7 +782,9 @@ impl GameFiles {
                     return ReadAtOutcome::Nothing;
                 }
                 let mut buffer = vec![0u8; want];
-                let data = self.layer().range(index, from, want);
+                let Some(data) = self.layer().range(index, from, want) else {
+                    return ReadAtOutcome::Nothing;
+                };
                 if let Some(part) = buffer.get_mut(..data.len()) {
                     part.copy_from_slice(&data);
                 }
@@ -771,7 +845,7 @@ impl GameFiles {
             None => LoadOutcome::Nothing,
             #[cfg(feature = "mods")]
             Some(Found::Mod(index)) => {
-                let data = self.layer().range(index, 0, usize::MAX);
+                let data = self.layer().range(index, 0, usize::MAX).unwrap_or_default();
                 if data.is_empty() {
                     LoadOutcome::Nothing
                 } else {

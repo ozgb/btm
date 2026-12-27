@@ -4,6 +4,7 @@ use super::input::{match_keys, LaunchArgs, MatchKeys, Policy};
 use super::manifest::{Manifest, PartKind, SettingKind};
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
+use files::vfs::ModFile;
 use super::{hex, label, short, Digest};
 use crate::play::scene::{Picture, ShaderPart, Status, Took};
 use std::collections::BTreeMap;
@@ -114,7 +115,7 @@ pub fn is_chosen(d: &Digest) -> bool {
 }
 
 /// Data files with their paths in the game's namespace.
-pub type Files = Vec<(Vec<u8>, Arc<Vec<u8>>)>;
+pub type Files = Vec<(Vec<u8>, ModFile)>;
 
 static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
 static LAUNCH: Mutex<Option<LaunchArgs>> = Mutex::new(None);
@@ -233,14 +234,14 @@ pub fn hidden() -> Vec<Vec<u8>> {
 
 /// The files of the player's view, and its script mods. The files are its client mods' data, the last one first, then the set's
 /// mods', the latest first, each one's unsynced data before its synced data: None when no unsynced data is on.
-fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<(Option<Files>, Vec<ScriptMod>), String> {
+fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<ModFile>)]) -> Result<(Option<Files>, Vec<ScriptMod>), String> {
     let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
         return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
     let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
     let mut script_mods = Vec::new();
-    let mut add = |digest: &Digest, index: Option<u32>, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
+    let mut add = |digest: &Digest, index: Option<u32>, m: &Manifest, files: &[ModFile], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
         let (scripts, shaders) = resolve::unsynced_scripts(m, files);
         if scripts.is_empty() && shaders.is_empty() {
             return;
@@ -418,7 +419,7 @@ pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
 
 /// The player's client mods, read and checked in the order of its list (section 4.16): each in the store, a client mod,
 /// not in the set's list, and allowed by the host's policy.
-fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest, Vec<Arc<Vec<u8>>>)>, String> {
+fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest, Vec<ModFile>)>, String> {
     let mut out = Vec::new();
     for d in &args.client_mods {
         let (m, files) = read_mod(store, d)?;

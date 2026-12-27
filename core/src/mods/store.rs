@@ -1,5 +1,6 @@
 //! The local store (`specs/mods.md`, section 4.2): a folder btm only reads, each file at `blobs/<2 hex>/<64 hex>`.
-use super::{gamedata, hex, sha256, Digest};
+use super::{gamedata, hex, sha256, stored, Digest};
+use files::vfs::ModFile;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -22,6 +23,8 @@ pub struct Store {
 #[derive(Debug, PartialEq)]
 pub enum Missing {
     NotThere,
+    /// The file is there, or may be, and reading it failed: why.
+    Unreadable(String),
     /// The file's bytes don't have the digest of its name.
     Mismatch,
 }
@@ -30,7 +33,18 @@ impl Missing {
     pub fn text(&self, d: &Digest) -> String {
         match self {
             Missing::NotThere => format!("{} is not in the store", hex(d)),
+            Missing::Unreadable(why) => format!("{} in the store can't be read: {why}", hex(d)),
             Missing::Mismatch => format!("{} in the store doesn't match its digest", hex(d)),
+        }
+    }
+}
+
+/// A failed read of the store's file: only a file that isn't found is not there.
+impl From<std::io::Error> for Missing {
+    fn from(e: std::io::Error) -> Missing {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => Missing::NotThere,
+            _ => Missing::Unreadable(e.to_string()),
         }
     }
 }
@@ -66,7 +80,7 @@ impl Store {
             return Ok(b.clone());
         }
         let p = self.path_of(d).ok_or(Missing::NotThere)?;
-        let b = std::fs::read(p).map_err(|_| Missing::NotThere)?;
+        let b = std::fs::read(p)?;
         if sha256(&b) != *d {
             return Err(Missing::Mismatch);
         }
@@ -88,13 +102,34 @@ impl Store {
         Ok(b)
     }
 
+    /// The file of digest `d` as a part that is read when it is first opened (a map's `.tnt`, `specs/mods.md`, section 4.2):
+    /// read through and refused now as `read` refuses it, and not held in memory: Windows holds it open, and elsewhere it is
+    /// opened again by its path (`stored.rs`). A file that Windows can't hold open, and one of a mod folder, is held in memory
+    /// as `read_shared` gives it.
+    pub fn open_part(&self, d: &Digest) -> Result<ModFile, Missing> {
+        self.open_within(d, stored::HELD_OPEN_MAX)
+    }
+
+    pub(super) fn open_within(&self, d: &Digest, most: usize) -> Result<ModFile, Missing> {
+        let path = self.path_of(d).filter(|_| !self.folders.iter().any(|f| f.contains_key(d)));
+        let Some(path) = path else { return Ok(self.read_shared(d)?) };
+        if let Some(f) = stored::held(d) {
+            self.check(d)?;
+            return Ok(f);
+        }
+        Ok(match stored::Stored::open(path, d, most)? {
+            Some(f) => f,
+            None => self.read_shared(d)?,
+        })
+    }
+
     /// Whether `read` would give the file of digest `d`: the same checks, with no copy of the file made.
     fn check(&self, d: &Digest) -> Result<(), Missing> {
         if self.folders.iter().any(|f| f.contains_key(d)) {
             return Ok(());
         }
         let p = self.path_of(d).ok_or(Missing::NotThere)?;
-        let found = gamedata::file_digest(&p, &mut vec![0; 1 << 16]).map_err(|_| Missing::NotThere)?;
+        let found = gamedata::file_digest(&p, &mut vec![0; 1 << 16])?;
         (found == *d).then_some(()).ok_or(Missing::Mismatch)
     }
 }
@@ -211,6 +246,18 @@ mod tests {
         assert!(Arc::ptr_eq(&held, &folder.read_shared(&d).unwrap()));
         // a store without the folder doesn't have the file, though the program holds it
         assert_eq!(TestStore::new("no-folder").store().read_shared(&d), Err(Missing::NotThere));
+    }
+
+    #[test]
+    fn a_file_that_is_there_and_cannot_be_read_is_not_called_missing() {
+        let t = TestStore::new("unreadable");
+        let d = sha256(b"a folder in the file's place");
+        std::fs::create_dir_all(t.store().path_of(&d).unwrap()).unwrap();
+        let e = t.store().read(&d).unwrap_err();
+        assert!(matches!(e, Missing::Unreadable(_)), "{e:?}");
+        assert!(e.text(&d).contains("in the store can't be read: "), "{}", e.text(&d));
+        let out_of_memory = std::io::Error::from(std::io::ErrorKind::OutOfMemory);
+        assert_eq!(Missing::from(out_of_memory), Missing::Unreadable("out of memory".to_string()));
     }
 
     #[test]

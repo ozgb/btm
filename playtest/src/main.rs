@@ -315,10 +315,21 @@ impl live::Front for Front {
     }
 }
 
+/// A mod's file of the session as the drawing's reader of the game's files takes it.
+#[cfg(feature = "mods")]
+struct Shared(files::vfs::ModFile);
+
+#[cfg(feature = "mods")]
+impl btm_raster::vfs::ModData for Shared {
+    fn bytes(self: Arc<Self>) -> Option<Arc<Vec<u8>>> {
+        self.0.clone().bytes().map_err(|why| eprintln!("{why}")).ok()
+    }
+}
+
 /// Gives the drawing the active session's files, for the next mount.
 #[cfg(feature = "mods")]
 fn layer_mods() {
-    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files().into_iter().map(|(p, f)| (p, Arc::new(Shared(f)) as btm_raster::vfs::ModFile)).collect());
     btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
 }
 
@@ -1441,6 +1452,8 @@ fn main() {
     }
     btm_netplay::install_crash_report();
     let net_out = net_out_of(&argv);
+    #[cfg(feature = "mods")]
+    let headless = argv.iter().any(|a| a == "--headless");
     let result = match &net_out {
         Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv)),
         None => run(argv),
@@ -1450,6 +1463,16 @@ fn main() {
     }
     let code = result.unwrap_or_else(|e| {
         eprintln!("btm-playtest: {e}");
+        // a player with a window sees no terminal; one who came from the lobby is told there
+        #[cfg(feature = "mods")]
+        if net_out.is_none() && !headless && e.starts_with(engine_core::play::run::NO_MAP) {
+            // the sound stops and the window goes first: nothing draws it while the box is up
+            if shared().audio.get().is_some() {
+                close_program();
+            }
+            host_window::errorbox::show("btm", &e);
+            std::process::exit(btm_netplay::Outcome::Error.code());
+        }
         btm_netplay::Outcome::Error.code()
     });
     if shared().audio.get().is_some() {
