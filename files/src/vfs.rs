@@ -57,6 +57,8 @@ mod game_test;
 #[cfg(test)]
 mod hpi_bounds_test;
 #[cfg(test)]
+mod hpi_cache_test;
+#[cfg(test)]
 mod hpi_contract_test;
 #[cfg(test)]
 mod hpi_duplicates_test;

@@ -13,6 +13,7 @@ use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use super::hpi::ChunkCache;
 use super::hpi::{HpiRecord, TreeKind};
 use super::wildcard::match_wildcard;
 use super::{host, Archive, ArchiveOptions};
@@ -135,6 +136,8 @@ pub struct GameFiles {
     archives: Vec<Mounted>,
     handles: HashMap<i64, Handle>,
     next_handle: i64,
+    /// The decoded chunks the mounted archives share.
+    chunks: std::sync::Arc<ChunkCache>,
     /// The disk listings kept by `listing`, with each directory's modification time.
     listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, Listing)>>,
     /// The mods' files as the simulation reads them.
@@ -205,6 +208,7 @@ impl GameFiles {
             archives: Vec::new(),
             handles: HashMap::new(),
             next_handle: 1,
+            chunks: Default::default(),
             listings: std::sync::Mutex::new(HashMap::new()),
             #[cfg(feature = "mods")]
             mods: mod_layer::Layer::default(),
@@ -264,9 +268,10 @@ impl GameFiles {
                 if self.archives.iter().any(|mounted| mounted.key == key) {
                     continue;
                 }
-                let Ok(archive) = Archive::open(&full, ArchiveOptions::default()) else {
+                let Ok(mut archive) = Archive::open(&full, ArchiveOptions::default()) else {
                     continue;
                 };
+                archive.chunks = self.chunks.clone();
                 self.archives.push(Mounted {
                     name: String::from_utf8_lossy(name).into_owned(),
                     key,

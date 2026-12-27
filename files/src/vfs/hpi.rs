@@ -6,10 +6,13 @@
 //!
 //! Opening an archive reads its header, footer and directory only. A record is
 //! read and decoded when it is opened: stored, LZ77 or zlib, in 64 KiB SQSH chunks.
+//! The last chunks a read took only part of are kept decoded (`ChunkCache`), for a
+//! caller that reads a file in small pieces.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use miniz_oxide::inflate::core::inflate_flags::{
@@ -36,6 +39,9 @@ pub(crate) const HPI_CHUNK_SIZE: u64 = 64 * 1024;
 /// A chunk read whole: a full 64 KiB chunk its encoder failed to shrink, with room
 /// to spare. A larger stored size is not one retail writes; it is streamed.
 pub(crate) const HPI_CHUNK_READ_LIMIT: u64 = 2 * HPI_CHUNK_SIZE + HPI_CHUNK_HEADER_SIZE;
+/// The most chunks a `ChunkCache` keeps. A decoded chunk is at most
+/// `HPI_CHUNK_SIZE` bytes, so it holds at most 4 MiB.
+pub(crate) const KEPT_CHUNKS: usize = 64;
 /// The piece size the streamed checksum reads (Go's 32 KiB buffer).
 const CHECKSUM_PIECE: usize = 32 << 10;
 /// The piece size a streamed payload is decoded from (Go's `bufio` default).
@@ -168,8 +174,70 @@ pub(crate) struct HpiRecord {
     pub(crate) compression: u8,
 }
 
+/// What a decoded chunk is kept by: everything that decides its bytes. The
+/// record's size gives the length of its chunk table and of its last chunk, so two
+/// records at one offset with different sizes are different keys.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ChunkKey {
+    archive: u64,
+    data_offset: u64,
+    size: u64,
+    chunk: u64,
+}
+
+/// Decoded chunks, the least recently used first. Archives may share one, which
+/// bounds what a whole namespace keeps. Only a chunk that decoded without error is
+/// ever in it, so a chunk that fails fails again. An archive file is taken not to
+/// change while it is open.
+#[derive(Default)]
+pub(crate) struct ChunkCache(Mutex<VecDeque<(ChunkKey, Arc<Vec<u8>>)>>);
+
+impl ChunkCache {
+    fn chunks(&self) -> std::sync::MutexGuard<'_, VecDeque<(ChunkKey, Arc<Vec<u8>>)>> {
+        // Every change leaves the list whole, so a poisoned lock's list is good.
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn get(&self, key: ChunkKey) -> Option<Arc<Vec<u8>>> {
+        let mut chunks = self.chunks();
+        let at = chunks.iter().rposition(|(kept, _)| *kept == key)?;
+        let entry = chunks.remove(at)?;
+        let data = Arc::clone(&entry.1);
+        chunks.push_back(entry);
+        Some(data)
+    }
+
+    fn keep(&self, key: ChunkKey, mut data: Vec<u8>) {
+        if data.len() as u64 > HPI_CHUNK_SIZE {
+            return;
+        }
+        // The decoders may have asked for more room than the chunk fills.
+        data.shrink_to_fit();
+        let mut chunks = self.chunks();
+        if chunks.iter().any(|(kept, _)| *kept == key) {
+            return;
+        }
+        while chunks.len() >= KEPT_CHUNKS {
+            chunks.pop_front();
+        }
+        chunks.push_back((key, Arc::new(data)));
+    }
+
+    /// The number of chunks kept and the bytes they take.
+    #[cfg(test)]
+    pub(crate) fn kept(&self) -> (usize, usize) {
+        let chunks = self.chunks();
+        (chunks.len(), chunks.iter().map(|(_, d)| d.capacity()).sum())
+    }
+}
+
 /// An indexed HPI-family archive.
 pub struct Archive {
+    /// This archive's part of a chunk's key, its own among all archives.
+    id: u64,
+    pub(crate) chunks: Arc<ChunkCache>,
     name: PathBuf,
     reader: Box<dyn ReadAt + Send + Sync>,
     size: u64,
@@ -274,7 +342,10 @@ impl Archive {
         if size < HPI_HEADER_SIZE {
             return Err(Error::RejectedArchive("archive is too small".to_string()));
         }
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let mut archive = Archive {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            chunks: Arc::default(),
             name: name.into(),
             reader: Box::new(reader),
             size,
@@ -467,6 +538,9 @@ impl Archive {
     /// A compressed record is a table of chunk sizes followed by that many SQSH
     /// chunks, and every chunk but the last decodes to exactly 64 KiB. The chunks
     /// before the range are stepped over with arithmetic alone.
+    ///
+    /// A chunk the range takes only part of is kept decoded, and a read of a kept
+    /// chunk reads nothing from the archive. A read of a whole record keeps none.
     pub(crate) fn read_record_range(
         &self,
         record: HpiRecord,
@@ -505,23 +579,24 @@ impl Archive {
             .and_then(|count| count.checked_mul(4))
             .ok_or_else(|| Error::MalformedArchive("chunk table too large".to_string()))?;
         self.check_archive_range(record.data_offset, table_len as u64)?;
-        let mut table = vec![0u8; table_len];
-        self.read_archive_bytes(record.data_offset, &mut table)?;
+        let read_table = || -> Result<Vec<u8>, Error> {
+            let mut table = vec![0u8; table_len];
+            self.read_archive_bytes(record.data_offset, &mut table)?;
+            Ok(table)
+        };
         if length == 0 {
+            read_table()?;
             return Ok(Vec::new());
         }
         let first = offset / HPI_CHUNK_SIZE;
         let last = (offset + length as u64 - 1) / HPI_CHUNK_SIZE;
-        let stored_size = |chunk: u64| -> u64 {
-            usize::try_from(chunk)
+        // The stored size of a chunk that starts at `position`, checked.
+        let stored_size = |table: &[u8], chunk: u64, position: u64| -> Result<u64, Error> {
+            let stored = usize::try_from(chunk)
                 .ok()
                 .and_then(|chunk| chunk.checked_mul(4))
-                .and_then(|at| le_u32(&table, at))
-                .map_or(0, u64::from)
-        };
-        let mut position = record.data_offset + table_len as u64;
-        for chunk in 0..first {
-            let stored = stored_size(chunk);
+                .and_then(|at| le_u32(table, at))
+                .map_or(0, u64::from);
             if stored > self.size.saturating_sub(position) {
                 return Err(Error::OutsideArchive(format!(
                     "chunk {chunk} runs past the end of the archive"
@@ -532,28 +607,43 @@ impl Archive {
                     "invalid chunk {chunk} size"
                 )));
             }
-            position += stored;
-        }
+            Ok(stored)
+        };
+        // The table is read, and the chunks stepped over, only once a chunk has to
+        // be decoded. `position` is where chunk `walked` starts.
+        let mut table: Option<Vec<u8>> = None;
+        let mut walked = 0;
+        let mut position = record.data_offset + table_len as u64;
         // The output grows as chunks decode, never past `length`, so a record that
         // declares more than its chunks produce costs only what they produce.
         let mut result: Vec<u8> = Vec::with_capacity(length.min(HPI_CHUNK_SIZE as usize));
         let mut chunk = first;
         while chunk <= last && chunk < chunk_count {
-            let stored = stored_size(chunk);
-            if stored > self.size.saturating_sub(position) {
-                return Err(Error::OutsideArchive(format!(
-                    "chunk {chunk} runs past the end of the archive"
-                )));
-            }
-            if stored < HPI_CHUNK_HEADER_SIZE {
-                return Err(Error::MalformedArchive(format!(
-                    "invalid chunk {chunk} size"
-                )));
-            }
             let chunk_start = chunk * HPI_CHUNK_SIZE;
-            let expected = HPI_CHUNK_SIZE.min(record.size - chunk_start);
-            let decoded = self.decode_chunk(chunk, position, stored, expected)?;
-            position += stored;
+            let key = ChunkKey {
+                archive: self.id,
+                data_offset: record.data_offset,
+                size: record.size,
+                chunk,
+            };
+            let kept = self.chunks.get(key);
+            let mut fresh = None;
+            let decoded: &[u8] = match &kept {
+                Some(data) => data,
+                None => {
+                    let table = match &mut table {
+                        Some(table) => table,
+                        none => none.insert(read_table()?),
+                    };
+                    while walked < chunk {
+                        position += stored_size(table, walked, position)?;
+                        walked += 1;
+                    }
+                    let stored = stored_size(table, chunk, position)?;
+                    let expected = HPI_CHUNK_SIZE.min(record.size - chunk_start);
+                    fresh.insert(self.decode_chunk(chunk, position, stored, expected)?)
+                }
+            };
             let from = offset.saturating_sub(chunk_start);
             let tail = usize::try_from(from)
                 .ok()
@@ -566,6 +656,9 @@ impl Archive {
                 result.reserve_exact(grown - result.len());
             }
             result.extend_from_slice(tail.get(..take).unwrap_or(&[]));
+            if let Some(data) = fresh.filter(|data| take < data.len()) {
+                self.chunks.keep(key, data);
+            }
             chunk += 1;
         }
         if result.len() != length {
