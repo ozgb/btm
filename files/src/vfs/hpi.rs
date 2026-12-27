@@ -185,8 +185,9 @@ struct ChunkKey {
     chunk: u64,
 }
 
-/// Decoded chunks, the least recently used first. Archives may share one, which
-/// bounds what a whole namespace keeps. Only a chunk that decoded without error is
+/// Decoded chunks, the least recently used first. Each archive has one of its own,
+/// which `GameFiles` replaces by one that all its mounted archives share, to bound
+/// what the whole namespace keeps; the overlay's archives keep their own. Only a chunk that decoded without error is
 /// ever in it, so a chunk that fails fails again. An archive file is taken not to
 /// change while it is open.
 #[derive(Default)]

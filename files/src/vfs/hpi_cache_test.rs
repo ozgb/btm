@@ -180,4 +180,6 @@ fn mounted_archives_share_the_chunks_and_keep_them_apart() {
             files.close(handle);
         }
     }
+    // The one cache of the namespace has both.
+    assert_eq!(files.chunks.kept().0, 2);
 }

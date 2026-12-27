@@ -137,7 +137,7 @@ pub struct GameFiles {
     handles: HashMap<i64, Handle>,
     next_handle: i64,
     /// The decoded chunks the mounted archives share.
-    chunks: std::sync::Arc<ChunkCache>,
+    pub(super) chunks: std::sync::Arc<ChunkCache>,
     /// The disk listings kept by `listing`, with each directory's modification time.
     listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, Listing)>>,
     /// The mods' files as the simulation reads them.
