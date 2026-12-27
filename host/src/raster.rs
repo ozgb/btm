@@ -1126,4 +1126,29 @@ mod tests {
         // the screen as a picture, when it was drawn as one
         assert_eq!(owners(&["pixels other 0 0 3 1 @p", "sprite screen 0 0 4 2 target:other 1 0"]), [1, 2, 0, 0]);
     }
+
+    /// What the walk of a polygon's rows calls with, over polygons in no order, as one number. The number is the one the walk that
+    /// drew a pixel at a time gave.
+    #[test]
+    fn polygons_are_walked_over_the_same_pixels_with_the_same_attributes() {
+        let mut seed = 1u64;
+        let mut below = |n: u64| {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            ((seed >> 33) % n) as i32
+        };
+        let (mut hash, mut pixels) = (0xcbf2_9ce4_8422_2325u64, 0);
+        for _ in 0..3000 {
+            let corners = 2 + below(5);
+            let v: Vec<EV> = (0..corners).map(|_| EV { x: below(80) - 20, y: below(80) - 20, a: std::array::from_fn(|_| below(600) - 300) }).collect();
+            let clip = Clip { l: below(20) - 5, t: below(20) - 5, r: below(60), b: below(60) };
+            let (xl, xr) = (below(30) - 10, below(70));
+            fill_spans_x(&v, &clip, xl, xr, |x, y, a| {
+                pixels += 1;
+                for w in [x, y, a[0], a[1], a[2], a[3]] {
+                    hash = (hash ^ w as u32 as u64).wrapping_mul(0x100_0000_01b3);
+                }
+            });
+        }
+        assert_eq!((pixels, hash), (209_151, 6_702_195_947_262_077_834));
+    }
 }
