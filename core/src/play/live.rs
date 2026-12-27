@@ -781,8 +781,16 @@ impl<F: Front> Live<'_, F> {
             let mut steps = 0;
             let mut ended: Option<String> = None;
             let mut decided: Option<lh::Standing> = None;
+            // A run at no set pace (`--headless` without `--realtime`) draws frames as fast as it can, and `--frames` counts them: its
+            // frames wait for their tick, so that the run is as long in ticks on every machine. A session that stands still (joining,
+            // loading, paused) has a frame a second.
+            let wait = (!self.front.realtime()).then(|| Instant::now() + Duration::from_secs(1));
             while steps < 5 && ended.is_none() && decided.is_none() {
                 let cmds = match ls.gate(n + 1) {
+                    Gate::Wait if steps == 0 && wait.is_some_and(|until| Instant::now() < until) => {
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue;
+                    }
                     Gate::Wait => break,
                     Gate::Ended(why) => {
                         ended = Some(why);
@@ -877,9 +885,6 @@ impl<F: Front> Live<'_, F> {
                 }
                 // the others are still joining or loading: a frame with no view, as before the load, keeps the window alive and
                 // lets the player close it
-                if !self.front.realtime() {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
                 if let Next::Quit = self.frame(c, s, 0, 0, false, 0)? {
                     return Ok("the player closed the match".to_string());
                 }

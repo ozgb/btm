@@ -103,6 +103,8 @@ it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse 
 `<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. `<frame> scene`
 writes what the frame's draw operations show as `scene-<frame>.txt` beside the shots, in a match with client scripts. K is a
 letter, a digit, `shift`, `ctrl`, `alt`, `esc`, `f1` to `f12`, or a virtual-key code such as `0x9` for Tab.
+In a match between people (`--host`, `--join`) a headless run without `--realtime` waits for each frame's tick, so that `--frames N`
+is at least N ticks of the match on any machine; while the session stands still (joining, loading, paused) it has a frame a second.
 
 The run starts at the menus. With `--scenario FILE` it starts in a match instead, which one player plays alone at a tick a frame, on the
 path of a match between people. The file is a scenario (`specs/engine-play.md`, section 4), for example:
