@@ -41,7 +41,7 @@ pub trait Front {
     fn present(&mut self, p: Packet) -> bool;
     /// Blocks while the window has no focus; false ends the session.
     fn wait_active(&mut self) -> bool;
-    /// False runs as fast as it can, one tick a frame.
+    /// False runs as fast as it can, one tick a frame; a match between people waits for that tick (`play_net`).
     fn realtime(&self) -> bool;
     /// A player sits at it, so the client mods keep their texts in the player's own folder (`specs/client-lua.md`, section 4.3); false for a
     /// run by a script.
@@ -750,6 +750,8 @@ impl<F: Front> Live<'_, F> {
         let loaded = lockstep::sync_hash(c)?;
         ls.hash(0, loaded);
         let mut n = 0u32;
+        // the last frame of the started match had no tick
+        let mut still = false;
         let mut ending = lh::Ending::new(sc.ticks);
         // what the player is told of the session (waiting, paused), given to the front when it changes
         let mut said: Option<String> = None;
@@ -782,9 +784,10 @@ impl<F: Front> Live<'_, F> {
             let mut ended: Option<String> = None;
             let mut decided: Option<lh::Standing> = None;
             // A run at no set pace (`--headless` without `--realtime`) draws frames as fast as it can, and `--frames` counts them: its
-            // frames wait for their tick, so that the run is as long in ticks on every machine. A session that stands still (joining,
-            // loading, paused) has a frame a second.
-            let wait = (!self.front.realtime()).then(|| Instant::now() + Duration::from_secs(1));
+            // frames wait for their tick, so that the run is as long in ticks on every machine. A second at most, so that joining and
+            // loading cost few frames; once the match stands still (paused, no tick to come) 10 ms, so that it does not crawl.
+            let patience = Duration::from_millis(if still { 10 } else { 1000 });
+            let wait = (!self.front.realtime()).then(|| Instant::now() + patience);
             while steps < 5 && ended.is_none() && decided.is_none() {
                 let cmds = match ls.gate(n + 1) {
                     Gate::Wait if steps == 0 && wait.is_some_and(|until| Instant::now() < until) => {
@@ -843,6 +846,7 @@ impl<F: Front> Live<'_, F> {
                     decided = Some(ending.standing().clone());
                 }
             }
+            still = n > 0 && steps == 0;
             // the host went while the decided match waited for its end: it ends here, with its result
             if ending.waiting() && ended.as_deref().is_some_and(|why| ls.host_gone(why)) {
                 if !lockstep::is_sync_tick(n, every) {
