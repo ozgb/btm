@@ -8,14 +8,15 @@
 //! game splits an archive path at `\` only, takes the last stored entry of a name and
 //! lists in stored order, which the overlay of [`super::Fs`] does not.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::hpi::{HpiRecord, TreeKind};
 use super::wildcard::match_wildcard;
-use super::{host, Archive, ArchiveOptions};
+use super::{host, Archive, ArchiveOptions, Error};
 
 /// The most `.hpi` archives one mount adds.
 const HPI_BUDGET: usize = 10;
@@ -30,6 +31,16 @@ const ATTR_DIRECTORY: u32 = 0x10;
 pub struct MountOutcome {
     /// The file names of every mounted archive in search order.
     pub mounted: Vec<String>,
+    /// The names of the archives that this program has opened before and couldn't open now.
+    pub lost: Vec<String>,
+}
+
+/// The keys of the archives this program has opened, and of those it has said it can't open.
+static OPENED: Mutex<BTreeSet<Vec<u8>>> = Mutex::new(BTreeSet::new());
+static SAID: Mutex<BTreeSet<Vec<u8>>> = Mutex::new(BTreeSet::new());
+
+fn set(of: &Mutex<BTreeSet<Vec<u8>>>) -> MutexGuard<'_, BTreeSet<Vec<u8>>> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Where a search result came from.
@@ -241,7 +252,8 @@ impl GameFiles {
     /// of the game directory; then the file entries that the disk or an earlier archive
     /// hides are marked. An archive that cannot be opened or whose header or footer is
     /// refused is skipped, and so is one already mounted. A second call goes on with
-    /// what is left.
+    /// what is left. An archive whose file the system won't open is skipped too, and
+    /// that is printed, once.
     pub fn mount(&mut self) -> MountOutcome {
         let listing = read_disk_dir(&self.root);
         let groups: [fn(&[u8]) -> bool; 4] = [
@@ -250,6 +262,7 @@ impl GameFiles {
             |name| ends_with_folded(name, b".ufo"),
             |name| ends_with_folded(name, b".hpi"),
         ];
+        let mut lost = Vec::new();
         for (index, group) in groups.iter().enumerate() {
             let mut added = 0;
             for (name, os) in &listing {
@@ -264,9 +277,21 @@ impl GameFiles {
                 if self.archives.iter().any(|mounted| mounted.key == key) {
                     continue;
                 }
-                let Ok(archive) = Archive::open(&full, ArchiveOptions::default()) else {
-                    continue;
+                let archive = match Archive::open(&full, ArchiveOptions::default()) {
+                    Ok(archive) => archive,
+                    // the system won't open or read the file, which is not the game's refusal of it
+                    Err(error @ (Error::Open { .. } | Error::Io { .. })) if !full.is_dir() => {
+                        if set(&SAID).insert(key.clone()) {
+                            eprintln!("btm: an archive is left out: {error}");
+                        }
+                        if set(&OPENED).contains(&key) {
+                            lost.push(String::from_utf8_lossy(name).into_owned());
+                        }
+                        continue;
+                    }
+                    Err(_) => continue,
                 };
+                set(&OPENED).insert(key.clone());
                 self.archives.push(Mounted {
                     name: String::from_utf8_lossy(name).into_owned(),
                     key,
@@ -279,6 +304,7 @@ impl GameFiles {
         self.mark_hidden();
         MountOutcome {
             mounted: self.archives.iter().map(|m| m.name.clone()).collect(),
+            lost,
         }
     }
 

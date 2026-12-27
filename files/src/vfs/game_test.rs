@@ -336,3 +336,44 @@ fn the_loader_writes_one_line_for_each_call_and_stops_at_a_fatal_error() {
     );
     assert_eq!(lines[4], "fatal\tnull");
 }
+
+/// Makes the system refuse to open `path` until what is returned is dropped.
+#[cfg(windows)]
+fn unopenable(path: &std::path::Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .unwrap()
+}
+
+#[cfg(unix)]
+fn unopenable(path: &std::path::Path) {
+    std::fs::remove_file(path).unwrap();
+    std::os::unix::fs::symlink("nowhere", path).unwrap();
+}
+
+#[cfg(any(windows, unix))]
+#[test]
+fn an_archive_that_was_read_before_and_cannot_be_opened_is_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    write_file(dir.join("a.ccx"), &good);
+    write_file(dir.join("b.ccx"), &good);
+    write_file(dir.join("c.ccx"), &good);
+    // one that never opened is left out and is not lost
+    let never = unopenable(&dir.join("c.ccx"));
+    let first = GameFiles::new(dir.path()).mount();
+    assert_eq!(
+        (first.mounted, first.lost.len()),
+        (vec!["a.ccx".to_string(), "b.ccx".to_string()], 0)
+    );
+    let now = unopenable(&dir.join("b.ccx"));
+    let second = GameFiles::new(dir.path()).mount();
+    assert_eq!(
+        (second.mounted, second.lost),
+        (vec!["a.ccx".to_string()], vec!["b.ccx".to_string()])
+    );
+    drop((never, now));
+}

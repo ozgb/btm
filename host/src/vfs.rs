@@ -141,7 +141,8 @@ fn parse_dir(blob: &[u8], at: usize, depth: u32, budget: &mut usize) -> Option<H
 
 impl Archive {
     fn open(path: &Path) -> Option<Archive> {
-        let file = File::open(path).ok()?;
+        // said, as the simulation's reader says it (`btm_files`): a drawing without an archive shows other things
+        let file = File::open(path).map_err(|e| eprintln!("btm: an archive is left out of the drawing: {}: {e}", path.display())).ok()?;
         let len = file.metadata().ok()?.len();
         if len < 20 + 36 {
             return None;
