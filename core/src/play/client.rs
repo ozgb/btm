@@ -94,6 +94,8 @@ mod word {
 /// The actions of the two scales.
 const SCALE: i32 = 6;
 const ZOOM: i32 = 7;
+/// The action that only the host queues (`UI.keepPanel`).
+const KEEP_PANEL: i32 = 8;
 const STATE_WORDS: usize = 42;
 /// The surface of a scaled battle view, whose view is at 128, 32 as the screen's is.
 pub const VIEW_TARGET: &str = "BATTLEVIEW";
@@ -186,6 +188,8 @@ struct RunMod {
     rules: rules::Rules,
     /// Its scripts have the map's walls shown out of sight.
     map_features: bool,
+    /// Its scripts have the selected units' panel open again after the game closed it.
+    keep_panel: bool,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
     images: Vec<Option<draw::Image>>,
@@ -203,7 +207,7 @@ struct RunMod {
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), looks: Default::default(), banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, keep_panel: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), looks: Default::default(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
@@ -243,6 +247,8 @@ pub struct Client {
     /// By button from 1: its press was consumed.
     eaten: [bool; 4],
     actions: VecDeque<Vec<i32>>,
+    /// The presentation was last told to keep the panel (action 8).
+    keeps_panel: bool,
     covered: bool,
     /// By action, `SCALE` and `ZOOM`: the mod that gave the scale last.
     scaled_by: [Option<usize>; 2],
@@ -452,7 +458,7 @@ impl Client {
             screen: [0; 2],
             eat_chars: false,
             eaten: [false; 4],
-            actions: VecDeque::new(),
+            actions: VecDeque::new(), keeps_panel: false,
             covered: false,
             scaled_by: [None; 2],
             scaled: false,
@@ -519,6 +525,7 @@ pub fn end_match(h: &mut Host) {
     cl.scaled_by = [None; 2];
     cl.colors = [None; COLORS];
     cl.actions.clear();
+    cl.keeps_panel = false;
     cl.held = [false; 256];
     cl.eaten = [false; 4];
     cl.eat_chars = false;
@@ -614,6 +621,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     m.cover = false;
     m.rules = Default::default();
     m.map_features = false;
+    m.keep_panel = false;
     m.looks = Default::default();
     tell(m, &format!("dropped until it is set anew in the mod menu, or the match ends: {why}"));
 }
@@ -868,7 +876,16 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
 
 /// `client.Actions`: the next action at `buffer`, and its length in bytes, or 0.
 fn action(h: &mut Host, buffer: u32, size: i32) -> i32 {
-    let Some(a) = h.client.as_deref_mut().and_then(|cl| cl.actions.pop_front()) else { return 0 };
+    let Some(cl) = h.client.as_deref_mut() else { return 0 };
+    // no script queues this one: it goes when what the mods want together changes, so a match where none asks has none
+    let keep = cl.mods.iter().any(|m| m.keep_panel);
+    let next = if keep != cl.keeps_panel {
+        cl.keeps_panel = keep;
+        Some(vec![KEEP_PANEL, 1, keep as i32])
+    } else {
+        cl.actions.pop_front()
+    };
+    let Some(a) = next else { return 0 };
     if (size.max(0) as usize) < 4 * a.len() {
         return 0;
     }
