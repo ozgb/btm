@@ -90,8 +90,9 @@ impl Store {
     }
 
     /// The file of digest `d` as a part that is read when it is first opened (a map's `.tnt`, `specs/mods.md`, section 4.2):
-    /// read through and refused now as `read` refuses it, then held open, not held in memory. A file that can't be held open,
-    /// and one of a mod folder, is held in memory as `read_shared` gives it.
+    /// read through and refused now as `read` refuses it, and not held in memory: Windows holds it open, and elsewhere it is
+    /// opened again by its path (`stored.rs`). A file that Windows can't hold open, and one of a mod folder, is held in memory
+    /// as `read_shared` gives it.
     pub fn open_part(&self, d: &Digest) -> Result<ModFile, Missing> {
         self.open_within(d, stored::HELD_OPEN_MAX)
     }

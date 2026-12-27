@@ -1450,7 +1450,12 @@ fn main() {
         // a player with a window sees no terminal; one who came from the lobby is told there
         #[cfg(feature = "mods")]
         if net_out.is_none() && !headless && e.starts_with(engine_core::play::run::NO_MAP) {
+            // the sound stops and the window goes first: nothing draws it while the box is up
+            if shared().audio.get().is_some() {
+                close_program();
+            }
             host_window::errorbox::show("btm", &e);
+            std::process::exit(btm_netplay::Outcome::Error.code());
         }
         btm_netplay::Outcome::Error.code()
     });
