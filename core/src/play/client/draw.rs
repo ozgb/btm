@@ -464,6 +464,29 @@ fn pcx(b: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_nearest_of_a_cubes_entries_is_the_nearest_of_the_palette() {
+        let mut seed = 1u64;
+        let mut byte = move |most: u64| {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            ((seed >> 33) % most) as u8
+        };
+        // colours all over, a few levels that give many entries as near as each other and the same entry twice, and one colour
+        for (step, most) in [(1, 256), (64, 4), (1, 1)] {
+            let entries: Vec<u8> = (0..1024).map(|_| byte(most) * step).collect();
+            let palette = super::Palette::new(&entries);
+            let mut nearest = super::Nearest::new(&palette);
+            // every channel of 0 to 255 at its ends of a cube and between
+            let levels = [0, 1, 15, 16, 31, 32, 63, 64, 100, 127, 128, 160, 191, 192, 240, 254, 255];
+            let random: Vec<[i32; 3]> = (0..20000).map(|_| std::array::from_fn(|_| byte(256) as i32)).collect();
+            let n = levels.len();
+            let grid = (0..n * n * n).map(|i| [levels[i / n / n], levels[i / n % n], levels[i % n]]);
+            for c in grid.chain(random) {
+                assert_eq!(nearest.to(c), palette.nearest(c), "{c:?} in levels of {step}");
+            }
+        }
+    }
+
+    #[test]
     fn a_pcx_with_padded_rows_is_not_slanted() {
         let file = |width: u8, line: u8, data: &[u8]| {
             let mut b = vec![0u8; 128];
@@ -714,6 +737,41 @@ fn scaled(land: &Land, p: &Palette, w: i32, h: i32) -> Vec<u8> {
     }
 }
 
+/// `Palette::nearest`, for a caller with very many colours: it looks only at the entries that can be nearest to some colour of the
+/// cube of 16 by 16 by 16 that the colour is in, which it finds once for a cube.
+struct Nearest<'a> {
+    of: &'a Palette,
+    /// By cube, its entries in their order; empty for a cube not asked for yet, as none is without.
+    cubes: Vec<Vec<u8>>,
+}
+
+impl<'a> Nearest<'a> {
+    fn new(of: &'a Palette) -> Nearest<'a> {
+        Nearest { of, cubes: vec![Vec::new(); 1 << 12] }
+    }
+
+    /// The channels of `c` are 0 to 255, as a mean of colours is.
+    fn to(&mut self, c: [i32; 3]) -> u8 {
+        let rgb = &self.of.rgb;
+        let cube = &mut self.cubes[c.iter().fold(0, |k, &v| k << 4 | (v >> 4) as usize & 15)];
+        if cube.is_empty() {
+            // the least and the most that an entry is from a colour of the cube
+            let far = |p: &[i32; 3]| {
+                (0..3).fold((0, 0), |(least, most), i| {
+                    let (from, to) = (c[i] & !15, c[i] | 15);
+                    let (near, off) = ((from - p[i]).max(p[i] - to).max(0), (p[i] - from).abs().max((p[i] - to).abs()));
+                    (least + near * near, most + off * off)
+                })
+            };
+            // no colour of the cube is farther from its nearest entry than this
+            let reach = rgb.iter().map(|p| far(p).1).min().unwrap_or(0);
+            cube.extend(rgb.iter().enumerate().filter(|(_, p)| far(p).0 <= reach).map(|(i, _)| i as u8));
+        }
+        let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
+        cube.iter().copied().min_by_key(|&i| far(&rgb[i as usize])).unwrap_or(0)
+    }
+}
+
 /// `scaled` over tiles of `side` by `side` colours, on several threads when there is much to do.
 fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl Fn(usize) -> [i32; 3] + Sync) -> Vec<u8> {
     let (tw, th) = (land.tnt.tile_map_width as usize, land.tnt.tile_map_height as usize);
@@ -721,18 +779,23 @@ fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl 
         let (from, to) = (i * size / n, ((i + 1) * size / n).max(i * size / n + 1).min(size));
         (from..to).step_by(((to - from) / 8).max(1))
     };
-    let columns: Vec<Vec<usize>> = (0..w).map(|x| samples(x, w, side * tw).collect()).collect();
+    // a side is a power of two, and a shift costs much less than a division for each of millions of samples
+    let shift = side.trailing_zeros();
+    // of each pixel column, the tile and the column in it of each sample
+    let columns: Vec<Vec<(usize, usize)>> = (0..w).map(|x| samples(x, w, side * tw).map(|x| (x >> shift, x & (side - 1))).collect()).collect();
     let part = |first: usize, out: &mut [u8]| {
         // by colour: 1 with the colour and its nearest index, or 0
         let mut near = vec![0u64; 1 << 14];
+        let mut nearest = Nearest::new(p);
         for (y, line) in out.chunks_exact_mut(w).enumerate() {
             let rows: Vec<usize> = samples(first + y, h, side * th).collect();
             for (xs, pixel) in columns.iter().zip(line) {
                 let mut sum = [0i32; 3];
                 for z in &rows {
-                    for x in xs {
-                        let tile = land.tnt.tile_indices.get(z / side * tw + x / side).copied().unwrap_or(0) as usize;
-                        let rgb = color(side * side * tile + side * (z % side) + x % side);
+                    let (tiles, row) = ((z >> shift) * tw, (z & (side - 1)) << shift);
+                    for &(tx, x) in xs {
+                        let tile = land.tnt.tile_indices.get(tiles + tx).copied().unwrap_or(0) as usize;
+                        let rgb = color((tile << (2 * shift)) + row + x);
                         (0..3).for_each(|i| sum[i] += rgb[i]);
                     }
                 }
@@ -740,7 +803,7 @@ fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl 
                 let key = 1 << 24 | (mean[0] as u64) << 16 | (mean[1] as u64) << 8 | mean[2] as u64;
                 let slot = &mut near[(key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 50) as usize];
                 if *slot >> 8 != key {
-                    *slot = key << 8 | p.nearest(mean) as u64;
+                    *slot = key << 8 | nearest.to(mean) as u64;
                 }
                 *pixel = *slot as u8;
             }
