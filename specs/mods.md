@@ -504,10 +504,11 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   may read the file again when the game first opens that path, so that a match holds the terrain of the map it plays and
   not of every map of a pack. It checks the digest again then. A match has read its map before it starts, gets the bytes
   that were resolved, and reads the store no more. One that can't read them, or whose file no longer has the part's
-  digest, doesn't start, with a message that names the part. Outside a match, as for a map's picture in a menu, such a
-  file reads as not there, and btm prints why; it never gives other bytes. btm may keep the file open from the resolution
-  on, and a system may then refuse another program's writes into it, and let a deleted or replaced file still be read as
-  it was. Where btm doesn't, a deleted part is one that can't be read.
+  digest, doesn't start, with a message that names the part: a match between people goes back to its lobby, and
+  otherwise btm ends. Outside a match, as for a map's picture in a menu, such a file is listed with its length, its bytes
+  read as not there and btm prints why; it never gives other bytes. btm may keep the file open from the resolution on,
+  and a system may then refuse another program's writes into it, and let a deleted or replaced file still be read as it
+  was. Where btm doesn't, a deleted part is one that can't be read.
 - **A missing file** refuses the set, naming the mod and the digest that is missing (section 4.14). btm never fetches a
   file and never writes the store.
 - **A mod folder** (`--mod-dir`) is a mod as its maker keeps it: the manifest, in a file with the name mod.json, and the file of each part, at the

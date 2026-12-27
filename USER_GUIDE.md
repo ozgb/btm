@@ -238,7 +238,7 @@ The rest of this section is for loading mods by hand, which client mods need.
 
 ### The mod store
 
-btm reads mods from a **mod store**, a folder on your disk, and never downloads one itself. In the store each file is named by its digest, the SHA-256 hash of its content, and a mod is named by the digest of its manifest. So a digest always means exactly the same mod. btm reads the maps of a map pack when you choose or play one, so leave the store's files as they are while it runs: a match whose map was changed or can't be read doesn't start, and btm tells you why. On Windows btm keeps those files open meanwhile.
+btm reads mods from a **mod store**, a folder on your disk, and never downloads one itself. In the store each file is named by its digest, the SHA-256 hash of its content, and a mod is named by the digest of its manifest. So a digest always means exactly the same mod. btm reads the maps of a map pack when you choose or play one, so leave the store's files as they are while it runs: a match whose map was changed or can't be read doesn't start. A match between people goes back to the lobby; otherwise btm closes. It says why, in the terminal on Linux and macOS. On Windows btm keeps those files open meanwhile.
 
 btm looks for the store in this order: `--mod-store`, then `BTM_MOD_STORE` in the environment, then:
 

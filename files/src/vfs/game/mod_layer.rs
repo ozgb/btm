@@ -221,6 +221,8 @@ impl GameFiles {
     /// Reads the mods' file `name`, if it is one, and keeps it: what a match can't go on without, so that a file that can't
     /// be read is an error here and not later.
     pub fn hold_mod_file(&mut self, name: &[u8]) -> Result<(), String> {
+        // the file held before is let go, whatever `name` is
+        self.pinned = None;
         if let Some(e) = self
             .mods
             .lookup(name)
