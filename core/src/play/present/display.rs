@@ -194,6 +194,24 @@ pub enum LiveOp {
     ShowView { view: String, from: Rect, to: Rect },
 }
 
+/// Widens the line of a `fill` on `surface` to `area`'s right edge, if `area` starts where it ends, has its rows and its colour.
+fn widen_fill(line: &mut String, surface: &str, [x0, y0, x1, y1]: Rect, colour: &str) -> bool {
+    let Some(rest) = line.strip_prefix("fill ").and_then(|l| l.strip_prefix(surface)).and_then(|l| l.strip_prefix(' ')) else {
+        return false;
+    };
+    let mut words = rest.splitn(5, ' ');
+    let Some(left) = words.next() else { return false };
+    if ![y0, x0, y1].into_iter().all(|v| words.next().and_then(|w| w.parse().ok()) == Some(v)) || words.next() != Some(colour) {
+        return false;
+    }
+    let keep = line.len() - rest.len() + left.len();
+    line.truncate(keep);
+    push_ints(line, &[y0, x1, y1]);
+    line.push(' ');
+    line.push_str(colour);
+    true
+}
+
 /// The names the list may give a made picture.
 pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
     let n = name_field(name);
@@ -205,6 +223,8 @@ pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
 pub struct Display {
     /// Set by a live host, which takes the operations after each frame.
     pub live: Option<Vec<LiveOp>>,
+    /// The last of them is not to be widened (`mark`).
+    sealed: bool,
     pub frame: Frame,
     pub palette: u64,
     pub palette_set: bool,
@@ -356,13 +376,30 @@ impl Display {
         self.surfaces[self.cur].log.clone()
     }
 
+    /// How many operations the live list has, for a caller that keeps the place: what follows stays apart from what is before it.
+    #[cfg(feature = "mods")]
+    pub fn mark(&mut self) -> Option<usize> {
+        self.sealed = true;
+        self.live.as_ref().map(Vec::len)
+    }
+
     /// Adds an item whose area is `area` (cut to the clip by the caller where the kind says so); an empty area is left out.
+    /// In a live list, a `fill` that goes on to the right from the operation just before it, in the same rows and colour, widens
+    /// that one: the fog and what is off the map are a square a cell, thousands of them on a large display.
     pub fn add(&mut self, kind: &str, area: Rect, fields: &str, reads: Option<String>) {
         if !nonempty(area) {
             return;
         }
         let surf = &mut self.surfaces[self.cur];
         surf.used = true;
+        let sealed = std::mem::take(&mut self.sealed);
+        if kind == "fill" && !sealed {
+            if let Some(LiveOp::Line(last)) = self.live.as_mut().and_then(|l| l.last_mut()) {
+                if widen_fill(last, &surf.log, area, fields) {
+                    return;
+                }
+            }
+        }
         let mut line = String::with_capacity(kind.len() + surf.log.len() + fields.len() + 48);
         line.push_str(kind);
         line.push(' ');
@@ -793,5 +830,97 @@ mod int_tests {
         let mut out = String::new();
         push_ints(&mut out, &v);
         assert_eq!(out, v.iter().map(|v| format!(" {v}")).collect::<String>());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn display(live: bool) -> Display {
+        let mut d = Display { live: live.then(Vec::new), ..Default::default() };
+        d.ensure();
+        d
+    }
+
+    fn fill(d: &mut Display, area: Rect, colour: i32) {
+        d.add("fill", area, &colour.to_string(), None);
+    }
+
+    fn lines(d: &Display) -> Vec<&str> {
+        d.live.iter().flatten().map(|o| if let LiveOp::Line(l) = o { l.as_str() } else { "another" }).collect()
+    }
+
+    #[test]
+    fn a_live_fill_that_goes_on_from_the_last_widens_it() {
+        let mut d = display(true);
+        for x in [0, 32, 64] {
+            fill(&mut d, [x, 8, x + 32, 40], 0);
+        }
+        // nothing is left out of an empty one, and it ends no run
+        fill(&mut d, [96, 8, 96, 40], 0);
+        fill(&mut d, [96, 8, 100, 40], 0);
+        assert_eq!(lines(&d), ["fill screen 0 8 100 40 0"]);
+    }
+
+    #[test]
+    fn a_live_fill_that_does_not_go_on_from_the_last_stays_apart() {
+        let mut d = display(true);
+        let apart = [
+            ([0, 0, 8, 8], 3),
+            // another colour, a gap, an overlap, to the left, other rows, below
+            ([8, 0, 16, 8], 4),
+            ([17, 0, 24, 8], 4),
+            ([23, 0, 32, 8], 4),
+            ([16, 0, 23, 8], 4),
+            ([23, 1, 32, 8], 4),
+            ([32, 1, 40, 9], 4),
+            ([32, 9, 40, 17], 4),
+        ];
+        apart.iter().for_each(|&(area, colour)| fill(&mut d, area, colour));
+        assert_eq!(d.live.as_ref().map(Vec::len), Some(apart.len()));
+        // another kind of operation between, or one that says a `fill` in other words
+        d.add("gray", [40, 9, 48, 17], "", None);
+        fill(&mut d, [48, 9, 56, 17], 4);
+        d.live.as_mut().unwrap().push(LiveOp::Screen(640, 480));
+        fill(&mut d, [56, 9, 64, 17], 4);
+        assert_eq!(d.live.as_ref().map(Vec::len), Some(apart.len() + 4));
+    }
+
+    #[test]
+    fn a_live_fill_does_not_cross_to_another_surface_or_a_new_list() {
+        let mut d = display(true);
+        d.target_create(b"a", 64, 64);
+        d.target_create(b"a b", 64, 64);
+        fill(&mut d, [0, 0, 8, 8], 1);
+        for (surface, x) in [(&b"a"[..], 8), (b"a b", 16), (b"a", 24), (b"screen", 32)] {
+            assert!(d.target(surface));
+            fill(&mut d, [x, 0, x + 8, 8], 1);
+        }
+        assert_eq!(d.live.as_ref().map(Vec::len), Some(5));
+        d.live = Some(Vec::new());
+        fill(&mut d, [40, 0, 48, 8], 1);
+        assert_eq!(lines(&d), ["fill screen 40 0 48 8 1"]);
+    }
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn a_marked_place_of_the_list_keeps_what_follows_apart() {
+        let mut d = display(true);
+        fill(&mut d, [0, 0, 8, 8], 1);
+        assert_eq!(d.mark(), Some(1));
+        fill(&mut d, [8, 0, 16, 8], 1);
+        fill(&mut d, [16, 0, 24, 8], 1);
+        assert_eq!(lines(&d), ["fill screen 0 0 8 8 1", "fill screen 8 0 24 8 1"]);
+    }
+
+    #[test]
+    fn the_log_of_a_run_without_a_player_keeps_every_fill() {
+        let mut d = display(false);
+        d.begin(1, 1, 1, false);
+        fill(&mut d, [0, 0, 8, 8], 0);
+        fill(&mut d, [8, 0, 16, 8], 0);
+        let log: Vec<&str> = d.frame.items.iter().map(|i| i.line.as_str()).collect();
+        assert_eq!(log, ["fill screen 0 0 8 8 0", "fill screen 8 0 16 8 0"]);
     }
 }
