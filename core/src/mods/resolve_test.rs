@@ -379,6 +379,18 @@ fn each_player_picks_the_client_settings_and_the_set_stays_the_same() {
     assert!(refused(&[("--client-setting", format!("{}:snow=0", hex(&m)))]).starts_with("mods: client setting snow is given for "));
 }
 
+/// A match resolves its set for the match text and for the launch arguments, and again while the last one is still held.
+#[test]
+fn resolves_of_a_set_that_is_held_share_its_files() {
+    let t = TestStore::new("shared-resolve");
+    let part = format!(r#"{{"kind": "data", "digest": "{}", "path": "maps/shared.tnt"}}"#, hex(&t.put(b"a map of this test alone")));
+    let m = t.put(format!("{}}}", manifest("Maps", &part)).as_bytes());
+    let args = launch(&t, &[("--mod-set", hex(&m))]);
+    let first = super::session::start(&args, None, None).unwrap().set.unwrap();
+    let again = super::session::start(&args, Some(&format!("mod {}\n", hex(&m))), None).unwrap().set.unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first.mods[0].files[0], &again.mods[0].files[0]));
+}
+
 #[test]
 fn a_client_mods_data_is_read_before_the_sets() {
     let t = TestStore::new("client-data");

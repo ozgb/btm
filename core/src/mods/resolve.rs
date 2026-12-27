@@ -253,8 +253,8 @@ pub fn read_mod(store: &Store, digest: &Digest) -> Result<(Manifest, Vec<Arc<Vec
     }
     let mut files = Vec::with_capacity(m.parts.len());
     for p in &m.parts {
-        match store.read(&p.digest) {
-            Ok(b) => files.push(Arc::new(b)),
+        match store.read_shared(&p.digest) {
+            Ok(b) => files.push(b),
             Err(e) => return refuse(format!("{who}: the part {}", e.text(&p.digest))),
         }
     }
