@@ -133,6 +133,28 @@ fn actions_come_in_the_order_they_were_queued() {
 }
 
 #[test]
+fn the_presentation_is_told_of_the_kept_panel_only_when_that_changes() {
+    let _one = lock();
+    // no script asks: no action
+    let mut g = Game::new(&["Client.on('frame', function() end)"]);
+    g.input(&[]);
+    assert!(g.action().is_empty());
+    let mut g = Game::new(&["UI.keepPanel(true)", "UI.keepPanel(true) Client.on('frame', function() UI.camera(1, 1) end)"]);
+    let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [vec![8, 1, 1], vec![2, 2, 1, 1]]);
+    // one of the two is switched off, and then the other
+    g.client().defs[0].on = false;
+    g.client().mods[0].stale = true;
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[2, 2, 1, 1]]);
+    g.client().defs[1].on = false;
+    g.client().mods[1].stale = true;
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[8, 1, 0]]);
+}
+
+#[test]
 fn the_scales_are_queued_in_thousandths() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function()

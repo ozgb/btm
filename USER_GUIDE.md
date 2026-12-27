@@ -300,6 +300,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Megamap](mods/megamap/README.md) | `--client-mod` | Tab or the mouse wheel shows the whole map, to select and give orders on. In a match between people, the game's own Tab menu moves to Shift+Tab; in other matches, use F2 for the options menu |
 | [Hook](mods/hook/README.md) | `--client-mod` | With a building picked, hold X and drag to build a line, with Ctrl for rows. Hold X and press on a building to ring it |
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, geothermal plants onto the vent near it, and reclaim orders to the wreck near it. Hold Alt to place exactly |
+| [Keep Panel](mods/keep-panel/README.md) | `--client-mod` | The orders and build menu of the selected units opens again after a commander dies and the match goes on, which without the mod closes it until you click a unit, as 3.1c does |
 | [Weather](mods/examples/weather/main.lua) | `--client-mod` | The match's time, the wind and the tidal strength in a corner of the screen. The corner is a setting in the [mod menu](#the-mod-menu) |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
