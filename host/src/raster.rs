@@ -288,6 +288,24 @@ pub fn fill_spans<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, f: F) {
 
 /// As `fill_spans`; the rows are cut by `c`, the columns drawn only from `xl` (inclusive) to `xr` (exclusive end bound as `c.r`).
 pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, xr: i32, mut f: F) {
+    spans(v, c, xl, xr, |y, x0, x1, mut a, step| {
+        for x in x0..x1 {
+            f(x, y, &a);
+            for k in 0..4 {
+                a[k] = a[k].wrapping_add(step[k]);
+            }
+        }
+    });
+}
+
+thread_local! {
+    /// The two sides' rows, kept between polygons: a model's faces are thousands a frame.
+    static SIDES: std::cell::Cell<Vec<Side>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The rows of `fill_spans_x` a row at a time: `f(y, x0, x1, at, step)` draws `x0..x1`, which is not empty, with the attributes `at`
+/// at `x0` and `step` more at each pixel after it (16.16, wrapping).
+pub fn spans<F: FnMut(i32, i32, i32, [i32; 4], [i32; 4])>(v: &[EV], c: &Clip, xl: i32, xr: i32, mut f: F) {
     if v.len() < 2 {
         return;
     }
@@ -318,12 +336,13 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
         return;
     }
     let nrows = (ye - ys) as usize;
-    let mut left = vec![NOSIDE; nrows];
-    let mut right = vec![NOSIDE; nrows];
-    walk_side(v, imin, imax, -1, ys, ye, &mut left);
-    walk_side(v, imin, imax, 1, ys, ye, &mut right);
-    for r in 0..nrows {
-        let (l, rr) = (left[r], right[r]);
+    let mut sides = SIDES.take();
+    sides.clear();
+    sides.resize(2 * nrows, NOSIDE);
+    let (left, right) = sides.split_at_mut(nrows);
+    walk_side(v, imin, imax, -1, ys, ye, left);
+    walk_side(v, imin, imax, 1, ys, ye, right);
+    for (r, (l, rr)) in left.iter().zip(right.iter()).enumerate() {
         if !l.ok || !rr.ok {
             continue;
         }
@@ -333,7 +352,11 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
         }
         let mut step = [0i32; 4];
         for k in 0..4 {
-            step[k] = rr.a[k].wrapping_sub(l.a[k]).wrapping_div(n0);
+            let d = rr.a[k].wrapping_sub(l.a[k]);
+            // most attributes of most faces are the same on both sides, and a division costs
+            if d != 0 {
+                step[k] = d.wrapping_div(n0);
+            }
         }
         let mut start = l.a;
         let mut lx = l.x;
@@ -345,17 +368,11 @@ pub fn fill_spans_x<F: FnMut(i32, i32, &[i32; 4])>(v: &[EV], c: &Clip, xl: i32, 
             lx = xl;
         }
         let rx = rr.x.min(xr);
-        let y = ys + r as i32;
-        let mut cur = start;
-        let mut x = lx;
-        while x < rx {
-            f(x, y, &cur);
-            for k in 0..4 {
-                cur[k] = cur[k].wrapping_add(step[k]);
-            }
-            x += 1;
+        if lx < rx {
+            f(ys + r as i32, lx, rx, start, step);
         }
     }
+    SIDES.set(sides);
 }
 
 // ---------------------------------------------------------------- the renderer
