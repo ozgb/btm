@@ -349,9 +349,10 @@ fn unopenable(path: &std::path::Path) -> std::fs::File {
 }
 
 #[cfg(unix)]
-fn unopenable(path: &std::path::Path) {
+fn unopenable(path: &std::path::Path) -> std::path::PathBuf {
     std::fs::remove_file(path).unwrap();
     std::os::unix::fs::symlink("nowhere", path).unwrap();
+    path.to_path_buf()
 }
 
 #[cfg(any(windows, unix))]

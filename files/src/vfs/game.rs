@@ -292,6 +292,7 @@ impl GameFiles {
                     Err(_) => continue,
                 };
                 set(&OPENED).insert(key.clone());
+                set(&SAID).remove(&key);
                 self.archives.push(Mounted {
                     name: String::from_utf8_lossy(name).into_owned(),
                     key,

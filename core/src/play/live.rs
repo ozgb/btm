@@ -471,9 +471,13 @@ impl<F: Front> Live<'_, F> {
 /// Mounts every archive: one `mount` takes ten `.hpi` files, and the campaign menu reads maps before the mission module mounts the rest.
 pub fn mount_all(files: &mut files::vfs::GameFiles) -> files::vfs::MountOutcome {
     let mut n = 0;
+    // of every pass: one that a later pass opens is mounted after those it should come before
+    let mut lost = std::collections::BTreeSet::new();
     loop {
-        let done = files.mount();
+        let mut done = files.mount();
+        lost.extend(std::mem::take(&mut done.lost));
         if done.mounted.len() <= n {
+            done.lost = lost.into_iter().collect();
             return done;
         }
         n = files.archive_count();
