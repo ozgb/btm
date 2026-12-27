@@ -469,9 +469,17 @@ impl<F: Front> Live<'_, F> {
 }
 
 /// Mounts every archive: one `mount` takes ten `.hpi` files, and the campaign menu reads maps before the mission module mounts the rest.
-pub fn mount_all(files: &mut files::vfs::GameFiles) {
+pub fn mount_all(files: &mut files::vfs::GameFiles) -> files::vfs::MountOutcome {
     let mut n = 0;
-    while files.mount().mounted.len() > n {
+    // of every pass: one that a later pass opens is mounted after those it should come before
+    let mut lost = std::collections::BTreeSet::new();
+    loop {
+        let mut done = files.mount();
+        lost.extend(std::mem::take(&mut done.lost));
+        if done.mounted.len() <= n {
+            done.lost = lost.into_iter().collect();
+            return done;
+        }
         n = files.archive_count();
     }
 }
@@ -1016,7 +1024,11 @@ impl<F: Front> Live<'_, F> {
         let c = &mut mach.store;
         host(c).test_mode = true;
         let mut files = files::vfs::GameFiles::new(game);
-        mount_all(&mut files);
+        let lost = mount_all(&mut files).lost;
+        // without it this match would differ from the other players'
+        if !lost.is_empty() {
+            return Err(format!("can't open {}, which was read before", lost.join(", ")));
+        }
         #[cfg(feature = "mods")]
         crate::mods::session::layer(&mut files)?;
         {

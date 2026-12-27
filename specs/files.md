@@ -148,6 +148,8 @@ When the crate and a vector disagree the vector is right. When the spec or the k
   `HAPI` or the four after them are not `00 00 01 00`, or when its last 36 bytes are not `Copyright `, four characters of any
   kind, and ` Cavedog Entertainment`, in that case. An archive is already mounted when its full path equals one mounted, without
   regard to case. The names the sequence looks for (`rev31.gp3`, `*.ccx`, `*.ufo`, `*.hpi`) match without regard to case.
+  btm's own rule on top: an archive whose file the system won't open is printed, once, and a match between people doesn't
+  start without one that btm has read since it started, as its data would differ from the other players'.
 - **Patterns:** the pattern `*.*` of a search means `*`, on the disk too (`listing`, vector `root`: `find` of `*.*` lists the
   directories).
 - **Hidden entries:** a file entry of an archive is hidden, and left out of every listing, when a file of the same path is held
