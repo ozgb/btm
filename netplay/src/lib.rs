@@ -2662,10 +2662,6 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         let (loaded, gone) = answering(&sock, &mut j.guest, epoch, &key, &j.nonce, a.cancel.as_deref(), || engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None)));
         #[cfg(feature = "mods")]
         if let Some(why) = gone {
-            // the menus' own leave says nothing more, as one from the lobby
-            if why != REMOVED {
-                return Ok(Start::Failed(why.to_string()));
-            }
             let msg = format!("lockstep: ended before tick 1: {why}");
             eprintln!("{msg}");
             write_reason(&a.out, &msg);
@@ -2880,7 +2876,7 @@ mod tests {
             cancel.store(true, std::sync::atomic::Ordering::SeqCst);
             // the work goes on: the host has the goodbye before it ends
             let mut buf = [0u8; 2048];
-            std::iter::from_fn(|| recv_within(&host, &mut buf, Duration::from_secs(20)).ok().map(|(n, _)| packet::open(&[0; 32], &buf[..n]).is_ok_and(|p| p.ty == Type::Bye))).any(|bye| bye)
+            std::iter::from_fn(|| recv_within(&host, &mut buf, Duration::from_secs(20)).ok().map(|(n, _)| packet::open(&[0; 32], &buf[..n]).is_ok_and(|p| p.ty == Type::Bye))).take(100).any(|bye| bye)
         };
         assert_eq!(answering(&sock, &mut guest, Instant::now(), &[0; 32], &[0; 16], Some(&cancel), work), (true, Some("left")));
     }
