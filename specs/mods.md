@@ -501,13 +501,13 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   bytes don't have the digest of its name counts as missing, and the message says it doesn't match.
 - **A map's terrain.** A `data` part whose path, with `A` to `Z` turned into `a` to `z`, starts with `maps/` and ends with
   `.tnt` is read and checked like any other file while the set is resolved. btm need not hold its bytes from then on: it
-  may keep the file open and read it again when the game first opens that path, so that a match holds the terrain of the
-  map it plays and not of every map of a pack. It checks the digest again then. A match gets the bytes that were
-  resolved or does not go on: when they can't be read, or no longer have the part's digest, btm ends with a message
-  that names the part, and the game is never given other bytes or told that the file is missing. A map's terrain that was
-  read is kept, so that a loaded match reads the store no more. Deleting a part's file, or renaming another into its
-  place, changes nothing for a btm that has resolved the set. While btm keeps a file open, a system may refuse another
-  program's writes into it.
+  may read the file again when the game first opens that path, so that a match holds the terrain of the map it plays and
+  not of every map of a pack. It checks the digest again then. A match has read its map before it starts, gets the bytes
+  that were resolved, and reads the store no more. One that can't read them, or whose file no longer has the part's
+  digest, doesn't start, with a message that names the part. Outside a match, as for a map's picture in a menu, such a
+  file reads as not there, and btm prints why; it never gives other bytes. btm may keep the file open from the resolution
+  on, and a system may then refuse another program's writes into it, and let a deleted or replaced file still be read as
+  it was. Where btm doesn't, a deleted part is one that can't be read.
 - **A missing file** refuses the set, naming the mod and the digest that is missing (section 4.14). btm never fetches a
   file and never writes the store.
 - **A mod folder** (`--mod-dir`) is a mod as its maker keeps it: the manifest, in a file with the name mod.json, and the file of each part, at the

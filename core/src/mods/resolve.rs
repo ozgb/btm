@@ -5,6 +5,7 @@ use super::manifest::{self, Manifest, PartKind, SettingKind};
 use super::session::Script;
 use super::store::Store;
 use files::vfs::ModFile;
+use std::sync::Arc;
 use super::{label, sha256, short, Digest, HOOKS};
 use crate::play::scene::Status;
 
@@ -165,10 +166,10 @@ pub fn unsynced_scripts(m: &Manifest, files: &[ModFile]) -> (Vec<Script>, Vec<Sc
     for (p, f) in m.parts.iter().zip(files) {
         let (name, list, part) = match &p.kind {
             PartKind::Lua { name, synced: false, library: false } => (name, &mut scripts, Default::default()),
-            PartKind::Shader { name, part } => (name, &mut shaders, manifest::shader_of(part, &f.clone().bytes())),
+            PartKind::Shader { name, part } => (name, &mut shaders, manifest::shader_of(part, &whole(f))),
             _ => continue,
         };
-        list.push(Script { name: name.clone(), text: f.clone().bytes(), when: p.when.as_ref().and_then(place), part, shown: Status::default() });
+        list.push(Script { name: name.clone(), text: whole(f), when: p.when.as_ref().and_then(place), part, shown: Status::default() });
     }
     (scripts, shaders)
 }
@@ -176,7 +177,7 @@ pub fn unsynced_scripts(m: &Manifest, files: &[ModFile]) -> (Vec<Script>, Vec<Sc
 /// The libraries that one mod's unsynced scripts can require: the synced ones too.
 pub fn libraries(m: &Manifest, files: &[ModFile]) -> Vec<Script> {
     let of = |(p, f): (&manifest::Part, &ModFile)| match &p.kind {
-        PartKind::Lua { name, library: true, .. } => Some(Script { name: name.clone(), text: f.clone().bytes(), when: None, part: Default::default(), shown: Status::default() }),
+        PartKind::Lua { name, library: true, .. } => Some(Script { name: name.clone(), text: whole(f), when: None, part: Default::default(), shown: Status::default() }),
         _ => None,
     };
     m.parts.iter().zip(files).filter_map(of).collect()
@@ -240,6 +241,11 @@ fn default_value(kind: &SettingKind) -> Value {
 fn is_map_terrain(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
     p.starts_with("maps/") && p.ends_with(".tnt")
+}
+
+/// The bytes of a part that isn't a map's terrain, which is held in memory.
+fn whole(f: &ModFile) -> Arc<Vec<u8>> {
+    f.clone().bytes().unwrap_or_default()
 }
 
 /// Reads one mod from the store and checks it, as section 4.3, step 1, does: its manifest, `requires`, its parts' files and
@@ -335,7 +341,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
             }
             if let Some(export) = &h.export {
                 let p = m.manifest.parts.iter().position(|p| p.name() == Some(h.part.as_str())).expect("checked with the manifest");
-                if !wasm_exports(&m.files[p].clone().bytes()).contains(export) {
+                if !wasm_exports(&whole(&m.files[p])).contains(export) {
                     return refuse(format!("{}: hook {}: module {} has no export {export}", m.label(), h.hook, h.part));
                 }
             }

@@ -143,6 +143,9 @@ pub struct GameFiles {
     /// The mods' files as the presentation reads them, used while `viewing`.
     #[cfg(feature = "mods")]
     view: mod_layer::Layer,
+    /// The file `hold_mod_file` read last.
+    #[cfg(feature = "mods")]
+    pinned: Option<std::sync::Arc<Vec<u8>>>,
     #[cfg(feature = "mods")]
     viewing: bool,
     /// The folded paths of the game's own data that the mods hide.
@@ -212,6 +215,8 @@ impl GameFiles {
             mods: mod_layer::Layer::default(),
             #[cfg(feature = "mods")]
             view: mod_layer::Layer::default(),
+            #[cfg(feature = "mods")]
+            pinned: None,
             #[cfg(feature = "mods")]
             viewing: false,
             #[cfg(feature = "mods")]
@@ -478,7 +483,7 @@ impl GameFiles {
             },
             #[cfg(feature = "mods")]
             Found::Mod(index) => Handle::Mod {
-                bytes: self.layer().bytes(index),
+                bytes: self.layer().bytes(index)?,
                 position: 0,
             },
         };
@@ -661,7 +666,9 @@ impl GameFiles {
                     return ReadAtOutcome::Nothing;
                 }
                 let mut buffer = vec![0u8; want];
-                let data = self.layer().range(index, from, want);
+                let Some(data) = self.layer().range(index, from, want) else {
+                    return ReadAtOutcome::Nothing;
+                };
                 if let Some(part) = buffer.get_mut(..data.len()) {
                     part.copy_from_slice(&data);
                 }
@@ -722,7 +729,7 @@ impl GameFiles {
             None => LoadOutcome::Nothing,
             #[cfg(feature = "mods")]
             Some(Found::Mod(index)) => {
-                let data = self.layer().range(index, 0, usize::MAX);
+                let data = self.layer().range(index, 0, usize::MAX).unwrap_or_default();
                 if data.is_empty() {
                     LoadOutcome::Nothing
                 } else {

@@ -6,6 +6,7 @@ pub mod audio;
 pub mod clipboard;
 pub mod cursor;
 pub mod display;
+pub mod errorbox;
 pub mod font;
 pub mod gpu;
 pub mod input;

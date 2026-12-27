@@ -320,8 +320,8 @@ struct Shared(files::vfs::ModFile);
 
 #[cfg(feature = "mods")]
 impl btm_raster::vfs::ModData for Shared {
-    fn bytes(self: Arc<Self>) -> Arc<Vec<u8>> {
-        self.0.clone().bytes()
+    fn bytes(self: Arc<Self>) -> Option<Arc<Vec<u8>>> {
+        self.0.clone().bytes().map_err(|why| eprintln!("{why}")).ok()
     }
 }
 
@@ -1436,6 +1436,8 @@ fn main() {
     }
     btm_netplay::install_crash_report();
     let net_out = net_out_of(&argv);
+    #[cfg(feature = "mods")]
+    let headless = argv.iter().any(|a| a == "--headless");
     let result = match &net_out {
         Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv)),
         None => run(argv),
@@ -1445,6 +1447,11 @@ fn main() {
     }
     let code = result.unwrap_or_else(|e| {
         eprintln!("btm-playtest: {e}");
+        // a player with a window sees no terminal; one who came from the lobby is told there
+        #[cfg(feature = "mods")]
+        if net_out.is_none() && !headless && e.starts_with(engine_core::play::run::NO_MAP) {
+            host_window::errorbox::show("btm", &e);
+        }
         btm_netplay::Outcome::Error.code()
     });
     if shared().audio.get().is_some() {

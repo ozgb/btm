@@ -14,8 +14,8 @@ use crate::vfs::match_wildcard;
 pub trait ModData: Debug + Send + Sync {
     /// The file's length, known without reading it.
     fn size(&self) -> u64;
-    /// The whole file.
-    fn bytes(self: Arc<Self>) -> Arc<Vec<u8>>;
+    /// The whole file, or why it can't be given.
+    fn bytes(self: Arc<Self>) -> Result<Arc<Vec<u8>>, String>;
     /// The bytes of a file that is held in memory; None for one that is read when it is opened.
     fn held(&self) -> Option<&[u8]>;
     /// The SHA-256 of a file that is not held, by which it is compared without being read.
@@ -26,8 +26,8 @@ impl ModData for Vec<u8> {
     fn size(&self) -> u64 {
         self.len() as u64
     }
-    fn bytes(self: Arc<Self>) -> Arc<Vec<u8>> {
-        self
+    fn bytes(self: Arc<Self>) -> Result<Arc<Vec<u8>>, String> {
+        Ok(self)
     }
     fn held(&self) -> Option<&[u8]> {
         Some(self)
@@ -96,11 +96,7 @@ impl Layer {
         for (path, file) in files {
             let folded = fold(&path);
             if seen.insert(folded.clone()) {
-                entries.push(Entry {
-                    path,
-                    folded,
-                    file,
-                });
+                entries.push(Entry { path, folded, file });
             }
         }
         Layer {
@@ -123,16 +119,14 @@ impl Layer {
     }
 
     /// Up to `want` bytes of a file from `from`.
-    pub(super) fn range(&self, index: usize, from: u64, want: usize) -> Vec<u8> {
-        self.entries
-            .get(index)
-            .map_or_else(Vec::new, |e| range(&e.file.clone().bytes(), from, want))
+    pub(super) fn range(&self, index: usize, from: u64, want: usize) -> Option<Vec<u8>> {
+        Some(range(&self.bytes(index)?, from, want))
     }
 
-    pub(super) fn bytes(&self, index: usize) -> Arc<Vec<u8>> {
-        self.entries
-            .get(index)
-            .map_or_else(Default::default, |e| e.file.clone().bytes())
+    /// The whole file. None for one that can't be read, which is then as if it weren't there; the reason is printed.
+    pub(super) fn bytes(&self, index: usize) -> Option<Arc<Vec<u8>>> {
+        let file = self.entries.get(index)?.file.clone();
+        file.bytes().map_err(|why| eprintln!("{why}")).ok()
     }
 
     pub(super) fn forget_visits(&self) {
@@ -224,6 +218,19 @@ impl Layer {
 }
 
 impl GameFiles {
+    /// Reads the mods' file `name`, if it is one, and keeps it: what a match can't go on without, so that a file that can't
+    /// be read is an error here and not later.
+    pub fn hold_mod_file(&mut self, name: &[u8]) -> Result<(), String> {
+        if let Some(e) = self
+            .mods
+            .lookup(name)
+            .and_then(|i| self.mods.entries.get(i))
+        {
+            self.pinned = Some(e.file.clone().bytes()?);
+        }
+        Ok(())
+    }
+
     /// Layers the mods' data files over the namespace, for the simulation and the presentation alike. `files` are `(path, file)`
     /// in the order a search lists them: the latest mod first, each mod's files in the order of its parts. Of two files with the
     /// same folded path, the first is kept.

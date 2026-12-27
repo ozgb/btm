@@ -40,7 +40,10 @@ fn parts(dir: &TempDir, made: &Imported) -> Vec<(Vec<u8>, crate::vfs::ModFile)> 
         .filter(|l| l.contains("\"kind\": \"data\""))
         .map(|l| {
             let bytes = blob(dir, &field(l, "digest"));
-            (field(l, "path").into_bytes(), Arc::new(bytes) as crate::vfs::ModFile)
+            (
+                field(l, "path").into_bytes(),
+                Arc::new(bytes) as crate::vfs::ModFile,
+            )
         })
         .collect()
 }
