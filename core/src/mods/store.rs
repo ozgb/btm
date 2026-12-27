@@ -22,6 +22,8 @@ pub struct Store {
 #[derive(Debug, PartialEq)]
 pub enum Missing {
     NotThere,
+    /// The file is there, or may be, and reading it failed: why.
+    Unreadable(String),
     /// The file's bytes don't have the digest of its name.
     Mismatch,
 }
@@ -30,7 +32,18 @@ impl Missing {
     pub fn text(&self, d: &Digest) -> String {
         match self {
             Missing::NotThere => format!("{} is not in the store", hex(d)),
+            Missing::Unreadable(why) => format!("{} in the store can't be read: {why}", hex(d)),
             Missing::Mismatch => format!("{} in the store doesn't match its digest", hex(d)),
+        }
+    }
+}
+
+/// A failed read of the store's file: only a file that isn't found is not there.
+impl From<std::io::Error> for Missing {
+    fn from(e: std::io::Error) -> Missing {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => Missing::NotThere,
+            _ => Missing::Unreadable(e.to_string()),
         }
     }
 }
@@ -66,7 +79,7 @@ impl Store {
             return Ok(b.clone());
         }
         let p = self.path_of(d).ok_or(Missing::NotThere)?;
-        let b = std::fs::read(p).map_err(|_| Missing::NotThere)?;
+        let b = std::fs::read(p)?;
         if sha256(&b) != *d {
             return Err(Missing::Mismatch);
         }
@@ -94,7 +107,7 @@ impl Store {
             return Ok(());
         }
         let p = self.path_of(d).ok_or(Missing::NotThere)?;
-        let found = gamedata::file_digest(&p, &mut vec![0; 1 << 16]).map_err(|_| Missing::NotThere)?;
+        let found = gamedata::file_digest(&p, &mut vec![0; 1 << 16])?;
         (found == *d).then_some(()).ok_or(Missing::Mismatch)
     }
 }
@@ -211,6 +224,18 @@ mod tests {
         assert!(Arc::ptr_eq(&held, &folder.read_shared(&d).unwrap()));
         // a store without the folder doesn't have the file, though the program holds it
         assert_eq!(TestStore::new("no-folder").store().read_shared(&d), Err(Missing::NotThere));
+    }
+
+    #[test]
+    fn a_file_that_is_there_and_cannot_be_read_is_not_called_missing() {
+        let t = TestStore::new("unreadable");
+        let d = sha256(b"a folder in the file's place");
+        std::fs::create_dir_all(t.store().path_of(&d).unwrap()).unwrap();
+        let e = t.store().read(&d).unwrap_err();
+        assert!(matches!(e, Missing::Unreadable(_)), "{e:?}");
+        assert!(e.text(&d).contains("in the store can't be read: "), "{}", e.text(&d));
+        let out_of_memory = std::io::Error::from(std::io::ErrorKind::OutOfMemory);
+        assert_eq!(Missing::from(out_of_memory), Missing::Unreadable("out of memory".to_string()));
     }
 
     #[test]

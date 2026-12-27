@@ -753,7 +753,7 @@ The causes, in the order of section 4.3:
 
 | Cause | The line names |
 | --- | --- |
-| a manifest, a part or a module not in the store, or a stored file whose bytes don't match its digest | the mod, and the digest |
+| a manifest, a part or a module not in the store, a stored file that can't be read, or one whose bytes don't match its digest | the mod, and the digest; for a file that can't be read, why |
 | a manifest that section 2 refuses | the mod, and the first key that is wrong |
 | a version in `requires` that this btm doesn't support, or a key it doesn't know | the mod, the key, the version needed and the version this btm has: `mods: TADR keys 0.1 (9c1e05a7b3f2) needs hooks version 2; this btm has hooks version 1` |
 | a `shader` part in a mod whose `requires` has no `shaders` (section 2) | the mod, and that the version is missing |
