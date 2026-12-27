@@ -469,17 +469,9 @@ impl<F: Front> Live<'_, F> {
 }
 
 /// Mounts every archive: one `mount` takes ten `.hpi` files, and the campaign menu reads maps before the mission module mounts the rest.
-pub fn mount_all(files: &mut files::vfs::GameFiles) -> files::vfs::MountOutcome {
+pub fn mount_all(files: &mut files::vfs::GameFiles) {
     let mut n = 0;
-    // of every pass: one that a later pass opens is mounted after those it should come before
-    let mut lost = std::collections::BTreeSet::new();
-    loop {
-        let mut done = files.mount();
-        lost.extend(std::mem::take(&mut done.lost));
-        if done.mounted.len() <= n {
-            done.lost = lost.into_iter().collect();
-            return done;
-        }
+    while files.mount().mounted.len() > n {
         n = files.archive_count();
     }
 }
@@ -1024,10 +1016,11 @@ impl<F: Front> Live<'_, F> {
         let c = &mut mach.store;
         host(c).test_mode = true;
         let mut files = files::vfs::GameFiles::new(game);
-        let lost = mount_all(&mut files).lost;
-        // without it this match would differ from the other players'
+        mount_all(&mut files);
+        // without it this match would differ from the other players'. What to do comes first: the menus cut a long reason short
+        let lost = if ls.alone() { Vec::new() } else { files.lost() };
         if !lost.is_empty() {
-            return Err(format!("can't open {}, which was read before", lost.join(", ")));
+            return Err(format!("put back into the game folder, or restart btm if you removed it on purpose; btm read it earlier and can't now: {}", lost.join(", ")));
         }
         #[cfg(feature = "mods")]
         crate::mods::session::layer(&mut files)?;
