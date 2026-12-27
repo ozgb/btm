@@ -428,7 +428,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--scenario", default="ai")
     ap.add_argument("--mods", action="store_true", help="btm-playtest is built with the feature mods: also the cases with mods")
-    # the frames are not paced: a fast machine needs many for the ticks of five sync hashes
+    # a frame waits for its tick, so this is about the ticks the main case plays; the scenario has 6000
     ap.add_argument("--frames", type=int, default=8000)
     a = ap.parse_args()
     out = os.path.abspath(a.out)
@@ -473,7 +473,9 @@ def main():
     for k in dirs:
         lines = [l.strip() for l in open(os.path.join(dirs[k], "log.txt")) if l.startswith(("lockstep", "btm-playtest"))]
         last[k] = lines[-1] if lines else "(no line)"
-        res.append(("the %s runs its frames" % k, codes[k] == 0 and last[k].startswith("lockstep: the player closed the match"), "exit %s, %s" % (codes[k], last[k])))
+        # a guest may have frames left when the host has run its own and gone: one of its frames may hold more than one tick
+        ends = ("lockstep: the player closed the match",) + (("lockstep: the host ended the match",) if k == "guest" else ())
+        res.append(("the %s runs its frames" % k, codes[k] == 0 and last[k].startswith(ends), "exit %s, %s" % (codes[k], last[k])))
     recs, paths = {}, {}
     for k in dirs:
         try:
