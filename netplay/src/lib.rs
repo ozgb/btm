@@ -2091,6 +2091,39 @@ fn stamp() -> String {
 }
 
 /// What a guest has when the host has welcomed it and sent the match.
+/// Does `work` while another thread keeps this guest answering its host. Between the welcome and the network thread a guest
+/// loads its mods, which reads every file of theirs (map packs: hundreds of megabytes), and the host drops a guest that says
+/// nothing for `DROP_MS`: it then ends the match before its first tick with "connection to host lost".
+#[cfg(any(feature = "mods", test))]
+fn answering<R>(sock: &UdpSocket, guest: &mut Guest<SocketAddr>, epoch: Instant, work: impl FnOnce() -> R) -> R {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// Ends the other thread, when `work` panics too.
+    struct Done<'a>(&'a AtomicBool);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut buf = [0u8; 2048];
+            while !done.load(Ordering::SeqCst) {
+                let got = recv_within(sock, &mut buf, Duration::from_millis(10)).ok();
+                let now = epoch.elapsed().as_millis() as u64;
+                if let Some((n, from)) = got.filter(|(n, _)| *n <= packet::MAX_DATAGRAM) {
+                    guest.receive(&from, &buf[..n], now);
+                }
+                for (to, d) in guest.poll(now, false) {
+                    let _ = sock.send_to(&d, to);
+                }
+            }
+        });
+        let _done = Done(&done);
+        work()
+    })
+}
+
 struct Joined {
     guest: Guest<SocketAddr>,
     slot: u8,
@@ -2573,7 +2606,8 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         eprintln!("netplay: this build is {}", build_commit_short());
         eprintln!("netplay: joining the host at {to}");
         let key = mac::stretch(&sec, invite::VERSION);
-        let j = match join_host(&sock, to, &key, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
+        #[cfg_attr(not(feature = "mods"), allow(unused_mut))]
+        let mut j = match join_host(&sock, to, &key, &sec, a.slot, own_text.as_deref(), &join::clean_name(&a.name), epoch, a) {
             Ok(j) => j,
             Err(why) => {
                 // said in the words the match's end is said in, so that one reader serves both
@@ -2602,7 +2636,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         }
         // every refusal of the guest's mods comes before it loads, so that it leaves as section 4.11 says
         #[cfg(feature = "mods")]
-        match engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None)) {
+        match answering(&sock, &mut j.guest, epoch, || engine_core::mods::session::guest_check(&a.mods, &j.text).and_then(|_| engine_core::mods::session::start(&a.mods, Some(&j.text), None))) {
             Ok(s) => guest_session = Some(s),
             Err(why) => {
                 eprintln!("{why}");
@@ -2779,6 +2813,18 @@ mod tests {
         });
         let (n, from) = recv_within(&a, &mut buf, Duration::from_secs(20)).unwrap();
         assert_eq!((&buf[..n], from), (&b"hello"[..], sender.join().unwrap()));
+    }
+
+    #[test]
+    fn a_guest_answers_its_host_while_it_works() {
+        let (host, sock) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+        let epoch = Instant::now();
+        let mut guest = Guest::new(1, host.local_addr().unwrap(), [0; 32], [0; 32], 1, 0);
+        host.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let mut buf = [0u8; 2048];
+        // the work goes on until the host has heard the guest several times, as it must while a guest loads
+        let heard = answering(&sock, &mut guest, epoch, || (0..5).filter(|_| host.recv_from(&mut buf).is_ok()).count());
+        assert_eq!(heard, 5);
     }
 
     #[test]
