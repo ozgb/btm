@@ -1,8 +1,15 @@
 //! The local store (`specs/mods.md`, section 4.2): a folder btm only reads, each file at `blobs/<2 hex>/<64 hex>`.
-use super::{hex, sha256, Digest};
+use super::{gamedata, hex, sha256, Digest};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+/// The files that `Store::read_shared` gave and something still holds, by digest. It keeps none of them.
+static HELD: Mutex<BTreeMap<Digest, Weak<Vec<u8>>>> = Mutex::new(BTreeMap::new());
+
+fn held() -> std::sync::MutexGuard<'static, BTreeMap<Digest, Weak<Vec<u8>>>> {
+    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Store {
@@ -64,6 +71,31 @@ impl Store {
             return Err(Missing::Mismatch);
         }
         Ok(b)
+    }
+
+    /// The file of digest `d`, refused as `read` refuses it, in the one copy that the program holds: that of an earlier call while
+    /// something still holds it. A match resolves its set more than once, and holds one set while it resolves the next.
+    pub fn read_shared(&self, d: &Digest) -> Result<Arc<Vec<u8>>, Missing> {
+        let kept = held().get(d).and_then(Weak::upgrade);
+        if let Some(b) = kept {
+            self.check(d)?;
+            return Ok(b);
+        }
+        let b = Arc::new(self.read(d)?);
+        let mut held = held();
+        held.retain(|_, w| w.strong_count() > 0);
+        held.insert(*d, Arc::downgrade(&b));
+        Ok(b)
+    }
+
+    /// Whether `read` would give the file of digest `d`: the same checks, with no copy of the file made.
+    fn check(&self, d: &Digest) -> Result<(), Missing> {
+        if self.folders.iter().any(|f| f.contains_key(d)) {
+            return Ok(());
+        }
+        let p = self.path_of(d).ok_or(Missing::NotThere)?;
+        let found = gamedata::file_digest(&p, &mut vec![0; 1 << 16]).map_err(|_| Missing::NotThere)?;
+        (found == *d).then_some(()).ok_or(Missing::Mismatch)
     }
 }
 
@@ -143,6 +175,42 @@ mod tests {
         std::fs::write(s.path_of(&d).unwrap(), b"tampered").unwrap();
         assert_eq!(s.read(&d), Err(Missing::Mismatch));
         assert!(Missing::Mismatch.text(&d).contains("doesn't match"));
+    }
+
+    #[test]
+    fn a_file_that_is_still_held_is_shared_and_still_checked() {
+        let t = TestStore::new("shared");
+        let d = t.put(b"a file that is held");
+        let s = t.store();
+        let first = s.read_shared(&d).unwrap();
+        assert!(Arc::ptr_eq(&first, &s.read_shared(&d).unwrap()));
+        assert_eq!(*first, b"a file that is held");
+        // the store is looked at again, so that it is refused as at a first read
+        std::fs::write(s.path_of(&d).unwrap(), b"tampered").unwrap();
+        assert_eq!(s.read_shared(&d), Err(Missing::Mismatch));
+        std::fs::remove_file(s.path_of(&d).unwrap()).unwrap();
+        assert_eq!(s.read_shared(&d), Err(Missing::NotThere));
+        assert_eq!(Store::default().read_shared(&d), Err(Missing::NotThere));
+    }
+
+    #[test]
+    fn a_shared_file_is_not_kept_once_nothing_holds_it() {
+        let t = TestStore::new("dropped");
+        let d = t.put(b"a file that is dropped");
+        let weak = Arc::downgrade(&t.store().read_shared(&d).unwrap());
+        assert!(weak.upgrade().is_none());
+        assert_eq!(*t.store().read_shared(&d).unwrap(), b"a file that is dropped");
+    }
+
+    #[test]
+    fn a_folder_s_file_is_shared_and_does_not_stand_for_the_store_s() {
+        let bytes = b"a file of a folder".to_vec();
+        let d = sha256(&bytes);
+        let folder = Store { folders: vec![Arc::new(BTreeMap::from([(d, bytes)]))], ..Default::default() };
+        let held = folder.read_shared(&d).unwrap();
+        assert!(Arc::ptr_eq(&held, &folder.read_shared(&d).unwrap()));
+        // a store without the folder doesn't have the file, though the program holds it
+        assert_eq!(TestStore::new("no-folder").store().read_shared(&d), Err(Missing::NotThere));
     }
 
     #[test]
