@@ -43,7 +43,7 @@ impl<W: Write> FrameTimes<W> {
 /// The median, the 99th percentile and the longest, by nearest rank.
 fn percentiles(times: &mut [Duration]) -> String {
     times.sort_unstable();
-    let at = |percent: usize| times.get((times.len() * percent / 100).min(times.len().saturating_sub(1))).map_or(0.0, |t| t.as_secs_f64() * 1e3);
+    let at = |percent: usize| times.get((times.len() * percent).div_ceil(100).saturating_sub(1)).map_or(0.0, |t| t.as_secs_f64() * 1e3);
     format!("median {:.2} ms, p99 {:.2} ms, max {:.2} ms", at(50), at(99), at(100))
 }
 
@@ -62,7 +62,7 @@ mod tests {
             times.frame((3 + i, 2 + i, 1), ms(u64::from(i) + 1), ms(2), Instant::now(), 5).unwrap();
         }
         let summary = times.finish().unwrap();
-        assert_eq!(summary, "100 frames from tick 2: game median 51.00 ms, p99 100.00 ms, max 100.00 ms; drawing median 2.00 ms, p99 2.00 ms, max 2.00 ms");
+        assert_eq!(summary, "100 frames from tick 2: game median 50.00 ms, p99 99.00 ms, max 100.00 ms; drawing median 2.00 ms, p99 2.00 ms, max 2.00 ms");
         let file = String::from_utf8(file).unwrap();
         assert_eq!(file.lines().count(), 102);
         let first: Vec<&str> = file.lines().next().unwrap().split(' ').collect();
