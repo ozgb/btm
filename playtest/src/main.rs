@@ -3,6 +3,7 @@ mod alone;
 mod config;
 mod draw;
 mod fps;
+mod frametimes;
 #[cfg(feature = "mods")]
 mod mods;
 mod music;
@@ -731,7 +732,16 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
-    while let Ok((mut p, _, _)) = rx.recv() {
+    // every frame's times in a file, for measuring (docs/performance.md)
+    let mut times = match std::env::var_os("BTM_FRAME_TIMES") {
+        Some(path) => {
+            let file = std::fs::File::create(&path).map_err(|e| format!("BTM_FRAME_TIMES: {}: {e}", std::path::Path::new(&path).display()))?;
+            Some(frametimes::FrameTimes::new(std::io::BufWriter::new(file)))
+        }
+        None => None,
+    };
+    while let Ok((mut p, _, work)) = rx.recv() {
+        let received = Instant::now();
         #[cfg(feature = "gpu-renderer")]
         let on_adapter = d.gpu.is_some();
         let t = Instant::now();
@@ -742,6 +752,9 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         );
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
+        if let Some(times) = times.as_mut() {
+            times.frame((p.frame, p.tick, p.steps), work, t.elapsed(), received, p.ops.len()).map_err(|e| format!("BTM_FRAME_TIMES: {e}"))?;
+        }
         // the window's code looks for it when there is a window
         #[cfg(feature = "gpu-renderer")]
         if let Some(why) = host_window::gpu::take_failure().filter(|_| on_adapter) {
@@ -774,6 +787,9 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         }
     }
     println!("{n} frames in {:?}; drawing {:?}, worst frame {worst:?}", t0.elapsed(), drawing);
+    if let Some(times) = times {
+        println!("{}", times.finish().map_err(|e| format!("BTM_FRAME_TIMES: {e}"))?);
+    }
     Ok(())
 }
 

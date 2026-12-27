@@ -47,6 +47,10 @@ static mut COVERED: bool = false;
 static mut POINTED: Option<Place> = None;
 /// An action of this frame began to place a build type.
 static mut MODE_SET: bool = false;
+/// A mod keeps the selected units' panel open (action 8, specs/client-lua.md section 4.17.4).
+static mut KEEP_PANEL: bool = false;
+/// The game closed the panel, and it is to be opened again.
+static mut REOPEN: bool = false;
 /// The site values are those of the mouse event that is being handled.
 pub static mut SITE_FRESH: bool = false;
 /// The unit under the pointer, and what it was found for: the frame, the pointer and the scroll.
@@ -83,6 +87,7 @@ pub unsafe fn match_start() {
     INPUTS = -1;
     COVERED = false;
     POINTED = None;
+    (KEEP_PANEL, REOPEN) = (false, false);
     SITE_FRESH = false;
     PICKED = ([-1; 5], -1);
     BUILDS = [(0, false); 256];
@@ -474,6 +479,7 @@ unsafe fn act(a: usize, room: usize) {
         5 => POINTED = None,
         6 if n >= 1 => ASKED.0 = Some(w(0)),
         7 if n >= 1 => (ASKED.1, ANCHOR) = (Some(w(0)), if n >= 3 { Some((w(1), w(2))) } else { None }),
+        8 if n >= 1 => (KEEP_PANEL, REOPEN) = (w(0) != 0, REOPEN && w(0) != 0),
         _ => {}
     }
 }
@@ -525,6 +531,59 @@ unsafe fn set_mode(mode: i32, ty: i32) {
     if mode == 14 {
         s.build_def = ty;
         MODE_SET = true;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The panel a mod keeps (specs/client-lua.md, section 4.17.4).
+
+/// `SIM_EVENT_POP_TO_GAME_LAYOUT` closed every layer above the main layout.
+pub unsafe fn popped() {
+    REOPEN = KEEP_PANEL;
+}
+
+/// After the frame's panel refresh: opens the panel again. It waits while anything but the panel is open over the main layout,
+/// which the refresh would close.
+pub unsafe fn reopen_panel() {
+    if !REOPEN || side::dialog_open() {
+        return;
+    }
+    match gui::top().map(|l| l.owner) {
+        Some(gui::LK_MAIN) => {
+            side::set_refresh();
+            side::refresh();
+        }
+        // another refresh came first
+        Some(gui::LK_ORDERS | gui::LK_BUILD) => {}
+        _ => return,
+    }
+    REOPEN = false;
+    press_order_button();
+}
+
+/// Shows the button of the order mode that the player is in as pressed, as it was.
+unsafe fn press_order_button() {
+    let name: &[u8] = match u().omode {
+        2 => b"MOVE",
+        3 => b"ATTACK",
+        4 => b"BLAST",
+        5 => b"UNLOAD",
+        6 => b"LOAD",
+        7 => b"DEFEND",
+        8 => b"REPAIR",
+        9 => b"PATROL",
+        12 => b"RECLAIM",
+        13 => b"CAPTURE",
+        _ => return,
+    };
+    let Some(l) = gui::top() else { return };
+    // the name follows the side's prefix, which tells LOAD from UNLOAD and MOVE from MOVEORD
+    let prefix = side::prefix_of(side::controller()).len();
+    let found = (1..l.ngad as usize).find(|&i| gui::gad(l, i).name().get(prefix..) == Some(name));
+    if let Some(i) = found {
+        gui::set_status(l, i, 1);
+        ui::target_layer(l);
+        gui::redraw(l, true, false);
     }
 }
 

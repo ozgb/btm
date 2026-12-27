@@ -52,6 +52,9 @@ pub unsafe fn en() -> &'static mut End {
     &mut *((R_FE + 0xF_0000) as *mut End)
 }
 
+/// The host reads the end state, the first field, to know when the end screens are left (`core/src/play/present.rs`, `END_STATE`).
+const _: () = assert!(R_FE + 0xF_0000 == 0x17e9_0000 && core::mem::offset_of!(End, state) == 0);
+
 #[inline(never)]
 pub unsafe fn load() {
     zero(R_FE + 0xF_0000, core::mem::size_of::<End>());

@@ -114,7 +114,7 @@ These do one thing and exit. Each stands alone on the command line:
 | `--sides ARM,CORE` | Host: the side of each seat |
 | `--teams 1,2` | Host: the team of each seat, 1 to 4, or 0 for none. Players of one team are allies and share their sight and radar |
 | `--colors 0,1` | Host: the colour of each seat, 0 to 9, all different |
-| `--player-colors D4FF1E,-` | Host: any red, green and blue to show each seat in, as six hex digits, or `-` for the game's own colour. Every player sees them, but a client mod that sets player colours wins on its own player's screen |
+| `--player-colors D4FF1E,-` | Host: any red, green and blue to show each seat in, as six hex digits, or `-` for the game's own colour. Every player sees them, but a client mod that sets player colours wins on its own player's screen. The statistics screen after the match keeps the colours |
 | `--ai 2,3` | Host: the seats of computer players, counted from 0 |
 | `--commander-death 0` or `1` | Host: whether a player whose commander dies is out (1, the default) |
 | `--auto-start` | Host: starts as soon as every person has joined, without typing `start` |
@@ -300,6 +300,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Megamap](mods/megamap/README.md) | `--client-mod` | Tab or the mouse wheel shows the whole map, to select and give orders on. In a match between people, the game's own Tab menu moves to Shift+Tab; in other matches, use F2 for the options menu |
 | [Hook](mods/hook/README.md) | `--client-mod` | With a building picked, hold X and drag to build a line, with Ctrl for rows. Hold X and press on a building to ring it |
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, geothermal plants onto the vent near it, and reclaim orders to the wreck near it. Hold Alt to place exactly |
+| [Keep Panel](mods/keep-panel/README.md) | `--client-mod` | The orders and build menu of the selected units opens again after a commander dies and the match goes on, which without the mod closes it until you click a unit, as 3.1c does |
 | [Weather](mods/examples/weather/main.lua) | `--client-mod` | The match's time, the wind and the tidal strength in a corner of the screen. The corner is a setting in the [mod menu](#the-mod-menu) |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |

@@ -194,7 +194,7 @@ impl Ids {
 }
 
 fn scenes(h: &mut Host) -> Option<(&mut Scenes, Mem, usize)> {
-    let at = h.present.as_deref()?.disp.live.as_ref()?.len();
+    let at = h.present.as_deref_mut()?.disp.mark()?;
     let m = h.mem;
     h.client.as_deref_mut().map(|cl: &mut Client| (&mut cl.scenes, m, at))
 }

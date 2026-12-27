@@ -937,7 +937,7 @@ pub unsafe fn steps_2_to_4() {
         }
     }
     side::flush_counts();
-    side::refresh();
+    side::refresh(); #[cfg(feature = "mods")] crate::mods::reopen_panel();
     crate::a::make_visible();
     sync_battle_state();
 }

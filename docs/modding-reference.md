@@ -955,6 +955,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `UI.toScreen(x, y, z)` | Where a place of the map is on the screen: two results |
 | `UI.scale(s)`, `UI.zoom(z[, x, y])` | The size of the panels, and of the battle view |
 | `UI.keepMapFeatures(on)` | Keeps the map's own [dragon's teeth and walls](#sounds-messages-and-walls-of-the-game) on the screen out of sight |
+| `UI.keepPanel(on)` | Has the selected units' orders or build page open again after the game closed it, as it does when a commander dies and the match goes on. Without it the units stay selected with no page until one is clicked, as in 3.1c. A dialog or the chat line opened since is left open, and the page follows when it closes. A btm before client_lua 1.9 has no such function |
 | `UI.cover(on[, x, y, w, h])`, `UI.pointAt(x, y, z[, unit])` | Puts a picture of the mod's own in place of the battle view, and says what place is under the pointer there. Megamap is the example |
 | `Order.give(units, mode, x, y, z, target, queue)` | Gives an order. *units* is a list, or `nil` for the selection; *mode* as for `UI.mode`; *target* is a unit or `nil`; *queue* is `true` to add it after the others |
 | `Order.stop(units)` | Tells units to stop |

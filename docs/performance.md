@@ -77,6 +77,24 @@ for the import and once for the module's slot, so they show which call is dear a
 
 Before and after, and on both runtimes, the runs wrote identical files.
 
+## The frames of a live match
+
+A run of the play-test with no window measures each frame: the game's work on it, apart from its wait, and the drawing.
+`BTM_FRAME_TIMES=FILE` writes a line for each frame,
+
+    frame tick steps game_us draw_us wait_us operations
+
+where `steps` is the ticks run for the frame and `wait_us` how long the drawing side waited for it, and prints the
+median, the 99th percentile and the longest of both times at the end. The percentiles leave out the frames before tick 2,
+which load the match; their lines are in the file. A frame that hitches is found there, and `CORE_PROFILE=1` then says
+what was called. A frame that follows another with no wait between them, as while a match loads, has a game time
+that counts from the same start, so it includes the earlier frame's: the two lines of the load are not to be added.
+
+`bench/brawl150.txt` is 150 units a side fighting in the first player's view from the first tick (in a live match the
+`order` lines of the other scenarios are not applied, and the view starts away from their fights):
+
+    BTM_FRAME_TIMES=frames.txt btm-playtest --game DIR --headless --scenario bench/brawl150.txt --size 1920x1080 --frames 600
+
 ## Where the modules' time goes
 
 `CORE_PROFILE=1` times each call into a module and each engine call, so it tells which slot is costly but not which

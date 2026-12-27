@@ -150,6 +150,8 @@ fn only_the_presentation_reads_the_view_files() {
 fn a_mods_file_seeks_as_an_archived_one() {
     let (dir, mut f) = game();
     write_file(dir.join("units/LOOSE.FBI"), "loose");
+    // The mount has looked at the directory just now.
+    f.forget_disk();
     layer(&mut f, &[("units/armx.fbi", "mod")]);
     for (path, position) in [
         ("units\\LOOSE.FBI", 1),

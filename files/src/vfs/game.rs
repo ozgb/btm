@@ -13,7 +13,9 @@ use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
+use super::hpi::ChunkCache;
 use super::hpi::{HpiRecord, TreeKind};
 use super::wildcard::match_wildcard;
 use super::{host, Archive, ArchiveOptions, Error};
@@ -154,8 +156,14 @@ pub struct GameFiles {
     failed: BTreeSet<Vec<u8>>,
     handles: HashMap<i64, Handle>,
     next_handle: i64,
+    /// The decoded chunks the mounted archives share.
+    pub(super) chunks: std::sync::Arc<ChunkCache>,
     /// The disk listings kept by `listing`, with each directory's modification time.
     listings: std::sync::Mutex<HashMap<PathBuf, (std::time::SystemTime, Listing)>>,
+    /// What the last look at each disk directory found (`current_listing`).
+    looked: std::sync::Mutex<HashMap<PathBuf, Looked>>,
+    /// How long a look at a directory is trusted: `DIR_TRUSTED`, but for tests.
+    pub(super) trust_for: Duration,
     /// The mods' files as the simulation reads them.
     #[cfg(feature = "mods")]
     mods: mod_layer::Layer,
@@ -179,6 +187,18 @@ pub use mod_layer::{ModData, ModFile};
 
 /// A disk directory's entries as `read_disk_dir` gives them, shared.
 type Listing = std::sync::Arc<Vec<(Vec<u8>, OsString)>>;
+
+/// How long what a look at a disk directory found is taken to be still so. A look costs some 30 us on Windows, and a
+/// match's load looks names up thousands of times. A file that another program adds, renames or removes is seen by
+/// lookups this much later at most (a removed file is gone at once: `disk_file` still looks at the file itself).
+/// Nothing in btm writes into a game directory; `mount` looks again in any case.
+const DIR_TRUSTED: Duration = Duration::from_millis(100);
+
+/// A look at a disk directory: when, and its listing, or `None` when there was no such directory.
+struct Looked {
+    at: Instant,
+    listing: Option<Listing>,
+}
 
 /// The sort key of a disk listing: ASCII `a` to `z` folded to upper case.
 fn listing_key(name: &[u8]) -> Vec<u8> {
@@ -230,7 +250,10 @@ impl GameFiles {
             failed: BTreeSet::new(),
             handles: HashMap::new(),
             next_handle: 1,
+            chunks: Default::default(),
             listings: std::sync::Mutex::new(HashMap::new()),
+            looked: std::sync::Mutex::new(HashMap::new()),
+            trust_for: DIR_TRUSTED,
             #[cfg(feature = "mods")]
             mods: mod_layer::Layer::default(),
             #[cfg(feature = "mods")]
@@ -263,6 +286,39 @@ impl GameFiles {
         l
     }
 
+    /// The listing of the disk directory `dir` (`None` when it is not a directory), as the disk had it at most
+    /// `trust_for` ago.
+    fn current_listing(&self, dir: &Path) -> Option<Listing> {
+        let now = Instant::now();
+        let looked = || self.looked.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = looked()
+            .get(dir)
+            .filter(|l| now.duration_since(l.at) < self.trust_for)
+        {
+            return l.listing.clone();
+        }
+        let listing = std::fs::metadata(dir)
+            .ok()
+            .filter(std::fs::Metadata::is_dir)
+            .map(|meta| self.listing(dir, &meta));
+        looked().insert(
+            dir.to_path_buf(),
+            Looked {
+                at: now,
+                listing: listing.clone(),
+            },
+        );
+        listing
+    }
+
+    /// Has the next lookups look at the disk again.
+    pub(super) fn forget_disk(&self) {
+        self.looked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
     /// The game's mount sequence: `rev31.gp3`, every `*.ccx`, every `*.ufo` and the
     /// `*.hpi` archives (at most ten new ones), each group in the order of a listing
     /// of the game directory; then the file entries that the disk or an earlier archive
@@ -271,6 +327,7 @@ impl GameFiles {
     /// what is left. An archive whose file the system won't open is skipped too, and
     /// that is printed, once.
     pub fn mount(&mut self) -> MountOutcome {
+        self.forget_disk();
         let listing = read_disk_dir(&self.root);
         let groups: [fn(&[u8]) -> bool; 4] = [
             |name| fold_eq(name, b"rev31.gp3"),
@@ -292,7 +349,7 @@ impl GameFiles {
                 if self.archives.iter().any(|mounted| mounted.key == key) {
                     continue;
                 }
-                let archive = match Archive::open(&full, ArchiveOptions::default()) {
+                let mut archive = match Archive::open(&full, ArchiveOptions::default()) {
                     Ok(archive) => archive,
                     // the system won't open or read the file, which is not the game's refusal of it
                     Err(error @ (Error::Open { .. } | Error::Io { .. })) if !full.is_dir() => {
@@ -312,6 +369,7 @@ impl GameFiles {
                     .or_default()
                     .insert(name.to_ascii_lowercase(), name.clone());
                 lock(&SAID).remove(&key);
+                archive.chunks = self.chunks.clone();
                 self.archives.push(Mounted {
                     name: String::from_utf8_lossy(name).into_owned(),
                     file: name.clone(),
@@ -428,14 +486,11 @@ impl GameFiles {
         let Some(dir) = dir else {
             return HashSet::new();
         };
-        match std::fs::metadata(&dir) {
-            Ok(meta) if meta.is_dir() => self
-                .listing(&dir, &meta)
-                .iter()
-                .map(|(bytes, _)| bytes.to_ascii_lowercase())
-                .collect(),
-            _ => HashSet::new(),
-        }
+        self.current_listing(&dir)
+            .iter()
+            .flat_map(|listing| listing.iter())
+            .map(|(bytes, _)| bytes.to_ascii_lowercase())
+            .collect()
     }
 
     /// The loose file a name reaches: components split at `\` and `/`, each matched
@@ -457,11 +512,7 @@ impl GameFiles {
                     current = current.parent()?.to_path_buf();
                 }
                 _ => {
-                    let meta = std::fs::metadata(&current).ok()?;
-                    if !meta.is_dir() {
-                        return None;
-                    }
-                    let listing = self.listing(&current, &meta);
+                    let listing = self.current_listing(&current)?;
                     let hit = listing
                         .iter()
                         .find(|(bytes, _)| bytes == component)
