@@ -1,5 +1,6 @@
 //! The local store (`specs/mods.md`, section 4.2): a folder btm only reads, each file at `blobs/<2 hex>/<64 hex>`.
-use super::{gamedata, hex, sha256, Digest};
+use super::{gamedata, hex, sha256, stored, Digest};
+use files::vfs::ModFile;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -86,6 +87,26 @@ impl Store {
         held.retain(|_, w| w.strong_count() > 0);
         held.insert(*d, Arc::downgrade(&b));
         Ok(b)
+    }
+
+    /// The file of digest `d` as a part that is read when it is first opened (a map's `.tnt`, `specs/mods.md`, section 4.2):
+    /// read through and refused now as `read` refuses it, then held open, not held in memory. A file that can't be held open,
+    /// and one of a mod folder, is held in memory as `read_shared` gives it.
+    pub fn open_part(&self, d: &Digest) -> Result<ModFile, Missing> {
+        self.open_within(d, stored::HELD_OPEN_MAX)
+    }
+
+    pub(super) fn open_within(&self, d: &Digest, most: usize) -> Result<ModFile, Missing> {
+        let path = self.path_of(d).filter(|_| !self.folders.iter().any(|f| f.contains_key(d)));
+        let Some(path) = path else { return Ok(self.read_shared(d)?) };
+        if let Some(f) = stored::held(d) {
+            self.check(d)?;
+            return Ok(f);
+        }
+        Ok(match stored::Stored::open(path, d, most)? {
+            Some(f) => f,
+            None => self.read_shared(d)?,
+        })
     }
 
     /// Whether `read` would give the file of digest `d`: the same checks, with no copy of the file made.

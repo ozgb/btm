@@ -314,10 +314,21 @@ impl live::Front for Front {
     }
 }
 
+/// A mod's file of the session as the drawing's reader of the game's files takes it.
+#[cfg(feature = "mods")]
+struct Shared(files::vfs::ModFile);
+
+#[cfg(feature = "mods")]
+impl btm_raster::vfs::ModData for Shared {
+    fn bytes(self: Arc<Self>) -> Arc<Vec<u8>> {
+        self.0.clone().bytes()
+    }
+}
+
 /// Gives the drawing the active session's files, for the next mount.
 #[cfg(feature = "mods")]
 fn layer_mods() {
-    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files().into_iter().map(|(p, f)| (p, Arc::new(Shared(f)) as btm_raster::vfs::ModFile)).collect());
     btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
 }
 

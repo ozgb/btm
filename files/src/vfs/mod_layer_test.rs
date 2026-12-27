@@ -39,7 +39,7 @@ fn layer(f: &mut GameFiles, files: &[(&str, &str)]) {
     f.set_mod_files(
         files
             .iter()
-            .map(|(p, d)| (p.as_bytes().to_vec(), Arc::new(d.as_bytes().to_vec())))
+            .map(|(p, d)| (p.as_bytes().to_vec(), Arc::new(d.as_bytes().to_vec()) as crate::vfs::ModFile))
             .collect(),
     );
 }

@@ -94,6 +94,8 @@ pub use hpi::{Archive, ArchiveOptions, ReadAt, DEFAULT_MAX_FILE_BYTES};
 #[cfg(feature = "mods")]
 pub use import::{import, ImportOptions, Imported};
 pub use layout::Layout;
+#[cfg(feature = "mods")]
+pub use game::{ModData, ModFile};
 pub use manifest::{ManifestOptions, ManifestRecord};
 pub use overlay::{
     default_retail_mount_plan, is_archive_name, ArchiveFilter, EntryInfo, File, Fs, FsOps,

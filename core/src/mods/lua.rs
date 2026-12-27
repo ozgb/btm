@@ -38,7 +38,7 @@ pub fn scripts(m: &Mod) -> impl Iterator<Item = (&str, &[u8])> {
 /// Its synced libraries, or its scripts.
 pub fn synced_lua(m: &Mod, libraries: bool) -> impl Iterator<Item = (&str, &[u8])> {
     m.manifest.parts.iter().zip(&m.files).filter_map(move |(p, f)| match &p.kind {
-        PartKind::Lua { name, synced: true, library } if *library == libraries => Some((name.as_str(), f.as_slice())),
+        PartKind::Lua { name, synced: true, library } if *library == libraries => Some((name.as_str(), f.held()?)),
         _ => None,
     })
 }

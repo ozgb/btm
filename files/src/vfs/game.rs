@@ -152,6 +152,8 @@ pub struct GameFiles {
 
 #[cfg(feature = "mods")]
 mod mod_layer;
+#[cfg(feature = "mods")]
+pub use mod_layer::{ModData, ModFile};
 
 /// A disk directory's entries as `read_disk_dir` gives them, shared.
 type Listing = std::sync::Arc<Vec<(Vec<u8>, OsString)>>;

@@ -163,7 +163,7 @@ mod tests {
     fn the_menus_get_back_what_a_room_took() {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let of = |digest: u8, text: &[u8]| {
-            let view = vec![(b"units/a.fbi".to_vec(), std::sync::Arc::new(text.to_vec()))];
+            let view = vec![(b"units/a.fbi".to_vec(), std::sync::Arc::new(text.to_vec()) as files::vfs::ModFile)];
             let mut args = LaunchArgs::default();
             args.client_mods.push([digest; 32]);
             (args, Session { view: Some(view), client_mods: vec![([digest; 32], Default::default())], ..Default::default() })
@@ -180,7 +180,7 @@ mod tests {
         assert!(menus.differ());
         menus.back();
         assert_eq!((session::launch().client_mods, session::active_session().unwrap().client_mods[0].0), (vec![[1; 32]], [1; 32]));
-        assert_eq!(session::view_files()[0].1.as_slice(), b"old");
+        assert_eq!(session::view_files()[0].1.held(), Some(&b"old"[..]));
         session::set_launch(LaunchArgs::default());
         session::activate(None);
     }

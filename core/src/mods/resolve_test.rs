@@ -316,7 +316,7 @@ fn the_data_files_are_layered_latest_first() {
     let m1 = t.put(format!("{}}}", manifest("M1", &format!(r#"{{"kind": "data", "digest": "{}", "path": "units/ARMX.FBI"}}"#, hex(&f1)))).as_bytes());
     let m2 = t.put(format!("{}}}", manifest("M2", &format!(r#"{{"kind": "data", "digest": "{}", "path": "units/armx.fbi"}}, {{"kind": "data", "digest": "{}", "path": "b.txt"}}"#, hex(&f2), hex(&f1)))).as_bytes());
     let r = resolve(&[entry(m1), entry(m2)], &t.store(), &base(&[]), None).unwrap();
-    let d: Vec<(String, String)> = r.data_files().into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.to_vec()).unwrap())).collect();
+    let d: Vec<(String, String)> = r.data_files().into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.bytes().to_vec()).unwrap())).collect();
     assert_eq!(d, [("units/armx.fbi".to_string(), "two".to_string()), ("b.txt".to_string(), "one".to_string()), ("units/ARMX.FBI".to_string(), "one".to_string())]);
     assert_eq!(first_difference(&r, &r), None);
     let shorter = resolve(&[entry(m1)], &t.store(), &base(&[]), None).unwrap();
@@ -337,7 +337,7 @@ fn christmas(t: &TestStore) -> Digest {
 }
 
 fn texts(files: super::session::Files) -> Vec<(String, String)> {
-    files.into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.to_vec()).unwrap())).collect()
+    files.into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.bytes().to_vec()).unwrap())).collect()
 }
 
 fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -389,6 +389,26 @@ fn resolves_of_a_set_that_is_held_share_its_files() {
     let first = super::session::start(&args, None, None).unwrap().set.unwrap();
     let again = super::session::start(&args, Some(&format!("mod {}\n", hex(&m))), None).unwrap().set.unwrap();
     assert!(std::sync::Arc::ptr_eq(&first.mods[0].files[0], &again.mods[0].files[0]));
+}
+
+/// The terrain of a set's maps is not held in memory, and reads through the game's files as any mod's file does.
+#[test]
+fn a_maps_terrain_is_read_from_the_store_when_it_is_opened() {
+    use files::vfs::{GameFiles, LoadOutcome};
+    let _one = super::stored::ONE_READER.lock().unwrap_or_else(|e| e.into_inner());
+    let t = TestStore::new("lazy-maps");
+    let part = |path: &str, text: &str| format!(r#"{{"kind": "data", "digest": "{}", "path": "{path}"}}"#, hex(&t.put(text.as_bytes())));
+    let parts = [part("Maps/Lazy One.TNT", "lazy terrain"), part("maps/lazy one.ota", "lazy schema"), part("units/lazy.fbi", "lazy unit"), part("maps.tnt", "not of maps")];
+    let m = t.put(format!("{}}}", manifest("Lazy", &parts.join(", "))).as_bytes());
+    let set = super::session::start(&launch(&t, &[("--mod-set", hex(&m))]), None, None).unwrap().set.unwrap();
+    let held: Vec<bool> = set.mods[0].files.iter().map(|f| f.held().is_some()).collect();
+    assert_eq!(held, [false, true, true, true]);
+    let mut files = GameFiles::new(&t.dir);
+    files.set_mod_files(set.data_files());
+    assert_eq!(files.length_by_name(b"maps\\lazy one.tnt"), 12);
+    assert!(matches!(files.load(b"maps\\lazy one.tnt"), LoadOutcome::Data(d) if d == b"lazy terrain"));
+    let handle = files.open(b"MAPS\\LAZY ONE.TNT").unwrap();
+    assert_eq!(files.length(handle), 12);
 }
 
 #[test]

@@ -497,8 +497,17 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   import. A directory that is renamed to is not hidden unless `--hide` names it too: without that, the game's own files
   in it stay beside the mod's.
 - **Reading.** btm reads the store only while it resolves a set (section 4.3), replays a record (section 4.8) or loads a
-  saved game (section 4.9). It checks the digest of every file it reads; a file whose bytes don't have the digest of its
-  name counts as missing, and the message says it doesn't match.
+  saved game (section 4.9), but for a map's terrain (below). It checks the digest of every file it reads; a file whose
+  bytes don't have the digest of its name counts as missing, and the message says it doesn't match.
+- **A map's terrain.** A `data` part whose path, with `A` to `Z` turned into `a` to `z`, starts with `maps/` and ends with
+  `.tnt` is read and checked like any other file while the set is resolved. btm need not hold its bytes from then on: it
+  may keep the file open and read it again when the game first opens that path, so that a match holds the terrain of the
+  map it plays and not of every map of a pack. It checks the digest again then. A match gets the bytes that were
+  resolved or does not go on: when they can't be read, or no longer have the part's digest, btm ends with a message
+  that names the part, and the game is never given other bytes or told that the file is missing. A map's terrain that was
+  read is kept, so that a loaded match reads the store no more. Deleting a part's file, or renaming another into its
+  place, changes nothing for a btm that has resolved the set. While btm keeps a file open, a system may refuse another
+  program's writes into it.
 - **A missing file** refuses the set, naming the mod and the digest that is missing (section 4.14). btm never fetches a
   file and never writes the store.
 - **A mod folder** (`--mod-dir`) is a mod as its maker keeps it: the manifest, in a file with the name mod.json, and the file of each part, at the

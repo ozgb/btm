@@ -4,16 +4,58 @@
 //! the disk and every archive, reads as an archived file, and is listed first in a search of its directory.
 
 use std::collections::HashSet;
+use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
 
 use super::{FindEntry, FindSource, GameFiles, ATTR_DIRECTORY, ATTR_READ_ONLY};
 use crate::vfs::match_wildcard;
 
+/// A mod's data file: its bytes, or what gives them when the file is first opened.
+pub trait ModData: Debug + Send + Sync {
+    /// The file's length, known without reading it.
+    fn size(&self) -> u64;
+    /// The whole file.
+    fn bytes(self: Arc<Self>) -> Arc<Vec<u8>>;
+    /// The bytes of a file that is held in memory; None for one that is read when it is opened.
+    fn held(&self) -> Option<&[u8]>;
+    /// The SHA-256 of a file that is not held, by which it is compared without being read.
+    fn digest(&self) -> Option<&[u8; 32]>;
+}
+
+impl ModData for Vec<u8> {
+    fn size(&self) -> u64 {
+        self.len() as u64
+    }
+    fn bytes(self: Arc<Self>) -> Arc<Vec<u8>> {
+        self
+    }
+    fn held(&self) -> Option<&[u8]> {
+        Some(self)
+    }
+    fn digest(&self) -> Option<&[u8; 32]> {
+        None
+    }
+}
+
+/// A mod's data file, shared. An `Arc<Vec<u8>>` is one.
+pub type ModFile = Arc<dyn ModData>;
+
+/// Two held files are equal by their bytes, two that are not by their digests. One of each is not equal.
+impl PartialEq for dyn ModData {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.held(), other.held()) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => self.digest() == other.digest(),
+            _ => false,
+        }
+    }
+}
+
 struct Entry {
     /// The path as the mod gives it, components separated by `/`.
     path: Vec<u8>,
     folded: Vec<u8>,
-    bytes: Arc<Vec<u8>>,
+    file: ModFile,
 }
 
 /// The mods' files, in the order a search lists them: the latest mod first, each mod's files in the order of its parts.
@@ -48,16 +90,16 @@ pub(super) fn range(bytes: &[u8], from: u64, want: usize) -> Vec<u8> {
 }
 
 impl Layer {
-    fn of(files: Vec<(Vec<u8>, Arc<Vec<u8>>)>) -> Layer {
+    fn of(files: Vec<(Vec<u8>, ModFile)>) -> Layer {
         let mut entries: Vec<Entry> = Vec::with_capacity(files.len());
         let mut seen = HashSet::new();
-        for (path, bytes) in files {
+        for (path, file) in files {
             let folded = fold(&path);
             if seen.insert(folded.clone()) {
                 entries.push(Entry {
                     path,
                     folded,
-                    bytes,
+                    file,
                 });
             }
         }
@@ -77,20 +119,20 @@ impl Layer {
     }
 
     pub(super) fn len_of(&self, index: usize) -> u64 {
-        self.entries.get(index).map_or(0, |e| e.bytes.len() as u64)
+        self.entries.get(index).map_or(0, |e| e.file.size())
     }
 
     /// Up to `want` bytes of a file from `from`.
     pub(super) fn range(&self, index: usize, from: u64, want: usize) -> Vec<u8> {
         self.entries
             .get(index)
-            .map_or_else(Vec::new, |e| range(&e.bytes, from, want))
+            .map_or_else(Vec::new, |e| range(&e.file.clone().bytes(), from, want))
     }
 
     pub(super) fn bytes(&self, index: usize) -> Arc<Vec<u8>> {
         self.entries
             .get(index)
-            .map_or_else(Default::default, |e| e.bytes.clone())
+            .map_or_else(Default::default, |e| e.file.clone().bytes())
     }
 
     pub(super) fn forget_visits(&self) {
@@ -143,7 +185,7 @@ impl Layer {
                             out.push(FindEntry {
                                 name: own.to_vec(),
                                 attributes: ATTR_READ_ONLY,
-                                size: e.bytes.len() as u64,
+                                size: e.file.size(),
                                 source: FindSource::Mod,
                             });
                         }
@@ -182,16 +224,16 @@ impl Layer {
 }
 
 impl GameFiles {
-    /// Layers the mods' data files over the namespace, for the simulation and the presentation alike. `files` are `(path, bytes)`
+    /// Layers the mods' data files over the namespace, for the simulation and the presentation alike. `files` are `(path, file)`
     /// in the order a search lists them: the latest mod first, each mod's files in the order of its parts. Of two files with the
     /// same folded path, the first is kept.
-    pub fn set_mod_files(&mut self, files: Vec<(Vec<u8>, Arc<Vec<u8>>)>) {
+    pub fn set_mod_files(&mut self, files: Vec<(Vec<u8>, ModFile)>) {
         self.view = Layer::of(files.clone());
         self.mods = Layer::of(files);
     }
 
     /// The files the presentation reads in place of `set_mod_files`'s, in the same order: the simulation never sees them.
-    pub fn set_view_files(&mut self, files: Vec<(Vec<u8>, Arc<Vec<u8>>)>) {
+    pub fn set_view_files(&mut self, files: Vec<(Vec<u8>, ModFile)>) {
         self.view = Layer::of(files);
     }
 
