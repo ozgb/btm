@@ -837,7 +837,7 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 
 - **True colours in drawings.** The draw functions and images take palette indices, so what a script draws in a replaced player colour is in
   the nearest one of the palette.
-- **Player colours outside a match.** The lobby, the skirmish menu and the screens after a match show the game's ten.
+- **Player colours outside a match.** The lobby and the menus show the game's ten; only the screens that end a match keep others (section 4.18).
 - **Moving a queued order** by dragging it, which TADR has, needs a command that the match doesn't have.
 - Keys can't be set freely: a setting is a bool, an integer or a choice.
 - A script keeps only one text from one match to the next (`Client.save`).
@@ -1238,7 +1238,9 @@ the same colours to all.
   colour, so two players of one colour are both shown in the new one. A
   player that has left the match keeps its colour, and can be given one. For a slot that has had no player in the match it does nothing.
 - **When.** From the frame of the call on. It stays until the mod gives another, gives it up, is dropped or starts anew (section 4.10),
-  or the match ends. The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used, else
+  or the match ends. The screens that end a match (`specs/presentation-frontend.md`, 4.F) show the colours it was last shown in,
+  also when a campaign's briefing has been shown between; the menus don't, and neither do the screens after a match that was left.
+  The colour given last wins, whichever mod gave it; when that one is given up, the last of the other mods' is used, else
   the one that the match's host gave that player. The host's colours come with the match to every player's machine and are shown as a
   script's are, by the player's number of colour, in a build without client scripts too.
   A script can give a new one each frame. What the game doesn't draw anew in each frame, the dots of the minimap and the logos of the panels, can take it

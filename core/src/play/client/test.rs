@@ -515,6 +515,43 @@ fn a_mods_player_colour_wins_over_the_hosts() {
     assert_eq!(shown(&g), (Some([212, 255, 30]), Some([9, 9, 9]), 2));
 }
 
+/// The statistics screen is the presentation module's, after the match and its client mods are over.
+#[test]
+fn the_end_screens_keep_the_colours_of_the_match() {
+    use crate::play::present::{end_match_colors, shown_player_colors};
+    const END_STATE: u32 = 0x17e9_0000;
+    let _one = lock();
+    let mut g = Game::new(&["Draw.playerColor(1, 1, 2, 3)"]);
+    let player = VIEW_BASE + (PV::players + ViewPlayer::SIZE) as u32;
+    let h = g.m.store.data_mut();
+    h.mem.w8(player + ViewPlayer::active as u32, 1);
+    h.mem.w8(player + ViewPlayer::type_ as u32, 1);
+    h.mem.w8(player + ViewPlayer::color as u32, 4);
+    h.present.get_or_insert_with(Default::default).player_colors[6] = Some([9, 9, 9]);
+    g.input(&[]);
+    let shown = |h: &Host| {
+        let c = shown_player_colors(h);
+        (c[4], c[6])
+    };
+    let h = g.m.store.data_mut();
+    h.mem.w32(END_STATE, 0);
+    end_match_colors(h, true);
+    let kept = (Some([1, 2, 3]), Some([9, 9, 9]));
+    assert_eq!(shown(h), kept);
+    // the screen is left for the menus, which show the game's colours, and opens again from a campaign's briefing
+    h.mem.w32(END_STATE, -1i32 as u32);
+    assert_eq!(shown(h), (None, None));
+    h.mem.w32(END_STATE, 5);
+    assert_eq!(shown(h), kept);
+    // the next match doesn't have them
+    h.present.as_mut().unwrap().match_started();
+    assert_eq!(shown(h), (None, None));
+    // nor do the menus after a match that was left, where the module still has an end state from before
+    h.present.as_mut().unwrap().player_colors[6] = Some([9, 9, 9]);
+    end_match_colors(h, false);
+    assert_eq!(shown(h), (None, None));
+}
+
 #[test]
 fn the_hosts_player_colour_holds_when_the_mods_are_read_anew() {
     let _one = lock();
