@@ -65,11 +65,11 @@ impl Stored {
             return Ok(None);
         }
         let Ok(mut file) = open_to_hold(&path) else { return Ok(None) };
-        let found = gamedata::reader_digest(&mut file, &mut vec![0; 1 << 16]).map_err(|_| Missing::NotThere)?;
+        let found = gamedata::reader_digest(&mut file, &mut vec![0; 1 << 16])?;
         if found != *d {
             return Err(Missing::Mismatch);
         }
-        let size = file.metadata().map_err(|_| Missing::NotThere)?.len();
+        let size = file.metadata()?.len();
         let file = hold.then(|| Mutex::new(file));
         let stored = Arc::new(Stored::new(*d, size, path, file));
         let mut opened = lock(&OPENED);
@@ -88,7 +88,9 @@ impl Stored {
     /// The file, its digest checked again: an error when it isn't the file that was resolved, or can't be read.
     fn read(&self) -> Result<Vec<u8>, String> {
         let cannot = |e: std::io::Error| format!("mods: cannot read {}: {e}", self.path.display());
-        let mut bytes = Vec::with_capacity(self.size as usize);
+        let mut bytes = Vec::new();
+        // no room for the file is an error like another, and not the end of the program
+        bytes.try_reserve_exact(self.size as usize + 1).map_err(|_| cannot(std::io::ErrorKind::OutOfMemory.into()))?;
         // one byte more than there should be shows a file that grew
         let most = self.size + 1;
         match &self.file {
@@ -188,7 +190,7 @@ mod tests {
         assert_eq!(Store::default().open_part(&d).err(), Some(Missing::NotThere));
         std::fs::remove_file(s.path_of(&d).unwrap()).unwrap();
         std::fs::create_dir(s.path_of(&d).unwrap()).unwrap();
-        assert_eq!(s.open_part(&d).err(), Some(Missing::NotThere));
+        assert!(matches!(s.open_part(&d).err(), Some(Missing::Unreadable(_))));
     }
 
     /// The lobby removes files of the store, and puts new ones in by renaming them into place.
