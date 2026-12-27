@@ -76,6 +76,11 @@ pub trait Lockstep {
     fn alone(&self) -> bool {
         false
     }
+    /// Whether another person plays the match too, whose machine must then read the same game data. Not `!alone()`: a host
+    /// that plays only computer players has nobody with it and still may not start its match again.
+    fn others(&self) -> bool {
+        !self.alone()
+    }
     /// The match of a hook that is `alone` starts again, from its first tick.
     fn restart(&mut self) {}
 }

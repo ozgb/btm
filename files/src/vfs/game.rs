@@ -145,8 +145,8 @@ enum Found {
 pub struct GameFiles {
     root: PathBuf,
     archives: Vec<Mounted>,
-    /// Archives that a `mount` of this namespace left out and that the program had opened.
-    missed: BTreeSet<String>,
+    /// The names of the archives that a `mount` of this namespace couldn't open or refused.
+    failed: BTreeSet<String>,
     handles: HashMap<i64, Handle>,
     next_handle: i64,
     /// The disk listings kept by `listing`, with each directory's modification time.
@@ -222,7 +222,7 @@ impl GameFiles {
         GameFiles {
             root: root.into(),
             archives: Vec::new(),
-            missed: BTreeSet::new(),
+            failed: BTreeSet::new(),
             handles: HashMap::new(),
             next_handle: 1,
             listings: std::sync::Mutex::new(HashMap::new()),
@@ -294,11 +294,11 @@ impl GameFiles {
                         if lock(&SAID).insert(key.clone()) {
                             eprintln!("btm: an archive is left out: {error}");
                         }
-                        self.miss(name);
+                        self.fail(name);
                         continue;
                     }
                     Err(_) => {
-                        self.miss(name);
+                        self.fail(name);
                         continue;
                     }
                 };
@@ -322,20 +322,17 @@ impl GameFiles {
         }
     }
 
-    /// Notes that the archive `name` didn't mount, if it is one that was opened before.
-    fn miss(&mut self, name: &[u8]) {
-        let folded = name.to_ascii_lowercase();
-        let opened = lock(&OPENED);
-        if let Some(was) = opened.get(&self.root).and_then(|files| files.get(&folded)) {
-            self.missed.insert(was.clone());
-        }
+    /// Notes that the archive `name` didn't mount. Whether the program ever opens it is for `lost` to say.
+    fn fail(&mut self, name: &[u8]) {
+        self.failed
+            .insert(String::from_utf8_lossy(name).into_owned());
     }
 
     /// The archives of this game directory that the program has opened before and that are not mounted here as they should
     /// be: gone, not listed, not readable, refused, or left out by one `mount` and so mounted behind those a later one
     /// should have followed. Ask once the mounting is finished, as one `mount` leaves `.hpi` archives for the next.
     pub fn lost(&self) -> Vec<String> {
-        let mut lost = self.missed.clone();
+        let mut lost = BTreeSet::new();
         if let Some(files) = lock(&OPENED).get(&self.root) {
             let here = |name: &[u8]| {
                 self.archives
@@ -344,9 +341,9 @@ impl GameFiles {
             };
             lost.extend(
                 files
-                    .values()
-                    .filter(|was| !here(&was.as_bytes().to_ascii_lowercase()))
-                    .cloned(),
+                    .iter()
+                    .filter(|(folded, was)| !here(folded) || self.failed.contains(*was))
+                    .map(|(_, was)| was.clone()),
             );
         }
         lost.into_iter().collect()

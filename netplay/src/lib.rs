@@ -1968,6 +1968,14 @@ impl Lockstep for NetHook {
         self.inner.lock().unwrap().desync
     }
 
+    fn others(&self) -> bool {
+        match &self.inner.lock().unwrap().role {
+            // the guests the match was fixed with: none when the host plays computer players only
+            Role::Host { expected, .. } => *expected > 0,
+            Role::Guest { .. } => true,
+        }
+    }
+
     fn host_gone(&self, why: &str) -> bool {
         why == btm_net::session::HOST_ENDED || why == HOST_LOST
     }
@@ -2854,6 +2862,27 @@ mod tests {
 
     fn args(s: &str) -> Result<Args, String> {
         parse_args(&s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_host_of_computer_players_alone_has_nobody_else_in_its_match() {
+        let dir = std::env::temp_dir().join(format!("btm-netplay-others-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (game, out) = (dir.join("game"), dir.join("out"));
+        std::fs::create_dir_all(&game).unwrap();
+        let mut a = args("--game G --out O --host --map M --players 2 --ai 1 --advertise 127.0.0.1 --port 0").unwrap();
+        a.game = game.display().to_string();
+        a.out = out.display().to_string();
+        let Ok(Start::Connected(c)) = connect(&a) else { panic!("the match didn't start") };
+        let hook = c.hook;
+        assert!(!hook.others() && !hook.alone());
+        if let Role::Host { expected, .. } = &mut hook.inner.lock().unwrap().role {
+            *expected = 1;
+        }
+        assert!(hook.others());
+        drop(hook);
+        c.net.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

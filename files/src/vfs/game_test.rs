@@ -387,7 +387,8 @@ fn an_archive_that_was_read_before_and_cannot_be_opened_is_lost() {
     #[cfg(windows)]
     {
         assert_eq!(second.mount().mounted, ["a.ccx", "b.ccx", "c.ccx"]);
-        assert_eq!(second.lost(), ["b.ccx"]);
+        // and one that had never opened before counts too, once a later pass has opened it
+        assert_eq!(second.lost(), ["b.ccx", "c.ccx"]);
     }
 }
 
@@ -438,4 +439,27 @@ fn what_is_all_there_is_not_lost() {
     // the same file under a name that differs in case only
     std::fs::rename(dir.join("h01.hpi"), dir.join("H01.HPI")).unwrap();
     assert!(mounted_all(dir.path()).lost().is_empty());
+}
+
+#[cfg(any(windows, unix))]
+#[test]
+fn an_archive_first_opened_by_a_later_pass_is_lost() {
+    let dir = TempDir::new();
+    let good = archive(&[("a.txt", "one")], false);
+    write_file(dir.join("a.ccx"), &good);
+    write_file(dir.join("b.ccx"), &good);
+    // no mount of the program has opened it yet
+    let locked = unopenable(&dir.join("a.ccx"));
+    let mut files = GameFiles::new(dir.path());
+    assert_eq!(files.mount().mounted, ["b.ccx"]);
+    assert!(files.lost().is_empty(), "never opened");
+    drop(locked);
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(dir.join("a.ccx")).unwrap();
+        write_file(dir.join("a.ccx"), &good);
+    }
+    // behind the one it should come before
+    assert_eq!(files.mount().mounted, ["b.ccx", "a.ccx"]);
+    assert_eq!(files.lost(), ["a.ccx"]);
 }
