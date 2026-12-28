@@ -1,4 +1,5 @@
 //! The tests of docs/multiplayer-implementation.md, section 9.2, that need no socket.
+use crate::join::Return;
 use crate::mac::{self, Key};
 use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, Note, State, Status, Verdict};
 use crate::packet::{self, Reject, Type, Window};
@@ -30,7 +31,7 @@ fn key(n: u8) -> Key {
     [n; 32]
 }
 
-const TYPES: [Type; 17] = [
+const TYPES: [Type; 18] = [
     Type::Hello,
     Type::Welcome,
     Type::Lobby,
@@ -48,6 +49,7 @@ const TYPES: [Type; 17] = [
     Type::Seat,
     Type::Chat,
     Type::Status,
+    Type::Rejoin,
 ];
 
 // ---- mac
@@ -774,12 +776,14 @@ fn a_slow_guest_keeps_every_bundle_and_is_named_to_the_others() {
 
 #[test]
 fn a_status_round_trips_and_a_bad_one_is_refused() {
-    let s = Status { notes: vec![Note { slot: 1, what: msg::BEHIND, secs: 20 }] };
+    let s = Status { you: msg::CATCHING, rejoin_secs: 300, notes: vec![Note { slot: 1, what: msg::BEHIND, secs: 20 }] };
     assert_eq!(Status::decode(&s.encode()), Some(s.clone()));
     let b = s.encode();
     assert!((0..b.len()).all(|n| Status::decode(&b[..n]).is_none()));
-    assert_eq!(Status::decode(&[1, 10, 1, 0, 0]), None);
-    assert_eq!(Status::decode(&[11]), None);
+    for bad in [[0u8, 0, 0, 1, 10, 1, 0, 0], [0, 0, 0, 1, 1, 4, 0, 0], [2, 0, 0, 0, 0, 0, 0, 0]] {
+        assert_eq!(Status::decode(&bad), None, "{bad:?}");
+    }
+    assert_eq!(Status::decode(&[0, 0, 0, 11]), None);
 }
 
 #[test]
@@ -1315,4 +1319,178 @@ fn a_guest_hash_of_a_tick_the_host_has_not_closed_is_not_kept() {
     assert_eq!(host.reported(0), 1);
     assert_eq!(host.reported(1_000_000), 0);
     assert_eq!(host.reported(1_000_001), 0);
+}
+
+// ---- holding a seat and coming back
+
+/// The hello of the player of `slot` coming back with `ticket`; `n` makes its nonce and key.
+fn coming_back(ticket: &Key, slot: u8, n: u8) -> Return {
+    let mut h = Return { nonce: [n; 16], slot, build: [1; 32], data: [2; 32], key: [n; 32], proof: [0; 32] };
+    h.proof = h.proof_of(ticket);
+    h
+}
+
+/// A match of two guests that has loaded, on a host that holds seats, with a second and a half of play behind it.
+fn with_seats(seed: u64) -> Match {
+    let mut m = Match::new(2, Net::new(seed, 50, 20, 5, 20));
+    m.host.drop_ms = 2_000;
+    m.host.rejoin_ms = 60_000;
+    for g in &mut m.guests {
+        g.hash(0, 0xabc0_0000);
+    }
+    m.host.hash(0, 0xabc0_0000);
+    m.run(1_500, true, true);
+    m
+}
+
+impl Match {
+    /// Guest `i` starts again as a program of its own that comes back with the ticket the last one had. False when the host refuses.
+    fn comeback(&mut self, i: usize, n: u8) -> bool {
+        let hello = coming_back(&self.guests[i - 1].ticket, i as u8, n);
+        if !self.host.may_return(&hello) {
+            return false;
+        }
+        let (to_host, to_guest) = keys(n as usize);
+        self.host.offer(i as u8, 2000 + n as u64, i, to_host, to_guest, self.now);
+        let mut g = Guest::new(2000 + n as u64, 0, to_guest, to_host, 1, self.now);
+        g.catching = true;
+        g.hash(0, self.sync(i, 0));
+        self.guests[i - 1] = g;
+        self.alive[i - 1] = true;
+        self.played[i].clear();
+        true
+    }
+
+    fn leaves_of(&self, slot: u8) -> usize {
+        self.played[0].iter().filter(|(_, b)| b.0.contains(&(slot, LEAVE.to_vec()))).count()
+    }
+
+    fn count(&self, f: impl Fn(&Event) -> bool) -> usize {
+        self.events.iter().filter(|e| f(e)).count()
+    }
+}
+
+#[test]
+fn a_lost_player_comes_back_to_its_seat_twice_and_plays_the_whole_match() {
+    let mut m = with_seats(21);
+    for (round, n) in [(1, 10u8), (2, 11)] {
+        m.alive[1] = false;
+        m.run(6_000, true, true);
+        assert_eq!(m.count(|e| matches!(e, Event::Held { slot: 2, .. })), round);
+        assert_eq!(m.leaves_of(2), 0, "no leave while the seat is held");
+        assert!(m.host.stalled().is_none() && m.host.all_loaded());
+        let lost = m.guests[0].notes(m.now).iter().find(|x| x.slot == 2).copied().unwrap();
+        assert!(lost.what == msg::LOST && lost.secs > 50 && lost.secs <= 60, "{lost:?}");
+        assert!(m.comeback(2, n));
+        m.run(20_000, true, true);
+        assert_eq!(m.count(|e| matches!(e, Event::Returned { slot: 2 })), round, "{:?}", m.events);
+        assert_eq!(m.count(|e| matches!(e, Event::Live { slot: 2 })), round, "{:?}", m.events);
+        assert!(!m.guests[1].catching);
+        assert!(m.guests[0].notes(m.now).is_empty());
+    }
+    m.run(2_000, false, false);
+    check_all_equal(&m, &[1, 2]);
+    assert_eq!(m.leaves_of(2), 0);
+    assert_eq!(m.count(|e| matches!(e, Event::Desync { .. } | Event::Dropped { .. })), 0);
+    // once live its orders are taken again
+    let c = cmd(2, 9_000);
+    assert!(m.guests[1].submit(c.clone()));
+    m.run(500, true, false);
+    assert!(m.delivered(0, 2).contains(&c));
+}
+
+#[test]
+fn a_held_seat_is_given_up_when_the_time_is_over() {
+    let mut m = with_seats(22);
+    m.host.rejoin_ms = 3_000;
+    m.alive[1] = false;
+    m.run(4_000, true, true);
+    assert_eq!(m.leaves_of(2), 0);
+    m.run(3_000, true, true);
+    assert_eq!(m.leaves_of(2), 1);
+    assert_eq!(m.count(|e| matches!(e, Event::Dropped { slot: 2, why: "it did not come back in time", .. })), 1);
+    assert!(!m.comeback(2, 12));
+}
+
+#[test]
+fn a_player_who_gave_leave_or_was_removed_has_no_seat() {
+    let mut m = with_seats(23);
+    assert!(m.guests[1].submit(LEAVE.to_vec()));
+    m.run(300, true, false);
+    for (_, d) in m.guests[1].leave(m.now) {
+        m.net.send(m.now, 2, 0, d);
+    }
+    m.alive[1] = false;
+    m.run(3_000, true, false);
+    assert!(m.leaves_of(2) >= 1);
+    assert_eq!(m.count(|e| matches!(e, Event::Held { slot: 2, .. })), 0);
+    assert!(!m.comeback(2, 13));
+    // a bye without a leave holds the seat, which the host may still take away
+    for (_, d) in m.guests[0].leave(m.now) {
+        m.net.send(m.now, 1, 0, d);
+    }
+    m.alive[0] = false;
+    m.run(1_000, true, false);
+    assert_eq!(m.count(|e| matches!(e, Event::Held { slot: 1, .. })), 1, "{:?}", m.events);
+    assert!(m.host.kick(1));
+    m.run(500, true, false);
+    assert_eq!(m.leaves_of(1), 1);
+    assert!(!m.comeback(1, 14));
+}
+
+#[test]
+fn only_the_seats_own_ticket_takes_it_and_a_hello_alone_changes_nothing() {
+    let mut m = with_seats(24);
+    let (theirs, own) = (m.guests[0].ticket, m.guests[1].ticket);
+    assert_ne!(theirs, own);
+    // another player of the match, or a wrong slot
+    assert!(!m.host.may_return(&coming_back(&theirs, 2, 15)));
+    assert!(!m.host.may_return(&coming_back(&own, 1, 15)));
+    // a hello changed on the way
+    let mut h = coming_back(&own, 2, 15);
+    h.key = [99; 32];
+    assert!(!m.host.may_return(&h));
+    // the hello of a program that hung: answered, and nothing changes until a packet of the new link comes, which a stranger who
+    // sends the hello again cannot make
+    let hello = coming_back(&own, 2, 16);
+    assert!(m.host.may_return(&hello));
+    let (to_host, to_guest) = keys(16);
+    m.host.offer(2, 2016, 7, to_host, to_guest, m.now);
+    let forged = packet::seal(&key(5), Type::Input, 2016, 1, &[]).unwrap();
+    m.host.receive(&7, &forged, m.now);
+    m.run(1_000, true, false);
+    assert_eq!(m.count(|e| matches!(e, Event::Returned { .. } | Event::Held { .. })), 0);
+    assert!(m.host.is_here(2));
+    // the program that hung is still here on the old link: the new one replaces it, and the old ticket is good no more
+    let old = std::mem::replace(&mut m.guests[1], Guest::new(1, 0, key(0), key(0), 1, 0));
+    let mut fresh = Guest::new(2016, 0, to_guest, to_host, 1, m.now);
+    fresh.catching = true;
+    fresh.hash(0, 0xabc0_0000);
+    m.guests[1] = fresh;
+    m.played[2].clear();
+    m.run(5_000, true, true);
+    assert_eq!(m.count(|e| matches!(e, Event::Live { slot: 2 })), 1, "{:?}", m.events);
+    assert!(!m.host.may_return(&coming_back(&old.ticket, 2, 17)));
+    assert!(m.host.may_return(&coming_back(&m.guests[1].ticket, 2, 17)));
+    assert_eq!(m.leaves_of(2), 0);
+}
+
+#[test]
+fn a_returner_whose_state_differs_is_let_go_alone() {
+    let mut m = with_seats(25);
+    m.run(2_000, true, true);
+    m.alive[1] = false;
+    m.run(4_000, true, true);
+    // the program that comes back computes another state from tick 90 on
+    m.wrong = Some((2, 90));
+    assert!(m.comeback(2, 18));
+    m.run(6_000, true, true);
+    assert_eq!(m.count(|e| matches!(e, Event::Desync { .. })), 0);
+    assert_eq!(m.count(|e| matches!(e, Event::Held { slot: 2, why } if *why == crate::session::DIFFERS)), 1, "{:?}", m.events);
+    assert_eq!(m.guests[1].told.as_deref(), Some(crate::session::DIFFERS));
+    assert!(m.guests[0].verdict.is_none() && m.guests[0].ended.is_none());
+    assert!(!m.host.is_here(2) && m.host.is_here(1));
+    let ticks = m.played[0].len();
+    m.run(2_000, true, true);
+    assert!(m.played[0].len() > ticks);
 }

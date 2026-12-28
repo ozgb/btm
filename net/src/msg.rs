@@ -352,8 +352,15 @@ impl Verdict {
     }
 }
 
-/// What a `Status` says of one seat.
+/// What a `Status` says of one seat: it is behind (and by how many seconds), its player lost the connection (and how many seconds are
+/// left to come back), or that player is back and plays the match up to now.
 pub const BEHIND: u8 = 1;
+pub const LOST: u8 = 2;
+pub const RETURNING: u8 = 3;
+
+/// What a `Status` says of the machine it goes to: it plays, or it plays the match up to now.
+pub const LIVE: u8 = 0;
+pub const CATCHING: u8 = 1;
 
 /// The most seats a `Status` names.
 pub const MAX_NOTES: usize = 10;
@@ -369,12 +376,18 @@ pub struct Note {
 /// Host to guest: what every player is shown of the others, and of themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    /// `LIVE` or `CATCHING`
+    pub you: u8,
+    /// how long the host holds a lost player's seat; 0: it does not
+    pub rejoin_secs: u16,
     pub notes: Vec<Note>,
 }
 
 impl Status {
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Wr::default();
+        w.u8(self.you);
+        w.u16(self.rejoin_secs);
         let n = self.notes.len().min(MAX_NOTES);
         w.u8(n as u8);
         for s in &self.notes[..n] {
@@ -387,20 +400,20 @@ impl Status {
 
     pub fn decode(b: &[u8]) -> Option<Status> {
         let mut r = Rd::new(b);
-        let n = r.u8()? as usize;
-        if n > MAX_NOTES {
+        let (you, rejoin_secs, n) = (r.u8()?, r.u16()?, r.u8()? as usize);
+        if you > CATCHING || n > MAX_NOTES {
             return None;
         }
         let mut notes = Vec::with_capacity(n);
         for _ in 0..n {
             let (slot, what, secs) = (r.u8()?, r.u8()?, r.u16()?);
-            if slot >= 10 || what != BEHIND {
+            if slot >= 10 || !(BEHIND..=RETURNING).contains(&what) {
                 return None;
             }
             notes.push(Note { slot, what, secs });
         }
         r.end()?;
-        Some(Status { notes })
+        Some(Status { you, rejoin_secs, notes })
     }
 }
 

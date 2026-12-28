@@ -74,6 +74,8 @@ pub enum Refusal {
     Build = 5,
     /// the guest's game data is not the host's
     Data = 6,
+    /// no seat is held for the one who asks to come back
+    Seat = 7,
 }
 
 impl Refusal {
@@ -85,6 +87,7 @@ impl Refusal {
             Refusal::Closed => "the match has begun or is full",
             Refusal::Build => "the host's program is of another build (its modules differ from this one's)",
             Refusal::Data => "the host's game data differs from this machine's",
+            Refusal::Seat => "the seat is not held: the time to come back is over, the player left the match, or the host holds no seats",
         }
     }
 }
@@ -200,10 +203,84 @@ impl Welcome {
             4 => Welcome::Refused(Refusal::Closed),
             5 => Welcome::Refused(Refusal::Build),
             6 => Welcome::Refused(Refusal::Data),
+            7 => Welcome::Refused(Refusal::Seat),
             _ => return None,
         };
         r.end()?;
         Some(v)
+    }
+}
+
+/// What a guest and its host alone can work out from a link's keys, to know each other again: it is never sent.
+pub fn ticket(to_host: &Key, to_guest: &Key) -> Key {
+    let mut m = Vec::with_capacity(64);
+    m.extend_from_slice(to_host);
+    m.extend_from_slice(to_guest);
+    blake3::derive_key("btm-net 1 rejoin ticket", &m)
+}
+
+/// The hello of a player that comes back to its seat: as a `Hello`, tagged with the secret's key, with a fresh nonce and key, and with
+/// the proof that it had the seat's last link (`Return::proof_of`). One sent again by a stranger makes no link: the stranger has not
+/// the secret half of `key`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Return {
+    pub nonce: [u8; 16],
+    /// the slot in the match
+    pub slot: u8,
+    pub build: [u8; 32],
+    pub data: [u8; 32],
+    pub key: [u8; 32],
+    pub proof: [u8; 32],
+}
+
+impl Return {
+    /// What proves that the sender holds `ticket`, bound to this hello's own nonce and key.
+    pub fn proof_of(&self, ticket: &Key) -> [u8; 32] {
+        let mut m = Vec::with_capacity(114);
+        m.extend_from_slice(&self.nonce);
+        m.extend_from_slice(&self.key);
+        m.push(self.slot);
+        m.extend_from_slice(&self.build);
+        m.extend_from_slice(&self.data);
+        *blake3::keyed_hash(ticket, &m).as_bytes()
+    }
+
+    /// Whether the proof is the ticket's, compared without stopping at the first byte that differs.
+    pub fn proved_by(&self, ticket: &Key) -> bool {
+        self.proof_of(ticket).iter().zip(&self.proof).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0
+    }
+
+    pub fn seal(&self, secret: &[u8]) -> Vec<u8> {
+        let mut w = Wr::default();
+        w.bytes(&self.nonce);
+        w.u8(PROTOCOL);
+        w.u8(self.slot);
+        w.bytes(&self.build);
+        w.bytes(&self.data);
+        w.bytes(&self.key);
+        w.bytes(&self.proof);
+        packet::seal(&mac::hello_key(secret), Type::Rejoin, 0, 0, &w.0).expect("a hello fits a datagram")
+    }
+
+    /// As `Hello::open`.
+    pub fn open(secret: &[u8], d: &[u8]) -> Result<Return, Option<([u8; 16], Refusal)>> {
+        let p = packet::open(&mac::hello_key(secret), d).map_err(|_| None)?;
+        if p.ty != Type::Rejoin {
+            return Err(None);
+        }
+        let mut r = Rd::new(p.body);
+        let nonce: [u8; 16] = r.bytes(16).ok_or(None)?.try_into().unwrap();
+        if r.u8().ok_or(None)? != PROTOCOL {
+            return Err(Some((nonce, Refusal::Protocol)));
+        }
+        let slot = r.u8().ok_or(None)?;
+        let mut part = || -> Result<[u8; 32], Option<([u8; 16], Refusal)>> { Ok(r.bytes(32).ok_or(None)?.try_into().unwrap()) };
+        let (build, data, key, proof) = (part()?, part()?, part()?, part()?);
+        r.end().ok_or(None)?;
+        if slot >= 10 {
+            return Err(None);
+        }
+        Ok(Return { nonce, slot, build, data, key, proof })
     }
 }
 

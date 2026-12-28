@@ -155,8 +155,12 @@ built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines 
 - Enter opens the chat line, and Enter again sends it to everyone, also while the match is paused. A line that starts
   with `a:` goes to your allies only, `e:` to your enemies, and a slot's number and a colon (`0:` is the host) to that player.
 - The console (`+` commands) is not carried.
-- A player who closes the window leaves: their units are destroyed. If the host leaves, the match ends for
-  everyone.
+- A player who leaves by the menu is out: their units are destroyed. A player whose connection is lost, whose program
+  crashes or who just closes the window keeps the seat for 5 minutes (the host's `--rejoin-secs`): the units stay and go on
+  with their orders, and everyone is told how long is left. When the time is over the units are destroyed. If the host
+  leaves, the match ends for everyone.
+- To come back, start btm the same way as before with `--rejoin` added (the same `--net-out`). btm then plays the match
+  from the start as fast as your computer can, and you take over again once it has caught up.
 - The match ends about 5 seconds after only allies are left, as in a single-player match. A beaten player who
   leaves in that time does not change who won; a winner who leaves gives the win up. Teams are chosen in the room and stay as they are for the whole
   match: a change of allies during a match is not carried between the machines.

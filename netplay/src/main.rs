@@ -35,6 +35,8 @@ fn run(a: &Args) -> Result<i32, String> {
     let c = match connect(a)? {
         Start::Connected(c) => *c,
         Start::Failed(m) if is_mods_refusal(&m) => return Ok(2),
+        // a return the host refused, or that got no answer
+        Start::Failed(_) if a.rejoin => return Ok(2),
         Start::Failed(_) => return Ok(4),
     };
     std::fs::write(&scenario_out, format!("{}local_player {}\n", c.shared, c.slot)).map_err(|e| e.to_string())?;
@@ -42,6 +44,9 @@ fn run(a: &Args) -> Result<i32, String> {
     engine_core::play::run(&core_args(a, scenario_out));
     let _ = c.net.join();
     let msg = std::fs::read_to_string(format!("{}/lockstep.txt", a.out)).unwrap_or_default();
+    if ended(&msg) && !a.host {
+        btm_netplay::forget_rejoin(&a.out);
+    }
     Ok(if msg.contains("desync") {
         3
     } else if ended(&msg) {

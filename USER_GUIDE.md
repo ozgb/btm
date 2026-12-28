@@ -128,6 +128,8 @@ These do one thing and exit. Each stands alone on the command line:
 | `--secret HEX`, `--secret -` | Host: the session's secret, 10 hex digits; `-` reads it from the first line of the input |
 | `--slot N` | Asks for this seat, counted from 0 |
 | `--delay N` | Host: the input delay in ticks, up to 60 (default 2) |
+| `--rejoin-secs N` | Host: how long a lost player's seat is held, up to 3600 seconds (default 300; 0: not at all) |
+| `--rejoin` | With `--join` and the same `--net-out`: come back to the seat you lost |
 | `--net-out DIR` | Where the match's record and other files go (default `./btm-net`) |
 
 [docs/multiplayer.md](docs/multiplayer.md) explains hosting, invite codes and firewalls.
@@ -137,6 +139,15 @@ These do one thing and exit. Each stands alone on the command line:
 A computer that is too slow for a while, such as a laptop on a low battery, stays in the match. It falls behind, plays on and
 catches up when it can; the others don't wait for it. From 5 seconds behind, everyone is told: "CubeB is 20 seconds behind". The
 slow player is told "You are 20 seconds behind: catching up".
+
+#### Losing the connection and coming back
+
+A player whose connection is lost, whose program crashes or who closes the window keeps the seat for 5 minutes. The units stay
+and go on with their orders, nobody waits, and everyone is told how long is left. Leaving by the menu gives the seat up at once.
+To come back, start btm-playtest as you did before, with `--rejoin` added and the same `--net-out`; btm-lobby does this for you
+if its version can. btm plays the match from the start as fast as your computer can, showing "Catching up: 12:30 of 46:10", and
+you give orders again once it has caught up. After a long match this takes some minutes. The `rejoin.txt` that btm writes into
+`--net-out` is what proves the seat is yours: don't share it.
 
 ### Mod flags
 

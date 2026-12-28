@@ -4,10 +4,11 @@
 //! A star: each guest has one link, to the host. A guest sends its commands; the host closes one bundle a tick and sends every guest
 //! every bundle. Both ways an item is resent in every packet until it is acknowledged. `A` is whatever names a peer's address.
 use crate::mac::Key;
+use crate::join;
 use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, Note, State, Status, Verdict};
 use crate::packet::{self, Type, Window, MAX_BODY};
 use crate::reliable::{Inbox, Outbox};
-use crate::sequencer::Sequencer;
+use crate::sequencer::{Sequencer, LEAVE};
 use std::collections::{BTreeMap, VecDeque};
 
 /// A packet goes out at most this often when there is something new, and at least every `SEND_MAX_MS`.
@@ -39,6 +40,25 @@ const MAX_PENDING_HASHES: usize = 1 << 16;
 pub const BEHIND_SHOWN_SECS: u64 = 5;
 /// A `Status` not renewed for this long says nothing any more.
 pub const STATUS_MS: u64 = 1_500;
+/// A player that came back is live once it has played to within this many ticks of the host's, and holds every bundle but the last
+/// `BEHIND_TICKS / 2`.
+pub const LIVE_TICKS: u32 = 60;
+/// A player that came back and plays no tick for this long is let go, and may come back again.
+pub const CATCH_IDLE_MS: u64 = 300_000;
+/// What a newcomer is sent ahead of what it has acknowledged, and the datagrams of bundles it is sent in one pass.
+const CATCH_WINDOW: u32 = 8_192;
+const CATCH_BURST: usize = 8;
+/// A newcomer whose acknowledgement stands still this long is sent from there again.
+const RESEND_MS: u64 = 250;
+/// Hellos of players coming back that wait for their first packet: the most, and how long.
+const MAX_OFFERS: usize = 16;
+const OFFER_MS: u64 = 60_000;
+/// The most sync hashes of a newcomer that wait for the host's of the same tick.
+const MAX_AWAITED: usize = 1024;
+/// Why a link ends that the newcomer's own newer link replaced.
+pub const REPLACED: &str = "this player came back on another connection";
+pub const DIFFERS: &str = "this machine's state differs from the host's";
+pub const STAYED_BEHIND: &str = "it stayed behind too long";
 /// A guest's `ended` when the host said goodbye: the match is over, not the link lost.
 pub const HOST_ENDED: &str = "the host ended the match";
 
@@ -95,6 +115,42 @@ pub enum Event {
     /// a guest is out of the match; its `Leave` goes into the bundle of `tick` or the first after that has room. `tick` 0: the match
     /// had not begun, the slot is free again and no `Leave` follows
     Dropped { slot: u8, tick: u32, why: &'static str },
+    /// a player's link is gone and its seat is held: no `Leave` yet
+    Held { slot: u8, why: &'static str },
+    /// a player came back to its seat and plays the match up to now
+    Returned { slot: u8 },
+    /// it has: from here it is a guest as any other
+    Live { slot: u8 },
+}
+
+/// What a link of a player that came back has of its own.
+struct Catching {
+    /// the next tick to send, and the last acknowledgement seen with when it last moved
+    sent: u32,
+    acked: u32,
+    moved_at: u64,
+    /// the last tick played seen, and when it last rose
+    played: u32,
+    played_at: u64,
+}
+
+/// A seat held for a player whose link is gone, or who is coming back.
+struct Held {
+    slot: u8,
+    /// what proves the player: the newest link's ticket, and the one before it until the newest has caught up
+    tickets: Vec<Key>,
+    /// when the `Leave` is made, unless the player is here
+    until: u64,
+}
+
+/// A hello of a player coming back, answered and waiting for the first packet of its link: until then nothing changes.
+struct Offer<A> {
+    slot: u8,
+    id: u64,
+    addr: A,
+    key_in: Key,
+    key_out: Key,
+    at: u64,
 }
 
 struct Link<A> {
@@ -121,6 +177,15 @@ struct Link<A> {
     gone: bool,
     /// it has sent its sync hash of tick 0: it has loaded the match
     loaded: bool,
+    ticket: Key,
+    /// while it plays the match up to now
+    catching: Option<Catching>,
+    /// it came back: its sync hashes up to this tick, the last closed when it became live, drop it alone when they differ
+    checked_to: Option<u32>,
+    /// its hashes of ticks the host has not hashed yet, of those that drop it alone
+    awaited: Vec<(u32, u64)>,
+    /// its player gave `Leave`: nothing is held for it
+    quit: bool,
     /// the host has said `Bye` to it
     told_bye: bool,
     /// it was told `Bye` and has every bundle it was sent: nothing but `Bye` goes to it, whatever is closed after
@@ -172,6 +237,14 @@ pub struct Host<A> {
     heard: Vec<Line>,
     /// the last tick of the host's match, fixed when it starts to leave: every `Bye` names it
     end: Option<u32>,
+    /// how long a lost player's seat is held; 0: not at all
+    pub rejoin_ms: u64,
+    held: Vec<Held>,
+    offers: Vec<Offer<A>>,
+    /// the last words to links that are gone, sent by the next `poll`
+    farewells: Vec<(A, Vec<u8>)>,
+    /// the time of the last call that gave one
+    now: u64,
 }
 
 impl<A: Clone + PartialEq> Host<A> {
@@ -199,6 +272,11 @@ impl<A: Clone + PartialEq> Host<A> {
             rejected: 0,
             heard: Vec::new(),
             end: None,
+            rejoin_ms: 0,
+            held: Vec::new(),
+            offers: Vec::new(),
+            farewells: Vec::new(),
+            now: 0,
         }
     }
 
@@ -208,6 +286,7 @@ impl<A: Clone + PartialEq> Host<A> {
             slot,
             id,
             addr,
+            ticket: join::ticket(&key_in, &key_out),
             key_in,
             key_out,
             number: 0,
@@ -224,6 +303,10 @@ impl<A: Clone + PartialEq> Host<A> {
             pongs: Vec::new(),
             gone: false,
             loaded: false,
+            catching: None,
+            checked_to: None,
+            awaited: Vec::new(),
+            quit: false,
             told_bye: false,
             settled: false,
             bye_wait: None,
@@ -292,7 +375,7 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// The slot of a guest the host waits for: one that is `BEHIND_TICKS` behind the last tick closed.
     pub fn stalled(&self) -> Option<u8> {
-        self.links.iter().find(|l| !l.gone && l.bye_wait.is_none() && l.acked + BEHIND_TICKS <= self.tick).map(|l| l.slot)
+        self.links.iter().find(|l| !l.gone && l.catching.is_none() && l.bye_wait.is_none() && l.acked + BEHIND_TICKS <= self.tick).map(|l| l.slot)
     }
 
     /// Closes the next tick: its number and its bundle, which the host's own match delivers and every guest is sent.
@@ -314,15 +397,35 @@ impl<A: Clone + PartialEq> Host<A> {
                 self.compare(slot, tick, h);
             }
         }
-        // a hash every guest has answered is not needed again
-        if self.own_hashes.len() > 256 {
-            while self.own_hashes.len() > 256 {
-                let k = *self.own_hashes.keys().next().unwrap();
-                self.own_hashes.remove(&k);
+        let mut differ = Vec::new();
+        for l in self.links.iter_mut().filter(|l| !l.gone) {
+            if l.awaited.iter().any(|(t, h)| *t == tick && *h != sync) {
+                differ.push(l.slot);
             }
-            // with them the guests' hashes of those ticks, and of the ticks between them that the host does not hash
-            let oldest = *self.own_hashes.keys().next().unwrap();
+            l.awaited.retain(|(t, _)| *t != tick);
+        }
+        for slot in differ {
+            self.lose(slot, DIFFERS);
+        }
+        // the host's own hashes are all kept, for a player that comes back to be compared with. The guests' of old ticks are not
+        // needed again
+        if let Some(oldest) = self.own_hashes.keys().nth_back(255).copied() {
             self.their_hashes.retain(|t, _| *t >= oldest);
+        }
+    }
+
+    /// A sync hash of a link that came back, which drops that link alone when it differs.
+    fn check(&mut self, i: usize, tick: u32, theirs: u64) {
+        let l = &mut self.links[i];
+        if tick == 0 {
+            l.loaded = true;
+        }
+        let slot = l.slot;
+        match self.own_hashes.get(&tick) {
+            Some(own) if *own != theirs => self.lose(slot, DIFFERS),
+            Some(_) => {}
+            None if l.awaited.len() < MAX_AWAITED => l.awaited.push((tick, theirs)),
+            None => self.lose(slot, DIFFERS),
         }
     }
 
@@ -333,7 +436,7 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// Whether every guest still in the match has loaded it. A guest that was dropped is not waited for.
     pub fn all_loaded(&self) -> bool {
-        self.links.iter().all(|l| l.gone || l.loaded)
+        self.links.iter().all(|l| l.gone || l.loaded || l.catching.is_some())
     }
 
     fn compare(&mut self, slot: u8, tick: u32, theirs: u64) {
@@ -363,9 +466,11 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
+    /// The player of `slot` is out of the match for good.
     fn drop_slot(&mut self, slot: u8, why: &'static str) {
-        if let Some(l) = self.links.iter_mut().find(|l| l.slot == slot && !l.gone) {
-            l.gone = true;
+        let link = self.links.iter_mut().find(|l| l.slot == slot && !l.gone).map(|l| l.gone = true).is_some();
+        let held = self.held.iter().position(|h| h.slot == slot).map(|i| self.held.remove(i)).is_some();
+        if link || held {
             // before the first tick is closed the match has not begun: the slot is free again and nothing leaves a match
             let begun = self.tick >= self.first_tick;
             if begun {
@@ -375,12 +480,131 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
+    /// The link of `slot` is gone without its player having left: the seat is held, when the host holds seats and the match has
+    /// begun, and otherwise the player is out.
+    fn lose(&mut self, slot: u8, why: &'static str) {
+        let begun = self.tick >= self.first_tick;
+        let hold = self.rejoin_ms != 0 && begun && self.desync.is_none();
+        let Some(i) = self.links.iter().position(|l| l.slot == slot && !l.gone) else { return };
+        if !hold || self.links[i].quit {
+            return self.drop_slot(slot, why);
+        }
+        self.farewell(i, why);
+        let l = &mut self.links[i];
+        l.gone = true;
+        let ticket = l.ticket;
+        let until = self.now + self.rejoin_ms;
+        match self.held.iter_mut().find(|h| h.slot == slot) {
+            // a state that differs will not agree the next time either: it does not get a fresh wait
+            Some(h) if why == DIFFERS => h.until = h.until.min(until),
+            Some(h) => h.until = until,
+            None => self.held.push(Held { slot, tickets: vec![ticket], until }),
+        }
+        self.events.push(Event::Held { slot, why });
+    }
+
+    /// A few copies of the reason to a link that is about to go, so that its machine need not wait out the silence.
+    fn farewell(&mut self, i: usize, why: &'static str) {
+        if why != REPLACED && why != DIFFERS && why != STAYED_BEHIND {
+            return;
+        }
+        let l = &mut self.links[i];
+        let body = Verdict::End { reason: why.to_string() }.encode();
+        for _ in 0..3 {
+            if let Some(d) = packet::seal(&l.key_out, Type::Verdict, l.id, l.number, &body) {
+                l.number += 1;
+                self.farewells.push((l.addr.clone(), d));
+            }
+        }
+    }
+
+    /// Whether `hello` proves it is the player of its slot, whose seat is held or whose link is still here.
+    pub fn may_return(&self, hello: &join::Return) -> bool {
+        if self.rejoin_ms == 0 || self.tick < self.first_tick || self.end.is_some() || self.desync.is_some() || self.seq.has_left(hello.slot) {
+            return false;
+        }
+        match self.held.iter().find(|h| h.slot == hello.slot) {
+            Some(h) => h.tickets.iter().fold(false, |ok, t| hello.proved_by(t) | ok),
+            None => self.links.iter().any(|l| l.slot == hello.slot && !l.gone && !l.quit && hello.proved_by(&l.ticket)),
+        }
+    }
+
+    /// A welcome was made for a player that may return: its link's id and keys. Nothing changes until a packet of that link comes,
+    /// which only the one who made the hello can make.
+    pub fn offer(&mut self, slot: u8, id: u64, addr: A, key_in: Key, key_out: Key, now: u64) {
+        self.offers.retain(|o| now.saturating_sub(o.at) < OFFER_MS);
+        if self.offers.len() >= MAX_OFFERS {
+            self.offers.remove(0);
+        }
+        self.offers.push(Offer { slot, id, addr, key_in, key_out, at: now });
+    }
+
+    /// The first packet of an offered link: the player is back on it.
+    fn take_back(&mut self, o: Offer<A>, now: u64) {
+        let slot = o.slot;
+        if self.seq.has_left(slot) || self.rejoin_ms == 0 || self.end.is_some() {
+            return;
+        }
+        let mut before = None;
+        if let Some(i) = self.links.iter().position(|l| l.slot == slot && !l.gone) {
+            self.farewell(i, REPLACED);
+            self.links[i].gone = true;
+            before = Some(self.links[i].ticket);
+        }
+        self.add_link(slot, o.id, o.addr, o.key_in, o.key_out, now);
+        let l = self.links.last_mut().unwrap();
+        l.acked = self.first_tick;
+        l.played = self.first_tick.saturating_sub(1);
+        l.catching = Some(Catching { sent: self.first_tick, acked: self.first_tick, moved_at: now, played: 0, played_at: now });
+        let ticket = l.ticket;
+        let until = now + self.rejoin_ms;
+        match self.held.iter_mut().find(|h| h.slot == slot) {
+            Some(h) => h.tickets = std::iter::once(ticket).chain(h.tickets.first().copied()).collect(),
+            None => self.held.push(Held { slot, tickets: std::iter::once(ticket).chain(before).collect(), until }),
+        }
+        self.events.push(Event::Returned { slot });
+    }
+
+    /// A newcomer that has played to where the others are becomes a guest as any other: from here it is waited for, and a sync
+    /// hash of a later tick that differs ends the match as anybody's does.
+    fn go_live(&mut self, i: usize) {
+        let tick = self.tick;
+        let l = &mut self.links[i];
+        if l.catching.is_none() || !l.loaded || l.played + LIVE_TICKS < tick || l.acked + BEHIND_TICKS / 2 <= tick {
+            return;
+        }
+        l.catching = None;
+        l.checked_to = Some(tick);
+        l.behind_since = None;
+        l.dirty = true;
+        let slot = l.slot;
+        self.held.retain(|h| h.slot != slot);
+        self.events.push(Event::Live { slot });
+    }
+
     /// A datagram that arrived from `from`. One that is not a packet of a link of this match changes nothing and is answered by nothing.
     pub fn receive(&mut self, from: &A, d: &[u8], now: u64) {
+        self.now = self.now.max(now);
         let Ok((_, id)) = packet::peek(d) else {
             self.rejected += 1;
             return;
         };
+        if let Some(o) = self.offers.iter().position(|o| o.id == id) {
+            match packet::open(&self.offers[o].key_in, d) {
+                Ok(p) => {
+                    let offer = self.offers.remove(o);
+                    // one that gives up before it has come changes nothing
+                    if p.ty == Type::Bye {
+                        return;
+                    }
+                    self.take_back(offer, now);
+                }
+                Err(_) => {
+                    self.rejected += 1;
+                    return;
+                }
+            }
+        }
         let Some(i) = self.links.iter().position(|l| l.id == id && !l.gone) else {
             // a guest sends its `Bye` more than once against loss, with its last chat lines: the ones after the first find the link closed
             let late_bye = self.links.iter().any(|l| l.id == id && packet::open(&l.key_in, d).is_ok_and(|p| matches!(p.ty, Type::Bye | Type::Chat)));
@@ -414,8 +638,9 @@ impl<A: Clone + PartialEq> Host<A> {
                 let Some(m) = Input::decode(p.body) else { return };
                 // an acknowledgement of what was never sent is no acknowledgement
                 let next = m.ack_tick.wrapping_add(1);
-                if next <= self.tick + 1 {
-                    l.acked = l.acked.max(next);
+                if next <= self.tick + 1 && next > l.acked {
+                    l.acked = next;
+                    l.dirty |= l.catching.is_some();
                 }
                 if l.acked + BEHIND_TICKS > self.tick {
                     l.behind_since = None;
@@ -424,7 +649,15 @@ impl<A: Clone + PartialEq> Host<A> {
                 if !fresh.is_empty() {
                     l.dirty = true;
                 }
+                let catching = l.catching.is_some();
+                let leaves = fresh.iter().any(|c| *c == LEAVE);
+                l.quit |= leaves;
+                let gave_up = catching && leaves;
                 for c in fresh {
+                    // the orders of a player that plays the match up to now are not taken: it does not see the match as it is
+                    if catching {
+                        continue;
+                    }
                     // a guest holds at most MAX_PENDING_COMMANDS unacknowledged, so more than this waiting here is not an honest guest
                     if c == crate::sequencer::PAUSE {
                         self.pause_requests += 1;
@@ -432,6 +665,9 @@ impl<A: Clone + PartialEq> Host<A> {
                     } else if self.seq.waiting(slot) < self.max_waiting {
                         self.seq.push(slot, c);
                     }
+                }
+                if gave_up {
+                    self.drop_slot(slot, "it left");
                 }
             }
             Type::State => {
@@ -445,8 +681,17 @@ impl<A: Clone + PartialEq> Host<A> {
                 }
                 // a guest plays only ticks the host has closed: a hash of a later tick would be kept for a host hash that never comes
                 let closed = self.tick;
+                let (catching, checked_to) = (l.catching.is_some(), l.checked_to);
                 for (tick, h) in fresh.into_iter().filter(|(t, _)| *t <= closed) {
-                    self.compare(slot, tick, h);
+                    if self.links[i].gone {
+                        break;
+                    }
+                    // hashes come in order: one of a tick the newcomer played on its way is seen before any later one
+                    if catching || checked_to.is_some_and(|to| tick <= to) {
+                        self.check(i, tick, h);
+                    } else {
+                        self.compare(slot, tick, h);
+                    }
                 }
             }
             Type::Chat => {
@@ -468,37 +713,52 @@ impl<A: Clone + PartialEq> Host<A> {
                 Some(sent) if !l.has(sent) => {
                     l.bye_wait.get_or_insert((sent, now));
                 }
-                _ => self.drop_slot(slot, "it left"),
+                _ => self.lose(slot, "it left"),
             },
             _ => {}
         }
         let l = &self.links[i];
         if let Some((sent, _)) = l.bye_wait {
             if !l.gone && l.has(sent) {
-                self.drop_slot(slot, "it left");
+                self.lose(slot, "it left");
             }
+        }
+        if !self.links[i].gone {
+            self.go_live(i);
         }
     }
 
     /// What to send now, and the timeouts. Call it every few milliseconds.
     pub fn poll(&mut self, now: u64) -> Vec<(A, Vec<u8>)> {
+        self.now = self.now.max(now);
         let mut gone = Vec::new();
         for l in self.links.iter_mut().filter(|l| !l.gone) {
             if l.bye_wait.is_some_and(|(_, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
                 gone.push((l.slot, "it left"));
             } else if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
                 gone.push((l.slot, "it was silent too long"));
+            } else if let Some(c) = l.catching.as_mut() {
+                if l.played > c.played {
+                    (c.played, c.played_at) = (l.played, now);
+                } else if now.saturating_sub(c.played_at) > CATCH_IDLE_MS {
+                    gone.push((l.slot, "it played no tick for too long"));
+                }
             } else if l.acked + BEHIND_TICKS <= self.tick {
                 let since = *l.behind_since.get_or_insert(now);
                 if self.drop_ms != 0 && now.saturating_sub(since) > BEHIND_DROP_MS {
-                    gone.push((l.slot, "it stayed behind too long"));
+                    gone.push((l.slot, STAYED_BEHIND));
                 }
             }
         }
         for (slot, why) in gone {
-            self.drop_slot(slot, why);
+            self.lose(slot, why);
         }
-        let mut out = Vec::new();
+        // the seats nobody came back to
+        let over: Vec<u8> = self.held.iter().filter(|h| now >= h.until && !self.links.iter().any(|l| l.slot == h.slot && !l.gone)).map(|h| h.slot).collect();
+        for slot in over {
+            self.drop_slot(slot, "it did not come back in time");
+        }
+        let mut out = std::mem::take(&mut self.farewells);
         for i in 0..self.links.len() {
             let l = &mut self.links[i];
             // a guest told before it had every bundle (a forced `Bye`) may still be missing some, and is sent them until it has
@@ -518,7 +778,8 @@ impl<A: Clone + PartialEq> Host<A> {
     /// What link `i` is sent in one pass: its bundles, the state, the pongs and any verdict.
     fn traffic(&mut self, i: usize, now: u64, out: &mut Vec<(A, Vec<u8>)>) {
         let (tick, paused) = (self.tick, self.paused);
-        let status = Status { notes: self.notes() };
+        let notes = self.notes();
+        let rejoin_secs = (self.rejoin_ms / 1000).min(u16::MAX as u64) as u16;
         let l = &mut self.links[i];
         l.dirty = false;
         l.last_sent = now.max(1);
@@ -528,14 +789,45 @@ impl<A: Clone + PartialEq> Host<A> {
                 out.push((l.addr.clone(), d));
             }
         };
-        let at = (l.acked.saturating_sub(self.first_tick) as usize).min(self.history.len());
-        let waiting: Vec<&Bundle> = self.history[at..].iter().take(msg::MAX_BUNDLES).collect();
-        let (body, _) = Bundles::encode(l.cmds.next(), tick, l.acked, &waiting, MAX_BODY);
-        send(l, Type::Bundles, &body);
+        let (history, first_tick) = (&self.history, self.first_tick);
+        let from = |t: u32| -> Vec<&Bundle> { history[(t.saturating_sub(first_tick) as usize).min(history.len())..].iter().take(msg::MAX_BUNDLES).collect() };
+        match l.catching.as_mut() {
+            // a newcomer is sent the match several datagrams a pass, and again from what it acknowledged when that stands still
+            Some(c) => {
+                if l.acked != c.acked {
+                    (c.acked, c.moved_at) = (l.acked, now);
+                } else if now.saturating_sub(c.moved_at) >= RESEND_MS && c.sent > l.acked {
+                    (c.sent, c.moved_at) = (l.acked, now);
+                }
+                let mut next = c.sent.max(l.acked);
+                let (ack_cmd, acked) = (l.cmds.next(), l.acked);
+                let mut bodies = Vec::new();
+                while bodies.len() < CATCH_BURST && next <= tick && next - acked < CATCH_WINDOW {
+                    let (body, n) = Bundles::encode(ack_cmd, tick, next, &from(next), MAX_BODY);
+                    next += n as u32;
+                    bodies.push(body);
+                    if n == 0 {
+                        break;
+                    }
+                }
+                c.sent = next;
+                if bodies.is_empty() {
+                    bodies.push(Bundles::encode(ack_cmd, tick, next, &[], MAX_BODY).0);
+                }
+                for body in bodies {
+                    send(l, Type::Bundles, &body);
+                }
+            }
+            None => {
+                let (body, _) = Bundles::encode(l.cmds.next(), tick, l.acked, &from(l.acked), MAX_BODY);
+                send(l, Type::Bundles, &body);
+            }
+        }
         let state = State { tick, pause_rev: 0, paused, ack: l.hashes.next(), first: 0, hashes: Vec::new() };
         send(l, Type::State, &state.encode());
-        if !status.notes.is_empty() {
-            send(l, Type::Status, &status.encode());
+        let you = if l.catching.is_some() { msg::CATCHING } else { msg::LIVE };
+        if rejoin_secs != 0 || !notes.is_empty() {
+            send(l, Type::Status, &Status { you, rejoin_secs, notes }.encode());
         }
         if let Some(body) = l.talk.body() {
             send(l, Type::Chat, &body);
@@ -548,16 +840,26 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
-    /// What the players are shown of each other: who is behind, and by how many seconds.
+    /// What the players are shown of each other: who is behind, who has lost the connection and who is coming back.
     pub fn notes(&self) -> Vec<Note> {
         let secs = |ticks: u32| (ticks as u64 * self.tick_us / 1_000_000).min(u16::MAX as u64);
+        let here = |slot: u8| self.links.iter().any(|l| l.slot == slot && !l.gone);
+        let lost = self.held.iter().filter(|h| !here(h.slot)).map(|h| {
+            let left = h.until.saturating_sub(self.now).div_ceil(1000).min(u16::MAX as u64);
+            Note { slot: h.slot, what: msg::LOST, secs: left as u16 }
+        });
         self.links
             .iter()
-            .filter(|l| !l.gone && l.loaded && l.bye_wait.is_none())
+            .filter(|l| !l.gone && l.bye_wait.is_none())
             .filter_map(|l| {
                 let behind = secs(self.tick.saturating_sub(l.played));
-                (behind >= BEHIND_SHOWN_SECS).then_some(Note { slot: l.slot, what: msg::BEHIND, secs: behind as u16 })
+                if l.catching.is_some() {
+                    Some(Note { slot: l.slot, what: msg::RETURNING, secs: behind as u16 })
+                } else {
+                    (l.loaded && behind >= BEHIND_SHOWN_SECS).then_some(Note { slot: l.slot, what: msg::BEHIND, secs: behind as u16 })
+                }
             })
+            .chain(lost)
             .take(msg::MAX_NOTES)
             .collect()
     }
@@ -576,9 +878,9 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
-    /// The host removes a guest from the match: as if it had left. False when no guest has that slot.
+    /// The host removes a guest from the match: as if it had left, and no seat is held. False when no guest has that slot.
     pub fn kick(&mut self, slot: u8) -> bool {
-        let there = self.links.iter().any(|l| l.slot == slot && !l.gone);
+        let there = self.links.iter().any(|l| l.slot == slot && !l.gone) || self.held.iter().any(|h| h.slot == slot);
         self.drop_slot(slot, "the host removed it");
         there
     }
@@ -676,6 +978,12 @@ pub struct Guest<A> {
     held_bytes: usize,
     /// what the host last said of the seats, and when
     status: (Status, u64),
+    /// what proves this machine to the host if it comes back (`join::ticket`)
+    pub ticket: Key,
+    /// it came back and plays the match up to now
+    pub catching: bool,
+    /// the host's reason for ending this link
+    pub told: Option<String>,
     hashes: Outbox<(u32, u64)>,
     /// the tick the last `State` named
     said_tick: u32,
@@ -710,6 +1018,7 @@ impl<A: Clone + PartialEq> Guest<A> {
         Guest {
             id,
             host,
+            ticket: join::ticket(&key_out, &key_in),
             key_in,
             key_out,
             number: 0,
@@ -719,6 +1028,8 @@ impl<A: Clone + PartialEq> Guest<A> {
             ready: VecDeque::new(),
             held_bytes: 0,
             status: (Status::default(), 0),
+            catching: false,
+            told: None,
             hashes: Outbox::new(0, MAX_PENDING_HASHES),
             said_tick: first_tick.saturating_sub(1),
             talk: Talk::new(),
@@ -747,6 +1058,11 @@ impl<A: Clone + PartialEq> Guest<A> {
     /// A command of this guest's player. False when too many wait unacknowledged: the command is not taken.
     pub fn submit(&mut self, cmd: Command) -> bool {
         self.dirty = true;
+        // the word that the player leaves is taken whatever waits: without it the seat would be held for a player who is gone
+        if cmd == LEAVE {
+            self.out.force(cmd);
+            return true;
+        }
         self.out.push(cmd).is_ok()
     }
 
@@ -765,6 +1081,11 @@ impl<A: Clone + PartialEq> Guest<A> {
     /// How many more commands `submit` takes now.
     pub fn room(&self) -> usize {
         MAX_PENDING_COMMANDS.saturating_sub(self.out.len())
+    }
+
+    /// How long the host holds a lost player's seat, once it has said; 0 before that and when it holds none.
+    pub fn rejoin_secs(&self) -> u16 {
+        self.status.0.rejoin_secs
     }
 
     /// The last tick the host has said it closed, which may be ahead of the bundles that are here.
@@ -862,12 +1183,20 @@ impl<A: Clone + PartialEq> Guest<A> {
             }
             Type::Status => {
                 if let Some(s) = Status::decode(p.body) {
+                    // once live, always: an older packet does not make it a newcomer again
+                    self.catching &= s.you != msg::LIVE;
                     self.status = (s, now);
                 }
             }
             Type::Verdict => {
-                if let Some(v) = Verdict::decode(p.body) {
-                    self.verdict.get_or_insert(v);
+                match Verdict::decode(p.body) {
+                    Some(Verdict::End { reason }) => {
+                        self.told.get_or_insert(reason);
+                    }
+                    Some(v) => {
+                        self.verdict.get_or_insert(v);
+                    }
+                    None => {}
                 }
             }
             Type::Chat => {
