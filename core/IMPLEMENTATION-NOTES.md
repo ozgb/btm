@@ -671,4 +671,6 @@ Changed: `src/nan.rs` now refuses the twelve relaxed SIMD operations that are no
 `i32x4.relaxed_trunc_*`, the four `*.relaxed_laneselect`, `i16x8.relaxed_q15mulr_s`, the two dot products) as `nan_unwrapped`, in the same scan and
 place in the order of refusals as the vector float operations (the eight relaxed float ones were already refused); message
 `function <n>: <instruction> is a relaxed SIMD operation`. No other vector instruction is refused. Own check: all 186 loader vectors match the stored results.
-Verdicts: none yet.
+Verdicts: req1 — loader equal (186 vectors, the twelve now equal); hash, commands, fuel, console, runtime equal; rand, events, host differ and
+files, raster, raster-made, play fail, as the baseline. The verdict gives play only per kind (commands, setup equal; display, sound, ui differ; trace, events
+failed), the same statuses as the baseline; it lists no scenarios. Specs/kit: nothing unclear.
