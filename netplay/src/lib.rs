@@ -1774,7 +1774,7 @@ impl Inner {
                     }
                 }
             }
-            // after the start a reply code is for a player coming back, which a host that holds no seats has none of
+            // after the start a reply code is for a player coming back or a watcher: a host that takes neither has no use for one
             _ if started.is_some() && host.rejoin_ms == 0 && host.max_watchers == 0 => {}
             _ => match Invite::decode(line) {
                 Ok(inv) if inv.secret[..] == self.raw_secret[..] => {
