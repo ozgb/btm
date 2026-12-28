@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "btm-host-window"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "btm-host-window",
  "core",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "0.5.3"
+version = "0.5.4"
 
 [[package]]
 name = "core-foundation"
