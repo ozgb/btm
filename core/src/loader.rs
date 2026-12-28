@@ -707,7 +707,7 @@ mod tests {
         l
     }
 
-    /// The canonical-NaN refusal takes a vector float operation and no other vector instruction (`specs/engine-core.md`, section 4.9).
+    /// The canonical-NaN refusal takes a vector float operation and a relaxed SIMD one, and no other vector instruction (`specs/engine-core.md`, section 4.9).
     #[test]
     fn integer_vector_code_loads_and_float_vector_code_does_not() {
         let mut l = loader();

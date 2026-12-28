@@ -688,3 +688,9 @@ Checks (modules built by hand under /tmp/t, run as `core loader`, one `load` of 
 - opcode 0x114 (`94 02`): `compile` (invalid); opcode 0x113 with too few operands, and a valid relaxed swizzle followed by
   extra `drop`s: `compile`.
 Verdict of req2 (this branch, merged): loader equal (186 of 186, the twenty relaxed vectors included); commands, console, fuel, hash, runtime equal; events, host, rand differ and files, raster, raster-made, play fail exactly as on the baseline (not mine).
+
+## Answer to the code review (third session)
+
+Concerns this change: finding 25 — fixed: the stale comment at `src/loader.rs` now names the relaxed SIMD refusal, and `src/nan.rs` has unit tests
+(all twenty opcodes 0x100..0x113 by value, padded LEB128 forms, `i32x4.add` and its padded form not refused). Findings 1–24 and 26–32:
+outside this change. Only comments and tests changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.

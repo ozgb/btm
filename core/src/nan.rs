@@ -163,3 +163,57 @@ fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
     }
     Ok(None)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::refusal;
+
+    /// A module of one function `() -> ()` whose body is `code` (the locals header and the final `end` are added).
+    fn module(code: &[u8]) -> Vec<u8> {
+        let mut body = vec![0u8];
+        body.extend_from_slice(code);
+        body.push(0x0b);
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        m.extend_from_slice(&[1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, body.len() as u8 + 2, 1, body.len() as u8]);
+        m.extend_from_slice(&body);
+        m
+    }
+
+    /// `v128.const 0` three times, then the relaxed operation with the given opcode bytes, then `drop`.
+    fn relaxed(op: &[u8]) -> Vec<u8> {
+        let mut c = Vec::new();
+        for _ in 0..3 {
+            c.extend_from_slice(&[0xfd, 0x0c]);
+            c.extend_from_slice(&[0; 16]);
+        }
+        c.push(0xfd);
+        c.extend_from_slice(op);
+        c.push(0x1a);
+        module(&c)
+    }
+
+    #[test]
+    fn every_relaxed_opcode_from_0x100_to_0x113_is_refused_by_value() {
+        for op in 0x100u32..=0x113 {
+            let (lo, hi) = ((op & 0x7f) as u8 | 0x80, (op >> 7) as u8);
+            assert!(refusal(&relaxed(&[lo, hi])).is_some(), "{op:#x}");
+            assert!(refusal(&relaxed(&[lo, hi | 0x80, 0])).is_some(), "padded {op:#x}");
+        }
+    }
+
+    #[test]
+    fn integer_vector_operations_are_not_refused() {
+        // i32x4.add (0xae) and its padded form
+        let mut c = Vec::new();
+        for _ in 0..2 {
+            c.extend_from_slice(&[0xfd, 0x0c]);
+            c.extend_from_slice(&[0; 16]);
+        }
+        let mut a = c.clone();
+        a.extend_from_slice(&[0xfd, 0xae, 0x01, 0x1a]);
+        let mut b = c;
+        b.extend_from_slice(&[0xfd, 0xae, 0x81, 0x00, 0x1a]);
+        assert_eq!(refusal(&module(&a)), None);
+        assert_eq!(refusal(&module(&b)), None);
+    }
+}
