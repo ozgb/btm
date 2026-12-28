@@ -45,10 +45,11 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
   --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS]
-         [--player-colors RRGGBB,-,...] [--commander-death 0|1]
+         [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] [--commander-death 0|1]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
          none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots; --player-colors
-         gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour
+         gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour; --computers gives
+         a computer's seat the AI NAME of the match's M-th mod (in a build with mods), or - for the game's own AI
          one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
          [--port P] [--secret HEX | --secret -] [--auto-start]: the host's terminal is the lobby: type start to begin (players,
          map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
@@ -444,6 +445,7 @@ struct Args {
     colors: Vec<u8>,
     ai: Vec<u8>,
     player_colors: String,
+    computers: String,
     commander_death: u32,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
@@ -485,6 +487,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         colors: Vec::new(),
         ai: Vec::new(),
         player_colors: String::new(),
+        computers: String::new(),
         commander_death: 1,
         #[cfg(feature = "mods")]
         mods: Default::default(),
@@ -536,6 +539,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--colors" => a.colors = btm_netplay::seat_numbers(&k, &v()?)?,
             "--ai" => a.ai = btm_netplay::seat_numbers(&k, &v()?)?,
             "--player-colors" => a.player_colors = v()?,
+            "--computers" => a.computers = v()?,
             "--commander-death" => a.commander_death = num(v()?)? as u32,
             "--lan" => n.lan = true,
             "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
@@ -607,6 +611,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
             g.set_player_colors(&a.player_colors)?;
+            g.set_computers(&a.computers)?;
             g.check_host_slot(n.slot)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
@@ -640,9 +645,9 @@ fn net_out_of(argv: &[String]) -> Option<String> {
 
 /// What the flags of a match between people allow together, before anything is read.
 fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
-    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty());
+    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty() && a.computers.is_empty());
     if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
-        return Err("--teams, --colors, --ai and --player-colors are for --host --map".into());
+        return Err("--teams, --colors, --ai, --player-colors and --computers are for --host --map".into());
     }
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());

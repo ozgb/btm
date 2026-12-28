@@ -33,7 +33,7 @@ Terms used below:
   number *k* (280 is the size of `Unit`, `kit:layout.json`). No unit is −1.
 - A **hooking build** of a module is its **mods build**: the module's build with btm's `mods` feature, the one that
   runs with a set other than the base set (`specs/mods.md`, section 4.5), which reads `g_modRegion` and raises the
-  hooks this spec gives it. At version 1.12 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
+  hooks this spec gives it. At version 1.13 those are targeting, units, scripts, orders, weapons, economy, features, players and ai. A module's spec, or this spec's
   catalogue (section 4.9), states each raise.
 
 ## 2. Interface
@@ -49,7 +49,7 @@ Terms used below:
 A hook is **batched** when one raise carries a list of items, each with its own answer. A hook with no item
 words (section 4.9) carries one item, the raise itself.
 
-### The `hooks` import group, version 1.12
+### The `hooks` import group, version 1.13
 
 The group's major is 1: a module built against it lists `"hooks": 1` in its manifest entry's `majors`, as for any
 other group (`kit:docs/module-abi.md`, section 10). Its signatures, as the game manifest's `signatures` table
@@ -196,12 +196,12 @@ is resolved and never written during a match:
 
 | Word | Value |
 | --- | --- |
-| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 37 at version 1.12 |
+| 0 | the number *N* of hook ids of the `hooks` version the engine implements: 38 at version 1.13 |
 | *h*, for 1 ≤ *h* ≤ *N* | the number of handlers, over every mod of the set, on the hook whose id is *h* (section 4.9); 0 when it has none |
 | *N* + *h*, for 1 ≤ *h* ≤ *N* | the address of hook *h*'s interest bitset (section 3.5), or 0 when word *h* is 0 |
 
 A hook is **unused** when its word is 0. The words keep their values when a mod is dropped (section 4.6). With a mod
-set that has no handler, *N* is still 37 and every other word is 0. Words *N* + 1 to 2*N* are written when the
+set that has no handler, *N* is still 38 and every other word is 0. Words *N* + 1 to 2*N* are written when the
 region is laid out, and the bitsets they point at as section 3.5 says. Their values follow from the mod set alone,
 which the mod-set digest covers; whether the sync hash reads them as well is `specs/mods.md`'s.
 
@@ -265,7 +265,7 @@ Each hook has a **subject**, one of its fixed words (section 4.9), with a **rang
 | `ProjectileHit`, `ProjectileCreated` | the weapon's ID, fixed word 2 | 256 |
 | `WorkAmount` | the working unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 | `AIBuildRating` | the type that is rated, its `unitDefIndex`, fixed word 3 | 65536 |
-| `AIBuilderLimit`, `AllowComputerPlay` | the player's number, fixed word 1 | 32 |
+| `AIBuilderLimit`, `AllowComputerPlay`, `ComputerTurn` | the player's number, fixed word 1 | 32 |
 | `AIStockpile` | the unit's type, its `unitDefIndex`, fixed word 3 | 65536 |
 
 A subject below 0 or at or above *R* is **out of range**.
@@ -318,6 +318,24 @@ before it does), for which `Filter` returns 1, and a Lua handler of a dropped mo
 `Filter`, have the empty set as their filter: each one's record has
 `kind` 1 with every `subjects` bit 0, it adds no bit to the hook's bitset, and it is never called.
 
+### 3.6 The mods that play computer players
+
+The match text can give a computer player to an AI of a mod, one of the mod's `computers` (`specs/mods.md`, sections 2 and 4.8). The mod region holds
+which, in a section of its own (id 20, alignment 64, not hashed) that is there exactly when a mod of the set has a handler of `ComputerTurn`, whether or
+not the match gives a player to one. It is 160 bytes, an entry of four words for each player number 0 to 9:
+
+| Bytes | Meaning |
+| --- | --- |
+| 0 to 3 | the offset, from the region's start, of the hook state record of the mod that plays the player; 0 when none does |
+| 4 to 7 | the mod's index |
+| 8 to 11 | the AI's index in the mod's `computers`, from 0 |
+| 12 to 15 | 0 |
+
+An entry with no mod is all 0. The engine writes the section at the match load, before any module's load slot, and nothing writes it after that. It
+follows from the match text, which every machine and the record have, so the sync hash doesn't read it.
+
+**A mod plays the player** *p* while *p*'s entry names one and that mod isn't dropped (`status` 0, section 3.2).
+
 ## 4. Behaviour
 
 Within one module run only the order of import calls, handler calls and the deliveries of sent effects is
@@ -353,7 +371,7 @@ The result, and what is written:
 | `hook` is not 1 to *N*, or is not in the module's `raises`, or `count` is outside 0 to 8192, or is not 1 for a hook with *I* = 0, or an Allow answer word is not 0, 1 or 2, or `args` or `answers` runs past the module memory | none | nothing | the import refuses the call (a trap, `import hooks.Raise: ` and the cause) |
 | the argument list has more than 8208 words, *F* + `count` × *I*, so that the hook buffer (section 4.3) can't hold it | none | nothing | the same |
 | `count` is 0 | none | nothing | 0 |
-| otherwise | the hook's handlers that are not of a dropped mod and whose filter holds the raise's subject (section 3.5), in order (section 4.3) | for Allow and Value, each answer word becomes the item's result (section 4.4): for Allow, 1 allowed or 0 refused; for Event, nothing | the number of items whose result differs from the engine's answer, an overrulable refusal (2) that stays refused counting as unchanged; 0 for Event |
+| otherwise | the hook's handlers that are not of a dropped mod and whose filter holds the raise's subject (section 3.5), in order (section 4.3); for `ComputerTurn` only those of the mod that plays the player (section 3.6) | for Allow and Value, each answer word becomes the item's result (section 4.4): for Allow, 1 allowed or 0 refused; for Event, nothing | the number of items whose result differs from the engine's answer, an overrulable refusal (2) that stays refused counting as unchanged; 0 for Event |
 
 `Raise` reads the argument list and the answer words once, when it is called, and writes the answer words once,
 after the last handler; the effects the handlers sent are applied after the module run (section 4.5), not before
@@ -373,7 +391,8 @@ either calls no handler there and returns 0.
 
 The handlers of a hook run in the load order of their mods, and those of one mod in the order of its handler list.
 WASM and Lua handlers are called alike, from the same list. A handler of a dropped mod is skipped, and so is a handler
-whose filter doesn't hold the raise's subject (section 3.5, read from the handler filters).
+whose filter doesn't hold the raise's subject (section 3.5, read from the handler filters). For `ComputerTurn` a handler of any other mod than the
+one that plays the player (section 3.6) is skipped too, and with no such mod every handler is.
 
 Before the first handler, the engine copies the argument list into the **hook buffer**: the 126976 bytes from address
 69632 to 196607, after the zero area at 65536 and before the first module window, wind_meteors' at its `data_base` 196608 in `kit:wasm/modules.json` (`specs/mods.md`, section 3.1), which the engine owns and no module writes but
@@ -463,7 +482,7 @@ delivers. An event that a phase leaves in an inbox, and that is delivered after 
 | --- | --- | --- |
 | the units pass | `GameStart`, `GameFrame`, and what a unit's own turn raises: `CanTarget`, `CanFire`, `WeaponFired`, `CobGetValue`, `CobSetValue`, `AllowReclaim`, `UnitFinished` | in the same tick, after the last unit's turn and before the projectiles move |
 | the projectiles' or the explosions' pass | what a projectile and its hit raise: `ProjectileLeavesWater`, `DamageAmount`, `UnitDamaged` | in the same tick, right after that pass |
-| the players' pass | `ResourceIncome` of a settlement, and what the computer players' turns raise: `AllowComputerPlay`, `AIBuildRating`, `AIBuilderLimit`, `AIStockpile` | in the same tick, right after that pass |
+| the players' pass | `ResourceIncome` of a settlement, and what the computer players' turns raise: `AllowComputerPlay`, `ComputerTurn`, `AIBuildRating`, `AIBuilderLimit`, `AIStockpile` | in the same tick, right after that pass |
 | the features' pass | `FeatureDestroyed` of a feature that has burnt out | in the same tick, right after that pass |
 | an event delivered between two phases, or a console's or scenario's command | whatever the event does, as the death of a unit | right after that `Apply` |
 | an effect of a mod that is being applied | whatever it does, as `UnitCreated` for `UNITS_CREATE` | in the same delivery, after every effect queued before it (Recursion, below) |
@@ -557,7 +576,7 @@ private to its mod's Lua state (`specs/lua.md`).
 
 ### 4.9 The catalogue of hook points
 
-Version 1.12 of the group has these hooks; version 1.11 had the first thirty-six, and version 1.10 the same without the import `Log`; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
+Version 1.13 of the group has these hooks; version 1.12 had the first thirty-seven, version 1.11 had the first thirty-six, and version 1.10 the same without the import `Log`; version 1.9 had the first thirty-three, version 1.8 had the first thirty, version 1.7 had the first twenty-nine, version 1.6 the first twenty-six, version 1.5 the first twenty-four, version 1.4 the first twenty-two, version 1.3 the first nineteen, version 1.2 the first seventeen, version 1.1 the first ten, and version 1.0 the first five, `CanTarget` raised by targeting only. *F* is the number of fixed words and *I* the number of words per item.
 Every word is a signed 32-bit value unless a row says otherwise.
 
 | Id | Hook | Kind | Fixed words | Item words | Raised by |
@@ -599,6 +618,7 @@ Every word is a signed 32-bit value unless a row says otherwise.
 | 35 | `AllowGuardMove` | Allow | 4: the guarding unit's unit number, the guarded unit's unit number, the guarding unit's `unitDefIndex`, 1 when the guard order has given it work else 0 | 0 | orders |
 | 36 | `AllowSiteClearing` | Allow | 7: the player's number, the builder's unit number, the `unitDefIndex` of the unit to be built, the *x* and *z* of its place in whole world units, the unit number of the unit on the site, the blocked tries before this one | 0 | orders |
 | 37 | `AllowComputerPlay` | Allow | 1: the player's number | 0 | ai |
+| 38 | `ComputerTurn` | Event | 2: the player's number, the AI's index in its mod's `computers` (`specs/mods.md`, section 2), from 0 | 0 | ai |
 
 Kill types and damage kinds are those of `kit:docs/sim-events.md`, Terms.
 
@@ -1093,13 +1113,30 @@ Does the game play for this computer player? With a no its units are left to the
 - **Up to date.** In the players' pass, the match as the units, projectiles and explosions of the tick have left it. At an attack, the hit is still being applied (`specs/weapons.md`, "The application"): the unit's health, its last
   attacker and the kind of its last damage are those from before the hit.
 
+Not asked about a player that a mod plays (section 3.6): no handler of any mod has a say in it.
+
+#### `ComputerTurn`
+
+This mod's AI has a turn for a computer player that it plays (section 3.6).
+
+- **Raised** by ai (`specs/ai.md`, "The hooks") in each players' pass, where `AllowComputerPlay` would be, once a tick for each active player of type 2 that has a squad manager and that a mod
+  plays. It is not raised at the end of the match load, so the first is in the first tick.
+- **The handlers called** are the assigned mod's alone (section 4.3), in the order of its `hooks`. One player's turn is one raise, and the players have theirs in the order of the pass.
+- **What the game leaves out.** ai does for the player what it does after a refused `AllowComputerPlay`, in the pass and at an attack on its commander, whatever the handlers do and even when their
+  filters don't hold the player. `AllowComputerPlay`, `AIBuildRating`, `AIBuilderLimit` and `AIStockpile` aren't raised for the player. A handler that fails gives up that turn only.
+- **When the mod is dropped** the player is the game's from its next turn on, as after a yes that follows a no, and those four hooks are raised for it again. No other mod takes it.
+- **Effects** are applied right after the players' pass (section 4.5). `Send` doesn't look at whose units an effect is about: the assignment keeps other mods from being asked about the player, not from
+  ordering its units.
+- **Draws.** None, and what the game leaves out draws nothing, as for `AllowComputerPlay`.
+- **Up to date.** The match as the units, projectiles and explosions of the tick have left it. The turns of the players before this one are done, but the effects they sent aren't applied yet.
+
 #### Deferred points
 
-These are named by #199, #196 or the kit's interface headers and are not in version 1.12. Each gets an id, its words and
+These are named by #199, #196 or the kit's interface headers and are not in version 1.13. Each gets an id, its words and
 its raise when its spec is written:
 
 - Does this unit give sight.
-- The other decisions of computer players than `AIBuildRating`, `AIBuilderLimit`, `AIStockpile` and `AllowComputerPlay`.
+- The other decisions of computer players than `AIBuildRating`, `AIBuilderLimit`, `AIStockpile`, `AllowComputerPlay` and `ComputerTurn`.
 - `UnitWaterState`.
 - `AllowCloak`, `StatsAccumulate`,
   `AircraftSeekRepair`, `IdleBuilderAction`, `WeaponSpread`, `ProjectileExpired`.
@@ -1190,5 +1227,5 @@ No recording of the kit raises a hook. These are worked from this spec's own def
 ## 8. Kit version
 
 Kit `interfaces-v239` and `reference-traces-v116`, for the kit's names this spec uses: the module ABI, `kit:layout.json`,
-`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.12, is btm's own and is not in the
+`kit:docs/schedule.md` and `kit:docs/scenario-format.md`. The `hooks` group, version 1.13, is btm's own and is not in the
 kit: the kit's interface headers name hook points ("Hooks:" lines, ABI section 6) and define no way to raise one.

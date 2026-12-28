@@ -43,6 +43,16 @@ pub struct MatchKeys {
     /// Every player's declared client mods: the player's index in the match text and the mod.
     pub client_mods: Vec<(u8, Digest)>,
     pub policy: Policy,
+    pub computers: Vec<Assigned>,
+}
+
+/// A `playerP.computer` line: the player, the place of the mod from 1 and the name of its AI.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Assigned {
+    pub line: usize,
+    pub player: u8,
+    pub place: usize,
+    pub name: String,
 }
 
 fn digest_arg(flag: &str, s: &str) -> Result<Digest, String> {
@@ -223,11 +233,14 @@ impl LaunchArgs {
 pub fn match_keys(text: &str) -> Result<MatchKeys, String> {
     let mut k = MatchKeys::default();
     let mut settings: Vec<(usize, usize, String, String)> = Vec::new();
+    // as the scenario's reader: a slot with a key of its own is a computer player's unless it says otherwise
+    let (mut ai, mut said) = ([false; 10], [false; 10]);
     for (i, raw) in text.lines().enumerate() {
         let ln = i + 1;
         let line = raw.trim_start();
         let (key, rest) = match line.split_once(|c: char| c == ' ' || c == '\t') {
             Some((a, b)) => (a, b),
+            None if line.starts_with("player") => (line, ""),
             None => continue,
         };
         let bad = |what: &str| format!("mods: match text line {ln}: {key} {what}");
@@ -258,8 +271,30 @@ pub fn match_keys(text: &str) -> Result<MatchKeys, String> {
                     }
                 };
             }
-            _ => {}
+            _ => {
+                let Some((p, sub)) = key.strip_prefix("player").and_then(|k| k.split_once('.')) else { continue };
+                let p = p.parse::<u8>().ok().filter(|p| *p <= 9);
+                match (sub, p) {
+                    ("computer", _) => {
+                        let player = p.ok_or_else(|| bad("has no player 0 to 9"))?;
+                        let mut w = rest.split_whitespace();
+                        let place = w.next().and_then(|n| n.parse::<usize>().ok()).filter(|n| *n >= 1).ok_or_else(|| bad("has no mod position"))?;
+                        let name = w.next().ok_or_else(|| bad("has no name of an AI"))?.to_string();
+                        if w.next().is_some() {
+                            return Err(bad("has more than a mod position and a name"));
+                        }
+                        k.computers.retain(|a| a.player != player);
+                        k.computers.push(Assigned { line: ln, player, place, name });
+                    }
+                    ("controller", Some(p)) => (ai[p as usize], said[p as usize]) = (rest.trim() == "ai", true),
+                    ("name", _) | (_, None) => {}
+                    (_, Some(p)) => ai[p as usize] |= !said[p as usize],
+                }
+            }
         }
+    }
+    if let Some(a) = k.computers.iter().find(|a| !ai[a.player as usize]) {
+        return Err(format!("mods: match text line {}: player{}.computer is given, and the player's controller isn't ai", a.line, a.player));
     }
     for (ln, n, name, value) in settings {
         let e = k.list.get_mut(n - 1).ok_or_else(|| format!("mods: match text line {ln}: mod_setting {n} is not a position of the mod lines"))?;
@@ -389,5 +424,21 @@ mod tests {
         assert!(!Policy::None.allows(&unhex32(B).unwrap()));
         assert!(match_keys("mod_setting 1 x 1\n").is_err());
         assert_eq!(match_keys("ticks 1\n").unwrap(), MatchKeys::default());
+    }
+
+    #[test]
+    fn a_computer_line_is_for_a_player_the_computer_plays() {
+        let of = |t: &str| match_keys(t).map(|k| k.computers.into_iter().map(|a| (a.line, a.player, a.place, a.name)).collect::<Vec<_>>());
+        assert_eq!(of("player1.computer 2 hard\nplayer1.controller ai\n"), Ok(vec![(1, 1, 2, "hard".to_string())]));
+        // a slot with a side and no controller is the computer's, and a later line takes the place of an earlier one
+        assert_eq!(of("player3.side ARM\nplayer3.computer 1 a\nplayer3.computer 1 b\n"), Ok(vec![(3, 3, 1, "b".to_string())]));
+        let not_ai = "mods: match text line 1: player1.computer is given, and the player's controller isn't ai";
+        for text in ["", "player1.controller human\n", "player1.side ARM\nplayer1.controller human\n", "player1.controller human\nplayer1.side ARM\n", "player1.name Ann\n"] {
+            assert_eq!(of(&format!("player1.computer 1 a\n{text}")).unwrap_err(), not_ai, "{text}");
+        }
+        for (line, why) in [("player1.computer", "has no mod position"), ("player1.computer 0 a", "has no mod position"), ("player1.computer 1", "has no name of an AI"), ("player1.computer 1 a b", "has more than a mod position and a name"), ("player10.computer 1 a", "has no player 0 to 9")] {
+            let e = of(&format!("player1.controller ai\n{line}\n")).unwrap_err();
+            assert!(e.starts_with("mods: match text line 2: ") && e.ends_with(why), "{e}");
+        }
     }
 }

@@ -83,6 +83,7 @@ top-level object:
 | `data_keys` | no | an object with the optional keys `unit` and `weapon`, each an array of key names (1 to 64 bytes of ASCII letters, digits and `_`): the custom FBI and TDF keys its parts read (#196, section 4.15). A set keeps custom keys only when a mod of it has `data_keys` (section 3.4) |
 | `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
+| `computers` | no | an array of 1 to 16 computer objects (below): the AIs of the mod, each of which can play computer players. A mod with the key has at least one handler of the hook `ComputerTurn` (`specs/hooks.md`), and a mod with such a handler has the key: the mod is refused otherwise |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
 | `sends` | no | an array of at most 1024 distinct effect kinds: those its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused. A kind is its number, an integer from 0 to 2147483647, or its name, a string, such as `"PLAYERS_SET_STORE"` for 197: the name, in capitals, of a kind of section 4.11 of `specs/lua.md` that some module's `Apply` takes, those not for scripts included. A name and its number are the same kind, so a list with both repeats it. The name is only another way to write the number |
 | `pictures` | no | an array of at most 48 picture objects (below): those that the mod's shaders draw into and read; none when left out |
@@ -143,12 +144,21 @@ model keeps the piece names of the one it replaces, by which the presentation ma
 
 A picture that a part with the `at` `"world"` draws into can't have `keep`, and no part with another `at` can read it: the mod is refused otherwise.
 
+**A computer** is an object, an AI of the mod's:
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `name` | yes | 1 to 32 bytes of `a` to `z`, digits, `_` and `-`, unique among the mod's computers: what the match text calls it by (section 4.8) |
+| `title` | yes | what people see: 1 to 64 bytes from 0x20 to 0x7e |
+
+The mod's handlers of `ComputerTurn` are told which one it is by its place in the array, from 0.
+
 **`requires`** maps each of these keys to a positive integer, the major version the mod needs:
 
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.12) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.13) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
 | `client_lua` | the major of the client Lua runtime and its API, `specs/client-lua.md` | 1 (API version 1.9, its section 4.11) |
 | `shaders` | what a `shader` part is given and gives, `specs/client-lua.md`, section 4.16 | 1 |
@@ -201,8 +211,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (37 at version
-1.12, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (38 at version
+1.13, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -236,8 +246,8 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.12 they take at most 21120
-bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.13 they take at most 21184
+bytes (*K* at most 13, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
 
@@ -254,6 +264,7 @@ handler window. Section ids:
 | 17 | the digests | 8 | yes | the store digests, then the arena digests |
 | 18 | the interest bitsets | 64 | no | for each hook with a handler, in increasing order of id, its range / 8 bytes, each at a multiple of 64 (`specs/hooks.md`, section 3.5) |
 | 19 | the handler filters | 64 | no | one record of 80 + range / 8 bytes per handler, in the hook handler order, each at a multiple of 64 (`specs/hooks.md`, section 3.5) |
+| 20 | the mods that play computer players | 64 | no | an entry of 16 bytes for each of the ten players, when the set has a handler of `ComputerTurn` (`specs/hooks.md`, section 3.6) |
 | 32 | the Lua arenas | 65536 | in turn | each Lua arena (`specs/lua.md`) |
 
 Ids 5 to 15 and 48 to 63 are kept for this spec and for the module specs; ids 18 to 31 for `specs/hooks.md` and 33 to 47
@@ -456,6 +467,7 @@ that mod's settings). It comes from one of:
   order (the order of the lines); `mod_setting N NAME VALUE`, with `N` counted from 1 over the `mod` lines and `VALUE` every byte of the
   line after the one space that follows `NAME`, to the end of the line, so a choice's text may hold spaces; and
   `mod_set D`, the mod-set digest the resolved set must have. A match text with none of these keys is of the base set.
+  Its `playerP.computer` lines are no part of the list (section 4.8).
 
 When a session has both, the two lists must give the same resolved set, or the set is refused (section 4.14): the same
 mod digests in the same order, and for each mod the same value of every setting, the value a list gives it or else its
@@ -535,7 +547,7 @@ failure refuses the set (section 4.14):
 
 1. For each mod, in load order: its manifest is read from the store and checked (section 2, "The mod manifest"); then
    its `requires`; then each of its parts' files is read from the store, in the order of `parts`; then its `options`,
-   `hooks`, `settings`, `sends`, `store` and `lua_memory`; then the settings the list gives it (section 4.7).
+   `hooks`, `computers`, `settings`, `sends`, `store` and `lua_memory`; then the settings the list gives it (section 4.7).
 2. **The data namespace** is formed (section 4.4).
 3. **The module set** is formed (section 4.5), and the checks of `specs/hooks.md`, section 4.10, are made: a handler
    whose hook no module of the set lists in its `raises` and the engine doesn't raise, or whose `export` its module doesn't have, refuses the set.
@@ -668,6 +680,16 @@ settings words, through its entry of the mod table: a handler module through its
 - **The match text** of a match with a set other than the base set holds its `mod` lines, a `mod_setting` line for each
   setting whose value is not its default, and its `mod_set` line. With the base set it holds none of them, and is what
   it is without mods.
+- **The AIs of computer players.** A line `playerP.computer M NAME` gives player `P`, 0 to 9, to an AI of a mod: `M` is the mod's position in the list, from 1, as `mod_setting` counts it, and `NAME` the
+  `name` of one of its `computers` (section 2). What the mod does there is `specs/hooks.md`, `ComputerTurn`. A computer player with no line is the game's own, and a match text with no such line is what it is
+  without the key. The player's `controller` must be `ai`, which it also is when the text gives the player a key other than `name` and `computer` and no `controller`; the lines may stand in any order. Of two
+  lines for one player the last counts. The line makes no player: one that has no other key isn't in the match. A line for a player whose controller isn't `ai`, one whose `M` is not a position of the list, and one whose
+  `NAME` the mod doesn't have are refused (section 4.14), and the match doesn't start.
+- **`--computers LIST`** of a host with `--map` (`btm-playtest` and `btm-netplay`) writes these lines. It has a value for each seat, in slot order, separated by commas: `-` for the game's AI, or
+  `M:NAME`, for a seat of `--ai` alone. Another count of values than the seats, a value of another form, and an `M:NAME` for a seat that `--ai` doesn't name are argument errors, and a position or a name
+  that the set doesn't have is refused before the lobby opens. When the match is made, the players are numbered in the order of the seats that are taken, so with an open seat before it a player's `P` is not its slot, and each
+  line has the number of the player that its seat has become. A seat whose computer player the host takes out before the start (`open SLOT`) has no line, and one
+  that it then gives to the computer again (`computer SLOT`) is the game's AI's, whatever the flag gave it. A match with no `M:NAME` has the text it has without the flag.
 - **Client mods.** The match text also holds, with any set, a `client_mod P D` line for each client mod that player
   `P` declared, in the order of that player's list, and the host's `client_mod_policy` line when it is not `any`
   (section 4.16). In this version only the host's own list is written there (section 4.16, "Declaring it").
@@ -679,7 +701,7 @@ settings words, through its entry of the mod table: a handler module through its
   with no client mod is `btmrec 1`, with none of these lines, as without mods. Replaying a record runs no client mod.
 - A record and a match text carry digests, never the bytes of a mod, a part or a module.
 - **Replaying** a version 2 record resolves the set from its `mod_set` line: each module by its digest (the build's, else
-  the store's), and each mod from the store with the settings the encoding gives. A file that isn't there refuses the
+  the store's), and each mod from the store with the settings the encoding gives. The AIs of the computer players are those of the match text in the record. A file that isn't there refuses the
   replay, naming the first one missing. The resolved set's encoding must equal the line's. A `game_data` that differs from
   the replaying machine's is a warning, not a refusal. A version 1 record is replayed with the base set of the machine
   that replays it.
@@ -732,8 +754,9 @@ from carrying the declared lists, the join protocol doesn't change.
 Behind the `mods` cargo feature, and absent from a build without it:
 
 - the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off`,
-  `--client-setting` and `--mod-dir`, those of section 4.20, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+  `--client-setting` and `--mod-dir`, those of section 4.20, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod`, `client_mod_policy` and `playerP.computer`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
+- the values of `--computers` (section 4.8), which a build without the feature refuses, saying that it needs mods;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
   section 5.3, version 2 of the record, and the mod set of a saved game;
@@ -772,6 +795,7 @@ The causes, in the order of section 4.3:
 | a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that neither a module of the set nor the engine raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
 | a setting, of either scope, that section 4.7 refuses | the mod and the setting |
 | a handler's `filter` that section 2 or `specs/hooks.md`, section 4.10, refuses | the mod and the hook |
+| a `computers` that section 2 refuses, one in a mod with no handler of `ComputerTurn`, or such a handler in a mod with no `computers` | the mod and the key or the hook |
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
 | the same mod twice in the list | the mod |
 | a `replaces` that names no base module, or two parts that replace one module | the module, and the mods |
@@ -781,6 +805,7 @@ The causes, in the order of section 4.3:
 | a client mod that is in the mod set's list too, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
 | a mod folder that can't be read, whose manifest is not JSON or is refused by section 2, or a part of it whose file is not there (section 4.2) | the file, with the line in it where it stops being JSON: `mods: my-mod/mod.json:7: this is not JSON` |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
+| a `playerP.computer` line that section 4.8 refuses | the line's number, the player, and the position or the name with its mod: `mods: match text line 9: player2.computer 3 is not a position of the mod lines` |
 | a `mod_set` key that the resolved digest doesn't equal, two lists that differ (section 4.1), or a saved game of another set | the first mod that differs, or the base modules |
 
 Dependencies and conflicts between mods other than these are not btm's: a mod can't require or exclude another, and
@@ -808,7 +833,7 @@ file holds. Those warnings are deferred.
 - **`shader` parts** change only the picture of the player's own renderer (`specs/client-lua.md`, section 4.16). They read nothing but that picture and
   what goes with it, and give no command. The mod's own pictures are the renderer's alone.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
-  scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
+  scope `client`, and whose manifest has none of `hooks`, `computers`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
   when a player loads it with `--client-mod`. Its scripts and shaders are text, so any player can read what it does. A player's client
   mods are not in the set's list, the canonical encoding or the mod-set digest, so players with different client mods play
   together. The same mod may be in a set's list instead: then every player has it, it is in the encoding as any mod of the
@@ -846,10 +871,10 @@ client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer s
 
 ### 4.18 The reference mods
 
-Five mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+Six mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
 in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, one of a higher unit limit, in
-`mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, and one that finds units with
-the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`). They are not part of the
+`mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, one that finds units with
+the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`), and one of two AIs that play computer players, in `mods/examples/rivals/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
 key, or with a value that has no meaning below, gets the engine's rule.
@@ -1046,14 +1071,14 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.12 (*N* = 37, so *P* = 320): the hook-active words are at
+   handler, on `CanTarget` with no filter, at catalogue version 1.13 (*N* = 38, so *P* = 320): the hook-active words are at
    128, and the directory at 448 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
    592. The mod table is at 640 (64 bytes), the settings at 704 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 38 is 689670272, the bitset's address. The mod
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 39 is 689670272, the bitset's address. The mod
    table's entry has the settings offset 704 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
