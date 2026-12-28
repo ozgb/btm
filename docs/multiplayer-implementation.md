@@ -1033,7 +1033,7 @@ Unit tests in `lockstep_hook.rs` cover validation, the wire form, the record's p
 - fake STUN servers on loopback: a code made from their answer, two that disagree, one that does not answer,
   the keepalive; the reply code and the punch against a host that hears no hello (`--deaf`).
 
-### 9.5 Real networks (manual)
+The case `rejoin` kills a guest mid-match, starts it again with `--rejoin` beside a watcher, and compares all three\nrecords. The case `kill` runs its host with `--rejoin-secs 0`.\n\n### 9.5 Real networks (manual)
 
 Not automated. What only people on real networks can show: the same network with `--lan` and with the menus' list
 (a real broadcast, real firewalls); home router to home router, with the router's port mapped and with the reply

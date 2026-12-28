@@ -7,6 +7,7 @@ Every socket is on the loopback address; nothing here reaches another machine.
     tick, the peers' records (every delivered command and every sync hash) must be equal, and the host's record must replay
     offline, as another player, with every hash equal;
   * lossy: the same through a proxy that loses a fifth of the datagrams, doubles some and delays each by up to 60 ms;
+  * rejoin: a guest is killed mid-match and comes back with --rejoin, and somebody watches; both end with the host's record;
   * kill: one of three peers is killed mid-match; the host drops it, and the two that stay end in sync with its leave in
     their records;
   * garbage: a stranger sends noise and copies of real packets to the host's port; the match is the same and the host
@@ -535,6 +536,55 @@ def lua_mod(d):
     return store, put(json.dumps(manifest).encode())
 
 
+def rejoin_case(a, d, res):
+    """A guest is killed mid-match and started again with --rejoin, and somebody watches: both end with the host's record."""
+    port = free_port()
+    scen = os.path.join(d, "long.txt")
+    with open(os.path.join(SCEN, "duel.txt")) as f, open(scen, "w") as out:
+        out.write("\n".join("ticks 3000" if l.startswith("ticks ") else l for l in f.read().splitlines()) + "\n")
+    procs = []
+
+    def start(tag, extra, name=None, slot=None):
+        p, out = peer(a, d, name, slot, extra, 33, tag)
+        procs.append(p)
+        return p, out
+
+    def until(cond):
+        t0 = time.time()
+        while not cond() and time.time() - t0 < 120:
+            time.sleep(0.1)
+        return cond()
+
+    try:
+        host, ho = start("host", ["--host", "--players", "2", "--port", str(port), "--advertise", LOOP, "--drop-ms", "2000",
+                                  "--rejoin-secs", "60", "--watchers", "1", "--watch-delay", "10"], scen, 0)
+        time.sleep(0.5)
+        join = ["--join", "%s:%d" % (LOOP, port)]
+        first, go = start("guest", join, None, 1)
+        kept = os.path.join(go, "rejoin.txt")
+        res.append(("a guest keeps what lets it come back", until(lambda: os.path.exists(kept)), ""))
+        time.sleep(3)
+        first.kill()
+        first.wait()
+        res.append(("its seat is held", until(lambda: "its seat is held" in log_of(ho)), ""))
+        watcher, wo = start("watcher", join + ["--watch"])
+        # the same output directory, for its rejoin.txt
+        again, _ = start("guest", join + ["--rejoin"])
+        res.append(("it comes back and catches up", until(lambda: "slot 1 has caught up" in log_of(ho)), ""))
+        codes = [p.wait(timeout=600) for p in (host, again, watcher)]
+        res.append(("host, returned guest and watcher end", codes == [0, 0, 0], "exit %s" % codes))
+        _, rec0 = record(ho)
+        lines = [l for l in rec0 if l[0] in "ch"]
+        for who, out in (("returned guest", go), ("watcher", wo)):
+            _, rec = record(out)
+            res.append(("the %s has the host's commands and hashes" % who, [l for l in rec if l[0] in "ch"] == lines and len(lines) > 0, "%d lines" % len(lines)))
+        res.append(("nothing is kept once the match is over", not os.path.exists(kept), ""))
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+
+
 def run_case(a, case):
     d = os.path.join(a.out, case)
     os.makedirs(d, exist_ok=True)
@@ -561,7 +611,7 @@ def run_case(a, case):
         refused = int(line.split(";")[-1].split()[0]) if "refused" in line else 0
         res.append(("the host refused the stranger's datagrams", s.sent > 1000 and refused >= s.sent * 0.8, "%d sent, %d refused" % (s.sent, refused)))
     elif case == "kill":
-        outs, codes, _, _ = match(a, d, "defeat3", [0, 1, 2], kill=(2, 2.0), drop_ms=1500)
+        outs, codes, _, _ = match(a, d, "defeat3", [0, 1, 2], kill=(2, 2.0), drop_ms=1500, mods=["--rejoin-secs", "0"])
         ticks = ticks_of("defeat3")
         for slot in (0, 1):
             res.append(("slot %d ends" % slot, codes[slot] == 0 and ("reached tick %d" % ticks) in last_line(outs[slot]), "exit %s, %s" % (codes[slot], last_line(outs[slot]))))
@@ -578,6 +628,8 @@ def run_case(a, case):
         hashes = sum(1 for l in r2 if l[0] == "h")
         code, line = replay(a, d, path2, 2) if path2 else (None, "no record")
         res.append(("the killed peer's record replays to its end", code == 0 and hashes > 1 and ("%d sync hashes equal to the record's" % hashes) in line, "exit %s, %s" % (code, line)))
+    elif case == "rejoin":
+        rejoin_case(a, d, res)
     elif case == "desync":
         outs, codes, _, _ = match(a, d, "combat", [0, 1], poke=500)
         lines = {slot: last_line(outs[slot]) for slot in (0, 1)}
@@ -779,7 +831,7 @@ def main():
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     a.netplay = os.path.abspath(a.netplay)
-    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "kickstart", "lobbymap", "lobbyfile", "playercolors"]
+    cases = ["sync2", "sync3", "lossy", "garbage", "kill", "rejoin", "desync", "over", "code", "lan", "stun", "punch", "luamod", "mod", "refused", "lobby", "kickstart", "lobbymap", "lobbyfile", "playercolors"]
     if a.only:
         cases = [c for c in cases if c in a.only.split(",")]
     bad = n = 0

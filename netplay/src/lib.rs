@@ -2077,7 +2077,10 @@ impl Inner {
                 }
             }
             Role::Guest { guest, .. } => {
-                if guest.catching {
+                if guest.watching && guest.newest_closed() == 0 {
+                    // the match is shown late (`--watch-delay`), and none of it is old enough yet
+                    Some("Watching: waiting until the match can be shown".to_string())
+                } else if guest.catching {
                     // the match's own time, at the normal speed
                     Some(format!("Catching up: {} of {}", clock(guest.tick / 30), clock(guest.newest_closed() / 30)))
                 } else if guest.watching {
@@ -2196,8 +2199,11 @@ impl Lockstep for NetHook {
             }
             Role::Guest { guest, .. } => {
                 if cmd.cmd == Cmd::Leave {
-                    // nothing a player asked matters once it leaves
+                    // nothing a player asked matters once it leaves, and the word that it does waits for no room: without it the
+                    // host would hold the seat
                     self.backlog.clear();
+                    guest.submit(w);
+                    return;
                 }
                 if self.backlog.len() < self.max_backlog {
                     self.backlog.push_back(w);
