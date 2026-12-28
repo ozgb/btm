@@ -745,3 +745,12 @@ Verdict of the round-3 submission (req1, v267): 1370 equal, 110 differ, 173 fail
 8. The `calls no import` sentence of the spec is recorded in the engine notes as unclear; the code is as the `SharingEnabled` text requires. `SearchStepLimit` reads `H_STEPS` now.
 
 Round 4 verdict (req1, core sha256 57a95cf9...): 1370 equal, 110 differ, 173 failed, as the head 89e876c: commands 9, console 19, fuel 12, hash 9, runtime 41 equal; events 20 equal 18 differ; host 93 equal 30 differ (the walk and world vectors equal); loader 174/12; rand 36/1; `play` 957 equal, 49 differ, 10 failed; files, raster, raster-made failed (btm#318). Nothing worse than the head. `sh build.sh` in /work/engine exits 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`.
+
+## Round 5 (the review of round 4)
+
+1. `RecordSimEvent` kind 0: fixed in the engine module (queued as 4.6 and `record_event_kind_zero` say).
+2. The refusal of a world view pointer now names the group (`import econworld.UnitInfo: ...`, `pathworld.UnitState`, ...), in the live trampoline and in the replay; the in-file test asserts the group form.
+3. One check (`host::world::linear_args`) gives the arguments checked, for the live trampoline and the replay alike: one byte of each `linear` argument must lie in the memory. The replay's `UnitInfo` keeps its extra test that the 60-byte answer fits (the live path would trap in the slot there; the replay cannot give the trap text, so it refuses with the pointer text). `PlayerInfo`, `TypeInfo`, `UnitState` and `SeenSize` are checked in the replay now.
+4. The replay's record numbers are bounded (`Player` below 10, `MovementClass` and `PassMap` below 32), array run offsets use 64-bit arithmetic, and an array run with no table (0) or past 32 bits is a refusal (`refused`), not a write.
+5. `hex_bytes` reads bytes, not `&str` slices: a non-ASCII value reads as the digits that parse, no panic.
+6. The fuel counter of the engine module: set to `i64::MAX / 4` like every module; section 5 of the transition spec says an entry without `fuel_budget` starts at 9223372036854775807. Kept as is and recorded in NONCONFORMANT.md: nothing in the kit reads it, and a counter that never resets is not reachable within a match (the notes of round 3 bound it).

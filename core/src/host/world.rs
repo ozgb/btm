@@ -109,17 +109,17 @@ fn player_word(c: &mut Caller<'_, State>, player: i32, off: u32) -> i32 {
 }
 
 /// `econworld.UnitInfo`, from the record as `specs/engine.md`, section 4.9, states it.
-fn unit_info(c: &mut Caller<'_, State>, unit: u32, out: u32) -> Result<i32, wasmi::Error> {
+fn unit_info(c: &mut Caller<'_, State>, group: &str, unit: u32, out: u32) -> Result<i32, wasmi::Error> {
     let u = c.data().eng.block_base.wrapping_add(unit);
     let m = eng::bytes(c);
     // the unit record must lie in the memory, and so must the 15 words of the answer (docs/module-abi.md, 7.2)
     let len = m.len() as u64;
     if out as u64 + 60 > len {
-        let text = "import UnitInfo: pointer argument 1 is outside the module memory".to_string();
+        let text = format!("import {group}.UnitInfo: pointer argument 1 is outside the module memory");
         return Err(super::refuse(c.data_mut(), "import", text));
     }
     if u as u64 + L::Unit::SIZE as u64 > len {
-        let text = "import UnitInfo: pointer argument 0 is outside the module memory".to_string();
+        let text = format!("import {group}.UnitInfo: pointer argument 0 is outside the module memory");
         return Err(super::refuse(c.data_mut(), "import", text));
     }
     let m = eng::bytes(c);
@@ -153,12 +153,29 @@ fn unit_info(c: &mut Caller<'_, State>, unit: u32, out: u32) -> Result<i32, wasm
     Ok(((flags >> 28) & 1) as i32)
 }
 
+/// The `linear` arguments of a world view import that the host checks before the slot, as the live trampoline does
+/// (`play/machine.rs`): one byte of each must lie in the memory.
+pub fn linear_args(name: &str) -> &'static [usize] {
+    match name {
+        "PlayerInfo" | "UnitInfo" | "TypeInfo" | "UnitState" => &[1],
+        "SeenSize" => &[0, 1],
+        _ => &[],
+    }
+}
+
 fn answer(c: &mut Caller<'_, State>, group: &str, name: &str, a: &[i32]) -> Result<i32, wasmi::Error> {
+    let len = eng::bytes(c).len() as u64;
+    for &i in linear_args(name) {
+        if a[i] as u32 as u64 >= len {
+            let text = format!("import {group}.{name}: pointer argument {i} is outside the module memory");
+            return Err(super::refuse(c.data_mut(), "import", text));
+        }
+    }
     match name {
         "FirstUnit" => Ok(player_word(c, a[0], L::Player::unitsBegin)),
         "LastUnit" => Ok(player_word(c, a[0], L::Player::unitsEnd)),
         "NextUnit" => Ok(a[0].wrapping_add(UNIT_SIZE as i32)),
-        "UnitInfo" if group == "econworld" => unit_info(c, a[0] as u32, a[1] as u32),
+        "UnitInfo" if group == "econworld" => unit_info(c, group, a[0] as u32, a[1] as u32),
         _ => engine_slot(c, name, a),
     }
 }
@@ -266,7 +283,8 @@ fn field(class: &str, name: &str) -> Option<(u32, K)> {
 }
 
 fn hex_bytes(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).filter_map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect()
+    let b = s.as_bytes();
+    (0..b.len() / 2).filter_map(|i| std::str::from_utf8(&b[2 * i..2 * i + 2]).ok().and_then(|h| u8::from_str_radix(h, 16).ok())).collect()
 }
 
 /// The objects of a replay: the block's records, and the tables and linked objects made as the recording's lines name them.
@@ -333,6 +351,8 @@ impl World<'_> {
         match class {
             "Game" => self.game,
             "Player" => self.game + L::Game::players + L::Player::SIZE * n,
+            "Player" if n >= 10 => self.out_of_table(class),
+            "MovementClass" | "PassMap" if n >= 32 => self.out_of_table(class),
             "Unit" if n >= UNIT_SLOTS => self.out_of_table(class),
             "UnitDef" if n >= 256 => self.out_of_table(class),
             "Cell" if n >= 65536 => self.out_of_table(class),
@@ -416,8 +436,12 @@ impl World<'_> {
                 let table = self.rd(at);
                 for run in runs {
                     if let Some((index, hex)) = run.split_once(':') {
-                        let start = self.bb + table + elem * index.parse::<u32>().unwrap_or(0);
-                        self.put(start, &hex_bytes(hex));
+                        let start = (self.bb as u64) + table as u64 + (elem as u64) * index.parse::<u32>().unwrap_or(0) as u64;
+                        if table == 0 || start > u32::MAX as u64 {
+                            self.refused.get_or_insert("replay: an array run of the recording lies outside its table".to_string());
+                            continue;
+                        }
+                        self.put(start as u32, &hex_bytes(hex));
                     }
                 }
             }

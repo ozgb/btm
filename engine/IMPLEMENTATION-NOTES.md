@@ -47,7 +47,7 @@ The 26 slots after `LoadEnd` read the block through the offsets of the table in 
   capacity that "a size from 0 to the block's size" does not count; no size is given as the largest that must fit.
 - Liveness is "a fact about the calls the module has answered, not about the bytes at the address": the module keeps it in the live map, which
   no caller writes. (It was in the tag of the chunk's header alone, which the bytes of an allocation can imitate.)
-- `RecordSimEvent` with `kind` 0: the spec calls it outside the contract; the module ignores it as it ignores 24 and above 35.
+- `RecordSimEvent` with `kind` 0: queued like any kind of 1 to 35 (4.6 and `record_event_kind_zero`); round 5 removed the early return the first rounds had (review finding 1). Only 24 and above 35 are ignored.
 - A `Fail` message of the load region: `load_data: the region is full` and `load_data: LoadAlloc outside a load`, from the text of
   section 13; the spec says the kit's `host` vectors judge them.
 

@@ -1195,15 +1195,11 @@ impl Machine {
                 if adapted.is_none() && matches!(group, "econworld" | "pathworld") {
                     if let Some(f) = engine_funcs.get(n) {
                         // the `linear` arguments are checked by the host before the slot (module-abi 7.2 and 19)
-                        let linear: &'static [usize] = match n {
-                            "PlayerInfo" | "UnitInfo" | "TypeInfo" | "UnitState" => &[1],
-                            "SeenSize" => &[0, 1],
-                            _ => &[],
-                        };
+                        let linear = crate::host::world::linear_args(n);
                         let f = if linear.is_empty() {
                             *f
                         } else {
-                            let (target, iname) = (*f, n.to_string());
+                            let (target, iname) = (*f, format!("{group}.{n}"));
                             crate::wasm::host_func(&mut self.store, fty.clone(), move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
                                 for &i in linear {
                                     let a = match params.get(i) {

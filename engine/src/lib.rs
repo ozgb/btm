@@ -577,7 +577,7 @@ fn game_tick() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn RecordSimEvent(kind: u32, flags: u32, args: u32, count: u32) {
-    if kind == 0 || kind == 24 || kind > 35 || (count > 0 && args == 0) {
+    if kind == 24 || kind > 35 || (count > 0 && args == 0) {
         return;
     }
     let b = base();

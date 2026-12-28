@@ -6,7 +6,7 @@ use crate::engine::{self as eng, EngineState, HasEngine};
 use std::collections::{HashMap, VecDeque};
 use wasmi::{Caller, Linker, Memory};
 
-mod world;
+pub(crate) mod world;
 
 const MANIFEST: &str = include_str!("play/manifest.json");
 const MODULE: &str = "wind_meteors";
