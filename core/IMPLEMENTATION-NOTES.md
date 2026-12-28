@@ -664,3 +664,11 @@ Verdicts: req1 — play trace 156 equal (the eight scenarios now equal), 9 diffe
 named scenarios and the five screen-* ones); events 156/9/5, display 147/18, sound 159/6, ui 158/12, commands 165, setup 11,
 as the baseline. Other groups as the baseline. Specs/kit: unclear only that `cargo build --release` without `--target` fails on
 this musl host.
+
+## Relaxed SIMD refusal (branch impl/core-relaxed-simd)
+
+Changed: `src/nan.rs` now refuses the twelve relaxed SIMD operations that are not float operations (`i8x16.relaxed_swizzle`, the four
+`i32x4.relaxed_trunc_*`, the four `*.relaxed_laneselect`, `i16x8.relaxed_q15mulr_s`, the two dot products) as `nan_unwrapped`, in the same scan and
+place in the order of refusals as the vector float operations (the eight relaxed float ones were already refused); message
+`function <n>: <instruction> is a relaxed SIMD operation`. No other vector instruction is refused. Own check: all 186 loader vectors match the stored results.
+Verdicts: none yet.

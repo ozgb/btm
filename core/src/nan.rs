@@ -76,6 +76,25 @@ fn vector_float(op: &O) -> Option<&'static str> {
     })
 }
 
+/// The name of a relaxed SIMD operation that is not a float one (the other twelve of the twenty), or None for any other operator.
+fn relaxed_simd(op: &O) -> Option<&'static str> {
+    Some(match op {
+        O::I8x16RelaxedSwizzle => "i8x16.relaxed_swizzle",
+        O::I32x4RelaxedTruncF32x4S => "i32x4.relaxed_trunc_f32x4_s",
+        O::I32x4RelaxedTruncF32x4U => "i32x4.relaxed_trunc_f32x4_u",
+        O::I32x4RelaxedTruncF64x2SZero => "i32x4.relaxed_trunc_f64x2_s_zero",
+        O::I32x4RelaxedTruncF64x2UZero => "i32x4.relaxed_trunc_f64x2_u_zero",
+        O::I8x16RelaxedLaneselect => "i8x16.relaxed_laneselect",
+        O::I16x8RelaxedLaneselect => "i16x8.relaxed_laneselect",
+        O::I32x4RelaxedLaneselect => "i32x4.relaxed_laneselect",
+        O::I64x2RelaxedLaneselect => "i64x2.relaxed_laneselect",
+        O::I16x8RelaxedQ15mulrS => "i16x8.relaxed_q15mulr_s",
+        O::I16x8RelaxedDotI8x16I7x16S => "i16x8.relaxed_dot_i8x16_i7x16_s",
+        O::I32x4RelaxedDotI8x16I7x16AddS => "i32x4.relaxed_dot_i8x16_i7x16_add_s",
+        _ => return None,
+    })
+}
+
 /// Whether `rest` starts with the six instructions of the wrap for a result of the given width. The local's type is not compared: a
 /// module that validates cannot `local.tee` a value of the wrong type into a local (the loader validates before it scans).
 fn wrapped(rest: &[O], wide: bool) -> bool {
@@ -133,6 +152,8 @@ fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
                         }
                     } else if let Some(name) = vector_float(&op) {
                         return Ok(Some(format!("function {index}: {name} is a vector float operation")));
+                    } else if let Some(name) = relaxed_simd(&op) {
+                        return Ok(Some(format!("function {index}: {name} is a relaxed SIMD operation")));
                     }
                 }
                 index += 1;
