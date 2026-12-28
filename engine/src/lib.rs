@@ -1001,12 +1001,19 @@ pub extern "C" fn MoveClass(index: i32) -> u32 {
 #[inline(always)]
 fn pass_map(class: u32) -> u32 {
     let first = globals().wrapping_sub(base()).wrapping_add(S_CLASSES);
-    globals() + S_PASS_MAPS + PASS_MAP_SIZE * (class.wrapping_sub(first) / CLASS_SIZE)
+    let index = class.wrapping_sub(first) / CLASS_SIZE;
+    if index >= 32 {
+        return 0;
+    }
+    globals() + S_PASS_MAPS + PASS_MAP_SIZE * index
 }
 
 #[no_mangle]
 pub extern "C" fn InBounds(class: u32, x: u32, y: u32) -> u32 {
     let m = pass_map(class);
+    if m == 0 {
+        return 0;
+    }
     (x < rd(m + 16) && y < rd(m + 20)) as u32
 }
 
@@ -1019,7 +1026,11 @@ fn pass_at(m: u32, x: u32, y: u32) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn Pass(class: u32, x: u32, y: u32) -> u32 {
-    pass_at(pass_map(class), x, y)
+    let m = pass_map(class);
+    if m == 0 {
+        return 0;
+    }
+    pass_at(m, x, y)
 }
 
 #[no_mangle]
@@ -1040,6 +1051,9 @@ pub extern "C" fn Seen(player: u32, x: u32, y: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn LineOfSight(class: u32, x0: i32, y0: i32, x1: i32, y1: i32) -> u32 {
     let m = pass_map(class);
+    if m == 0 {
+        return 0;
+    }
     let (w, h) = (rd(m + 16), rd(m + 20));
     if x0 as u32 >= w || y0 as u32 >= h || x1 as u32 >= w || y1 as u32 >= h {
         return 0;
@@ -1103,7 +1117,7 @@ fn terrain_cell(g: u32, m: u32, x: i32, y: i32) -> u32 {
     if blocked {
         return 0;
     }
-    let sea = rd(g + G_SEA_LEVEL) as i32;
+    let sea = rd8w(g + G_SEA_LEVEL) as i32;
     let (low, high) = (rd8w(c + C_LOW) as i32, rd8w(c + C_HIGH) as i32);
     let slope = (high - low) & 255;
     let (max_water_depth, min_water_depth) = (rd16s(m + 4) as i32, rd16s(m + 6) as i32);
@@ -1124,7 +1138,7 @@ fn terrain_cell(g: u32, m: u32, x: i32, y: i32) -> u32 {
 #[no_mangle]
 pub extern "C" fn TerrainPass(class: u32, x: u32, y: u32) -> u32 {
     let m = pass_map(class);
-    if x >= rd(m + 16) || y >= rd(m + 20) {
+    if m == 0 || x >= rd(m + 16) || y >= rd(m + 20) {
         return 0;
     }
     let g = game();
@@ -1137,8 +1151,24 @@ pub extern "C" fn TerrainPass(class: u32, x: u32, y: u32) -> u32 {
     let mut all_open = x >= 1 && y >= 1 && x + fx <= w - 2 && y + fz <= h - 2;
     let mut cy = y - 1;
     while cy <= y + fz {
+        let row_inside = cy >= y && cy < y + fz;
+        if !all_open && !row_inside {
+            // only the footprint is read once a cell outside it was not open
+            if cy >= y {
+                break;
+            }
+            cy = y;
+            continue;
+        }
         let mut cx = x - 1;
         while cx <= x + fx {
+            if !all_open && (cx < x || cx >= x + fx) {
+                if cx >= x {
+                    break;
+                }
+                cx = x;
+                continue;
+            }
             let inside = cx >= x && cx < x + fx && cy >= y && cy < y + fz;
             if inside || all_open {
                 let v = terrain_cell(g, m, cx, cy);

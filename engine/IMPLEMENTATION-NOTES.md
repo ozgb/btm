@@ -64,3 +64,7 @@ The 26 slots after `LoadEnd` read the block through the offsets of the table in 
 - `UnitState`'s two bytes after the heading: "which the slot does not write", so the slot writes two bytes there not at all; the native code wrote a whole word.
 - `MoveClass`'s "unused" (a `name` of 0) and the exact reading of `LineOfSight`'s corner rule and `TerrainPass`'s feature test have no vector; see the core's NONCONFORMANT.md.
 - 4.9 says the walk and `UnitSlot` take a unit that is a record of the table; `NextUnit(0)` is 280 here (no test against 0), where the old native walk kept 0 at 0.
+
+## Round 3
+
+`terrain_cell` reads `seaLevel` as a byte; `pass_map` answers 0 for a class outside the 32 records (`InBounds`, `Pass`, `LineOfSight`, `TerrainPass` then answer 0); `TerrainPass` reads only the footprint once a cell is not open. `sh build.sh` exits 0 (last line: `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`).

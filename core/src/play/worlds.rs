@@ -27,18 +27,21 @@ fn class_index(h: &Host, cls: u32) -> Option<u32> {
     }
 }
 
-/// The class index of a unit's type (`UnitDef.movementclass`), None for a slot with no unit or no class.
+/// The class index of a unit's movement class (`UnitMotion.movementClass`, as `UnitState` takes it), None for a slot with no unit,
+/// no motion or no class.
 fn unit_class(h: &Host, unit: u32) -> Option<u32> {
     if unit == 0 {
         return None;
     }
     let a = h.blk(unit);
-    let ty = h.mem.r16(a + L::Unit::unitDefIndex) as u32;
-    let defs = h.blk(h.g32(L::Game::defs));
-    if ty == 0 || defs == 0 {
+    if h.mem.r16(a + L::Unit::unitDefIndex) == 0 {
         return None;
     }
-    let cls = h.mem.r32(defs + L::UnitDef::SIZE * ty + L::UnitDef::movementclass);
+    let motion = h.mem.r32(a + L::Unit::motion);
+    if motion == 0 {
+        return None;
+    }
+    let cls = h.mem.r32(h.blk(motion) + L::UnitMotion::movementClass);
     if cls == 0 {
         return None;
     }

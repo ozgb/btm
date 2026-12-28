@@ -109,8 +109,19 @@ fn player_word(c: &mut Caller<'_, State>, player: i32, off: u32) -> i32 {
 }
 
 /// `econworld.UnitInfo`, from the record as `specs/engine.md`, section 4.9, states it.
-fn unit_info(c: &mut Caller<'_, State>, unit: u32, out: u32) -> i32 {
+fn unit_info(c: &mut Caller<'_, State>, unit: u32, out: u32) -> Result<i32, wasmi::Error> {
     let u = c.data().eng.block_base.wrapping_add(unit);
+    let m = eng::bytes(c);
+    // the unit record must lie in the memory, and so must the 15 words of the answer (docs/module-abi.md, 7.2)
+    let len = m.len() as u64;
+    if out as u64 + 60 > len {
+        let text = "import UnitInfo: pointer argument 1 is outside the module memory".to_string();
+        return Err(super::refuse(c.data_mut(), "import", text));
+    }
+    if u as u64 + L::Unit::SIZE as u64 > len {
+        let text = "import UnitInfo: pointer argument 0 is outside the module memory".to_string();
+        return Err(super::refuse(c.data_mut(), "import", text));
+    }
     let m = eng::bytes(c);
     let (r8, r16, r32) = (
         |m: &[u8], a: u32| m[a as usize] as u32,
@@ -139,7 +150,7 @@ fn unit_info(c: &mut Caller<'_, State>, unit: u32, out: u32) -> i32 {
     for (i, w) in words.iter().enumerate() {
         m[out as usize + 4 * i..out as usize + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
     }
-    ((flags >> 28) & 1) as i32
+    Ok(((flags >> 28) & 1) as i32)
 }
 
 fn answer(c: &mut Caller<'_, State>, group: &str, name: &str, a: &[i32]) -> Result<i32, wasmi::Error> {
@@ -147,7 +158,7 @@ fn answer(c: &mut Caller<'_, State>, group: &str, name: &str, a: &[i32]) -> Resu
         "FirstUnit" => Ok(player_word(c, a[0], L::Player::unitsBegin)),
         "LastUnit" => Ok(player_word(c, a[0], L::Player::unitsEnd)),
         "NextUnit" => Ok(a[0].wrapping_add(UNIT_SIZE as i32)),
-        "UnitInfo" if group == "econworld" => Ok(unit_info(c, a[0] as u32, a[1] as u32)),
+        "UnitInfo" if group == "econworld" => unit_info(c, a[0] as u32, a[1] as u32),
         _ => engine_slot(c, name, a),
     }
 }
@@ -279,7 +290,12 @@ impl World<'_> {
 
     fn put(&mut self, a: u32, bytes: &[u8]) {
         let m = eng::bytes(&mut self.l.store);
-        m[a as usize..a as usize + bytes.len()].copy_from_slice(bytes);
+        match (a as usize).checked_add(bytes.len()) {
+            Some(end) if end <= m.len() => m[a as usize..end].copy_from_slice(bytes),
+            _ => {
+                self.refused.get_or_insert("replay: a write of the recording lies outside the module memory".to_string());
+            }
+        }
     }
 
     /// A zeroed record of the block, as a block offset; a refusal of the module ends the replay with its text.
@@ -431,7 +447,6 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
             eng::wr32(&mut l.store, *a, v);
         }
         let mut w = World { l: &mut l, bb, game, sim, linked: HashMap::new(), refused: None };
-        let _ = &w.linked;
         for (n, v) in &call.r {
             w.set(n, v);
         }
@@ -444,7 +459,7 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
             "Init" => {
                 let map: Vec<u32> = find("map").map(|v| v.trim_matches(|c| c == '(' || c == ')').split(',').map(|x| parse_num(x) as u32).collect()).unwrap_or_default();
                 for (i, x) in map.iter().enumerate() {
-                    w.wr(scratch + 4 * i as u32, *x);
+                    w.put(scratch.wrapping_add(4 * i as u32), &x.to_le_bytes());
                 }
                 region = bb + num("region") as u32;
                 size = num("size") as usize;
@@ -466,7 +481,6 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
         if let Some(text) = w.refused.take() {
             return Result::Err(Err { class: eng::failure_class(&text), modules: vec![sub.to_string()], message: Some(text) });
         }
-        let _ = w;
         l.tick();
         let st = l.store.data_mut();
         st.world_log.clear();
@@ -485,7 +499,12 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
         if call.slot == "Init" {
             let at = region as usize;
             let m = mem.data(&l.store);
-            let hex: String = m[at..at + size.min(512)].iter().map(|b| format!("{b:02x}")).collect();
+            let end = at.saturating_add(size.min(512));
+            if end > m.len() {
+                let text = "replay: the region of Init lies outside the module memory".to_string();
+                return Result::Err(Err { class: eng::failure_class(&text), modules: vec![sub.to_string()], message: Some(text) });
+            }
+            let hex: String = m[at..end].iter().map(|b| format!("{b:02x}")).collect();
             lines.push(format!("w region [{size}]{hex}"));
         }
         lines.append(&mut l.store.data_mut().world_log);

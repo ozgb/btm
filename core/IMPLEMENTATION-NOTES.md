@@ -708,3 +708,24 @@ Verdicts: req1 — play trace 156 equal (the eight scenarios now equal), 9 diffe
 named scenarios and the five screen-* ones); events 156/9/5, display 147/18, sound 159/6, ui 158/12, commands 165, setup 11,
 as the baseline. Other groups as the baseline. Specs/kit: unclear only that `cargo build --release` without `--target` fails on
 this musl host.
+
+## Round 3: answers to the review
+
+Fixed:
+- 1 (`seaLevel`): `terrain_cell` reads it as a byte (`rd8w`).
+- 2 (linear checks): the five world view imports with a `linear` argument are host functions that refuse a pointer outside the memory with `import NAME: pointer argument I is outside the module memory`, then call the engine slot. The other 18 stay direct. The cost is one host crossing for those five reads only (`PlayerInfo`, `UnitInfo`, `TypeInfo`, `UnitState`, `SeenSize`); the hot scalar reads (`Tick`, the walk, `Pass`, `Seen`, ...) stay wasm to wasm.
+- 4 (`pass_map`): a class that is not one of the 32 records answers 0 (`InBounds`, `Pass`, `LineOfSight`, `TerrainPass`), as `MoveClass`'s 0 implies.
+- 5 (replay memory): `unit_info`, the recording's `put` and the `Init` map and region read are bounds-checked; a bad one is a refusal (`import UnitInfo: pointer argument N ...`, or a replay refusal), not a panic.
+- 6 (class of a unit): `BeginSearch`/`EndSearch` take `UnitMotion.movementClass`.
+- 8 (`TerrainPass`): once a cell is not open only the footprint is read, so the walk is the footprint plus a ring at most; the footprint is bounded by the map (`x+fx < width`, `y+fz < height`). `LineOfSight` is bounded by the pass map's own size, a block value that real memory bounds.
+- 9, 11: dead lets removed; `data_word_named` is gone, `Word::named` and `data_word` are reused.
+- 12 (docs): the older mentions of `fastimports.rs` in these notes are history of earlier branches; the file is deleted.
+
+Answered, not changed:
+- 3 (call cap, fuel): a direct call does not count toward the 16-call cap and burns the engine's own fuel, which is never refilled; recorded in NONCONFORMANT.md. No engine slot makes a nested call but `TestMode`, so the cap cannot be reached.
+- 7 (58 of 70 slots): the 12 parser slots and the `files` imports are out of scope (ozgb/byte-tactics-moddable#1961), as the task says.
+- 10 (`set` drops unknown fields): a recording line of a field the replay schema does not know is skipped on purpose (the schema is wider than the fixtures); a malformed value reads as 0 as the recordings' other parsers do.
+- 12 (tests): the native tests of `worlds.rs` went with the native code they tested; the module's answers are judged by the `host` world vectors, which pass here (all 17 world and walk vectors equal against /data/reference/core/host.json, run by hand). `TerrainPass`, `MoveClass` and `LineOfSight` have no vector (module-abi 19).
+- 11 (`unit_info` twice): the task asks for the replay's own `UnitInfo`; the two copies are the spec's table of 4.9.
+
+Run here: `sh build_modules.sh`, `cargo build --release --target x86_64-unknown-linux-musl` (exit 0), `sh build.sh` in /work/engine (exit 0). Gate verdict of this round: below.

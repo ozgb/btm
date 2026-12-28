@@ -259,16 +259,6 @@ fn data_word(h: &Host, mi: &ModInfo, word: Word) -> u32 {
     }
 }
 
-/// The value of a data word of the engine module, by its name.
-fn data_word_named(h: &Host, name: &str) -> Option<u32> {
-    match name {
-        "g_game" => Some(h.game),
-        "g_simGlobals" => Some(h.sim),
-        "g_blockBase" => Some(BLOCK_BASE),
-        _ => None,
-    }
-}
-
 /// What a call of a slot does besides calling it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Extra {
@@ -707,7 +697,10 @@ pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C, block_bytes: u32) ->
     h.set_head(eng::HEAD_ARENA, h.arena_stock);
     // the engine module's data words now hold the records: the world view imports of the other modules are its slots, called without the
     // host, which writes the words only before a call it makes itself
-    let words: Vec<(u32, u32)> = h.mods[Module::Engine as usize].data_words.iter().filter_map(|(n, a)| Some((*a, data_word_named(h, n)?))).collect();
+    let words: Vec<(u32, u32)> = h.mods[Module::Engine as usize].data_words.iter().filter_map(|(n, a)| match Word::named(n) {
+        Word::Other => None,
+        w => Some((*a, data_word(h, &h.mods[Module::Engine as usize], w))),
+    }).collect();
     for (a, v) in words {
         h.mem.w32(a, v);
     }
@@ -1201,7 +1194,30 @@ impl Machine {
                 // module's own fuel. The three the host keeps (`Emit`, `BeginSearch`, `EndSearch`) are the engine's no slot.
                 if adapted.is_none() && matches!(group, "econworld" | "pathworld") {
                     if let Some(f) = engine_funcs.get(n) {
-                        crate::wasm::define(&mut linker, &self.store, group, n, *f).map_err(|e| format!("{name}: {e}"))?;
+                        // the `linear` arguments are checked by the host before the slot (module-abi 7.2 and 19)
+                        let linear: &'static [usize] = match n {
+                            "PlayerInfo" | "UnitInfo" | "TypeInfo" | "UnitState" => &[1],
+                            "SeenSize" => &[0, 1],
+                            _ => &[],
+                        };
+                        let f = if linear.is_empty() {
+                            *f
+                        } else {
+                            let (target, iname) = (*f, n.to_string());
+                            crate::wasm::host_func(&mut self.store, fty.clone(), move |mut caller: Caller<'_, Host>, params: &[Val], results: &mut [Val]| {
+                                for &i in linear {
+                                    let a = match params.get(i) {
+                                        Some(Val::I32(a)) => *a as u32,
+                                        _ => 0,
+                                    };
+                                    if !host(&mut caller).mem.ok(a, 1) {
+                                        return fatal(&mut caller, format!("import {iname}: pointer argument {i} is outside the module memory"));
+                                    }
+                                }
+                                target.call(&mut caller, params, results)
+                            })
+                        };
+                        crate::wasm::define(&mut linker, &self.store, group, n, f).map_err(|e| format!("{name}: {e}"))?;
                         continue;
                     }
                 }
