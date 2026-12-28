@@ -38,54 +38,63 @@ pub fn resolve(name: &str) -> Option<Native> {
             s.truncate(699);
             fatal(c, String::from_utf8_lossy(&s).into_owned())
         },
+        // the parsers are the engine module's slots (docs/module-abi.md, 9.3, "The parsers in the engine module"): the host checks the
+        // arguments, keeps the handles and turns them into the records' addresses around the call
         "BuildDataPath" => build_data_path,
-        "TdfFile_Construct" => |c, p, _| {
+        "TdfFile_Construct" => |c, p, r| {
             let a = au32(p, 0);
             check(c, "TdfFile_Construct", 0, a, 12)?;
-            host(c).mem.fill(a, 12, 0);
-            Ok(())
+            engine_slot(c, "TdfFile_Construct", p, r)
         },
-        "TdfFile_Destruct" => |c, p, _| {
+        "TdfFile_Destruct" => |c, p, r| {
             let a = au32(p, 0);
             check(c, "TdfFile_Destruct", 0, a, 12)?;
-            host(c).mem.fill(a, 12, 0);
+            layout_in(c, "TdfFile_Destruct", a)?;
+            engine_slot(c, "TdfFile_Destruct", p, r)?;
+            release_file(c, a);
             Ok(())
         },
-        "TdfFile_LoadFile" => tdf_load,
-        "TdfFile_SelectRecord" => tdf_select,
+        "TdfFile_LoadFile" => |c, p, r| {
+            let (file, path) = (au32(p, 0), au32(p, 1));
+            check(c, "TdfFile_LoadFile", 0, file, 12)?;
+            string(c, "TdfFile_LoadFile", 1, path)?;
+            layout_in(c, "TdfFile_LoadFile", file)?;
+            engine_slot(c, "TdfFile_LoadFile", p, r)?;
+            if ai32(r, 0) != 0 {
+                // the file's old records are freed
+                release_file(c, file);
+            }
+            layout_out(c, file)
+        },
+        "TdfFile_SelectRecord" => |c, p, r| {
+            let (file, name) = (au32(p, 0), au32(p, 1));
+            check(c, "TdfFile_SelectRecord", 0, file, 12)?;
+            string(c, "TdfFile_SelectRecord", 1, name)?;
+            layout_in(c, "TdfFile_SelectRecord", file)?;
+            engine_slot(c, "TdfFile_SelectRecord", p, r)?;
+            layout_out(c, file)
+        },
         "TdfRecord_GetFieldInt" => |c, p, r| {
-            let (rec, key, def) = (au32(p, 0), au32(p, 1), ai32(p, 2));
-            let key = string(c, "TdfRecord_GetFieldInt", 1, key)?;
-            let v = tdf_section(c, "TdfRecord_GetFieldInt", rec)?.map(|s| s.int_value(&key, def)).unwrap_or(def);
-            ret_i32(r, v);
-            Ok(())
+            string(c, "TdfRecord_GetFieldInt", 1, au32(p, 1))?;
+            record_slot(c, "TdfRecord_GetFieldInt", p, r)
         },
         "TdfRecord_GetFieldDouble" => |c, p, r| {
-            let (rec, key, def) = (au32(p, 0), au32(p, 1), af64(p, 2));
-            let key = string(c, "TdfRecord_GetFieldDouble", 1, key)?;
-            let v = tdf_section(c, "TdfRecord_GetFieldDouble", rec)?.map(|s| s.float_value(&key, def)).unwrap_or(def);
-            r[0] = crate::wasm::val_f64(v);
-            Ok(())
+            string(c, "TdfRecord_GetFieldDouble", 1, au32(p, 1))?;
+            record_slot(c, "TdfRecord_GetFieldDouble", p, r)
         },
         "TdfRecord_GetFieldString" => |c, p, r| {
-            let (rec, dst, key, size, def) = (au32(p, 0), au32(p, 1), au32(p, 2), ai32(p, 3), au32(p, 4));
-            let key = string(c, "TdfRecord_GetFieldString", 2, key)?;
+            let (dst, key, size, def) = (au32(p, 1), au32(p, 2), ai32(p, 3), au32(p, 4));
+            string(c, "TdfRecord_GetFieldString", 2, key)?;
             if size < 1 {
                 return refuse(c, "TdfRecord_GetFieldString", "the buffer size is below 1");
             }
             check(c, "TdfRecord_GetFieldString", 1, dst, size as usize)?;
             let defv = string(c, "TdfRecord_GetFieldString", 4, def)?;
-            let found = tdf_section(c, "TdfRecord_GetFieldString", rec)?.and_then(|s| s.first_value(&key).map(|v| v.to_vec()));
-            let (text, ok) = match found {
-                Some(t) => (t, 1),
-                None => (defv, 0),
-            };
-            let n = text.len().min(size as usize - 1);
-            let m = host(c).mem;
-            m.write(dst, &text[..n]);
-            m.w8(dst + n as u32, 0);
-            ret_i32(r, ok);
-            Ok(())
+            // copying the default whole must not pass the memory's end
+            if !host(c).mem.ok(dst, defv.len() + 1) {
+                return refuse(c, "TdfRecord_GetFieldString", "the default runs past the module memory");
+            }
+            record_slot(c, "TdfRecord_GetFieldString", p, r)
         },
         "HapiBank_OpenAccount" | "HapiBank_SetIntegerItem" | "HapiBank_GetIntegerItem" => |_, _, r| {
             ret_i32(r, 0);
@@ -113,30 +122,25 @@ pub fn resolve(name: &str) -> Option<Native> {
             check(c, "SimCaptureAlloc", 1, off, 4)?;
             engine_slot(c, "SimCaptureAlloc", p, r)
         },
+        // the GAF services: a null table, cursor or animation and a negative index of `InitGafSequence` are malformed arguments that
+        // change nothing (docs/module-abi.md, 9.3); the engine module answers the rest, and refuses an address that is not load data
         "GetGafFrame" => |c, p, r| {
-            let (t, i) = (au32(p, 0), ai32(p, 1));
+            let t = au32(p, 0);
             check(c, "GetGafFrame", 0, t, 1)?;
-            let m = host(c).mem;
-            let v = if t == 0 || i < 0 || i >= m.r16(t) as i32 { 0 } else { m.r32(t + 40 + 8 * i as u32) };
-            ret_i32(r, v as i32);
-            Ok(())
+            if t == 0 {
+                ret_i32(r, 0);
+                return Ok(());
+            }
+            engine_slot(c, "GetGafFrame", p, r)
         },
-        "InitGafSequence" => |c, p, _| {
+        "InitGafSequence" => |c, p, r| {
             let (cur, anim, index) = (au32(p, 0), au32(p, 1), ai32(p, 2));
             check(c, "InitGafSequence", 0, cur, 12)?;
             check(c, "InitGafSequence", 1, anim, 1)?;
             if cur == 0 || anim == 0 || index < 0 {
                 return Ok(());
             }
-            let m = host(c).mem;
-            let count = m.r16(anim) as i32;
-            let idx = if index < count { index } else { 0 };
-            let dur = m.r32(anim + 40 + 8 * idx as u32 + 4) as u16;
-            m.w16(cur, idx as u16);
-            m.w16(cur + 2, dur);
-            m.w8(cur + 4, m.r8(anim + 2));
-            m.w32(cur + 8, anim);
-            Ok(())
+            engine_slot(c, "InitGafSequence", p, r)
         },
         "StepGafSequence" => |c, p, r| {
             let cur = au32(p, 0);
@@ -145,45 +149,16 @@ pub fn resolve(name: &str) -> Option<Native> {
                 ret_i32(r, 0);
                 return Ok(());
             }
-            let m = host(c).mem;
-            let (idx, ticks, anim) = (m.r16(cur), m.r16(cur + 2), m.r32(cur + 8));
-            if anim == 0 {
-                ret_i32(r, 0);
-                return Ok(());
-            }
-            if ticks >= 2 {
-                m.w16(cur + 2, ticks - 1);
-                ret_i32(r, 0);
-                return Ok(());
-            }
-            let count = m.r16(anim) as u32;
-            let lp = m.r8(anim + 2);
-            let next = idx as u32 + 1;
-            if next < count {
-                m.w16(cur, next as u16);
-                m.w16(cur + 2, m.r32(anim + 40 + 8 * next + 4) as u16);
-            } else if lp != 0 && count > 0 {
-                m.w16(cur, 0);
-                m.w16(cur + 2, m.r32(anim + 40 + 4) as u16);
-            } else {
-                m.w32(cur + 8, 0);
-            }
-            ret_i32(r, 1);
-            Ok(())
+            engine_slot(c, "StepGafSequence", p, r)
         },
         "GetGafSequenceFrame" => |c, p, r| {
             let cur = au32(p, 0);
             check(c, "GetGafSequenceFrame", 0, cur, 12)?;
-            let m = host(c).mem;
-            let mut v = 0;
-            if cur != 0 {
-                let (idx, anim) = (m.r16(cur) as u32, m.r32(cur + 8));
-                if anim != 0 && idx < m.r16(anim) as u32 {
-                    v = m.r32(anim + 40 + 8 * idx);
-                }
+            if cur == 0 {
+                ret_i32(r, 0);
+                return Ok(());
             }
-            ret_i32(r, v as i32);
-            Ok(())
+            engine_slot(c, "GetGafSequenceFrame", p, r)
         },
         "GetCobChecksum" => |_, _, r| {
             ret_i32(r, 0);
@@ -225,110 +200,99 @@ fn slot_dpid(h: &Host, slot: i32) -> i32 {
 }
 
 fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (buf, dir, name, ext) = (au32(p, 0), au32(p, 1), au32(p, 2), au32(p, 3));
-    let dir = string(c, "BuildDataPath", 1, dir)?;
-    let name = string(c, "BuildDataPath", 2, name)?;
-    let ext = string(c, "BuildDataPath", 3, ext)?;
-    let mut path = dir;
-    path.push(b'\\');
-    path.extend_from_slice(&name);
-    path.push(b'.');
-    path.extend_from_slice(&ext);
-    check(c, "BuildDataPath", 0, buf, path.len() + 1)?;
-    let m = host(c).mem;
-    m.write(buf, &path);
-    m.w8(buf + path.len() as u32, 0);
-    ret_i32(r, buf as i32);
-    Ok(())
+    let name = "BuildDataPath";
+    for i in 0..4 {
+        check(c, name, i, au32(p, i), 1)?;
+    }
+    let mut need = 68;
+    for i in 1..4 {
+        need += string(c, name, i, au32(p, i))?.len();
+    }
+    // the buffer must hold the longest path the three texts can build: their lengths and 68 bytes
+    if !host(c).mem.ok(au32(p, 0), need) {
+        return refuse(c, name, "the path runs past the module memory");
+    }
+    engine_slot(c, name, p, r)
 }
 
-fn tdf_load(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (file, path) = (au32(p, 0), au32(p, 1));
-    check(c, "TdfFile_LoadFile", 0, file, 12)?;
-    let path = string(c, "TdfFile_LoadFile", 1, path)?;
+/// The table of handles of the module whose import is running: its outermost call's (docs/module-abi.md, 8.1).
+fn table<'a>(c: &'a mut Caller<'_, Host>) -> &'a mut Vec<Option<Handle>> {
     let h = host(c);
-    let data = match h.files.as_ref().map(|f| f.load(&path)) {
-        Some(files::vfs::LoadOutcome::Data(d)) => { super::files_svc::flog("TdfLoad", &path, d.len() as i64); d }
-        _ => {
-            super::files_svc::flog("TdfLoad", &path, -1);
-            ret_i32(r, 0);
-            return Ok(());
-        }
-    };
-    match files::tdf::Document::parse(&data) {
-        Ok(doc) => {
-            h.tdf.push(TdfEntry { doc, records: vec![Vec::new()] });
-            let idx = h.tdf.len() - 1;
-            // handle: file index in the high half, record number in the low half, plus one
-            h.mem.w32(file, ((idx as u32) << 16) | 1);
-            h.mem.w32(file + 4, 0);
-            ret_i32(r, 1);
-            Ok(())
-        }
-        Err(e) => fatal(c, format!("{}", e)),
-    }
+    let m = h.stack.last().map(|x| x.0).unwrap_or(Module::Engine);
+    &mut h.mods[m as usize].handles
 }
 
-fn tdf_select(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (file, name) = (au32(p, 0), au32(p, 1));
-    check(c, "TdfFile_SelectRecord", 0, file, 12)?;
-    let name = string(c, "TdfFile_SelectRecord", 1, name)?;
-    let h = host(c);
-    let root = h.mem.r32(file);
-    let cur = h.mem.r32(file + 4);
-    let from = if cur != 0 { cur } else { root };
-    let fi = (from >> 16) as usize;
-    let rn = (from & 0xffff) as usize;
-    if from == 0 || fi >= h.tdf.len() || rn == 0 || rn > h.tdf[fi].records.len() {
-        ret_i32(r, 0);
-        return Ok(());
-    }
-    let path = h.tdf[fi].records[rn - 1].clone();
-    let mut sec = h.tdf[fi].doc.root();
-    for i in &path {
-        sec = match sec.sections().nth(*i) {
-            Some(s) => s,
-            None => {
-                ret_i32(r, 0);
-                return Ok(());
-            }
-        };
-    }
-    let found = sec.sections().position(|s| s.name().eq_ignore_ascii_case(&name));
-    match found {
-        Some(i) => {
-            let mut np = path;
-            np.push(i);
-            h.tdf[fi].records.push(np);
-            let n = h.tdf[fi].records.len() as u32;
-            h.mem.w32(file + 4, ((fi as u32) << 16) | n);
-            ret_i32(r, 1);
-        }
-        None => ret_i32(r, 0),
-    }
-    Ok(())
-}
-
-fn tdf_section<'a>(c: &'a mut Caller<'_, Host>, name: &str, rec: u32) -> Result<Option<&'a files::tdf::Section>, crate::wasm::Error> {
-    if rec == 0 {
+/// The record of a handle, or the refusal of a null or unknown one.
+fn record_of(c: &mut Caller<'_, Host>, name: &str, handle: u32) -> Result<u32, crate::wasm::Error> {
+    if handle == 0 {
         return refuse(c, name, "null handle");
     }
-    let h = host(c);
-    let fi = (rec >> 16) as usize;
-    let rn = (rec & 0xffff) as usize;
-    if fi >= h.tdf.len() || rn == 0 || rn > h.tdf[fi].records.len() {
-        return refuse(c, name, &format!("unknown handle {rec}"));
+    match table(c).get(handle as usize - 1).copied().flatten() {
+        Some(e) => Ok(e.addr),
+        None => refuse(c, name, &format!("unknown handle {handle}")),
     }
-    let h = host(c);
-    let path = &h.tdf[fi].records[rn - 1];
-    let mut sec = h.tdf[fi].doc.root();
-    for i in path {
-        sec = match sec.sections().nth(*i) {
-            Some(s) => s,
-            None => return Ok(None),
+}
+
+/// A `TdfRecord_*` slot: the handle is checked, and the record's address takes its place.
+fn record_slot(c: &mut Caller<'_, Host>, name: &str, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    let addr = record_of(c, name, au32(p, 0))?;
+    let mut args = p.to_vec();
+    args[0] = Val::I32(addr as i32);
+    engine_slot(c, name, &args, r)
+}
+
+/// Before a `TdfFile_*` slot: the handles in the layout's `root` and `current` words become the records' addresses.
+fn layout_in(c: &mut Caller<'_, Host>, name: &str, file: u32) -> Result<(), crate::wasm::Error> {
+    for off in [0, 4] {
+        let hnd = host(c).mem.r32(file + off);
+        if hnd != 0 {
+            let addr = record_of(c, name, hnd)?;
+            host(c).mem.w32(file + off, addr);
+        }
+    }
+    Ok(())
+}
+
+/// After a `TdfFile_*` slot: the addresses it left in the layout become handles, a record's by first use.
+fn layout_out(c: &mut Caller<'_, Host>, file: u32) -> Result<(), crate::wasm::Error> {
+    for off in [0, 4] {
+        let addr = host(c).mem.r32(file + off);
+        if addr == 0 {
+            continue;
+        }
+        let t = table(c);
+        let n = match t.iter().position(|e| e.is_some_and(|e| e.addr == addr)) {
+            Some(i) => i + 1,
+            None => {
+                let e = Some(Handle { addr, file });
+                match t.iter().position(|e| e.is_none()) {
+                    Some(i) => {
+                        t[i] = e;
+                        i + 1
+                    }
+                    None if t.len() < 32 => {
+                        t.push(e);
+                        t.len()
+                    }
+                    None => {
+                        let who = host(c).stack.last().map(|x| x.0.name()).unwrap_or("engine");
+                        return fatal(c, format!("{who}: the handle table is full"));
+                    }
+                }
+            }
         };
+        host(c).mem.w32(file + off, n as u32);
     }
-    Ok(Some(sec))
+    Ok(())
+}
+
+/// A file's records are unloaded: their handles are released.
+fn release_file(c: &mut Caller<'_, Host>, file: u32) {
+    for e in table(c).iter_mut() {
+        if e.is_some_and(|e| e.file == file) {
+            *e = None;
+        }
+    }
 }
 
 /// The slot of the engine module with the import's own arguments.

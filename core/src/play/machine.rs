@@ -559,7 +559,7 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     view_files(h);
     let mi = &mut h.mods[m as usize];
     if mi.on_stack == 0 {
-        mi.handles = 0;
+        mi.handles.clear();
     }
     mi.on_stack += 1;
     let mark = h.scratch_top;
@@ -611,7 +611,7 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     let mi = &mut h.mods[m as usize];
     mi.on_stack -= 1;
     if mi.on_stack == 0 {
-        mi.handles = 0;
+        mi.handles.clear();
     }
     if let Err(e) = &r {
         if h.fatal.is_none() {
@@ -1284,7 +1284,7 @@ impl Machine {
                 publishes,
                 fuel_set,
                 on_stack: 0,
-                handles: 0,
+                handles: Vec::new(),
             });
             #[cfg(feature = "mods")]
             if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
@@ -1318,7 +1318,7 @@ impl Machine {
                 publishes: HashMap::new(),
                 fuel_set: None,
                 on_stack: 0,
-                handles: 0,
+                handles: Vec::new(),
             });
             v.push(info);
         }

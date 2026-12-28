@@ -150,3 +150,10 @@ the number of archive mounts before the load) without a change. Is there a field
 does not say how the core finds the mission. The core plays the first mission of the campaign file (mission index 0, `A Hero Returns`, `AC01`), which is what the
 stored run plays; and it mounts the remaining archives when the menu asks for a mission file that is not mounted (`maps\AC01.OTA`), because
 the ten-archives-a-mount limit leaves it unmounted when the campaign menu reads it. Is that the reference's order of mounts?
+
+## How the replay names a record the engine module made (`rec#N`)
+
+`docs/core-gate.md`, "The parser vectors", names a record `rec#N`, numbered from 1 over the replay in the order the parses make the records (the root first, then each record before the records inside it). The records are the
+engine module's allocations (`specs/engine.md`, 4.10: "a record is known by its address"), so the core cannot number them without reading their layout. The core reads two words of the module's own records, the first child
+and the next sibling (words 0 and 4), and walks them after each successful `TdfFile_LoadFile`. Is there a way a core that treats a record as an opaque address should number the records (for instance a number the module is
+handed, or an order of allocation the spec fixes)? Until then the module and the core agree on those two words (`engine/IMPLEMENTATION-NOTES.md`, "The parsers"); no answer of a slot depends on them.

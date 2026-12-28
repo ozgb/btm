@@ -44,6 +44,8 @@ pub struct EngineState {
     pub block_base: u32,
     pub game: u32,
     pub sim: u32,
+    /// the files service of the module's `files` imports (`LengthByName`, `ReadAt`): none reads no file
+    pub files: Option<files::vfs::GameFiles>,
 }
 
 pub trait HasEngine {
@@ -72,6 +74,41 @@ pub fn define_host<T: HasEngine + 'static>(linker: &mut Linker<T>) -> Result<(),
         eprintln!("engine: {msg}");
     })?;
     linker.func_wrap("engine_host", "TestMode", |mut c: Caller<'_, T>| -> i32 { c.data_mut().eng().test_mode as i32 })?;
+    define_files(linker)
+}
+
+/// The NUL-terminated text at `at`, when it ends inside the memory.
+fn cstr(c: &mut Caller<'_, impl HasEngine>, at: i32) -> Option<Vec<u8>> {
+    let mem = c.data_mut().eng().mem;
+    let bytes = mem.map(|m| m.data(&*c)).unwrap_or(&[]);
+    let tail = bytes.get(at as u32 as usize..)?;
+    tail.iter().position(|b| *b == 0).map(|n| tail[..n].to_vec())
+}
+
+/// The `files` group of the module's two imports, answered as the files service answers any module (`docs/module-abi.md`, section 19,
+/// "What it imports"): the size of a file, and a read of its bytes into the module's buffer.
+fn define_files<T: HasEngine + 'static>(linker: &mut Linker<T>) -> Result<(), wasmi::Error> {
+    linker.func_wrap("files", "LengthByName", |mut c: Caller<'_, T>, path: i32| -> i32 {
+        let Some(name) = cstr(&mut c, path) else { return 0 };
+        c.data_mut().eng().files.as_ref().map(|f| f.length_by_name(&name) as i32).unwrap_or(0)
+    })?;
+    linker.func_wrap("files", "ReadAt", |mut c: Caller<'_, T>, path: i32, buf: i32, pos: i32, size: i32| -> i32 {
+        let Some(name) = cstr(&mut c, path) else { return 0 };
+        if size < 1 {
+            return 0;
+        }
+        let out = c.data_mut().eng().files.as_ref().map(|f| f.read_at(&name, pos as i64, size as i64));
+        let Some(files::vfs::ReadAtOutcome::Buffer(b)) = out else { return 0 };
+        let mem = c.data_mut().eng().mem;
+        let Some(m) = mem else { return 0 };
+        match m.data_mut(&mut c).get_mut(buf as u32 as usize..(buf as u32 as usize).saturating_add(b.len())) {
+            Some(d) => {
+                d.copy_from_slice(&b);
+                buf
+            }
+            None => 0,
+        }
+    })?;
     Ok(())
 }
 
@@ -116,6 +153,16 @@ pub fn call<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &
 
 /// `call` for a slot that takes a float.
 pub fn call_vals<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &str, params: &[Val]) -> Result<i32, wasmi::Error> {
+    Ok(match call_val(c, slot, params)? {
+        Val::I32(v) => v,
+        // a float result (`Wind`, `Tide`) as its bits
+        Val::F32(v) => v.to_bits() as i32,
+        _ => 0,
+    })
+}
+
+/// `call` for any slot: the result as the value it is, an `i32` 0 for a slot with none.
+pub fn call_val<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, slot: &str, params: &[Val]) -> Result<Val, wasmi::Error> {
     let (f, mem, words, vals) = {
         let mut cx = c.as_context_mut();
         let st = cx.data_mut().eng();
@@ -134,12 +181,7 @@ pub fn call_vals<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>, sl
     let mut out = [Val::I32(0)];
     let n = f.ty(&*c).results().len();
     f.call(&mut *c, params, &mut out[..n])?;
-    Ok(match out[0] {
-        Val::I32(v) if n > 0 => v,
-        // a float result (`Wind`, `Tide`) as its bits
-        Val::F32(v) if n > 0 => v.to_bits() as i32,
-        _ => 0,
-    })
+    Ok(if n > 0 { out[0].clone() } else { Val::I32(0) })
 }
 
 pub fn with_eng<T: HasEngine + 'static, R>(c: &mut impl AsContextMut<Data = T>, f: impl FnOnce(&mut EngineState) -> R) -> R {
@@ -600,5 +642,160 @@ mod tests {
         assert_eq!(slot(&mut l, "SimCaptureAlloc", &[4 << 20, scratch as i32]) as u32, a + 16);
         assert_eq!(failure(&mut l, "RecordSimEvent", &[1, 0, 0, 0]), "The sim event queue is full.");
         assert_eq!(failure(&mut l, "SimCaptureAlloc", &[8, scratch as i32]), "The sim radar arena is full.");
+    }
+
+    /// A rig whose files service serves `text` as `t.tdf`, and the layout of a file loaded from it.
+    fn tdf_rig(text: &[u8]) -> (Loader<Group>, u32, u32) {
+        let mut l = rig();
+        let dir = std::env::temp_dir().join(format!("engine-tdf-{}-{}", std::process::id(), text.len()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("t.tdf"), text).unwrap();
+        let mut files = files::vfs::GameFiles::new(&dir);
+        files.mount();
+        l.store.data_mut().eng.files = Some(files);
+        let file = slot(&mut l, "SimAlloc", &[12]) as u32;
+        let path = put(&mut l, "t.tdf");
+        assert_eq!(slot(&mut l, "TdfFile_LoadFile", &[file as i32, path as i32]), 1);
+        (l, file, path)
+    }
+
+    fn put(l: &mut Loader<Group>, s: &str) -> u32 {
+        let at = slot(l, "SimAlloc", &[s.len() as i32 + 1]) as u32;
+        bytes(&mut l.store)[at as usize..at as usize + s.len()].copy_from_slice(s.as_bytes());
+        at
+    }
+
+    fn int(l: &mut Loader<Group>, rec: u32, key: &str, def: i32) -> i32 {
+        let k = put(l, key);
+        slot(l, "TdfRecord_GetFieldInt", &[rec as i32, k as i32, def])
+    }
+
+    fn double(l: &mut Loader<Group>, rec: u32, key: &str, def: f64) -> f64 {
+        let k = put(l, key);
+        let v = call_val(&mut l.store, "TdfRecord_GetFieldDouble", &[Val::I32(rec as i32), Val::I32(k as i32), Val::F64(def.into())]).unwrap();
+        match v {
+            Val::F64(v) => f64::from_bits(v.to_bits()),
+            _ => panic!("no double"),
+        }
+    }
+
+    fn string(l: &mut Loader<Group>, rec: u32, key: &str, size: i32, def: Option<&str>) -> (i32, String) {
+        let (k, dst) = (put(l, key), slot(l, "SimAlloc", &[64]) as u32);
+        let d = def.map(|d| put(l, d)).unwrap_or(0);
+        let r = slot(l, "TdfRecord_GetFieldString", &[rec as i32, dst as i32, k as i32, size, d as i32]);
+        let m = &bytes(&mut l.store)[dst as usize..dst as usize + 64];
+        (r, String::from_utf8_lossy(&m[..m.iter().position(|b| *b == 0).unwrap()]).into_owned())
+    }
+
+    #[test]
+    fn a_tdf_text_is_read_as_the_spec_states() {
+        let text = b"// a comment\n[A]\n{\n Name=first; name = second ; Name = third;\n x=1; /* a block\n comment */ y = 2.5 ;\n z=a//b\n;\n w =42abc; h=0x10; e=;\n [C] { k=1; } [c] { k=2; }\n}\n[B]{ n=-7.5;}\n}\n tail = never read;";
+        let (mut l, file, _) = tdf_rig(text);
+        let a = put(&mut l, "a");
+        assert_eq!(slot(&mut l, "TdfFile_SelectRecord", &[file as i32, a as i32]), 1);
+        let rec = rd32(&mut l.store, file + 4);
+        assert_eq!((rd32(&mut l.store, file), rd32(&mut l.store, file + 8)), (rd32(&mut l.store, file), 0));
+        // two fields of one name but the case: a lookup finds the one placed first
+        assert_eq!(string(&mut l, rec, "NAME", 32, None), (1, "third".to_string()));
+        assert_eq!(int(&mut l, rec, "X", 9), 1);
+        assert_eq!(double(&mut l, rec, "y", 9.0), 2.5);
+        // a comment mark in a value ends it at the line's end: the value is the text before it
+        assert_eq!(string(&mut l, rec, "z", 32, None), (1, "a".to_string()));
+        assert_eq!((int(&mut l, rec, "w", 9), double(&mut l, rec, "w", 9.0)), (42, 42.0));
+        assert_eq!((int(&mut l, rec, "h", 9), double(&mut l, rec, "h", 9.0)), (0, 0.0));
+        assert_eq!((int(&mut l, rec, "e", 9), string(&mut l, rec, "e", 32, Some("dflt"))), (0, (1, String::new())));
+        assert_eq!((int(&mut l, rec, "absent", 7), double(&mut l, rec, "absent", 2.5)), (7, 2.5));
+        assert_eq!(string(&mut l, rec, "absent", 32, Some("dflt")), (0, "dflt".to_string()));
+        assert_eq!(string(&mut l, rec, "x", 1, None), (1, String::new()));
+        // the first child of a name without case, the second selected from the first's place
+        let c = put(&mut l, "C");
+        assert_eq!(slot(&mut l, "TdfFile_SelectRecord", &[file as i32, c as i32]), 1);
+        let child = rd32(&mut l.store, file + 4);
+        assert_eq!(int(&mut l, child, "k", 0), 1);
+        // the root reads its own fields, and a `}` there ends the text
+        let root = rd32(&mut l.store, file);
+        assert_eq!(int(&mut l, root, "tail", 5), 5);
+        let b = put(&mut l, "b");
+        assert_eq!(slot(&mut l, "TdfFile_SelectRecord", &[file as i32, b as i32]), 0);
+        assert_eq!(rd32(&mut l.store, file + 4), 0);
+        assert_eq!(slot(&mut l, "TdfFile_SelectRecord", &[file as i32, b as i32]), 1);
+        let rb = rd32(&mut l.store, file + 4);
+        assert_eq!(double(&mut l, rb, "n", 0.0), -7.5);
+        // the destruct frees every record
+        slot(&mut l, "TdfFile_Destruct", &[file as i32]);
+        for r in [root, rec, child, rb] {
+            assert_eq!(slot(&mut l, "SimRealloc", &[r as i32, 8]), 0, "record {r:#x} is still live");
+        }
+        assert_eq!((rd32(&mut l.store, file), rd32(&mut l.store, file + 4), rd32(&mut l.store, file + 8)), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_double_is_the_nearest_of_its_text() {
+        let (mut l, file, _) = tdf_rig(b"[A]{ a=0.15; b=40000; c=-7.5; d=7.25; e=.5; f=1e3; g=-; h=  12.5xyz; i=3.; }");
+        let a = put(&mut l, "A");
+        slot(&mut l, "TdfFile_SelectRecord", &[file as i32, a as i32]);
+        let rec = rd32(&mut l.store, file + 4);
+        for (k, v) in [("a", 0.15), ("b", 40000.0), ("c", -7.5), ("d", 7.25), ("e", 0.5), ("f", 1000.0), ("g", 0.0), ("h", 12.5), ("i", 3.0)] {
+            assert_eq!(double(&mut l, rec, k, -1.0), v, "{k}");
+        }
+        assert_eq!(int(&mut l, rec, "h", 0), 12);
+    }
+
+    #[test]
+    fn a_parse_error_names_the_record_and_the_path() {
+        let (mut l, file, path) = tdf_rig(b"[A]{ x=1; }");
+        let _ = file;
+        std::fs::write(std::env::temp_dir().join(format!("engine-tdf-{}-{}", std::process::id(), 11)).join("t.tdf"), b"[Meteor]\n{\nWeapon Hailstone;\n}").unwrap();
+        let f2 = slot(&mut l, "SimAlloc", &[12]);
+        assert_eq!(failure(&mut l, "TdfFile_LoadFile", &[f2, path as i32]), "Parse error in .TDF File! Data field - '=' not found - name = 'Meteor' from file t.tdf");
+    }
+
+    #[test]
+    fn a_data_path_is_the_plain_one() {
+        let mut l = rig();
+        let buf = slot(&mut l, "SimAlloc", &[128]);
+        for (dir, name, ext, want) in [
+            ("gamedata", "meteor.old", Some("tdf"), "gamedata\\meteor.tdf"),
+            ("gamedata", "meteor.old", Some(""), "gamedata\\meteor.old"),
+            ("gamedata", "meteor.old", None, "gamedata\\meteor.old"),
+            ("game.data", "meteor", Some("tdf"), "game.tdf"),
+            ("a", "b", Some("x"), "a\\b.x"),
+        ] {
+            let (d, n) = (put(&mut l, dir) as i32, put(&mut l, name) as i32);
+            let e = ext.map(|e| put(&mut l, e)).unwrap_or(0) as i32;
+            assert_eq!(slot(&mut l, "BuildDataPath", &[buf, d, n, e]), buf);
+            let m = &bytes(&mut l.store)[buf as usize..buf as usize + 128];
+            assert_eq!(std::str::from_utf8(&m[..m.iter().position(|b| *b == 0).unwrap()]).unwrap(), want);
+        }
+    }
+
+    #[test]
+    fn a_sequence_steps_through_load_data() {
+        let mut l = rig();
+        slot(&mut l, "LoadBegin", &[1]);
+        let t = slot(&mut l, "LoadAlloc", &[40 + 8 * 3]) as u32;
+        let f = slot(&mut l, "LoadAlloc", &[16]) as u32;
+        let cur = slot(&mut l, "SimAlloc", &[12]) as u32;
+        let (count, lp) = (3u16, 1u8);
+        {
+            let m = bytes(&mut l.store);
+            m[t as usize..t as usize + 2].copy_from_slice(&count.to_le_bytes());
+            m[t as usize + 2] = lp;
+            for (i, d) in [2u16, 1, 3].iter().enumerate() {
+                let e = t as usize + 40 + 8 * i;
+                m[e..e + 4].copy_from_slice(&(f + 4 * i as u32).to_le_bytes());
+                m[e + 4..e + 6].copy_from_slice(&d.to_le_bytes());
+            }
+        }
+        slot(&mut l, "LoadEnd", &[1]);
+        assert_eq!(slot(&mut l, "GetGafFrame", &[t as i32, 2]) as u32, f + 8);
+        assert_eq!((slot(&mut l, "GetGafFrame", &[t as i32, 3]), slot(&mut l, "GetGafFrame", &[t as i32, -1])), (0, 0));
+        slot(&mut l, "InitGafSequence", &[cur as i32, t as i32, 1]);
+        let steps: Vec<i32> = (0..4).map(|_| slot(&mut l, "StepGafSequence", &[cur as i32])).collect();
+        assert_eq!(steps, [1, 0, 0, 1]);
+        assert_eq!(slot(&mut l, "GetGafSequenceFrame", &[cur as i32]) as u32, f);
+        // an address past the fill mark is not load data
+        let past = 0x1400_0000;
+        assert_eq!(failure(&mut l, "GetGafFrame", &[past, 0]), "load_data: 14000000 is not a load address");
     }
 }

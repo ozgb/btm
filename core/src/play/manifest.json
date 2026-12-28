@@ -1074,6 +1074,94 @@
      "int"
     ],
     "int"
+   ],
+   "BuildDataPath": [
+    [
+     "linear",
+     "linear",
+     "linear",
+     "linear"
+    ],
+    "linear"
+   ],
+   "TdfFile_Construct": [
+    [
+     "linear"
+    ],
+    "void"
+   ],
+   "TdfFile_Destruct": [
+    [
+     "linear"
+    ],
+    "void"
+   ],
+   "TdfFile_LoadFile": [
+    [
+     "linear",
+     "linear"
+    ],
+    "int"
+   ],
+   "TdfFile_SelectRecord": [
+    [
+     "linear",
+     "linear"
+    ],
+    "int"
+   ],
+   "TdfRecord_GetFieldInt": [
+    [
+     "linear",
+     "linear",
+     "int"
+    ],
+    "int"
+   ],
+   "TdfRecord_GetFieldDouble": [
+    [
+     "linear",
+     "linear",
+     "f64"
+    ],
+    "f64"
+   ],
+   "TdfRecord_GetFieldString": [
+    [
+     "linear",
+     "linear",
+     "linear",
+     "int",
+     "linear"
+    ],
+    "int"
+   ],
+   "GetGafFrame": [
+    [
+     "linear",
+     "int"
+    ],
+    "linear"
+   ],
+   "InitGafSequence": [
+    [
+     "linear",
+     "linear",
+     "int"
+    ],
+    "void"
+   ],
+   "StepGafSequence": [
+    [
+     "linear"
+    ],
+    "int"
+   ],
+   "GetGafSequenceFrame": [
+    [
+     "linear"
+    ],
+    "linear"
    ]
   },
   "engine_host": {
@@ -3142,6 +3230,7 @@
    "majors": {
     "engine": 1,
     "engine_host": 1,
+    "files": 3,
     "econworld": 5,
     "pathworld": 4
    },
@@ -3204,7 +3293,19 @@
     "SeenSize",
     "Seen",
     "LineOfSight",
-    "TerrainPass"
+    "TerrainPass",
+    "BuildDataPath",
+    "TdfFile_Construct",
+    "TdfFile_Destruct",
+    "TdfFile_LoadFile",
+    "TdfFile_SelectRecord",
+    "TdfRecord_GetFieldInt",
+    "TdfRecord_GetFieldDouble",
+    "TdfRecord_GetFieldString",
+    "GetGafFrame",
+    "InitGafSequence",
+    "StepGafSequence",
+    "GetGafSequenceFrame"
    ],
    "data": [
     "g_game",
@@ -3607,6 +3708,94 @@
       "int"
      ],
      "int"
+    ],
+    "BuildDataPath": [
+     [
+      "linear",
+      "linear",
+      "linear",
+      "linear"
+     ],
+     "linear"
+    ],
+    "TdfFile_Construct": [
+     [
+      "linear"
+     ],
+     "void"
+    ],
+    "TdfFile_Destruct": [
+     [
+      "linear"
+     ],
+     "void"
+    ],
+    "TdfFile_LoadFile": [
+     [
+      "linear",
+      "linear"
+     ],
+     "int"
+    ],
+    "TdfFile_SelectRecord": [
+     [
+      "linear",
+      "linear"
+     ],
+     "int"
+    ],
+    "TdfRecord_GetFieldInt": [
+     [
+      "linear",
+      "linear",
+      "int"
+     ],
+     "int"
+    ],
+    "TdfRecord_GetFieldDouble": [
+     [
+      "linear",
+      "linear",
+      "f64"
+     ],
+     "f64"
+    ],
+    "TdfRecord_GetFieldString": [
+     [
+      "linear",
+      "linear",
+      "linear",
+      "int",
+      "linear"
+     ],
+     "int"
+    ],
+    "GetGafFrame": [
+     [
+      "linear",
+      "int"
+     ],
+     "linear"
+    ],
+    "InitGafSequence": [
+     [
+      "linear",
+      "linear",
+      "int"
+     ],
+     "void"
+    ],
+    "StepGafSequence": [
+     [
+      "linear"
+     ],
+     "int"
+    ],
+    "GetGafSequenceFrame": [
+     [
+      "linear"
+     ],
+     "linear"
     ]
    },
    "imports": {
@@ -3628,6 +3817,23 @@
      "TestMode": [
       [],
       "int"
+     ]
+    },
+    "files": {
+     "LengthByName": [
+      [
+       "linear"
+      ],
+      "int"
+     ],
+     "ReadAt": [
+      [
+       "linear",
+       "linear",
+       "int",
+       "int"
+      ],
+      "linear"
      ]
     }
    },
