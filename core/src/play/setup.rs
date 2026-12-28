@@ -200,15 +200,17 @@ pub fn menu_mission_sides(slots: &mut [SlotKeys], sides: &[Side], campaignside: 
 }
 
 /// The names a scenario gives its players (`playerN.name`, a match between people names its players so), in the two fields the
-/// setup gave "Player" or a side's name. Only a slot that is a human's or a computer's, and not in game type 3; a scenario with no
-/// name key changes nothing.
-pub fn put_player_names(h: &Host, sc: &Scenario, game_type: u32) {
+/// setup gave "Player" or a side's name. A computer player with no such key has the name that the mod's AI playing it gives, by its
+/// number in `of_ais`. Only a slot that is a human's or a computer's, and not in game type 3; without either name nothing changes.
+pub fn put_player_names(h: &Host, sc: &Scenario, game_type: u32, of_ais: &[(u8, String)]) {
     if game_type == 3 {
         return;
     }
     for (i, k) in sc.slots.iter().enumerate() {
-        let Some(name) = k.name.as_deref().filter(|n| !n.is_empty()) else { continue };
         let p = h.game + L::Game::players + L::Player::SIZE * i as u32;
+        // the setup can make a person of a slot that the scenario gives to an AI
+        let of_ai = || of_ais.iter().find(|a| a.0 as usize == i && h.mem.r8(p + L::Player::type_) == 2).map(|a| a.1.as_str());
+        let Some(name) = k.name.as_deref().filter(|n| !n.is_empty()).or_else(of_ai) else { continue };
         if matches!(h.mem.r8(p + L::Player::type_), 1 | 2) {
             put_name(h, p, L::Player::name, name.as_bytes());
             put_name(h, p, L::Player::fullName, name.as_bytes());
