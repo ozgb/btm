@@ -801,7 +801,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   the ticks of a pass.
 - **`RestoreSpeed(speed)`** sets both game speeds to `speed`: no record, no chat line, nothing told to another machine.
 - **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
-  characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
+  characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent (in a match between people the module gives it to the players it is for: `specs/presentation-battle.md`, 4.A.7, "Chat between people"). The
   events it makes are the interface's and are logged as `kit:docs/commands.md`, section 2, says.
   The line's cursor is the pointer's ground point of the frame that makes the call (`specs/presentation-battle.md`, 4.E.8, "The ground under the pointer"): the pointer is
   the position of the frame's mouse event `E` (4.E.6 and 4.E.8, the events delivered by 4.11; `0 0` before any mouse input, and in a run that started in the menus the

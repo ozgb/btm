@@ -14,6 +14,7 @@
 use crate::fe::*;
 use crate::gui::{self, gad, Gadget, Layer};
 use crate::mem::*;
+use crate::view::{V_CHAT_NAMES, V_CONTROLLER, V_PLAYER_NAMES};
 use crate::{display, netlobby, text};
 
 // ---- the record `State` gives (written by btm-netplay's menu.rs; the layout is fixed and versioned) --------------------------------
@@ -1829,6 +1830,64 @@ pub unsafe fn paste(g: &mut Gadget, mut len: usize, mut caret: usize) -> (usize,
 /// The score screen's button after a match between people: the host program is told, and the menus of the session open again.
 pub unsafe fn score_left() {
     act(ACT_SCORE_DONE, 0, 0, &[]);
+}
+
+/// A line the player typed, in a match between people: the others get it and the log shows it. False for a `+` line, which stays on this
+/// machine, and in any other match.
+#[inline(never)]
+pub unsafe fn say(line: &[u8], view: usize) -> bool {
+    if line[0] == b'+' || netlobby::Say(line.as_ptr() as i32, line.len() as i32) == 0 {
+        return false;
+    }
+    let me = r8(view + V_CONTROLLER) as usize;
+    log_line(view, me.min(9), line, 10);
+    true
+}
+
+const HEARD_CAP: usize = 160;
+
+/// The lines that came from the other players, each added to the log with its player's logo and the sound of a message.
+#[inline(never)]
+pub unsafe fn hear() {
+    let view = g().view;
+    if view == 0 {
+        return;
+    }
+    let mark = tmp_mark();
+    let buf = tmp_alloc(HEARD_CAP);
+    loop {
+        let n = netlobby::Heard(buf as i32, HEARD_CAP as i32).clamp(0, HEARD_CAP as i32) as usize;
+        if n == 0 {
+            break;
+        }
+        let slot = r8(buf) as usize;
+        if n > 1 && slot < 10 && crate::a::st().text_lines > 0 {
+            log_line(view, slot, bytes(buf + 1, n - 1), slot as i32);
+            crate::request_named(b"MessageArrived", -585);
+        }
+    }
+    tmp_release(mark);
+}
+
+/// Adds `<name> line` of the player `slot` to the message log, or `<name->recipient> line` for one that names whom it is for.
+unsafe fn log_line(view: usize, slot: usize, line: &[u8], last: i32) {
+    let mut b = Sb::new();
+    b.s(text!("<")).s(cstr_at(view + V_CHAT_NAMES + slot * 32));
+    let mut rest = line;
+    if line.len() >= 2 && matches!(line[1], b',' | b':' | b';') {
+        let to = match line[0] {
+            d @ b'0'..=b'9' => Some(cstr_at(view + V_PLAYER_NAMES + (d - b'0') as usize * 32)),
+            b'a' | b'A' => Some(text!("Allies")),
+            b'e' | b'E' => Some(text!("Enemies")),
+            _ => None,
+        };
+        if let Some(to) = to {
+            b.s(text!("->")).s(to);
+            rest = &line[2..];
+        }
+    }
+    b.s(text!("> ")).s(rest);
+    crate::a_msg::add(b.bytes(), 4, 0, last, g().tick);
 }
 
 /// The match's notice (docs/multiplayer-implementation.md, section 10.1: "paused by a player", "waiting for the host", "waiting for NAME"), drawn

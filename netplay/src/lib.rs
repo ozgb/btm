@@ -1989,6 +1989,21 @@ impl Lockstep for NetHook {
         format!("{refused} datagrams refused")
     }
 
+    fn say(&mut self, to: u16, line: &[u8]) {
+        match &mut self.inner.lock().unwrap().role {
+            Role::Host { host, .. } => host.say(to, line.to_vec()),
+            Role::Guest { guest, .. } => guest.say(to, line.to_vec()),
+        }
+    }
+
+    fn heard(&mut self) -> Vec<(u8, Vec<u8>)> {
+        let lines = match &mut self.inner.lock().unwrap().role {
+            Role::Host { host, .. } => host.take_heard(),
+            Role::Guest { guest, .. } => guest.take_heard(),
+        };
+        lines.into_iter().map(|l| (l.slot, l.text)).collect()
+    }
+
     fn notice(&mut self) -> Option<String> {
         self.inner.lock().unwrap().notice()
     }

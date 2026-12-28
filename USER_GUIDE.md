@@ -182,7 +182,7 @@ These are the game's own keys. A client mod can take some of them over.
 | F4 | Show or hide the scores |
 | `+`, `-` | Faster or slower game |
 | Pause | Pause |
-| Enter | Write a chat line or a `+` command. A match between people doesn't carry them |
+| Enter | Write a chat line or a `+` command. In a match between people everyone sees the line; start it with `a:` for your allies only, `e:` for your enemies, or a player's slot number and a colon (`0:` is the host). A match between people doesn't carry `+` commands |
 | Tab | The options menu; in a match between people, the menu with sharing and allies |
 | H | In a match between people, share resources |
 

@@ -11,6 +11,9 @@ pub const MAX_BUNDLE_BYTES: usize = 1000;
 /// The most sync hashes one `State` carries.
 pub const MAX_HASHES: usize = 8;
 
+/// The most bytes of a chat line.
+pub const MAX_LINE: usize = 128;
+
 /// A command as it travels: the bytes the core made of it.
 pub type Command = Vec<u8>;
 
@@ -64,6 +67,64 @@ pub enum Verdict {
     /// a player is dropped: its `Leave` is in the bundle of this tick
     Drop { slot: u8, tick: u32 },
     End { reason: String },
+}
+
+/// A chat line as its player typed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    /// whose it is; the host takes a guest's from its link, not from here
+    pub slot: u8,
+    /// whom it is for: bit *n* is slot *n*
+    pub to: u16,
+    pub text: Vec<u8>,
+}
+
+/// Both ways: the lines the other end has not acknowledged, and the number of the next line expected of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chat {
+    pub ack: u32,
+    /// the number of the first line here
+    pub first: u32,
+    pub lines: Vec<Line>,
+}
+
+impl Chat {
+    /// The body with as many of `lines` (numbered from `first`) as fit in `room` bytes.
+    pub fn encode<'a>(ack: u32, first: u32, lines: impl Iterator<Item = &'a Line>, room: usize) -> Vec<u8> {
+        let mut w = Wr::default();
+        w.u32(ack);
+        w.u32(first);
+        let at = w.len();
+        w.u8(0);
+        let mut n = 0;
+        for l in lines {
+            if n == 255 || w.len() + 4 + l.text.len() > room || l.text.len() > MAX_LINE {
+                break;
+            }
+            w.u8(l.slot);
+            w.u16(l.to);
+            w.u8(l.text.len() as u8);
+            w.bytes(&l.text);
+            n += 1;
+        }
+        w.0[at] = n as u8;
+        w.0
+    }
+
+    pub fn decode(b: &[u8]) -> Option<Chat> {
+        let mut r = Rd::new(b);
+        let (ack, first, n) = (r.u32()?, r.u32()?, r.u8()?);
+        let mut lines = Vec::new();
+        for _ in 0..n {
+            let (slot, to, len) = (r.u8()?, r.u16()?, r.u8()? as usize);
+            if slot >= 10 || len == 0 || len > MAX_LINE {
+                return None;
+            }
+            lines.push(Line { slot, to, text: r.bytes(len)?.to_vec() });
+        }
+        r.end()?;
+        Some(Chat { ack, first, lines })
+    }
 }
 
 fn command(r: &mut Rd) -> Option<Command> {

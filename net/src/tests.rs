@@ -1,6 +1,6 @@
 //! The tests of docs/multiplayer-implementation.md, section 9.2, that need no socket.
 use crate::mac::{self, Key};
-use crate::msg::{self, Bundle, Bundles, Command, Input, State, Verdict};
+use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, State, Verdict};
 use crate::packet::{self, Reject, Type, Window};
 use crate::reliable::{Inbox, Outbox};
 use crate::sequencer::{Sequencer, LEAVE, MAX_PER_SLOT};
@@ -30,7 +30,7 @@ fn key(n: u8) -> Key {
     [n; 32]
 }
 
-const TYPES: [Type; 15] = [
+const TYPES: [Type; 16] = [
     Type::Hello,
     Type::Welcome,
     Type::Lobby,
@@ -46,6 +46,7 @@ const TYPES: [Type; 15] = [
     Type::Punch,
     Type::Bye,
     Type::Seat,
+    Type::Chat,
 ];
 
 // ---- mac
@@ -88,9 +89,9 @@ fn a_packet_of_every_type_round_trips() {
         assert_eq!((p.ty, p.link, p.number, p.body), (*ty, 0x1122334455667788, 42 + i as u64, &body[..]));
         assert_eq!(packet::peek(&d), Ok((*ty, 0x1122334455667788)));
     }
-    assert_eq!(TYPES.iter().filter(|t| Type::from_u8(**t as u8) == Some(**t)).count(), 15);
+    assert_eq!(TYPES.iter().filter(|t| Type::from_u8(**t as u8) == Some(**t)).count(), 16);
     assert_eq!(Type::from_u8(0), None);
-    assert_eq!(Type::from_u8(16), None);
+    assert_eq!(Type::from_u8(17), None);
 }
 
 #[test]
@@ -731,6 +732,44 @@ fn a_guest_that_cannot_keep_up_is_told_and_the_command_limit_holds() {
     // the guest has acknowledged tick 0: at tick 91 it is more than 90 behind
     assert_eq!(closed, crate::session::BEHIND_TICKS + 1);
     assert_eq!(h.stalled(), Some(1));
+}
+
+#[test]
+fn a_chat_line_reaches_those_it_is_for_once_and_while_the_match_stands() {
+    let mut m = Match::new(3, Net::new(0x5eed, 200, 100, 20, 60));
+    m.run(300, true, false);
+    // no tick is closed from here on: the match is paused
+    m.guests[0].say(0b1111, b"hello all".to_vec());
+    m.guests[0].say(0b0101, b"hello host and two".to_vec());
+    m.host.say(0b1000, b"hello three".to_vec());
+    m.run(5000, false, false);
+    let line = |slot, to, text: &[u8]| Line { slot, to, text: text.to_vec() };
+    let (all, some) = (line(1, 0b1111, b"hello all"), line(1, 0b0101, b"hello host and two"));
+    assert_eq!(m.host.take_heard(), [all.clone(), some.clone()]);
+    assert_eq!(m.guests[0].take_heard(), []);
+    assert_eq!(m.guests[1].take_heard(), [all.clone(), some]);
+    // the order of lines of two players is the one the host had them in
+    let mut third = m.guests[2].take_heard();
+    third.sort_by_key(|l| l.slot);
+    assert_eq!(third, [line(0, 0b1000, b"hello three"), all]);
+    // nothing is said twice
+    m.run(1000, true, false);
+    assert!(m.host.take_heard().is_empty() && m.guests.iter_mut().all(|g| g.take_heard().is_empty()));
+}
+
+#[test]
+fn a_chat_packet_round_trips_and_a_bad_one_is_refused() {
+    let lines = vec![Line { slot: 3, to: 0x3ff, text: b"hi".to_vec() }, Line { slot: 9, to: 1, text: vec![b'x'; msg::MAX_LINE] }];
+    let b = Chat::encode(7, 5, lines.iter(), packet::MAX_BODY);
+    assert_eq!(Chat::decode(&b), Some(Chat { ack: 7, first: 5, lines }));
+    for n in 0..b.len() {
+        assert_eq!(Chat::decode(&b[..n]), None, "prefix {n}");
+    }
+    for (at, v) in [(9, 10), (12, 0), (12, msg::MAX_LINE as u8 + 1)] {
+        let mut bad = b.clone();
+        bad[at] = v;
+        assert_eq!(Chat::decode(&bad), None, "byte {at}");
+    }
 }
 
 #[test]

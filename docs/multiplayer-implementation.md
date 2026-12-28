@@ -65,6 +65,8 @@ trait Lockstep {
     fn status(&self) -> String;                    // a line for the log
     fn desync(&mut self) -> Option<u32>;           // the tick the peers first differ at
     fn notice(&mut self) -> Option<String>;        // a line for the player ("paused by a player")
+    fn say(&mut self, to: u16, line: &[u8]);       // a chat line of the local player, for the slots of these bits
+    fn heard(&mut self) -> Vec<(u8, Vec<u8>)>;     // the others' chat lines since the last call
 }
 ```
 
@@ -96,7 +98,7 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
    `Lockstep::hash`.
 7. What the player asks in a frame goes to `Lockstep::submit` instead of being applied: a `Send` payload as it
    is, `Pause`, `Speed` (also for `RestoreSpeed`), and `Leave` in the place of `PLAYERS_LEAVE_GAME`. A
-   console line is dropped.
+   chat line goes to `Lockstep::say` (4.11). A console line is dropped.
 8. The clock-driven pacer of a single-player match does not run. Before each frame the loop asks `Lockstep::frame_start`
    when to start it, and moves the clock of `frameTime` by as much (4.2). The loop does not stop while the window has
    no focus.
@@ -205,6 +207,7 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Punch` | 13 | host to guest | nothing (5.4) |
 | `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command and sync hash numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
+| `Chat` | 16 | both | the number of the next chat line expected of the other side; the number of the first line here; a count (1 byte) and the unacknowledged lines: the player's slot (1), whom it is for (2, bit *n* for slot *n*), its length (1, 1 to 128) and its bytes (4.11) |
 
 `Hello`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
 with the hello key; every other type is tagged with the key of its link and direction (6).
@@ -348,8 +351,23 @@ payload that does not pass is skipped on every peer alike and the reason is prin
 `Speed` act as in 4.6 and 4.9. `Pause` changes nothing in the match.
 
 The kinds a player's `Send` may be are the 13 the presentation module sends (`SEND_KINDS`). None is a chat
-line or a change of alliance: chat, console lines and alliance changes during a match are not carried. Allies
-are fixed at the setup from the teams (7).
+line or a change of alliance: console lines and alliance changes during a match are not carried, and chat travels
+beside the commands (4.11). Allies are fixed at the setup from the teams (7).
+
+### 4.11 Chat
+
+A chat line is no command: it changes nothing in the match, no tick waits for it and no record holds it. It has a
+message of its own (`Chat`) because no bundle is closed while the match is paused (4.9), when players still talk.
+
+- The module gives the line as typed (`Say`, 10.3), and the core's loop says whom it is for
+  (`lockstep_hook::recipients`, by the rules of `specs/presentation-battle.md`, 4.A.7) and hands both to `Lockstep::say`.
+- A guest sends its lines to the host. The host sets the slot from the link, whatever the guest wrote, and passes the
+  line on to those it is for and to nobody else, itself included: a line for a player's allies never reaches an enemy's machine.
+  The host's program sees every line.
+- Lines are resent until they are acknowledged and taken once, in order, as commands are (4.4). At most 64 wait
+  for one guest, and 64 for the match of a machine to take them; more are dropped.
+- `Lockstep::heard` gives the loop the lines that came, and the module takes them in the next frame (`Heard`).
+- A program from before `Chat` drops the packet as one of an unknown type: its match goes on and its player sees no chat.
 
 ## 5. Session setup
 
@@ -693,7 +711,7 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
   learns the host's address (it is in the code) and the names and seats in the lobby. Guests do not learn each
   other's addresses: nothing travels between them. A STUN server sees the public address of whoever asks it.
   Anyone on the local network can ask a host "on the local network" for its name, map and invite code (5.8).
-- **No encryption.** An observer on the path sees addresses, names and commands in the clear.
+- **No encryption.** An observer on the path sees addresses, names, commands and chat in the clear.
 - **Text from peers.** Names are cut to 20 bytes and control characters are replaced before they are shown or
   written into the match text; map names and reasons are cut and cleaned likewise. No path is made from a
   peer's text (3.6).
@@ -856,7 +874,8 @@ built from `main` and one built from the branch and requires `trace.txt` and `ev
 - the sequencer: the order, a late command in a later bundle, the host's commands held back, the bounds, the
   shared room, a leave once and after what the player gave, a pause in no bundle;
 - a match of three peers over a simulated link with a seeded generator (loss, duplication, delay, reordering):
-  every peer plays the same bundles and every command is delivered exactly once, in order;
+  every peer plays the same bundles and every command is delivered exactly once, in order; chat lines reach those
+  they are for once, with the match paused;
 - a drop at one tick on all peers; a wrong sync hash named at the next hash tick; a stranger's noise, forged and
   captured packets changing nothing; the limit of waiting commands and the stall;
 - the join and lobby messages; the invite code (the forms a person types, every single-character slip, another
@@ -975,7 +994,7 @@ line of text for a wait. The module's own pause request draws nothing then: any 
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its six imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its eight imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
   the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
@@ -1000,6 +1019,8 @@ backend. The calls are pull style, so that text of any length passes:
 | `ClipboardSet(ptr, len) -> ok` | puts text on the clipboard |
 | `MusicKeep(ptr, len) -> ok` | the module, at each frame's end: its music options. The core keeps them itself, with no backend |
 | `MusicKept(buf, cap) -> len` | the module, at `Load` and at each frame's start: the options kept last, by the menus' module or a match's; 0 when there are none |
+| `Say(ptr, len) -> ok` | a chat line of the player, as typed, for the others (4.11). 0 outside a match between people. The core's own, as the next |
+| `Heard(buf, cap) -> len` | the next chat line of another player: a byte for the player's slot, then the line. 0 when there is none |
 
 The backend is `MenuLobby` in `netplay/src/menu.rs`. It is the lobby of `connect` (5.7) driven by calls:
 `connect` runs on a thread of its own, the host's lobby commands and a guest's seat changes are sent to it as
