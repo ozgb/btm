@@ -31,6 +31,14 @@ The recommended way is [btm-lobby](https://github.com/ozgb/btm-lobby/releases), 
 
 You can also play without it. On a local network, use **MULTI** in the game's main menu: games hosted on the network are listed there. The same menu and the [command line](#matches-between-people) can host and join over the internet with an invite code.
 
+### Falling behind, coming back and watching
+
+A match does not wait for a slow computer. One that has fallen behind plays the missed time faster, with fewer frames on the screen until it is caught up, and the notice says how far behind it is.
+
+A player who comes back to a match it was dropped from, or someone who joins it to watch, first plays the match up to now. This can take a few minutes for a long match. During it the battle moves fast and in silence, the notice shows how far it has come, and you can look around and select units but not give orders. The window can be closed at any time.
+
+While watching you see the whole map and every unit. You give no orders, you can't pause the match, and nothing you type in the chat is sent. The match ends for you when it ends for the players, without a victory or defeat of your own.
+
 ## Settings file
 
 btm-playtest reads your settings from `btm-config.toml` when it exists:
