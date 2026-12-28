@@ -743,3 +743,5 @@ Verdict of the round-3 submission (req1, v267): 1370 equal, 110 differ, 173 fail
 6. Fixed: the dead `motion` guard of `begin_search` and `end_search` is gone (the double read of the class stays: one load, the same value).
 7. Fixed: the module doc of `worlds.rs`, the speed paragraph above, the NONCONFORMANT entry and the engine notes (`TypeInfo`'s loop).
 8. The `calls no import` sentence of the spec is recorded in the engine notes as unclear; the code is as the `SharingEnabled` text requires. `SearchStepLimit` reads `H_STEPS` now.
+
+Round 4 verdict (req1, core sha256 57a95cf9...): 1370 equal, 110 differ, 173 failed, as the head 89e876c: commands 9, console 19, fuel 12, hash 9, runtime 41 equal; events 20 equal 18 differ; host 93 equal 30 differ (the walk and world vectors equal); loader 174/12; rand 36/1; `play` 957 equal, 49 differ, 10 failed; files, raster, raster-made failed (btm#318). Nothing worse than the head. `sh build.sh` in /work/engine exits 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`.

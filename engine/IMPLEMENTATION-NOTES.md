@@ -68,3 +68,5 @@ The 26 slots after `LoadEnd` read the block through the offsets of the table in 
 ## Round 3
 
 `terrain_cell` reads `seaLevel` as a byte; `pass_map` answers 0 for a class outside the 32 records (`InBounds`, `Pass`, `LineOfSight`, `TerrainPass` then answer 0); `TerrainPass` reads only the footprint once a cell is not open. `sh build.sh` exits 0 (last line: `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`).
+
+Round 4: `sh build.sh` exits 0 on the last commit; its last line is `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`. Unclear in the spec: 4.9 says the slots call no import while `SharingEnabled` needs `TestMode`.
