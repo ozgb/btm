@@ -754,3 +754,8 @@ Round 4 verdict (req1, core sha256 57a95cf9...): 1370 equal, 110 differ, 173 fai
 4. The replay's record numbers are bounded (`Player` below 10, `MovementClass` and `PassMap` below 32), array run offsets use 64-bit arithmetic, and an array run with no table (0) or past 32 bits is a refusal (`refused`), not a write.
 5. `hex_bytes` reads bytes, not `&str` slices: a non-ASCII value reads as the digits that parse, no panic.
 6. The fuel counter of the engine module: set to `i64::MAX / 4` like every module; section 5 of the transition spec says an entry without `fuel_budget` starts at 9223372036854775807. Kept as is and recorded in NONCONFORMANT.md: nothing in the kit reads it, and a counter that never resets is not reachable within a match (the notes of round 3 bound it).
+
+## Round 6: clippy `unreachable_patterns`
+
+`src/host/world.rs` `record`: the guard arm `"Player" if n >= 10` came after the unguarded `"Player"` arm and never ran; it now comes first, so a Player number of 10 or more is refused as the other tables are. Nothing else changed.
+Clippy (`cargo clippy --target x86_64-unknown-linux-musl -- -D warnings`) passes for the default features and `--no-default-features`. Not run: `--all-features`/`probe`, because `src/play/refcalls.txt` (included by `refcheck.rs`) is absent on this machine (outside this change); `guest-profile` and the host-target (non-musl) run were not tried either.

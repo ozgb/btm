@@ -350,8 +350,8 @@ impl World<'_> {
     fn record(&mut self, class: &str, n: u32) -> u32 {
         match class {
             "Game" => self.game,
-            "Player" => self.game + L::Game::players + L::Player::SIZE * n,
             "Player" if n >= 10 => self.out_of_table(class),
+            "Player" => self.game + L::Game::players + L::Player::SIZE * n,
             "MovementClass" | "PassMap" if n >= 32 => self.out_of_table(class),
             "Unit" if n >= UNIT_SLOTS => self.out_of_table(class),
             "UnitDef" if n >= 256 => self.out_of_table(class),
