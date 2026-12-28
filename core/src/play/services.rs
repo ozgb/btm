@@ -3,7 +3,7 @@ use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
 use super::routes::Module;
-use crate::wasm::{Caller, Val};
+use crate::wasm::{AsContextMut, Caller, Val};
 
 fn refuse<T>(c: &mut Caller<'_, Host>, name: &str, cause: &str) -> Result<T, crate::wasm::Error> {
     fatal(c, format!("import {name}: {cause}"))
@@ -216,7 +216,7 @@ fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result
 }
 
 /// The table of handles of the module whose import is running: its outermost call's (docs/module-abi.md, 8.1).
-fn table<'a>(c: &'a mut Caller<'_, Host>) -> &'a mut Vec<Option<Handle>> {
+pub(super) fn table<'a, C: AsContextMut<Data = Host>>(c: &'a mut C) -> &'a mut Vec<Option<Handle>> {
     let h = host(c);
     let m = h.stack.last().map(|x| x.0).unwrap_or(Module::Engine);
     &mut h.mods[m as usize].handles
@@ -228,8 +228,8 @@ fn record_of(c: &mut Caller<'_, Host>, name: &str, handle: u32) -> Result<u32, c
         return refuse(c, name, "null handle");
     }
     match table(c).get(handle as usize - 1).copied().flatten() {
-        Some(e) => Ok(e.addr),
-        None => refuse(c, name, &format!("unknown handle {handle}")),
+        Some(e) if e.addr != 0 => Ok(e.addr),
+        _ => refuse(c, name, &format!("unknown handle {handle}")),
     }
 }
 
@@ -254,7 +254,7 @@ fn layout_in(c: &mut Caller<'_, Host>, name: &str, file: u32) -> Result<(), crat
 }
 
 /// After a `TdfFile_*` slot: the addresses it left in the layout become handles, a record's by first use.
-fn layout_out(c: &mut Caller<'_, Host>, file: u32) -> Result<(), crate::wasm::Error> {
+pub(super) fn layout_out<C: AsContextMut<Data = Host>>(c: &mut C, file: u32) -> Result<(), crate::wasm::Error> {
     for off in [0, 4] {
         let addr = host(c).mem.r32(file + off);
         if addr == 0 {

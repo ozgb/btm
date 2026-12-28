@@ -1379,20 +1379,22 @@ fn keep_field(rec: u32, name: u32, nlen: u32, value: u32, vlen: u32) {
     if f == 0 {
         // no field of the name: kept, after the others
         let new = new_field(0, name, nlen, value, vlen);
-        if prev == 0 {
-            wr(rec + R_FIELDS, new);
-        } else {
-            wr(prev + F_NEXT, new);
+        if new != 0 {
+            link(new);
         }
     } else if rd(f + F_NLEN) == nlen && eq_exact(field_name(f), name, nlen) {
         // the same spelling: the value is replaced
         let new = new_field(rd(f + F_NEXT), name, nlen, value, vlen);
-        link(new);
-        free_chunk_of(f);
+        if new != 0 {
+            link(new);
+            free_chunk_of(f);
+        }
     } else {
         // another spelling of the name: a new field before the first of them
         let new = new_field(f, name, nlen, value, vlen);
-        link(new);
+        if new != 0 {
+            link(new);
+        }
     }
 }
 

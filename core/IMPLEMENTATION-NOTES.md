@@ -835,3 +835,21 @@ a sequence in load data) pass. The 123 `host` vectors, the 17 parser ones includ
 - `docs/core-gate.md` says the four `gaf_*_null` vectors differ at line 1 today; on this machine they are equal before and after (the host short-circuits a null table, cursor or animation with no `i` line, as before).
 - `docs/module-abi.md` 8.1 says a second load's old handles are released by the host "Unrecorded": released here.
 - Whether a play-mode table or animation in the second load region (`LOAD_MORE_BASE`, btm#181) must pass the engine module's check: the module knows the first region only; no stored scenario reaches the second.
+
+## The parsers hosted in the engine module, round 2
+
+**What changed.** (1) The unit tests of the core run in the debug profile: the engine module's slots compile on first call on the native stack of the test thread, which the 2 MiB of a test thread does not hold in a debug build (`a_double_is_the_nearest_of_its_text` overflowed it; the other tests of `engine.rs` were close). Each test of `engine::tests` now runs its body on a 64 MiB thread (`big_stack`). No source outside the tests changed for it. Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two known tests skipped: 153 passed, 0 failed, 1 ignored (the host's default target here is musl, so `--target` is needed to keep the static flags off the proc-macros); `--release` the same, with the two known failures.
+(2) The review (`/srv/inbox/review.md`), by number:
+1. Fixed. `SelectSchema` reads a file the engine module parsed: the `root` handle is looked up in the caller's table, the records are written out as TDF text and parsed by the core's reader for the choice, and `current` is set to a handle of the chosen record (`play/services.rs` `layout_out`, now generic over the context). New test `select_schema_reads_a_file_the_engine_module_parsed`. The old `(index << 16) | 1` form stays for the core's own campaign file (NONCONFORMANT.md). The note at the round 1 text "`Host.tdf` stays" is true only of that file.
+2. Fixed. A handle whose record address is 0 is refused as `unknown handle N` in the replay (`host/parsers.rs` `record_of`) and in play (`services.rs` `record_of`).
+3. Fixed. The replay's `files.ReadAt` ends the run (`fatal`) on `ReadAtOutcome::Fatal`, through the engine state's `failure`.
+4. Answered, not changed: a frame address in the second load region of btm#181 no longer exists in the core (NONCONFORMANT.md: "No second load region any more"), so the module's single-region check matches what the core can hand it; section 9.3 of the ABI names the refusal `load_data: <hex> is not a load address` for an address outside the load data, which `gaf_not_load_address` judges. Reading past the fill mark inside a table is "not judged" in core-gate.md ("an address inside the used part ... lies in no allocation").
+5. Answered: Unrecorded in the spec (4.10), no vector; left as it is (noted in NONCONFORMANT.md since round 1, "A double beyond the exact range").
+6. Fixed in `engine/src/lib.rs` (`keep_field` uses `link` in all branches and skips a failed allocation).
+7. Answered: the two copies are over two different state types (`Caller<State>` of the replay with its recorded labels, `Caller<Host>` of play mode with the module table); the rules they share are short and each copy has its own test and vectors. Merging them would touch the replay and play paths that round 1's verdict judged equal; not done in this round.
+8. Fixed: the test directory is unique (a counter), removed on drop, the parse-error test rewrites its own file, and the assertion of the flags word compares `root` with 0 and the third word with 0.
+
+**Verdicts, in order.** Baseline: round 1's head (3827795): 1395 equal, 85 differ, 173 failed. Own check of the final tree: the 123 `host` vectors run by hand against `/data/reference/core/host.json` (fixtures as the gate gives them): 106 equal, the 17 that differ are the non-parser ones that also differ on the head (alloc, realloc, free, weapon_fire, block_word vectors), the 17 parser vectors equal. The executable is static (no dynamic section, no interpreter). The gate's verdict is recorded below.
+
+**Unclear in the specs/kit.** Nothing new; the debug-profile stack use is not in any spec.
+

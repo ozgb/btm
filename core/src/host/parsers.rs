@@ -47,11 +47,12 @@ fn handle_label(c: &mut Caller<'_, State>, h: i32) -> String {
     }
 }
 
-/// The record a handle stands for (the handle is known: `check_handle` came first).
-fn record_of(c: &Caller<'_, State>, h: i32) -> i32 {
+/// The record a handle stands for (the handle is known: `check_handle` came first). A handle that stands for no record (one a
+/// recorded line issued) is refused as an unknown one: a `TdfRecord_*` slot is only given the address of a live record.
+fn record_of(c: &mut Caller<'_, State>, name: &str, h: i32) -> Result<i32, wasmi::Error> {
     match c.data().handles.get((h as usize).wrapping_sub(1)) {
-        Some(Some(h)) => h.addr as i32,
-        _ => 0,
+        Some(Some(e)) if e.addr != 0 => Ok(e.addr as i32),
+        _ => Result::Err(refuse(c.data_mut(), "import", format!("import {}: unknown handle {}", name, h as u32))),
     }
 }
 
@@ -157,14 +158,14 @@ pub(super) fn select_record(c: &mut Caller<'_, State>, file: i32, name: i32) -> 
 pub(super) fn get_int(c: &mut Caller<'_, State>, rec: i32, key: i32, def: i32) -> Result<i32, wasmi::Error> {
     let text = format!("i services.TdfRecord_GetFieldInt {} {} {}", handle_label(c, rec), quoted(c, key), def);
     line(c, text);
-    let addr = record_of(c, rec);
+    let addr = record_of(c, "TdfRecord_GetFieldInt", rec)?;
     engine_slot(c, "TdfRecord_GetFieldInt", &[addr, key, def])
 }
 
 pub(super) fn get_double(c: &mut Caller<'_, State>, rec: i32, key: i32, def: f64) -> Result<f64, wasmi::Error> {
     let text = format!("i services.TdfRecord_GetFieldDouble {} {} f64:0x{:016x}", handle_label(c, rec), quoted(c, key), def.to_bits());
     line(c, text);
-    let addr = record_of(c, rec);
+    let addr = record_of(c, "TdfRecord_GetFieldDouble", rec)?;
     let params = [Val::I32(addr), Val::I32(key), Val::F64(def.into())];
     let r = engine_result_val(c, |c| eng::call_val(c, "TdfRecord_GetFieldDouble", &params))?;
     Ok(match r {
@@ -176,7 +177,7 @@ pub(super) fn get_double(c: &mut Caller<'_, State>, rec: i32, key: i32, def: f64
 pub(super) fn get_string(c: &mut Caller<'_, State>, rec: i32, dst: i32, key: i32, size: i32, def: i32) -> Result<i32, wasmi::Error> {
     let text = format!("i services.TdfRecord_GetFieldString {} {} {} {}", handle_label(c, rec), quoted(c, key), size, quoted(c, def));
     line(c, text);
-    let addr = record_of(c, rec);
+    let addr = record_of(c, "TdfRecord_GetFieldString", rec)?;
     engine_slot(c, "TdfRecord_GetFieldString", &[addr, dst, key, size, def])
 }
 

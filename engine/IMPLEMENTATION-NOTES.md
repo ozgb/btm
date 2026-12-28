@@ -92,7 +92,7 @@ The 12 slots after the world views: `BuildDataPath`, the four `TdfFile_*`, the t
 
 ## Build (parsers)
 
-`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes` (the `--check` prints nothing).
+`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24711 -> 24161 bytes` (the `--check` prints nothing).
 The module is 70 exports; `manifest.json` is the kit's entry less its placement (`python3 -I ../tools/manifest.py compare /data/wasm/modules.json` shows no difference of the `engine` entry).
 
 ## Unclear in specs/engine.md (the parsers)
@@ -103,3 +103,8 @@ The module is 70 exports; `manifest.json` is the kit's entry less its placement 
 - 4.10 says the slots call no import but `files.*` and `Fail`, yet `Log` is called with every `Fail` as before (a diagnostic).
 - How the host numbers a replay's records (`rec#N`) from the module's records: the spec leaves the record's layout to the module, and the core gate's value names records by file order, so the host must walk the tree;
   see "Records" above and `core/SPEC-QUESTIONS.md`.
+
+## Round 2
+
+`keep_field` links through `link` in all three branches and links nothing when `alloc` gives 0 (review finding 6; the answers do not change: `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line
+`wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24711 -> 24161 bytes`.
