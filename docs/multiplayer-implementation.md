@@ -1094,9 +1094,13 @@ four seats, the match, the score screen with the players' names and the main men
 can be hosted or joined in the same process. A failure is a message box whose button returns to Select
 Connection. The players' guide has the detail.
 
-In the match the notice of the session ("paused by a player", "waiting for the host", "waiting for NAME",
-"waiting for the others to load") is drawn where the pause banner is: the game's own picture for a pause, a
-line of text for a wait. The module's own pause request draws nothing then: any player's request turns the one pause over
+In the match the notice of the session is drawn by where the match is. What says that it stands ("paused by a player",
+"waiting for the host", "waiting for NAME", "waiting for the others to load") is drawn where the pause banner is: the
+game's own picture for a pause, a line of text for a wait. What goes on beside the game ("NAME is N seconds behind",
+"NAME lost the connection: M:SS left to come back", "NAME is coming back", "You are N seconds behind: catching up",
+"Catching up: ...", "Watching") is centred in the battle view just under the resource bar, above the message log's first
+line: as many parts to a line as the view is wide, further lines below. The session puts the part that says the match
+stands first and joins the parts with "; ". The module's own pause request draws nothing then: any player's request turns the one pause over
 (4.9), so a player's own says nothing of whether the match stands.
 
 ### 10.2 Two builds of the presentation module
