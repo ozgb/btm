@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "btm-net"
-version = "0.5.2"
+version = "0.5.4"
 dependencies = [
  "blake3",
  "x25519-dalek",

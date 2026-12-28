@@ -77,6 +77,7 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--colors 0,1` | the colour of each seat, in slot order, 0 to 9, each different (default: the slot's number) |
 | `--player-colors D4FF1E,-` | any red, green and blue to show each seat in, in slot order, as six hex digits; `-` keeps the game's colour. All players see them, and they change nothing in the match |
 | `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |
+| `--computers -,-,1:raider,-` | which AI plays each seat of `--ai`, in slot order: `-` for the game's own, or the place of a mod of the match, from 1, and the name of one of its AIs ([Adding an AI](modding.md#adding-an-ai)) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
 | `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |
 | `--port P` | the UDP port to listen on (default: any free one; for a guest too) |
@@ -104,7 +105,7 @@ The host's terminal is the lobby. The match does not begin until the host types 
 | `players` | shows who has joined, and each seat's side, colour and team |
 | `map NAME` | changes the map (for a match made with `--map`) |
 | `kick NAME` or `kick SLOT` | removes a player; their seat is free again |
-| `computer SLOT`, `open SLOT` | puts a computer player in a free seat, and takes it out (a match made with `--map`) |
+| `computer SLOT`, `open SLOT` | puts a computer player in a free seat, and takes it out (a match made with `--map`). One put in is the game's own AI, also in a seat that `--computers` gave to a mod's |
 | `side SLOT ARM`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0 is no team) |
 | `start` | begins the match with the players who have joined |
 
@@ -146,12 +147,22 @@ built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines 
 - Your orders reach every machine a few ticks after you give them (the input delay).
 - The pause key pauses the match for everyone, and any player can let it go on. The other players' terminals say
   the match is paused.
+- A player whose computer can't keep up falls behind and plays on; nobody waits for them. From 5 seconds, everyone is told who
+  is behind and by how much.
 - Exit in the options menu leaves the match, for the main menu or the desktop. The options menu pauses the match, and
   the pause of a player who leaves goes with them.
 - `+` and `-` change the game's speed for everyone.
-- Chat and the console are not carried.
-- A player who closes the window leaves: their units are destroyed. If the host leaves, the match ends for
-  everyone.
+- Enter opens the chat line, and Enter again sends it to everyone, also while the match is paused. A line that starts
+  with `a:` goes to your allies only, `e:` to your enemies, and a slot's number and a colon (`0:` is the host) to that player.
+- The console (`+` commands) is not carried.
+- A player who leaves by the menu is out: their units are destroyed. A player whose connection is lost, whose program
+  crashes or who just closes the window keeps the seat for 5 minutes (the host's `--rejoin-secs`): the units stay and go on
+  with their orders, and everyone is told how long is left. When the time is over the units are destroyed. If the host
+  leaves, the match ends for everyone.
+- To come back, start btm the same way as before with `--rejoin` added (the same `--net-out`). btm then plays the match
+  from the start as fast as your computer can, and you take over again once it has caught up.
+- A host started with `--watchers N` lets up to N people watch: they join with the invite code and `--join --watch`. They
+  have no units and give no orders, and see the match 2 minutes late (`--watch-delay SECS`) until it is over.
 - The match ends about 5 seconds after only allies are left, as in a single-player match. A beaten player who
   leaves in that time does not change who won; a winner who leaves gives the win up. Teams are chosen in the room and stay as they are for the whole
   match: a change of allies during a match is not carried between the machines.

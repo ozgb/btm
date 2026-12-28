@@ -31,6 +31,14 @@ The recommended way is [btm-lobby](https://github.com/ozgb/btm-lobby/releases), 
 
 You can also play without it. On a local network, use **MULTI** in the game's main menu: games hosted on the network are listed there. The same menu and the [command line](#matches-between-people) can host and join over the internet with an invite code.
 
+### Falling behind, coming back and watching
+
+A match does not wait for a slow computer. One that has fallen behind plays the missed time faster, with fewer frames on the screen until it is caught up, and the notice says how far behind it is.
+
+A player who comes back to a match it was dropped from, or someone who joins it to watch, first plays the match up to now. This can take a few minutes for a long match. During it the battle moves fast and in silence, the notice shows how far it has come, and you can look around and select units but not give orders. The window can be closed at any time.
+
+While watching you see the whole map and every unit. You give no orders, you can't pause the match, and nothing you type in the chat is sent. The match ends for you when it ends for the players, without a victory or defeat of your own.
+
 ## Settings file
 
 btm-playtest reads your settings from `btm-config.toml` when it exists:
@@ -68,9 +76,10 @@ fps = false
 | `whole_steps` | `true` or `false` | `false` | Scales the menus and 640x480 matches only by whole steps, unfiltered, with a border |
 | `keep_running` | `true` or `false` | `false` | Keeps the game going while its window has no focus |
 | `fps` | `true` or `false` | `false` | Starts with the frame-rate counter shown |
+| `graphics_card` | `"display"` or `"fast"` | `"display"` | For a PC with two graphics cards, as many laptops have. `"display"` runs btm on the one that the system lists first, which is normally the one that shows the screen. `"fast"` runs it on the fastest, which uses more power: try it when a mod's [shaders](#shaders) are slow or are switched off. The environment variable `WGPU_POWER_PREF`, set to `low` or `high`, goes before this setting: use `low` if `"display"` picks the wrong card |
 | `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
-| `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm. On a PC with two graphics adapters btm then runs on the fast one, which uses more power; the environment variable `WGPU_POWER_PREF` set to `low` or `high` chooses one yourself |
+| `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm. |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -86,6 +95,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
 | `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
+| `--graphics-card display`, `--graphics-card fast` | The same for `graphics_card` |
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
 | `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
@@ -116,6 +126,7 @@ These do one thing and exit. Each stands alone on the command line:
 | `--colors 0,1` | Host: the colour of each seat, 0 to 9, all different |
 | `--player-colors D4FF1E,-` | Host: any red, green and blue to show each seat in, as six hex digits, or `-` for the game's own colour. Every player sees them, but a client mod that sets player colours wins on its own player's screen. The statistics screen after the match keeps the colours |
 | `--ai 2,3` | Host: the seats of computer players, counted from 0 |
+| `--computers -,-,1:raider,-` | Host: the AI of each seat of `--ai`: `-` for the game's own, or a mod's place in the list of match mods, from 1, and the name of one of its AIs. Without it the game's AI plays them all. It needs the mod in the match ([Loading a mod](#loading-a-mod)) |
 | `--commander-death 0` or `1` | Host: whether a player whose commander dies is out (1, the default) |
 | `--auto-start` | Host: starts as soon as every person has joined, without typing `start` |
 | `--lan` | Host: everyone is on your local network |
@@ -125,9 +136,38 @@ These do one thing and exit. Each stands alone on the command line:
 | `--secret HEX`, `--secret -` | Host: the session's secret, 10 hex digits; `-` reads it from the first line of the input |
 | `--slot N` | Asks for this seat, counted from 0 |
 | `--delay N` | Host: the input delay in ticks, up to 60 (default 2) |
+| `--rejoin-secs N` | Host: how long a lost player's seat is held, up to 3600 seconds (default 300; 0: not at all) |
+| `--rejoin` | With `--join` and the same `--net-out`: come back to the seat you lost |
+| `--watchers N` | Host: how many may watch, 0 to 8 (default 0) |
+| `--watch-delay SECS` | Host: how far behind the match watchers see it, 0 to 600 seconds (default 120) |
+| `--watch` | With `--join`: watch a match that runs |
 | `--net-out DIR` | Where the match's record and other files go (default `./btm-net`) |
 
 [docs/multiplayer.md](docs/multiplayer.md) explains hosting, invite codes and firewalls.
+
+#### A computer that can't keep up
+
+A computer that is too slow for a while, such as a laptop on a low battery, stays in the match. It falls behind, plays on and
+catches up when it can; the others don't wait for it. From 5 seconds behind, everyone is told: "CubeB is 20 seconds behind". The
+slow player is told "You are 20 seconds behind: catching up".
+
+#### Losing the connection and coming back
+
+A player whose connection is lost, whose program crashes or who closes the window keeps the seat for 5 minutes. The units stay
+and go on with their orders, nobody waits, and everyone is told how long is left. Leaving by the menu gives the seat up at once.
+To come back, start btm-playtest as you did before, with `--rejoin` added and the same `--net-out`; btm-lobby does this for you
+if its version can. btm plays the match from the start as fast as your computer can, showing "Catching up: 12:30 of 46:10", and
+you give orders again once it has caught up. After a long match this takes some minutes. The `rejoin.txt` that btm writes into
+`--net-out` is what proves the seat is yours: don't share it. A player who joined through the MULTI menu comes back with
+`btm-playtest --join CODE --rejoin`, naming the same `--net-out` as before (`btm-net` in the folder it was started in, unless given).
+
+#### Watching a match
+
+A host who starts with `--watchers 2` (up to 8) lets that many watch the match while it runs: they run btm-playtest with the
+invite code and `--join --watch`. A watcher has no units, gives no orders, is never waited for and can't disturb the match. The
+match is shown to them 2 minutes late (`--watch-delay SECS`, 0 to 600), so that they can't tell a player what is happening
+now; when the match ends they get the rest. Watching is off unless the host turns it on, and anyone with the invite code can
+then watch.
 
 ### Mod flags
 
@@ -180,7 +220,7 @@ These are the game's own keys. A client mod can take some of them over.
 | F4 | Show or hide the scores |
 | `+`, `-` | Faster or slower game |
 | Pause | Pause |
-| Enter | Write a chat line or a `+` command. A match between people doesn't carry them |
+| Enter | Write a chat line or a `+` command. In a match between people everyone sees the line; start it with `a:` for your allies only, `e:` for your enemies, or a player's slot number and a colon (`0:` is the host). A match between people doesn't carry `+` commands |
 | Tab | The options menu; in a match between people, the menu with sharing and allies |
 | H | In a match between people, share resources |
 
@@ -312,6 +352,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Glow](mods/glow/README.md) | `--client-mod` | Puts light around shots, explosions, flames and the brightest places of units, with shaders. How strong it is is in the [mod menu](#the-mod-menu). It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
+| [Rivals](mods/examples/rivals/main.lua) | `--mod-set` | Two AIs for computer players, `settler` and `raider`, to choose with [`--computers`](#matches-between-people) |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
 Each example's page has all of its keys and settings.
@@ -384,6 +425,7 @@ The main keys of the manifest are:
 | `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit, the [rules in the manifest](docs/modding.md#rules-in-the-manifest), or `{"build_over_own_units": 1}`: you can place a building where only your own mobile units stand (the box is yellow there), and the builder sends them off |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
+| `computers` | no | The mod's AIs for computer players, up to 16, such as `[{"name": "raider", "title": "Raider"}]`: the name is for `--computers`, and the title is what people see. With `"player": "Raider"` its players have that name in the match in the place of their side's, up to 20 characters, and `"color": "4A1470"` is the colour that a lobby starts its seat with. btm 0.5.3 doesn't know these two and refuses a mod that has them. It goes with the hook `ComputerTurn` ([Adding an AI](docs/modding.md#adding-an-ai)) |
 | `sends` | no | The names of the changes that the mod's scripts may make, such as `["ECONOMY_INCOME"]` ([list](docs/modding-reference.md#match-scripts-changes)). Their numbers work too. Without it they can make none |
 | `store` | no | How many bytes the mod's match scripts can keep during a match, up to 1048576. Its client scripts can read them. Without it they can keep none |
 | `lua_memory` | no | The memory of the mod's match scripts in bytes, from 1048576 to 67108864, a multiple of 65536. Without it they have 4194304 |
@@ -499,7 +541,7 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 - **A mod doesn't load**: run `--check-mods` with the same mod flags. It names the mod and what is wrong.
 - **F10 does nothing**: no mod with client scripts or shaders is loaded, or a dialog or the chat line is open.
 - **A mod is "Stopped by an error"** in the mod menu: its errors were on the screen, and are in the terminal that btm was started from. Switch it off and on to start it again.
-- **A mod's shader does nothing**: it needs `--gpu-renderer` and `--mod-shaders`. The terminal that btm was started from says when a shader is off, and why, and which graphics adapter the shaders run on.
+- **A mod's shader does nothing**: it needs `--gpu-renderer` and `--mod-shaders`. The terminal that btm was started from says when a shader is off, and why, and which graphics adapter the shaders run on. On a PC with two, `--graphics-card fast` gives heavy shaders the faster one.
 - **A match between people fails**: see [docs/multiplayer.md](docs/multiplayer.md#if-something-goes-wrong).
 
 When you report a problem, include the line that `--version` prints.

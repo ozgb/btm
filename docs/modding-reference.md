@@ -10,6 +10,7 @@ Everything a mod's scripts can call, each hook, and each change a match script c
 - [Match scripts: changes](#match-scripts-changes)
 - [Client scripts: callbacks](#client-scripts-callbacks)
 - [Client scripts: functions](#client-scripts-functions)
+- [Lines in the chat](#lines-in-the-chat)
 - [Looks of units and features](#looks-of-units-and-features)
 - [Shaders](#shaders)
 
@@ -540,7 +541,8 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `AIBuildRating` | Value | player, builder, **type**, rating | How much a computer player's builder wants this type next: 0 leaves it out, and above 0 the choice between the types goes by their numbers. See [computer players](#computer-players) |
 | `AIBuilderLimit` | Value | **player**, builders, limit | A computer player's commander builds while the player has fewer than *limit* units that can build, 5 as the game has it. After that it moves with the scouts |
 | `AIStockpile` | Value | player, unit, **type**, slot, held, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
-| `AllowComputerPlay` | Allow | **player**, answer | Whether the game plays for this computer player, asked every tick and when its commander is attacked. `false` leaves its units to your mod. See [computer players](#computer-players) |
+| `AllowComputerPlay` | Allow | **player**, answer | Whether the game plays for this computer player, asked every tick and when its commander is attacked. `false` leaves its units to your mod. Not asked for one that a mod's AI plays. See [computer players](#computer-players) |
+| `ComputerTurn` | Event | **player**, index | Your AI's turn for a computer player that the match gave to it, every tick. *index* is its place in the manifest's `computers`, from 0. Only the mod that has the AI is called. See [Adding an AI](modding.md#adding-an-ai) |
 
 ### Computer players
 
@@ -562,7 +564,9 @@ end)
 
 A rating given so is used also when the player has as many as its profile allows, so count them yourself if there is to be a most.
 
-A mod can be the computer player itself. This takes all of them away from the game:
+A mod can bring AIs of its own, and the match says which of them plays which computer player: that is `ComputerTurn`, and [Adding an AI](modding.md#adding-an-ai) shows how. For such a player none of the other hooks of computer players is asked, in any mod.
+
+A mod can also take the game's computer players over without being chosen for them. This takes all of them away from the game:
 
 ```lua
 Mod.on("AllowComputerPlay", function() return false end)
@@ -906,6 +910,7 @@ The numbers are for `Mod.send`, and `sends` takes them too. Its bytes are the ch
 | `site` | A building is being placed | A table: `type`, `cx`, `cz`, `shift`, `ctrl`, `alt`, `covered`. Give back another cell to move it |
 | `point` | An order is about to be given at a place | A table: `mode`, `x`, `y`, `z`, `hover`, `hoverFeature`, `shift`, `ctrl`, `alt`, `covered`. Give back another x and z to move it |
 | `count` | A click on a build button adds units to a factory, or takes them out | A table: `type`, `count`, `shift`, `ctrl`, `alt`. Give back another count |
+| `chat` | Somebody writes a chat line for everyone, this player too | A table: `player`, the number of the player who wrote it, 0 to 9, and `text`. [An example](#lines-in-the-chat) |
 
 ## Client scripts: functions
 
@@ -928,6 +933,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.soundStop(sound)` | Ends a sound of the mod by its number |
 | `Client.soundRule(name[, play[, gap]])` | [Silences, replaces or thins out](#sounds-messages-and-walls-of-the-game) a sound of the game |
 | `Client.textRule(text[, replacement])` | [Writes another text](#sounds-messages-and-walls-of-the-game) in place of a message of the game |
+| `Client.message(text[, player])` | [Adds a line](#lines-in-the-chat) to the message log, where the chat is, on this player's screen. With a *player*, 0 to 9, it has that player's logo and the sound of a chat line |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `damaged`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit. `damaged` is 240 when a unit is damaged and then one less each tick, so a rise is new damage; -1 is not told |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
@@ -1012,6 +1018,29 @@ Client.on("frame", function()
     said = true
     -- a data part of the mod with "synced": false; it plays on after the match
     Client.sound("sounds/complete.wav", 1)
+  end
+end)
+```
+
+## Lines in the chat
+
+`Client.message(text, player)` adds a line to the message log, on this player's screen only. A line has room for 63 characters, and a name before it is yours to write. Without a *player* it has no logo and no sound.
+
+`Client.on("chat", fn)` is called for each chat line that is for everyone, this player's own too. Lines to allies, to enemies or to one player, and `+` commands, are told to no mod.
+
+For everyone to see the same line, write it from the client script of a match mod, which every player's computer runs, and decide by what every computer has: `Store`, the match's tick or a chat line. The same chat line can come to two computers a moment apart. Client scripts don't run in a replay, so it has none of these lines.
+
+```lua
+-- player 1 is this mod's computer player, and answers a greeting once in a minute
+local BOT, MINUTE = 1, 30 * 60
+local answered
+
+Client.on("chat", function(line)
+  local now = Client.tick()
+  if line.player == BOT or answered and now - answered < MINUTE then return end
+  if line.text:lower():find("hello", 1, true) then
+    answered = now
+    Client.message("<Bot> Hello. Nice base. Shame about it.", BOT)
   end
 end)
 ```

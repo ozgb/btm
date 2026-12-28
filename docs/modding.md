@@ -179,6 +179,7 @@ In a client mod:
 | show what the mod's match script keeps | `Store.load` | [below](#showing-what-a-match-script-knows) |
 | play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
 | silence or change a sound of the game, or a message | `Client.soundRule`, `Client.textRule` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| write a line in the chat, or answer one | `Client.message`, `Client.on("chat", ...)` | [the reference](modding-reference.md#lines-in-the-chat) |
 | play a sound when the match is won or lost | `View.result`, `Client.sound` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
 | see the map's own walls out of sight | `UI.keepMapFeatures` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
 | keep the selected units' panel open when a commander dies | `UI.keepPanel` | [Keep Panel](../mods/keep-panel/main.lua) |
@@ -217,7 +218,8 @@ In a match mod:
 | turn, move or end a shot in the air | `ProjectileCreated` and `Mod.send` | [the reference](modding-reference.md#steering-a-shot) |
 | change how fast a unit builds, repairs or heals | `WorkAmount` | [the reference](modding-reference.md#match-scripts-hooks) |
 | steer what computer players build, and have them stockpile nuclear missiles | `AIBuildRating`, `AIBuilderLimit` and `AIStockpile` | [the reference](modding-reference.md#computer-players) |
-| play for a computer player in the game's place | `AllowComputerPlay`, and `Mod.change` with `ORDERS_COMMAND` | [the reference](modding-reference.md#computer-players) |
+| add an AI that a computer player of the match can be given, beside the game's and other mods' | `computers` in the manifest, and `ComputerTurn` | [Adding an AI](#adding-an-ai), [Rivals](../mods/examples/rivals/main.lua) |
+| play for every computer player in the game's place | `AllowComputerPlay`, and `Mod.change` with `ORDERS_COMMAND` | [the reference](modding-reference.md#computer-players) |
 | say what patrolling builders look for, whether guards follow, and whether idle units leave a building site | `AllowPatrolWork`, `AllowGuardMove`, `AllowSiteClearing` | [the reference](modding-reference.md#builders) |
 | refuse an order, or a gift to another player | `AllowCommand` | [the reference](modding-reference.md#the-commands-of-allowcommand) |
 | use a new key of my own in a unit's file | `data_keys` in the manifest, and `UnitDefs[type].custom` | [TADR keys](../mods/tadr-keys/mod.json) |
@@ -269,6 +271,60 @@ for i = 1, #units do
   -- units[i] is at xs[i], zs[i]
 end
 ```
+
+### Adding an AI
+
+A mod can bring AIs of its own, and a match gives each computer player to one of them or to the game's. So the AIs of several mods can play in one match. List yours in the manifest, up to 16, with a `name` for the match and a `title` for people:
+
+```json
+"hooks": [{"hook": "ComputerTurn", "part": "main.lua"}],
+"computers": [
+  {"name": "easy", "title": "Easy"},
+  {"name": "hard", "title": "Hard"}
+],
+"sends": ["ORDERS_COMMAND"]
+```
+
+An AI can also have a `player`, the name its players have in the match in the place of "Arm" or "Core", and a `color`, six hex digits, which a lobby starts its seat with: `{"name": "hard", "title": "Hard", "player": "Rex", "color": "D4FF1E"}`. btm 0.5.3 doesn't know these two and refuses a mod that has them.
+
+btm calls the function of `ComputerTurn` once a tick for each player that the match gave to one of your AIs, and never for another. It gets the player and the place of the AI in the list, from 0. This AI sends each unit that has nothing to do to a unit of another player, and the hard one looks six times as often:
+
+```lua
+local MOVE = 26 -- on the ground, from the order type table of specs/orders.md
+
+Mod.on("ComputerTurn", function(player, index)
+  local every = index == 0 and 180 or 30
+  if Game.tick() % every ~= player then return end -- not each player in the same tick
+  local target
+  for _, unit in ipairs(Unit.all()) do
+    if Unit.player(unit) ~= player then target = unit end
+  end
+  if not target then return end
+  local x, y, z = Unit.position(target)
+  for _, unit in ipairs(Unit.all(player)) do
+    local order = Read.order(unit, 1, "name")
+    if Read.unit(unit, "speed") and (not order or order == "Standby") then
+      Mod.change("ORDERS_COMMAND", {unit = unit, type = MOVE, queue = false, pos = {x, y, z}})
+    end
+  end
+end)
+```
+
+[Rivals](../mods/examples/rivals/main.lua) is a whole one, with two AIs that build and attack.
+
+Start a match against one with [`--ai` and `--computers`](../USER_GUIDE.md#matches-between-people), a value for each seat: `-` for the game's AI, or the mod's place in the list of mods and the AI's name. This is you against both AIs of Rivals and the game's:
+
+```sh
+./btm-playtest --game /path/to/totala --mod-dir mods/examples/rivals --host --lan --auto-start \
+  --map "Painted Desert" --players 4 --ai 1,2,3 --computers -,1:settler,1:raider,-
+```
+
+In a scenario file the line `player1.computer 1 raider` does it. btm's own menus and battle room can't choose an AI yet: there the game's plays.
+
+- The game gives such a player's units no orders at all. They only shoot at what comes near and fight back, as a person's do.
+- The orders can't tell what a unit can't do: see the [order type table](../specs/orders.md) for what each needs.
+- A script that stops with an error loses that turn. When btm drops the mod, as for a script that never ends, the game's AI plays on for its players.
+- Keep it light: look at the units once a second and not in every tick. An AI that needs more can be a [WebAssembly module](../specs/hooks.md) that answers `ComputerTurn`.
 
 ### Building over your own units
 

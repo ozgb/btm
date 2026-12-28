@@ -2023,7 +2023,7 @@ pub extern "C" fn UpdateSquads(player: i32) {
     if m == 0 {
         return;
     }
-    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 && hooks::plays(pl) {
+    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 && hooks::takes_turn(pl) {
         let c = r32(m + M_COUNTDOWN) - 1;
         w32(m + M_COUNTDOWN, c);
         if c <= 0 {

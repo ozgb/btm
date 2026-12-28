@@ -61,10 +61,15 @@ hook made. The core has no socket and no network dependency: it only knows the t
 trait Lockstep {
     fn submit(&mut self, cmd: Command);            // a command the local player gave
     fn gate(&mut self, next_tick: u32) -> Gate;    // Ready(commands) | Wait | Ended(reason)
+    fn held(&self) -> u32;                         // the ticks closed by the host, held here and not played
+    fn catching_up(&self) -> Option<(u32, u32)>;   // a newcomer: the last tick played and the newest it can reach
+    fn watching(&self) -> bool;                    // this machine only watches
     fn hash(&mut self, tick: u32, sync: u64);      // the sync hash after a tick
     fn status(&self) -> String;                    // a line for the log
     fn desync(&mut self) -> Option<u32>;           // the tick the peers first differ at
     fn notice(&mut self) -> Option<String>;        // a line for the player ("paused by a player")
+    fn say(&mut self, to: u16, line: &[u8]);       // a chat line of the local player, for the slots of these bits
+    fn heard(&mut self) -> Vec<(u8, Vec<u8>)>;     // the others' chat lines since the last call
 }
 ```
 
@@ -88,7 +93,10 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
 1. The seeds are the match text's. The sync hash of the loaded state is given to the hook as tick 0.
 2. Before each tick the loop asks `gate(n + 1)`. `Ready` gives that tick's commands; they are delivered in order
    (4.10) and the tick runs. `Wait` ends the pass and the frame is drawn with no step. `Ended` ends the match.
-3. At most 5 ticks run in a frame, so a peer that fell behind catches up without freezing its window.
+3. At most 5 ticks run in a frame while the hook holds fewer than 60 (`held`), so a peer that fell behind a little catches up without
+   freezing its window. From there a frame runs ticks until a time budget is used: about 30 ms from 60 held ticks (2 s),
+   100 ms from 300 (10 s), 200 ms while `catching_up`, and always at least 5 when they are there. The sounds of such a frame
+   are left out while catching up, and the player's orders are not submitted while `catching_up` or `watching`.
 4. The scenario's `spawn` and `console` lines are fixtures: every machine applies them at their tick with nobody
    viewed. Its `order` lines are not applied; the people give the orders.
 5. A tick's logic runs with nobody viewed and nobody local; the frame is drawn with the seat put back (8.2).
@@ -96,7 +104,7 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
    `Lockstep::hash`.
 7. What the player asks in a frame goes to `Lockstep::submit` instead of being applied: a `Send` payload as it
    is, `Pause`, `Speed` (also for `RestoreSpeed`), and `Leave` in the place of `PLAYERS_LEAVE_GAME`. A
-   console line is dropped.
+   chat line goes to `Lockstep::say` (4.11). A console line is dropped.
 8. The clock-driven pacer of a single-player match does not run. Before each frame the loop asks `Lockstep::frame_start`
    when to start it, and moves the clock of `frameTime` by as much (4.2). The loop does not stop while the window has
    no focus.
@@ -141,6 +149,7 @@ Under the output directory (`--out DIR` for `btm-netplay`; `--net-out DIR`, defa
 | `record.txt` | the path of that record |
 | `desync-<tick>-slot<p>/` | the dump of a desync (4.7) |
 | `lockstep.txt` | why the match ended |
+| `rejoin.txt` | a guest's: what lets it come back to its seat (4.12) |
 | `invite.txt`, `port.txt` | the host's code and UDP port |
 | `player-name.txt` | the name given in the menus |
 
@@ -165,7 +174,8 @@ A star. Each guest has one link, to the host. The host is the clock and the sequ
 
 Nobody waits for a slow guest's input: a guest on a bad link delays only its own orders. A guest waits when the
 host's bundles do not arrive. The host waits only by 4.5. Only host-to-guest routes are needed. The match ends
-when the host leaves; there is no host migration and no rejoin of a match that has begun.
+when the host leaves; there is no host migration. A guest whose link is lost can come back to its seat while the
+host holds it (4.12).
 
 ### 4.2 Turn structure and delay
 
@@ -176,7 +186,8 @@ when the host leaves; there is no host migration and no rejoin of a match that h
 - The host closes at most 5 ticks in one pass of its network thread, none while it stalls for a guest (4.5),
   and none while 300 closed bundles wait to be played by its own match. A clock more than 30 ticks late is set
   to now instead of running to catch up.
-- A guest holds no bundle back: a frame plays every bundle that has come, at most 5. So that each frame finds one, a
+- A guest holds no bundle back: a frame plays every bundle that has come, at most 5 while it is less than 2 s behind (3.3). So
+  that each frame finds one, a
   guest starts its frames just after their ticks are expected (`net/src/playout.rs`; the rule is in
   `specs/engine-play.md`, 4.11, "The frames of a guest"). The host's own frames keep their own clock.
 - `BTM_NET_PACING=FILE` writes a line for each frame of a guest: its start, last tick, ticks played, the longest wait
@@ -203,15 +214,19 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Verdict` | 10 | host to guests | a desync (tick and each slot's hash). The codec also has a drop (slot, tick) and an end (reason), which the host does not send |
 | `Ping` / `Pong` | 11, 12 | guest / host | a timestamp, echoed. The session answers a `Ping`; `btm-netplay` sends none |
 | `Punch` | 13 | host to guest | nothing (5.4) |
-| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command and sync hash numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
+| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command, sync hash and chat line numbers, u32 each, and a byte 1 when its player gave `Leave`; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
+| `Chat` | 16 | both | the number of the next chat line expected of the other side; the number of the first line here; a count (1 byte) and the unacknowledged lines: the player's slot (1), whom it is for (2, bit *n* for slot *n*), its length (1, 1 to 128) and its bytes (4.11) |
+| `Status` | 17 | host to guests | what the guest it goes to does (1 byte: 0 plays, 1 plays the match up to now, 2 watches), the seconds a lost seat is held (2; 0: none), a count (1, at most 10) and for each: a slot (1), what is said of it (1: it is behind; 2: its player lost the connection; 3: that player is coming back) and seconds (2) (4.5, 4.12) |
+| `Rejoin` | 18 | guest to host | nonce (16), join protocol (1), the slot in the match (1), build digest (32), data digest (32), the guest's new X25519 public key (32), the proof (32) (4.12) |
+| `Watch` | 19 | watcher to host | nonce (16), join protocol (1), build digest (32), data digest (32), the watcher's X25519 public key (32), name (at most 20 bytes) (4.13) |
 
-`Hello`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
+`Hello`, `Rejoin`, `Watch`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
 with the hello key; every other type is tagged with the key of its link and direction (6).
 
 Refusal codes of `Welcome`: 1 another protocol, 2 the guest was given another match, 3 the slot is not a free
 slot of a person, 4 the match has begun or is full, 5 another build (defined; the host warns instead, 7), 6 other
-game data. The join protocol number is 4; a `Hello` of another number is refused with code 1.
+game data, 7 the seat is not held (4.12), 8 the match cannot be watched (4.13). The join protocol number is 5; a `Hello`, `Rejoin` or `Watch` of another number is refused with code 1.
 
 A **command** on the wire is a kind byte: 0 `Send`, followed by the payload's length (1 byte, 4 to 112) and the
 payload exactly as the presentation module wrote it, unit refs included; 1 `Pause`; 2 `Speed` and the speed (1
@@ -235,9 +250,11 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 | commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 32768, since a control group of 6,553 units is 6,553 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
-| bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |
-| sync hashes waiting for an acknowledgement | 64 |
+| bundles a guest holds ahead of its tick | 1,048,576 (nine hours), or 64 MiB of them; with no room it takes no more, so the host keeps them and, after 4.5, drops it |
+| sync hashes waiting for an acknowledgement | 65,536 |
 
+- The host keeps every bundle it has closed, from the first tick, and sends each link from that history what it has not
+  acknowledged. A guest that acknowledges nothing costs the host no memory of its own.
 - The room of a bundle is given out a command at a time, slot by slot in turn, so a player who floods delays its
   own commands and not the others'. The bundle is then written in slot order.
 
@@ -251,9 +268,18 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 - Host: while a guest's acknowledged tick is 90 ticks (3 s) behind the last tick closed, the host closes no
   tick and its notice names that guest. A guest silent for the drop timeout (15 s; `--drop-ms N` on
   `btm-netplay`, 0 waits for ever), or behind for 30 s, is dropped: its link is closed and a `Leave` for its slot
-  goes into the next bundle with room, after any command of it still queued.
-- A guest dropped before the first tick was closed frees its slot and no `Leave` is made.
-- Nothing else adapts to a lagging player.
+  goes into the next bundle with room, after any command of it still queued. With seats held (4.12) no `Leave` is made
+  yet for such a guest.
+- A guest dropped before the first tick was closed frees its slot, no seat is held and no `Leave` is made.
+- **A slow machine is kept.** A guest that receives its bundles and plays them more slowly than the host closes them
+  holds them and plays on; the host does not stall for it, since it goes by what the guest has received, and nothing ends its
+  match. It catches up when it can, several ticks a frame (3.3).
+- A guest says in its `State` the tick it has played, whenever it has moved. The host turns the difference to its last
+  closed tick into seconds at the match's speed, and from 5 s names that player in a `Status` in every pass to every guest.
+  Each machine shows "CubeB is 20 seconds behind", and the slow one "You are 20 seconds behind: catching up". A `Status` not
+  renewed for 1.5 s says nothing any more.
+- A guest the host has said `Bye` to plays the bundles it holds, up to the host's last tick, however long that takes it: the
+  silence that follows ends nothing.
 
 ### 4.6 Leaving
 
@@ -269,12 +295,12 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
   it has arrived, below). The host sends a `Bye` to each
   guest that has acknowledged every bundle, and after a moment to every guest, so that a guest plays what it was
   sent before it learns the match is over; the guest's match then ends with "the host ended the match".
-- Nothing of a link follows its first `Bye` but more `Bye`s. With its first `Bye` a guest first sends what it
+- Nothing of a link follows its first `Bye` but more `Bye`s, and with a guest's the chat lines not acknowledged. With its first `Bye` a guest first sends what it
   would send in a pass, whatever the time since its last send: its `Input` (its commands not acknowledged and its
   acknowledgement of the bundles) and its `State` with every sync hash not acknowledged, the hash of its last tick
   among them.
-- A guest's `Bye` in a match carries two u32: the number of its next command and of its next sync hash (the lobby's
-  `Bye` is empty and awaits nothing). The host drops the guest at once when it has every command and hash below those
+- A guest's `Bye` in a match carries three u32: the number of its next command, of its next sync hash and of its next chat line, which a program from before chat leaves out (the lobby's
+  `Bye` is empty and awaits nothing). The host drops the guest at once when it has every command, hash and line below those
   numbers. Otherwise, as when the network delivers the `Bye` before the `Input` or `State` sent ahead of it, the
   host goes on taking the link's `Input` and `State`, sends the guest nothing and does not wait for it, and drops
   it when the last of them arrives or 500 ms after the `Bye`, whichever is first. So the last commands come before
@@ -348,8 +374,105 @@ payload that does not pass is skipped on every peer alike and the reason is prin
 `Speed` act as in 4.6 and 4.9. `Pause` changes nothing in the match.
 
 The kinds a player's `Send` may be are the 13 the presentation module sends (`SEND_KINDS`). None is a chat
-line or a change of alliance: chat, console lines and alliance changes during a match are not carried. Allies
-are fixed at the setup from the teams (7).
+line or a change of alliance: console lines and alliance changes during a match are not carried, and chat travels
+beside the commands (4.11). Allies are fixed at the setup from the teams (7).
+
+### 4.11 Chat
+
+A chat line is no command: it changes nothing in the match, no tick waits for it and no record holds it. It has a
+message of its own (`Chat`) because no bundle is closed while the match is paused (4.9), when players still talk.
+
+- The module gives the line as typed (`Say`, 10.3), and the core's loop says whom it is for
+  (`lockstep_hook::recipients`, by the rules of `specs/presentation-battle.md`, 4.A.7) and hands both to `Lockstep::say`.
+- A guest sends its lines to the host. The host sets the slot from the link, whatever the guest wrote, and passes the
+  line on to those it is for and to nobody else, itself included: a line for a player's allies never reaches an enemy's machine.
+  The host's program sees every line.
+- Lines are resent until they are acknowledged and taken once, in order, as commands are (4.4). At most 64 wait
+  for one guest, and 64 for the match of a machine to take them; more are dropped.
+- `Lockstep::heard` gives the loop the lines that came, and the module takes them in the next frame (`Heard`).
+- A program from before `Chat` drops the packet as one of an unknown type: its match goes on and its player sees no chat.
+
+### 4.12 Holding a seat and coming back
+
+A player who gave `Leave` is out, as is one the host removed. Any other guest whose link goes (silence for the drop
+timeout, 30 s behind, a `Bye` without a `Leave`, which a closed window or a killed program's last words are) keeps its
+seat for `--rejoin-secs` seconds (300; 0: not at all, and the guest is out as in 4.5). Meanwhile no `Leave` is made, its
+units stay and go on with their orders, nobody waits for it, a pause it made ends, and every machine is told "CubeB lost
+the connection: 4:32 left to come back". When the time is over the `Leave` goes into the next bundle. Before the first
+tick nothing is held. A guest's submit of `Leave` is taken whatever waits, and its `Bye`s say that it gave the seat up, so
+that a player who leaves is not held even when the command is lost. A closed window gives no `Leave` (the exit menu does).
+
+**What proves the player.** From the two keys of a link each end works out a **ticket**
+(`join::ticket`: a key derived with its own context string). It is never sent. The host's word of how long a seat is held
+(`Status`) is what has a guest write `rejoin.txt` into its output directory:
+
+```
+btm-rejoin 1
+slot 2
+secs 300
+ticket <64 hex digits>
+```
+
+The file is removed when there is nothing to come back to: the match was decided, the host ended it, the machines
+went out of step, the host removed the player, or the player left; a join without `--rejoin` removes an old one once it has
+joined its own match.
+It is as private as the invite code: whoever has both can take the seat.
+
+**Coming back.** The same program is started with the same arguments and `--rejoin` (`--join`, the same `--net-out`).
+It sends a `Rejoin` with a fresh nonce and X25519 key, the slot, and the proof: a keyed BLAKE3 hash, under the ticket, of
+the nonce, the key, the slot and the two digests. The host checks it in constant time against the ticket of the slot's
+link (held, or still here when the old program hangs) and answers with a `Welcome` that names the fixed match, or refuses
+(code 7, counted against the source as a wrong hello is). The newcomer fetches the match text with `Ready` and `Start`.
+
+Nothing changes until the host takes a first packet of the new link, which only the program that made the `Rejoin` can
+make: a captured `Rejoin` sent again gets a welcome nobody can use. With that packet the old link, if it is still here,
+is closed ("this player came back on another connection"), and the new link's ticket takes the seat; those before it
+(at most 8, the seat's first among them) stay good until a newcomer is live, for a program that dies before it has written
+the new one. So a second loss
+and a second return work.
+
+**Catching up.** The newcomer starts at tick 1 and is sent the bundles from the host's history, up to 8 datagrams a
+pass and 8192 ticks ahead of what it has acknowledged, and again from there when its acknowledgement stands still for
+250 ms. It plays them as fast as it can (3.3) and shows "Catching up: 12:30 of 46:10" (the match's time at normal speed);
+the others are told "CubeB is coming back". Meanwhile:
+
+- its orders and its pause are not taken, but its `Leave` is: it is then out;
+- it is not waited for, neither to load nor to stall, and it is not dropped for being behind;
+- each of its sync hashes is compared with the host's hash of that tick, all of which the host keeps. One that differs
+  ends that link alone ("this machine's state differs from the host's"), never the match; the seat stays held, with no
+  fresh wait;
+- a link that goes while it catches up leaves the seat held with a fresh wait, as does one that plays no tick for 300 s.
+  The wait does not run out while the newcomer is here.
+
+It is **live** when it has said it played to within 60 ticks of the host's last closed tick, holds every bundle but the
+last 45, and has sent its hash of tick 0. From then it is a guest as any other: its orders are taken, the host stalls for
+it, and a hash of a later tick that differs is a desync (4.7). Hashes come in order, and those of ticks up to the one
+closed when it became live are still compared by the rule of the catching up.
+
+The host's terminal takes reply codes after the start too (when it holds seats), so that a player behind another router
+gets through. A guest of a build before this ignores `Status`, writes no file and cannot come back; a host of one holds
+no seats, and drops a `Rejoin` as a packet of an unknown type, so that the returning program finds no answer.
+
+### 4.13 Watching
+
+Off unless the host allows it: `--watchers N` (0 to 8, default 0). A watcher uses the invite code's secret and a hello of
+its own kind (`Watch`), at any time once the match is fixed: it is run with `--join --watch`, takes no seat and no
+`--slot`. The host's `Welcome` names the match and, as the slot, the host's own, whose eyes a watcher may see it with
+(`Lockstep::watching`). It fetches the match text and, as a newcomer of 4.12, is sent the bundles from the history and
+plays them as fast as it can until it is within 90 ticks of the newest it may have; then it watches in step with it.
+
+- **Delay.** A watcher is sent bundles only up to those closed `--watch-delay` seconds ago (0 to 600, default 120), so
+  that it cannot tell a friend what is happening now. The host's tick it is told is that one too. It is told nothing else
+  of the present: no pause, no `Status` of the players, no desync, no chat. When the host leaves (its match is over) every
+  tick may be seen: the host sends its watchers the rest for up to 3 s before their `Bye`, and keeps its socket open for
+  that. A watcher that can't take the rest in that time ends where it is.
+- **Nothing it does touches the match.** Its commands, pause and `Leave` are thrown away and it says no chat; it is not
+  waited for, to load or to stall; its sync hashes are compared with the host's and one that differs closes its link
+  alone, as do silence, 300 s without playing a tick it has, and its `Bye`. A desync verdict never comes of it.
+- A `Watch` sent again by somebody else makes no link, as with a `Rejoin`.
+- A guest or host of a build before this: an old host drops a `Watch` as a packet of an unknown type, so that the watcher
+  finds no answer.
+- A watcher's record is `match-<date and time>-watch.btmrec`; it writes no `rejoin.txt`.
 
 ## 5. Session setup
 
@@ -359,20 +482,23 @@ From the menus: section 10. From the command line:
 
 ```
 btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
-             [--player-colors RRGGBB,-,...] [--ai SLOTS] [--commander-death 0|1]
+             [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
-             [--name S] [--auto-start]
+             [--name S] [--auto-start] [--rejoin-secs N]
+             [--watchers N] [--watch-delay SECS]
 btm-playtest --game DIR --host --scenario FILE ...
 btm-playtest --game DIR --join [CODE] [--port P] [--no-stun] [--slot S] [--name S]
-             [--net-out DIR]
+             [--net-out DIR] [--rejoin]
+btm-playtest --game DIR --join [CODE] --watch [--port P] [--no-stun] [--name S] [--net-out DIR]
 btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
 btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
-            [--player-colors ...] [--commander-death 0|1] [--ticks N]
+            [--player-colors ...] [--computers ...] [--commander-death 0|1] [--ticks N]
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
+            [--rejoin-secs N] [--rejoin] [--watchers N] [--watch-delay SECS] [--watch]
 btm-netplay --digest FILE
 btm-netplay --version
 ```
@@ -388,6 +514,8 @@ btm-netplay --version
   computer players (not slot 0). The host's terminal can still change all of them before the start.
 - `--player-colors` gives a value per seat too: six hex digits of red, green and blue, or `-` for the game's colour. It is for
   `--host --map` alone, and what every machine shows (section 7). The room still shows the game's colours.
+- `--computers` gives a value per seat too, for `--host --map` in a build with mods: `-` for the game's AI, or `M:NAME`, an AI of the
+  `M`-th mod, for a seat of `--ai` (`specs/mods.md`, section 4.8). The room doesn't show it.
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
@@ -403,7 +531,7 @@ belong to the port, so btm binding the same port within a second keeps them. btm
 ```
 btm-playtest --game DIR --host --port P --advertise IP --no-stun --secret - \
     --map NAME --players N --sides ARM,CORE,... --teams 1,2,... --colors 0,1,... [--ai 2,3] \
-    [--player-colors RRGGBB,-,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
+    [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
 btm-playtest --game DIR --join --port Q --no-stun --slot S --name NAME --net-out DIR
 ```
 
@@ -563,7 +691,7 @@ The host's commands, typed on its terminal or sent as the same lines by the menu
 | `start` | fixes the match and starts it when everyone has loaded |
 | `map NAME` | changes the map, checked against the `.ota` files of the game data's `maps` |
 | `kick SLOT` or `kick NAME` | removes a guest: it is sent a `Lobby` that says so 3 times and again whenever it asks, and its seat is free |
-| `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out |
+| `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out. One that is put in is the game's AI, also in a seat that `--computers` gave to a mod's |
 | `side SLOT ARM\|CORE`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0: no team) |
 | `option commander_death 0\|1`, `option start_positions fixed\|random`, `option mapping 0\|1`, `option los 0\|1\|2` | the match's options |
 | a reply code | starts the punch of 5.4, step 5 |
@@ -669,6 +797,11 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
 - **Malformed input.** Datagrams above 1200 bytes or below the header size are dropped unread. Every decoder
   checks each length, count and enum against the body before use, allocates nothing a field sizes beyond the
   bounds of 4.4, takes a body only when it ends exactly, and does not panic: a parse error drops the packet.
+- **Taking a seat.** Every member has the secret, so the secret is not what gives a held seat: the ticket is (4.12),
+  which comes from the link's keys and so from the X25519 exchange. A `Rejoin` sent again by somebody else changes
+  nothing.
+- **Watching** needs only the secret, so a host that allows it lets anyone with the code see the whole match
+  (`--watch-delay` behind). It is off by default. A watcher's address takes one of at most 8 places.
 - **A hostile invited peer** has the secret, so it is checked as a player (`lockstep_hook::validate`):
   - the slot of a command is the link's slot, set by the host, never read from the peer;
   - the payload's kind must be one of the 13 and its size the kind's size;
@@ -693,9 +826,9 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
   learns the host's address (it is in the code) and the names and seats in the lobby. Guests do not learn each
   other's addresses: nothing travels between them. A STUN server sees the public address of whoever asks it.
   Anyone on the local network can ask a host "on the local network" for its name, map and invite code (5.8).
-- **No encryption.** An observer on the path sees addresses, names and commands in the clear.
+- **No encryption.** An observer on the path sees addresses, names, commands and chat in the clear.
 - **Text from peers.** Names are cut to 20 bytes and control characters are replaced before they are shown or
-  written into the match text; map names and reasons are cut and cleaned likewise. No path is made from a
+  written into the match text; map names, reasons and chat lines are cut and cleaned likewise. No path is made from a
   peer's text (3.6).
 
 ## 7. Match configuration
@@ -708,7 +841,7 @@ it: each peer adds its own slot, the one thing that differs.
   view) drawn by the host from the system's random source, the options (commander death 0 or 1, start
   positions fixed or random, mapping, line of sight), and for each player its controller (human or ai), side,
   colour and team. A colour is written only where it is not the slot's default and a team only where there is
-  one.
+  one. The AI of a computer player that a mod plays is `playerN.computer M NAME`, with *N* the player's number in the match and not its lobby seat.
 - **Names.** `playerN.name NAME` for each player that has one (at most 20 bytes, no control characters). A
   player with no name keeps the default.
 - **The players' own colours** (`--player-colors`): one line, `# player_colors D4FF1E,-,FF8000`, the values by the slots of
@@ -856,9 +989,13 @@ built from `main` and one built from the branch and requires `trace.txt` and `ev
 - the sequencer: the order, a late command in a later bundle, the host's commands held back, the bounds, the
   shared room, a leave once and after what the player gave, a pause in no bundle;
 - a match of three peers over a simulated link with a seeded generator (loss, duplication, delay, reordering):
-  every peer plays the same bundles and every command is delivered exactly once, in order;
+  every peer plays the same bundles and every command is delivered exactly once, in order; chat lines reach those
+  they are for once, with the match paused;
 - a drop at one tick on all peers; a wrong sync hash named at the next hash tick; a stranger's noise, forged and
   captured packets changing nothing; the limit of waiting commands and the stall;
+- a slow guest kept and named; a lost player's seat held, taken back twice and given up; a wrong ticket refused; a
+  returner whose state differs let go alone; a watcher that sees the match late, says and does nothing, and is sent
+  the rest when the host leaves;
 - the join and lobby messages; the invite code (the forms a person types, every single-character slip, another
   version, bad addresses); the STUN codec against the sample response of RFC 5769; the discovery and
   port-mapping codecs with malformed input.
@@ -899,7 +1036,7 @@ Unit tests in `lockstep_hook.rs` cover validation, the wire form, the record's p
 - fake STUN servers on loopback: a code made from their answer, two that disagree, one that does not answer,
   the keepalive; the reply code and the punch against a host that hears no hello (`--deaf`).
 
-### 9.5 Real networks (manual)
+The case `rejoin` kills a guest mid-match, starts it again with `--rejoin` beside a watcher, and compares all three\nrecords. The case `kill` runs its host with `--rejoin-secs 0`.\n\n### 9.5 Real networks (manual)
 
 Not automated. What only people on real networks can show: the same network with `--lan` and with the menus' list
 (a real broadcast, real firewalls); home router to home router, with the router's port mapped and with the reply
@@ -960,9 +1097,13 @@ four seats, the match, the score screen with the players' names and the main men
 can be hosted or joined in the same process. A failure is a message box whose button returns to Select
 Connection. The players' guide has the detail.
 
-In the match the notice of the session ("paused by a player", "waiting for the host", "waiting for NAME",
-"waiting for the others to load") is drawn where the pause banner is: the game's own picture for a pause, a
-line of text for a wait. The module's own pause request draws nothing then: any player's request turns the one pause over
+In the match the notice of the session is drawn by where the match is. What says that it stands ("paused by a player",
+"waiting for the host", "waiting for NAME", "waiting for the others to load") is drawn where the pause banner is: the
+game's own picture for a pause, a line of text for a wait. What goes on beside the game ("NAME is N seconds behind",
+"NAME lost the connection: M:SS left to come back", "NAME is coming back", "You are N seconds behind: catching up",
+"Catching up: ...", "Watching") is centred in the battle view just under the resource bar, above the message log's first
+line: as many parts to a line as the view is wide, further lines below. The session puts the part that says the match
+stands first and joins the parts with "; ". The module's own pause request draws nothing then: any player's request turns the one pause over
 (4.9), so a player's own says nothing of whether the match stands.
 
 ### 10.2 Two builds of the presentation module
@@ -975,7 +1116,7 @@ line of text for a wait. The module's own pause request draws nothing then: any 
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its six imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its eight imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
   the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
@@ -1000,6 +1141,8 @@ backend. The calls are pull style, so that text of any length passes:
 | `ClipboardSet(ptr, len) -> ok` | puts text on the clipboard |
 | `MusicKeep(ptr, len) -> ok` | the module, at each frame's end: its music options. The core keeps them itself, with no backend |
 | `MusicKept(buf, cap) -> len` | the module, at `Load` and at each frame's start: the options kept last, by the menus' module or a match's; 0 when there are none |
+| `Say(ptr, len) -> ok` | a chat line of the player, as typed, for the others (4.11). 0 outside a match between people. The core's own, as the next |
+| `Heard(buf, cap) -> len` | the next chat line of another player: a byte for the player's slot, then the line. 0 when there is none |
 
 The backend is `MenuLobby` in `netplay/src/menu.rs`. It is the lobby of `connect` (5.7) driven by calls:
 `connect` runs on a thread of its own, the host's lobby commands and a guest's seat changes are sent to it as

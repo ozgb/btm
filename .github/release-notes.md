@@ -49,6 +49,7 @@ xattr -d com.apple.quarantine btm-playtest 2>/dev/null
 | `--fullscreen` | Starts in full screen. Alt+Enter (Option+Return on a Mac) switches at any time. |
 | `--keep-running` | Keeps the game going while its window has no focus; otherwise it pauses. |
 | `--gpu-renderer` | Draws the game on the graphics card, in true colour. Off by default. |
+| `--graphics-card fast` | On a PC with two graphics cards, runs btm on the faster one, for mods with heavy shaders. Without it btm runs on the one that shows the screen. |
 | `--mod-shaders` | With `--gpu-renderer`: lets your mods run their own shaders, which change how the world looks. Off by default. |
 
 The menus are always 640x480, scaled up by whole steps. Matches are scaled to fill the window without changing shape.

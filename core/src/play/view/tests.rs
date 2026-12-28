@@ -265,13 +265,13 @@ impl World {
     fn fill(&mut self) -> Vec<u8> {
         let m = self.m();
         let mut ctl = ViewCtl::new();
-        let env = fill::Env { game: self.game, sim: self.sim, econ_region: 0, sees_cloaked: false };
+        let env = fill::Env { game: self.game, sim: self.sim, econ_region: 0, sees_cloaked: false, see_all: false };
         ctl.fill_region(m, &env);
         view_bytes(&m)
     }
     fn fill_with(&mut self, ctl: &mut ViewCtl) -> Mem {
         let m = self.m();
-        let env = fill::Env { game: self.game, sim: self.sim, econ_region: 0, sees_cloaked: false };
+        let env = fill::Env { game: self.game, sim: self.sim, econ_region: 0, sees_cloaked: false, see_all: false };
         ctl.fill_region(m, &env);
         m
     }
@@ -908,7 +908,7 @@ fn the_messages_of_a_recorded_view_are_the_message_kind_events_of_its_last_tick(
     m.w32(region + 48 + 40, 1f32.to_bits());
     m.w32(region + 48 + 44, 2f32.to_bits());
     let mut ctl = ViewCtl::new();
-    let env = fill::Env { game: w.game, sim: w.sim, econ_region: region, sees_cloaked: false };
+    let env = fill::Env { game: w.game, sim: w.sim, econ_region: region, sees_cloaked: false, see_all: false };
     ctl.fill_region(m, &env);
     let u0 = PV::units;
     let u1 = PV::units + lay::ViewUnit::SIZE;

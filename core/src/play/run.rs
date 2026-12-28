@@ -911,7 +911,11 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     if sc.share_sight {
         super::eslots_players::share_sight(host(c));
     }
-    setup::put_player_names(host(c), sc, st.game_type);
+    #[cfg(feature = "mods")]
+    let of_ais = crate::mods::session::computer_names();
+    #[cfg(not(feature = "mods"))]
+    let of_ais = Vec::new();
+    setup::put_player_names(host(c), sc, st.game_type, &of_ais);
     let map = st.map.clone();
     let campaign = st.campaign.clone();
     match em::load_match_mission(c, st.game_type, campaign.as_deref().map(|s| s.as_bytes()), map.as_bytes(), st.difficulty) {

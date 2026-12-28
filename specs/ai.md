@@ -668,10 +668,10 @@ explored width and height, and the byte at the row times the width plus the colu
 
 ### The hooks
 
-A build with the `mods` feature, which a mod set other than the base set runs (`specs/hooks.md`), raises four hooks. Each is preceded by the test of `specs/hooks.md`,
+A build with the `mods` feature, which a mod set other than the base set runs (`specs/hooks.md`), raises five hooks. Each is preceded by the test of `specs/hooks.md`,
 section 4.1: with no handler the module reads one word and goes on, so its imports, writes and draws are those of this spec. Its entry differs from section 2's in these only:
 `majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and `raises`
-is `["AIBuildRating", "AIBuilderLimit", "AIStockpile", "AllowComputerPlay"]`.
+is `["AIBuildRating", "AIBuilderLimit", "AIStockpile", "AllowComputerPlay", "ComputerTurn"]`.
 
 A computer player is played on every machine of a match, from the same state and the same draws, so the raises happen on every machine alike.
 
@@ -688,6 +688,12 @@ A computer player is played on every machine of a match, from the same state and
   - in `Apply` of REACT_TO_ATTACK, once the unit's definition is found to have `UnitDef.capture`, its player to be active and of type 2, and the player to have a manager, before the draw. Refused, nothing changes: no draw,
     no write of `nextAction` and no STOP. The result is still 1.
   `UpdatePlayerAI` doesn't raise it: its unit tables and its draw are the same with any answer.
+- **`ComputerTurn`**, with the player's number and the AI's index as the fixed words, the player's number as the subject, and no answer word. Let a mod play the player as `specs/hooks.md`, section 3.6, says. ai reads
+  that from the mod region, through `g_modRegion`, only when the hook-active word of `ComputerTurn` is not 0: it finds section 20 in the directory, then the player's entry, then the `status` of the record that
+  the entry gives. With such a mod, at the two points of `AllowComputerPlay` that hook isn't raised, and ai goes on as if it were refused:
+  - in `UpdateSquads`, `ComputerTurn` is raised in its place when `Game.ticks` is not 0, after the test of `specs/hooks.md`, section 4.1, and then comes the cursor pass without force;
+  - in `Apply` of REACT_TO_ATTACK, nothing is raised.
+  Which of the two it is, is decided once in each call, before the raise: a mod that is dropped in its turn has the player back to the game in the next tick.
 
 ### WriteState(writer)
 

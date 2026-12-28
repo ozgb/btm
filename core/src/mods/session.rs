@@ -1,6 +1,6 @@
 //! The mod set of a session: resolved once from the launch arguments, the match text or a record, before the shared memory is
 //! made (`specs/mods.md`, sections 4.1, 4.3 and 4.16).
-use super::input::{match_keys, LaunchArgs, MatchKeys, Policy};
+use super::input::{match_keys, Assigned, LaunchArgs, MatchKeys, Policy};
 use super::manifest::{Manifest, PartKind, SettingKind};
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
@@ -22,6 +22,16 @@ pub struct Session {
     pub view: Option<Files>,
     /// The script mods, in the running order (`specs/client-lua.md`, section 1).
     pub script_mods: Vec<ScriptMod>,
+    /// The computer players that the match text gives to AIs of mods.
+    pub computers: Vec<Computer>,
+}
+
+/// A computer player that a mod's AI plays: the player's number, the mod's index and the AI's in the mod's `computers`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Computer {
+    pub player: u8,
+    pub mod_index: u32,
+    pub index: u32,
 }
 
 /// A mod with unsynced scripts or with shaders, whether or not any is used.
@@ -301,6 +311,18 @@ pub fn active() -> Option<Arc<Resolved>> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|s| s.set.clone())
 }
 
+pub fn computers() -> Vec<Computer> {
+    lock(&ACTIVE).as_ref().map(|s| s.computers.clone()).unwrap_or_default()
+}
+
+/// What the AIs that name their players call them, by the player's number.
+pub fn computer_names() -> Vec<(u8, String)> {
+    let active = lock(&ACTIVE);
+    let Some((s, set)) = active.as_ref().and_then(|s| Some((s, s.set.as_ref()?))) else { return Vec::new() };
+    let name = |c: &Computer| set.mods.get(c.mod_index as usize)?.manifest.computers.get(c.index as usize)?.player.clone();
+    s.computers.iter().filter_map(|c| Some((c.player, name(c)?))).collect()
+}
+
 pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -341,7 +363,7 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         None => MatchKeys::default(),
     };
     let named = args.mod_set.is_some() || keys_name_mods(&keys) || record.is_some();
-    if !named && args.client_mods.is_empty() && args.client_settings.is_empty() {
+    if !named && args.client_mods.is_empty() && args.client_settings.is_empty() && keys.computers.is_empty() {
         return Ok(Session { declared: keys.client_mods, ..Default::default() });
     }
     let store = args.open_store();
@@ -366,6 +388,7 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         }
     }
     let set = sets.into_iter().next().map(|(_, r)| r).filter(|r| !r.is_base());
+    let computers = computers_of(set.as_ref(), &keys.computers)?;
     let client = check_client_mods(args, set.as_ref(), &keys.policy, &store)?;
     if let Some(s) = &set {
         runnable(s)?;
@@ -375,7 +398,18 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
         script_mods.clear();
     }
     let client_mods = client.into_iter().map(|(d, m, _)| (d, m)).collect();
-    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view, script_mods })
+    Ok(Session { set: set.map(Arc::new), client_mods, declared: keys.client_mods, view, script_mods, computers })
+}
+
+/// The match text's `playerP.computer` lines with the set's mods (section 4.8).
+fn computers_of(set: Option<&Resolved>, lines: &[Assigned]) -> Result<Vec<Computer>, String> {
+    let of = |a: &Assigned| {
+        let bad = |what: String| format!("mods: match text line {}: player{}.computer {what}", a.line, a.player);
+        let m = set.and_then(|s| s.mods.get(a.place - 1)).ok_or_else(|| bad(format!("{} is not a position of the mod lines", a.place)))?;
+        let index = m.manifest.computers.iter().position(|c| c.name == a.name).ok_or_else(|| bad(format!("names {:?}, which is no AI of {}", a.name, m.label())))?;
+        Ok(Computer { player: a.player, mod_index: a.place as u32 - 1, index: index as u32 })
+    };
+    lines.iter().map(of).collect()
 }
 
 /// The lines a host adds to its match text for the set its launch arguments give (section 4.8): none when they give none, or

@@ -769,7 +769,8 @@ machine shares, so that all of them end the match at the same tick:
   are played in full, with the players' commands.
 - A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
 - The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
-  who leaves loses every unit, so one who leaves before the end has not won.
+  who leaves loses every unit, so one who leaves before the end has not won. A machine that only watches has neither (4.11,
+  "Watching").
 - With a handler of `MatchResult` (`specs/hooks.md`, section 4.9), the results of a match are the handlers'. At each tick the countdown is checked at, at the scenario's last, and at one after which the engine's own results below aren't those of the last raise, the core raises it for
   each player that plays, with 2 for one that is out, else 1 when the match is decided, else 0. The results hold until the next raise; a player whom no handler hears it for has the engine's, of the tick. A player with the result 2 is then
   out, and the match is decided when every player that plays has the result 1 or 2. While it isn't, and some handler was heard, the countdown is not running.
@@ -801,7 +802,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   the ticks of a pass.
 - **`RestoreSpeed(speed)`** sets both game speeds to `speed`: no record, no chat line, nothing told to another machine.
 - **`Console(line)`** runs a chat line that starts with `+` as a console line (`kit:docs/commands.md`, section 3): at most 79
-  characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent. The
+  characters and 20 words, the classes by game type, the `now` cheat. A line that does not start with `+` is not sent (in a match between people the module gives it to the players it is for: `specs/presentation-battle.md`, 4.A.7, "Chat between people"). The
   events it makes are the interface's and are logged as `kit:docs/commands.md`, section 2, says.
   The line's cursor is the pointer's ground point of the frame that makes the call (`specs/presentation-battle.md`, 4.E.8, "The ground under the pointer"): the pointer is
   the position of the frame's mouse event `E` (4.E.6 and 4.E.8, the events delivered by 4.11; `0 0` before any mouse input, and in a run that started in the menus the
@@ -826,7 +827,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   when that hook allows it, and a scenario's scripted command alike (`specs/hooks.md`, section 4.9).
 - **`LeaveMatch()`** (since interface 1.16) takes nothing and returns nothing. While a match is loaded it removes every unit of the
   match, which raises the removal's events (4.8); the session goes on in the menus with no `Shutdown` and no `Load`. A leave is not an end by play: the rule that the frame of the tick that ends a match has `matchEvent` `PRESENTATION_MATCH_ENDED` is for a match that ends by play, no tick runs inside the call, and no frame says `PRESENTATION_MATCH_ENDED` for a leave (the kit's `LeaveMatch` comment).
-  In a match between people the call leaves the match, as `Frame` returning 1 does: the player's `Leave` goes to the other machines, which play on. After the call the main menu opens; after a `Frame` of 1 the session ends.
+  In a match between people the call leaves the match, as `Frame` returning 1 does: the player's `Leave` goes to the other machines, which play on. After the call the main menu opens; after a `Frame` of 1 the session ends. When the `Frame` of 1 follows the window's close request (input kind 11) btm sends no `Leave`, so that the player's seat can be held for it to come back to (btm's own). In a match between people a pause asked while catching up is not sent, and neither is the next one, which closes it.
   While no match is loaded it does nothing. It is not a command: no record of `ui.txt` or `commands.txt` is made. The gate's
   host does not end the match at the call (the stored recording fixes its end) and writes a `testpresent: LeaveMatch` line in the
   run's log (btm's is the error stream). (`ui-exit-to-menu`'s frame 38 draws and sounds as the leave does, and the kit's interface document says the gate's host logs the call, a log that is not stored; the stored events digest of `ui-exit-to-menu` holds the removal's 27 events at tick 11, raised outside a tick, which are the reference's own leave, and no stored recording shows the core's effect of the call: Unrecorded are the `tick` and `steps` of the frames after the call, the frame that carries the removal's events, when the core unloads the match after the call and from which call on it accepts a `StartMatch` again (the gate's host does not end the match, so no recording shows either). btm's choice for them, in a live session of game type 1 or 2: the frame that made the call is finished and its other requests are applied; then the match is removed as 4.8, item 2, says for these types, before the next frame. The removal's events are delivered in that next frame, and it and the frames after it are the menus': `steps` 0, no view, `tick` the last tick played, `matchEvent` NONE. A `StartMatch` is accepted from that next frame on, and starts a new match as one after a match's end does (4.8); the module treats every frame of the leave state alike (the frontend spec's 4.F.1).)
@@ -952,7 +953,7 @@ A machine that cannot run 5 ticks a pass therefore runs slower than real time, n
 900 or more slows the rate by (3600 - lag) / 2700 (lag capped at 3600, a floor of 0.01 on the factor); a single machine has no such
 player. Network play is outside this contract.
 
-**The frames of a guest.** In a match between people whose ticks another machine (the host) closes, a frame runs every tick that has come, at most 5.
+**The frames of a guest.** In a match between people whose ticks another machine (the host) closes, a frame runs every tick that has come, at most 5, or more where the machine is behind (below).
 Ticks that come at the pace of the frames but not in step with them would now and then miss their frame, which then
 runs none and the next one two. So a guest moves its frames after the ticks:
 
@@ -969,6 +970,36 @@ runs none and the next one two. So a guest moves its frames after the ticks:
 
 The clock of "The clock unit" moves with the start of a frame, so `frameTime` stays 1 while the frames follow the ticks. None of this
 changes what a tick does or which commands it has.
+
+**A machine that is behind** (btm's own). In a match between people a machine holds the ticks that were closed and that it has not
+played: a slow one that falls behind, and a newcomer, which joins a match that is running and plays it from tick 1. With fewer
+than 60 held ticks (2 seconds at the normal speed) a frame runs at most 5, as above. From 60 a frame goes on past 5 while it has
+ticks and has spent less than 30 ms on them, from 300 held ticks less than 100 ms, and while the machine is a newcomer that has
+not reached the match less than 200 ms, whatever it holds; a frame runs at most 900 ticks. The budget is read once, at the start
+of the frame's ticks. Every frame still takes the player's input and is drawn, so the window answers and closes. A frame of more
+than 5 ticks hands the module every event of its ticks, but of their poses only each unit's last (with `dropped` set when any of
+its poses had it) and of their radar snapshots only the last of each kind. What a tick does and its sync hash do not depend on
+how many ticks a frame runs.
+
+**A newcomer's catch-up** (btm's own). A frame that starts before the newcomer has reached the match is quiet, all its ticks
+being old:
+
+- it hands the module only the events that change what the module keeps (kinds 15 to 20, 24 to 26, 32, 34 and 35), so that no
+  line, effect, shake or speech of the old ticks is shown or queued;
+- no sound starts, neither the module's nor a client script's; a request that ends one is carried out;
+- what the player asks is not given to the hook, but for leaving the match, and a client script is told that no command can be
+  sent. Chat goes and comes as ever.
+
+The first frame that starts after the newcomer is live is an ordinary one.
+
+**Watching** (btm's own). A machine that only watches has no seat: no command, pause, speed or chat line of its player or of a
+client script goes to the hook, and its exit question leaves the match without a `Leave`. It is shown the slot its session
+names, with the whole map and every unit in place of that slot's sight: every cell of the view's sight grid is in sight; every
+unit, feature and projectile is in the view, with its blips; a radar snapshot of the mapped cells has every cell in sight and one of
+the units holds every unit (its projectiles stay the slot's). The watch prompts of the slot's player (kinds 25 and 26) are not
+handed to the module. All of this changes what is shown and none of the state. The match ends for a watcher at the tick it ends
+for every player, without a result of its own: `endGameFlags` takes neither the won nor the lost bit, and the pictures that say
+victory or defeat (`anims/igtitles.gaf`, `igvictory` and `igdefeat`) are left out.
 
 **While paused** the pacer is not run at all (the pacing clock, the remainder and the streak keep their old values) and no
 tick runs; **while a dialog that stops ticks is open** the same. The first pass after either finds *d* equal to the whole time

@@ -771,6 +771,7 @@ pub(crate) fn begin_mods(h: &mut Host, game_seed: u32) {
     h.hash_every = 30;
     if let Some(r) = &h.mod_region {
         r.start_match(&h.mem, game_seed);
+        r.assign(&h.mem, &crate::mods::session::computers());
     }
 }
 

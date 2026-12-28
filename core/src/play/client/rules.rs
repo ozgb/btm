@@ -1,8 +1,9 @@
 //! The rules that client scripts set for what the game plays and shows (`specs/client-lua.md`, section 4.17): sounds and messages by
-//! name. No Lua runs for a sound or a message: the host applies what the scripts set.
-use super::api::{bad, opt_int, text, Out};
+//! name. No Lua runs for a sound or a message: the host applies what the scripts set. And the lines that scripts write in the message log,
+//! and the chat they are told of.
+use super::api::{bad, opt_int, queue, text, Out};
 use super::lua::{Arg, Enc};
-use super::{running, Client};
+use super::{running, Client, MAX_CHAT, MAX_CHAT_LINE, MESSAGE};
 use crate::play::host::Host;
 use crate::wasm::Caller;
 use std::collections::HashMap;
@@ -87,6 +88,34 @@ pub fn text_rule(c: &mut Caller<'_, Host>, a: &[Arg], _: &mut Enc) -> Out {
     }
     let cl = running(crate::play::machine::host(c)).0;
     put(&mut cl.mods[cl.cur].rules.texts, from, to)
+}
+
+/// `Client.message(text[, player])`
+pub fn write(c: &mut Caller<'_, Host>, a: &[Arg], _: &mut Enc) -> Out {
+    /// The message log's word for a line with no player's logo.
+    const NOBODY: i32 = 10;
+    let player = match opt_int(a, 1)? {
+        None => NOBODY,
+        Some(p @ 0..NOBODY) => p,
+        Some(_) => return bad("argument 2 is not a player from 0 to 9"),
+    };
+    let mut line: Vec<u8> = text(a, 0)?.iter().take(MAX_MESSAGE).map(|b| if b.is_ascii_control() { b' ' } else { *b }).collect();
+    if line.is_empty() {
+        return Ok(());
+    }
+    let mut words = vec![player, line.len() as i32];
+    line.resize(line.len().next_multiple_of(4), 0);
+    words.extend(line.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+    queue(c, MESSAGE, &words)
+}
+
+/// `client.Chat`: keeps a chat line of `player` for the next frame's callbacks, `len` bytes at `at`.
+pub fn chat(h: &mut Host, player: i32, at: u32, len: i32) {
+    let len = (len.max(0) as usize).min(MAX_CHAT_LINE);
+    let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.playing && cl.chat.len() < MAX_CHAT) else { return };
+    if len > 0 && h.mem.ok(at, len) {
+        cl.chat.push((player, h.mem.read(at, len)));
+    }
 }
 
 /// The request of a line of the sound log as the rules leave it: None when it is not played.

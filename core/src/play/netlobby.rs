@@ -13,9 +13,12 @@
 //! | `Act(kind, a, b, ptr, len) -> ok` | asks the backend to do something (host, join, set the map, start, ...) |
 //! | `ClipboardGet(buf, cap) -> len`, `ClipboardSet(ptr, len) -> ok` | the system clipboard as text |
 //! | `MusicKeep(ptr, len) -> ok`, `MusicKept(buf, cap) -> len` | the music options, which the menus' module and a match's pass on to each other. The core's own, with or without a backend; the bytes are the module's |
+//! | `Say(ptr, len) -> ok` | a chat line of the player, as typed, for the others in the match; 0 outside a match between people. The core's own, as the next |
+//! | `Heard(buf, cap) -> len` | the next chat line of another player: a byte for the player's slot, then the line. 0 when there is none |
 use super::host::Host;
 use super::lockstep_hook::Lockstep;
 use super::machine::{ai32, au32, ret_i32, Native};
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use crate::wasm::Caller;
 
@@ -30,6 +33,8 @@ pub fn declare(core: &mut serde_json::Value) {
         "ClipboardSet": [["linear", "int"], "int"],
         "MusicKeep": [["linear", "int"], "int"],
         "MusicKept": [["linear", "int"], "int"],
+        "Say": [["linear", "int"], "int"],
+        "Heard": [["linear", "int"], "int"],
     });
 }
 
@@ -43,6 +48,19 @@ pub struct NetStart {
     /// Where a desync's dump goes.
     pub dump_dir: Option<String>,
     pub hook: Box<dyn Lockstep + Send>,
+}
+
+/// The chat of a match between people, between the module and the match's loop.
+#[derive(Default)]
+pub struct Chat {
+    /// the player's lines that the loop has not sent yet
+    pub said: Vec<Vec<u8>>,
+    /// the others' lines that the module has not shown yet, each with its player's slot
+    pub heard: VecDeque<(u8, Vec<u8>)>,
+}
+
+fn chat(h: &mut Host) -> Option<&mut Chat> {
+    h.present.as_mut()?.chat.as_mut()
 }
 
 /// The network side the host program installs.
@@ -147,6 +165,29 @@ pub fn resolve(name: &str) -> Option<Native> {
                 h.mem.write(buf, &options);
             }
             ret_i32(r, options.len() as i32);
+            Ok(())
+        },
+        "Say" => |c, p, r| {
+            let line = read(c, au32(p, 0), au32(p, 1).min(4096));
+            let chat = chat(c.data_mut());
+            ret_i32(r, chat.is_some() as i32);
+            if let Some(chat) = chat.filter(|_| !line.is_empty()) {
+                chat.said.push(line);
+            }
+            Ok(())
+        },
+        "Heard" => |c, p, r| {
+            let (buf, cap) = (au32(p, 0), au32(p, 1));
+            let next = chat(c.data_mut()).and_then(|chat| chat.heard.pop_front());
+            let rec = next.map(|(slot, line)| [vec![slot], line].concat()).unwrap_or_default();
+            let n = rec.len().min(cap as usize);
+            let h = c.data();
+            if n > 0 && h.mem.ok(buf, n) {
+                h.mem.write(buf, &rec[..n]);
+                ret_i32(r, n as i32);
+            } else {
+                ret_i32(r, 0);
+            }
             Ok(())
         },
         _ => return None,

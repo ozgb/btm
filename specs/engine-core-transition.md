@@ -78,6 +78,11 @@ not let a result depend on a NaN's bits (`kit:docs/module-abi.md`, section 3.2).
   `{"error": "nan_unwrapped", "modules": ["a"]}`, for an operation with no wrap, one wrap missing beside a wrapped
   operation, a negative or a signalling NaN as the wrap's constant, two different locals, a `select` with a type, an
   instruction inside the wrap, an operation with no wrap after a `return`, and a vector float operation.
+- `nan_refused_<shape>_relaxed_<op>`: one vector for each of the twenty relaxed SIMD instructions of `kit:docs/module-abi.md`,
+  section 3.3, named by the instruction with `_` for `.` (`nan_refused_i8x16_relaxed_swizzle`), each a module with that one
+  instruction on constant operands and no other float operation. Each is a `load` refused with
+  `{"error": "nan_unwrapped", "modules": ["a"]}`, the eight relaxed float operations and the twelve others alike, and never
+  `compile`, whether the core's engine has relaxed SIMD on or off.
 - `nan_order_compile` (a module that does not validate and has an operation with no wrap) is `compile`;
   `nan_order_instantiate` (an import the host does not define), `nan_order_start` (a start function that traps) and
   `nan_order_export` (an export of its entry missing: it loads under `kit:reference/core/loader/base.json`, whose entry
@@ -325,4 +330,4 @@ Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `r
 1.0, `sim_events` 1.0 and `files` 3.0.
 
 The paragraph "The engine module" of section 2, and the replay rules of section 4.4 for the world views and the parsers, are stated at `interfaces-v267`
-and `reference-traces-v128`, engine 1.2 (`specs/engine.md`); the pin above holds for the rest.
+and `reference-traces-v128`, engine 1.2 (`specs/engine.md`); the relaxed SIMD vectors of "The module ABI" in section 2 are stated at the pair of `specs/engine-core.md`, section 8 (they are in the kit from `reference-traces-v122`), which governs the loader group's vectors; the pin above holds for the rest.

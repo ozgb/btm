@@ -293,7 +293,7 @@ unsafe fn events_left(mut i: usize, nev: usize) {
 #[inline(never)]
 unsafe fn steps_stage() {
     radar::after_events();
-    crate::ui::steps_2_to_4();
+    crate::ui::steps_2_to_4(); #[cfg(feature = "mp")] crate::fe_net::hear();
     a::expire_messages();
 }
 

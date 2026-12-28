@@ -33,6 +33,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
+  --graphics-card display|fast  on a PC with two: the one that shows the screen (default), or the fastest, for mods with heavy shaders
                    --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
  in a build with gpu-renderer:
   --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
@@ -44,16 +45,21 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
   --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS]
-         [--player-colors RRGGBB,-,...] [--commander-death 0|1]
+         [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] [--commander-death 0|1]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
          none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots; --player-colors
-         gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour
+         gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour; --computers gives
+         a computer's seat the AI NAME of the match's M-th mod (in a build with mods), or - for the game's own AI
          one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
          [--port P] [--secret HEX | --secret -] [--auto-start]: the host's terminal is the lobby: type start to begin (players,
          map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
          has a person. --secret - reads the session's secret from the first line of stdin
+        [--rejoin-secs N]: a player whose connection is lost keeps the seat N seconds to come back (default 300; 0: not at all)
+        [--watchers N] [--watch-delay SECS]: N may watch (0 to 8, default 0), shown the match SECS behind (default 120)
   --join [CODE] [--port P]   join the host of an invite code; with no code it is asked for, which keeps it out of the
          shell's history
+  --join --rejoin     with the same --net-out: come back to the seat a lost connection left
+  --join --watch      watch a match that runs, on a host that lets people watch
   --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)
   --version        the program's version (from the release tag) and short commit, on one line
  each of these alone:
@@ -418,6 +424,7 @@ struct Args {
     whole_steps: bool,
     keep_running: bool,
     fps: bool,
+    fast_card: bool,
     #[cfg(feature = "gpu-renderer")]
     gpu_renderer: bool,
     #[cfg(feature = "gpu-renderer")]
@@ -442,6 +449,7 @@ struct Args {
     colors: Vec<u8>,
     ai: Vec<u8>,
     player_colors: String,
+    computers: String,
     commander_death: u32,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
@@ -461,6 +469,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         whole_steps: false,
         keep_running: false,
         fps: false,
+        fast_card: false,
         #[cfg(feature = "gpu-renderer")]
         gpu_renderer: false,
         #[cfg(feature = "gpu-renderer")]
@@ -482,6 +491,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         colors: Vec::new(),
         ai: Vec::new(),
         player_colors: String::new(),
+        computers: String::new(),
         commander_death: 1,
         #[cfg(feature = "mods")]
         mods: Default::default(),
@@ -518,7 +528,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         if config::COMMANDS.contains(&k.as_str()) {
             return Err(format!("{k} goes alone, before anything else"));
         }
-        if flags.take_switch(&k) {
+        if flags.take_switch(&k) || flags.take_choice(&k, || it.next())? {
             continue;
         }
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -533,6 +543,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--colors" => a.colors = btm_netplay::seat_numbers(&k, &v()?)?,
             "--ai" => a.ai = btm_netplay::seat_numbers(&k, &v()?)?,
             "--player-colors" => a.player_colors = v()?,
+            "--computers" => a.computers = v()?,
             "--commander-death" => a.commander_death = num(v()?)? as u32,
             "--lan" => n.lan = true,
             "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
@@ -564,9 +575,11 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--mod-costs" => a.mod_costs = true,
             #[cfg(feature = "mods")]
             "--log-changes" => a.log_changes = true,
+            k if btm_netplay::take_session_flag(&mut n, k, &mut v)? => {}
             _ => return Err(format!("unknown argument {k}")),
         }
     }
+    btm_netplay::check_session_flags(&n)?;
     flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok().filter(|d| !d.is_empty()));
     // a scripted run plays the same whatever the user's own settings are
     let default_config = default_config.filter(|_| !a.headless);
@@ -581,6 +594,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     a.whole_steps = set.whole_steps.unwrap_or(a.whole_steps);
     a.keep_running = set.keep_running.unwrap_or(a.keep_running);
     a.fps = set.fps.unwrap_or(a.fps);
+    a.fast_card = set.graphics_card == Some(config::FAST_CARD);
     #[cfg(feature = "gpu-renderer")]
     {
         a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
@@ -603,6 +617,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
             g.set_player_colors(&a.player_colors)?;
+            g.set_computers(&a.computers)?;
             g.check_host_slot(n.slot)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
@@ -636,9 +651,9 @@ fn net_out_of(argv: &[String]) -> Option<String> {
 
 /// What the flags of a match between people allow together, before anything is read.
 fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
-    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty());
+    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty() && a.computers.is_empty());
     if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
-        return Err("--teams, --colors, --ai and --player-colors are for --host --map".into());
+        return Err("--teams, --colors, --ai, --player-colors and --computers are for --host --map".into());
     }
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
@@ -699,15 +714,21 @@ fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_wi
     use host_window::render::GpuRenderer;
     let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
         None => match host_window::gpu::own_errors(|| GpuRenderer::new(device, queue, &d.palette)) {
-            (g, None) => Ok((g, adapter.get_info().name)),
+            (g, None) => Ok((g, adapter)),
             (_, Some(why)) => Err(why),
         },
-        Some(why) => Err(why),
+        Some(why) => Err(match host_window::gpu::faster_than(&adapter) {
+            Some(fast) => format!("{why}; --graphics-card fast has btm try {fast}"),
+            None => why,
+        }),
     });
     match made {
-        Ok((mut g, name)) => {
+        Ok((mut g, adapter)) => {
             if mod_shaders {
-                eprintln!("btm-playtest: the shaders of mods run on {name}");
+                eprintln!("btm-playtest: the shaders of mods run on {}", adapter.get_info().name);
+                if let Some(fast) = host_window::gpu::faster_than(&adapter) {
+                    eprintln!("btm-playtest: if they are slow there, --graphics-card fast has btm try {fast}");
+                }
                 g.allow_shaders();
             }
             d.gpu = Some(g);
@@ -1031,8 +1052,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
     let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
-    #[cfg(feature = "gpu-renderer")]
-    if a.gpu_renderer && a.mod_shaders {
+    if a.fast_card {
         host_window::gpu::prefer_fast();
     }
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
@@ -1108,6 +1128,9 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
                 let msg = format!("lockstep: {why}; {}", hook.status());
                 eprintln!("{msg}");
                 btm_netplay::write_reason(&out, &msg);
+                if why.starts_with("the match is over after tick") {
+                    btm_netplay::forget_rejoin(&out);
+                }
                 // a decided match ended normally, though the host may have gone silent before this player closed the score screen
                 let outcome = match hook.outcome() {
                     btm_netplay::Outcome::Lost if why.starts_with("the match is over after tick") => btm_netplay::Outcome::Ended,

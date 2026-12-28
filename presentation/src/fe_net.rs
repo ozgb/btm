@@ -14,6 +14,7 @@
 use crate::fe::*;
 use crate::gui::{self, gad, Gadget, Layer};
 use crate::mem::*;
+use crate::view::{V_CHAT_NAMES, V_CONTROLLER, V_PLAYER_NAMES};
 use crate::{display, netlobby, text};
 
 // ---- the record `State` gives (written by btm-netplay's menu.rs; the layout is fixed and versioned) --------------------------------
@@ -188,7 +189,7 @@ struct Net {
     invite: [u8; 64],
     reply: [u8; 64],
     map: [u8; 64],
-    notice: [u8; 64],
+    notice: [u8; 256],
     fail: [u8; 256],
     /// the notice before hosting over the internet, naming the servers that will be asked
     net_notice: [u8; 320],
@@ -1831,27 +1832,131 @@ pub unsafe fn score_left() {
     act(ACT_SCORE_DONE, 0, 0, &[]);
 }
 
-/// The match's notice (docs/multiplayer-implementation.md, section 10.1: "paused by a player", "waiting for the host", "waiting for NAME"), drawn
-/// where the pause banner is: the game's own picture for a pause, a line of text for a wait. `paused` is this player's own pause request;
-/// what comes back is the pause the battle draws itself. In a match between people that is none: any player's request turns the one pause
-/// over, so only the session knows whether the match stands.
+/// A line the player typed, in a match between people: the others get it and the log shows it. False for a `+` line, which stays on this
+/// machine, and in any other match.
 #[inline(never)]
-pub unsafe fn draw_notice(x: i32, y: i32, paused: u8) -> OwnPause {
+pub unsafe fn say(line: &[u8], view: usize) -> bool {
+    if line[0] == b'+' || netlobby::Say(line.as_ptr() as i32, line.len() as i32) == 0 {
+        return false;
+    }
+    let me = r8(view + V_CONTROLLER) as usize;
+    log_line(view, me.min(9), line, 10);
+    true
+}
+
+const HEARD_CAP: usize = 160;
+
+/// The lines that came from the other players, each added to the log with its player's logo and the sound of a message.
+#[inline(never)]
+pub unsafe fn hear() {
+    let view = g().view;
+    if view == 0 {
+        return;
+    }
+    let mark = tmp_mark();
+    let buf = tmp_alloc(HEARD_CAP);
+    loop {
+        let n = netlobby::Heard(buf as i32, HEARD_CAP as i32).clamp(0, HEARD_CAP as i32) as usize;
+        if n == 0 {
+            break;
+        }
+        let slot = r8(buf) as usize;
+        #[cfg(feature = "mods")]
+        if n > 1 && slot < 10 {
+            crate::mods::chat(slot, bytes(buf + 1, n - 1));
+        }
+        if n > 1 && slot < 10 && crate::a::st().text_lines > 0 {
+            log_line(view, slot, bytes(buf + 1, n - 1), slot as i32);
+            crate::request_named(b"MessageArrived", -585);
+        }
+    }
+    tmp_release(mark);
+}
+
+/// Adds `<name> line` of the player `slot` to the message log, or `<name->recipient> line` for one that names whom it is for.
+unsafe fn log_line(view: usize, slot: usize, line: &[u8], last: i32) {
+    let mut b = Sb::new();
+    b.s(text!("<")).s(cstr_at(view + V_CHAT_NAMES + slot * 32));
+    let mut rest = line;
+    if line.len() >= 2 && matches!(line[1], b',' | b':' | b';') {
+        let to = match line[0] {
+            d @ b'0'..=b'9' => Some(cstr_at(view + V_PLAYER_NAMES + (d - b'0') as usize * 32)),
+            b'a' | b'A' => Some(text!("Allies")),
+            b'e' | b'E' => Some(text!("Enemies")),
+            _ => None,
+        };
+        if let Some(to) = to {
+            b.s(text!("->")).s(to);
+            rest = &line[2..];
+        }
+    }
+    b.s(text!("> ")).s(rest);
+    crate::a_msg::add(b.bytes(), 4, 0, last, g().tick);
+}
+
+/// The match's notice (docs/multiplayer-implementation.md, section 10.1). What says that the match stands ("paused by a player",
+/// "waiting for NAME") is drawn at `x`, `y`, where the pause banner is: the game's own picture for a pause, a line of text for a
+/// wait. What goes on beside the game ("NAME is 12 seconds behind", "Watching", "Catching up: ...") is centred at `x` in lines from
+/// `top` down, out of the way of the battle. `paused` is this player's own pause request; what comes back is the pause the battle
+/// draws itself. In a match between people that is none: any player's request turns the one pause over, so only the session knows
+/// whether the match stands.
+#[inline(never)]
+pub unsafe fn draw_notice(x: i32, y: i32, top: i32, paused: u8) -> OwnPause {
     let s = st();
     if !poll() || s.phase != PH_MATCH {
         return OwnPause { paused };
     }
-    let t = cut(&s.notice);
-    if t == text!("paused by a player") {
-        display::Sprite(cs(text!("anims/igtitles.gaf:igpaused:0")), x, y);
-    } else if !t.is_empty() {
-        let mut b = Sb::new();
-        b.s(t);
-        let font = cs(text!("comix"));
-        let w = gui::font(false).map(|f| f.width(t)).unwrap_or(0);
-        display::Text(font, 255, 254, 254, x - w / 2, y, b.ptr());
+    let mut t = cut(&s.notice);
+    // the session puts what says that the match stands first, and joins the parts with "; "
+    if t.starts_with(text!("paused by a player")) || t.starts_with(text!("waiting for ")) {
+        let end = part_end(t, 0);
+        let stands = &t[..end];
+        if stands == text!("paused by a player") {
+            display::Sprite(cs(text!("anims/igtitles.gaf:igpaused:0")), x, y);
+        } else {
+            notice_line(x, y, stands);
+        }
+        t = &t[(end + 2).min(t.len())..];
+    }
+    // as many parts to a line as the battle view is wide
+    let room = crate::screen::w() - 128;
+    let mut at = top;
+    while !t.is_empty() {
+        let mut end = part_end(t, 0);
+        while end < t.len() {
+            let next = part_end(t, end + 2);
+            if text_width(&t[..next]) > room {
+                break;
+            }
+            end = next;
+        }
+        notice_line(x, at, &t[..end]);
+        t = &t[(end + 2).min(t.len())..];
+        at += 12;
     }
     OwnPause { paused: 0 }
+}
+
+/// Where the part of a notice that begins at `from` ends: the next "; ", or the end.
+fn part_end(t: &[u8], from: usize) -> usize {
+    let mut i = from;
+    while i + 1 < t.len() {
+        if t[i] == b';' && t[i + 1] == b' ' {
+            return i;
+        }
+        i += 1;
+    }
+    t.len()
+}
+
+unsafe fn text_width(t: &[u8]) -> i32 {
+    gui::font(false).map(|f| f.width(t)).unwrap_or(0)
+}
+
+unsafe fn notice_line(x: i32, y: i32, t: &[u8]) {
+    let mut b = Sb::new();
+    b.s(t);
+    display::Text(cs(text!("comix")), 255, 254, 254, x - text_width(t) / 2, y, b.ptr());
 }
 
 /// The pause the battle draws itself (`draw_notice`).

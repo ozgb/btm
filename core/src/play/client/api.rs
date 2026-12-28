@@ -89,6 +89,7 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Client.soundStop", super::sounds::stop),
     ("Client.soundRule", super::rules::sound_rule),
     ("Client.textRule", super::rules::text_rule),
+    ("Client.message", super::rules::write),
     ("View.result", |c, _, o| {
         match result(host(c)) {
             Some(won) => o.str(if won { b"won" } else { b"lost" }),
@@ -1275,7 +1276,7 @@ fn scale(c: C, kind: i32, words: &[i32]) -> Out {
     Ok(())
 }
 
-fn queue(c: C, kind: i32, words: &[i32]) -> Out {
+pub fn queue(c: C, kind: i32, words: &[i32]) -> Out {
     let cl = running(host(c)).0;
     if cl.actions.len() >= MAX_ACTIONS {
         return bad(format!("more than {MAX_ACTIONS} actions are queued"));

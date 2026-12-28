@@ -379,6 +379,31 @@ fn each_player_picks_the_client_settings_and_the_set_stays_the_same() {
     assert!(refused(&[("--client-setting", format!("{}:snow=0", hex(&m)))]).starts_with("mods: client setting snow is given for "));
 }
 
+#[test]
+fn the_match_text_gives_a_computer_player_to_an_ai_of_a_mod() {
+    use super::session::{start, Computer};
+    let t = TestStore::new("computers");
+    let script = format!(r#"{{"kind": "lua", "digest": "{}", "name": "main.lua"}}"#, hex(&t.put(b"Mod.on('ComputerTurn', function() end)")));
+    let plays = |name: &str, computers: &str| {
+        let more = format!(r#", "requires": {{"hooks": 1, "lua": 1}}, "hooks": [{{"hook": "ComputerTurn", "part": "main.lua"}}], "computers": [{computers}]}}"#);
+        t.put((manifest(name, &script) + &more).as_bytes())
+    };
+    let one = plays("One", r#"{"name": "easy", "title": "Easy"}, {"name": "hard", "title": "Hard"}"#);
+    let none = t.put(format!("{}}}", manifest("None", "")).as_bytes());
+    let mods = format!("mod {}\nmod {}\n", hex(&none), hex(&one));
+    let of = |text: &str| start(&launch(&t, &[]), Some(&format!("player2.controller ai\n{text}")), None);
+    assert_eq!(of(&format!("{mods}player2.computer 2 hard\n")).unwrap().computers, [Computer { player: 2, mod_index: 1, index: 1 }]);
+    assert_eq!(of(&mods).unwrap().computers, []);
+    // the set of the launch arguments counts the same
+    let args = launch(&t, &[("--mod-set", format!("{},{}", hex(&none), hex(&one)))]);
+    assert_eq!(start(&args, Some("player2.controller ai\nplayer2.computer 2 easy\n"), None).unwrap().computers, [Computer { player: 2, mod_index: 1, index: 0 }]);
+    let refused = |text: &str| of(text).err().unwrap();
+    assert_eq!(refused(&format!("{mods}player2.computer 3 hard\n")), "mods: match text line 4: player2.computer 3 is not a position of the mod lines");
+    assert_eq!(refused("player2.computer 1 hard\n"), "mods: match text line 2: player2.computer 1 is not a position of the mod lines");
+    assert_eq!(refused(&format!("{mods}player2.computer 2 swarm\n")), format!("mods: match text line 4: player2.computer names \"swarm\", which is no AI of One 0.1 ({})", short(&one)));
+    assert!(refused(&format!("{mods}player2.computer 1 hard\n")).contains("which is no AI of None 0.1"));
+}
+
 /// A match resolves its set for the match text and for the launch arguments, and again while the last one is still held.
 #[test]
 fn resolves_of_a_set_that_is_held_share_its_files() {

@@ -54,6 +54,8 @@ pub(super) struct Env {
     pub econ_region: u32,
     /// Whether a mod shows the viewer cloaked units (`LOS_RADAR_SET_SEE_CLOAKED`).
     pub sees_cloaked: bool,
+    /// The view shows every unit and the whole map, whoever is viewed.
+    pub see_all: bool,
 }
 
 /// The sight of the viewer, for the tests of "in sight" (docs/view.md, "Words").
@@ -426,7 +428,11 @@ impl ViewCtl {
             let eye = controller != viewer;
             let bit = (viewer & 15) as u32;
             if let Some(out) = w.b.get_mut(PV::sight..PV::sight + n_grid) {
-                fill_sight(out, vis_s, vexp_s, cexp_s, eye, bit);
+                if env.see_all {
+                    out.fill(2);
+                } else {
+                    fill_sight(out, vis_s, vexp_s, cexp_s, eye, bit);
+                }
             }
         }
         let sight = Sight { gw: gw as i32, gh: gh as i32, n: n_grid, los_on };
@@ -458,9 +464,10 @@ impl ViewCtl {
             let (px, py, pz) = (rd.i32(u + G::Unit::pos), rd.i32(u + G::Unit::pos + 4), rd.i32(u + G::Unit::pos + 8));
             let act = rd.r8(u + G::Unit::activateFlags);
 
-            let mut visible = mine || ctl;
+            let mut visible = mine || ctl || env.see_all;
             let mut passes3 = false;
-            if !mine {
+            passes3 |= env.see_all;
+            if !mine && !env.see_all {
                 // the third rule (a unit not the viewer's): not cloaked, unless a mod shows the viewer those, not under water without sonar, one
                 // corner in sight
                 passes3 = (act & 4 == 0 || env.sees_cloaked) && {
@@ -712,7 +719,7 @@ impl ViewCtl {
                 }
                 let flags = rd.r32(u + G::Unit::flags);
                 let owner = rd.r8(u + G::Unit::playerIndex);
-                if !(enabled || flags & 0x300 != 0 || owner == viewer) {
+                if !(enabled || env.see_all || flags & 0x300 != 0 || owner == viewer) {
                     continue;
                 }
                 if n >= tab.units_n {
@@ -786,7 +793,7 @@ impl ViewCtl {
                     let nodraw = rd.r8(d + G::Feature::flagsHigh) & 8 != 0;
                     let cell_owner = (cflags >> 3) & 15;
                     let mut drawn = true;
-                    if nodraw && cell_owner != viewer {
+                    if nodraw && cell_owner != viewer && !env.see_all {
                         let (fx, fz) = (rd.i16(d + G::Feature::footprintX) as i32, rd.i16(d + G::Feature::footprintZ) as i32);
                         let a = sight.in_sight(&w, (16 * cx as i32) as i16, height as i16, (16 * cz as i32) as i16);
                         let b = sight.in_sight(&w, (16 * (cx as i32 + fx)) as i16, height as i16, (16 * (cz as i32 + fz)) as i16);

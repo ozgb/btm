@@ -175,7 +175,7 @@ struct Playing {
 }
 
 /// The players' names by their slot, from a match's text.
-fn names_of(shared: &str) -> Vec<(u8, String)> {
+pub(crate) fn names_of(shared: &str) -> Vec<(u8, String)> {
     shared
         .lines()
         .filter_map(|l| {
@@ -853,7 +853,7 @@ pub fn looks_like_code(t: &str) -> bool {
 }
 
 /// A name as the room shows it.
-fn shown(name: &str) -> String {
+pub(crate) fn shown(name: &str) -> String {
     if name.is_empty() {
         "A player".to_string()
     } else {
