@@ -499,8 +499,8 @@ impl Sized {
 
 static FAST: AtomicBool = AtomicBool::new(false);
 
-/// From here on a device is of the fast adapter of a PC that has two. Without it, it is of the one that `wgpu` lists first: drivers put
-/// the screen's there, and a frame drawn on another is copied to it.
+/// From here on a device is of the fast adapter of a PC that has two. Without it, it is of the one that `wgpu` lists first: drivers
+/// normally put the screen's there, and a frame drawn on another is copied to it.
 pub fn prefer_fast() {
     FAST.store(true, Ordering::Relaxed);
 }

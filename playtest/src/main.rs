@@ -706,14 +706,17 @@ fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_wi
             (g, None) => Ok((g, adapter)),
             (_, Some(why)) => Err(why),
         },
-        Some(why) => Err(why),
+        Some(why) => Err(match host_window::gpu::faster_than(&adapter) {
+            Some(fast) => format!("{why}; --graphics-card fast has btm try {fast}"),
+            None => why,
+        }),
     });
     match made {
         Ok((mut g, adapter)) => {
             if mod_shaders {
                 eprintln!("btm-playtest: the shaders of mods run on {}", adapter.get_info().name);
                 if let Some(fast) = host_window::gpu::faster_than(&adapter) {
-                    eprintln!("btm-playtest: if they are slow there, --graphics-card fast runs btm on {fast}");
+                    eprintln!("btm-playtest: if they are slow there, --graphics-card fast has btm try {fast}");
                 }
                 g.allow_shaders();
             }
