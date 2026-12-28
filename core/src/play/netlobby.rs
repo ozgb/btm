@@ -50,9 +50,11 @@ pub struct NetStart {
     pub hook: Box<dyn Lockstep + Send>,
 }
 
-/// The chat of a match between people, between the module and the match's loop.
+/// The chat of a match, between the module and the match's loop.
 #[derive(Default)]
 pub struct Chat {
+    /// The match is this machine's alone, so what the player types is for nobody. Lines of computer players still come.
+    pub alone: bool,
     /// the player's lines that the loop has not sent yet
     pub said: Vec<Vec<u8>>,
     /// the others' lines that the module has not shown yet, each with its player's slot
@@ -169,7 +171,7 @@ pub fn resolve(name: &str) -> Option<Native> {
         },
         "Say" => |c, p, r| {
             let line = read(c, au32(p, 0), au32(p, 1).min(4096));
-            let chat = chat(c.data_mut());
+            let chat = chat(c.data_mut()).filter(|chat| !chat.alone);
             ret_i32(r, chat.is_some() as i32);
             if let Some(chat) = chat.filter(|_| !line.is_empty()) {
                 chat.said.push(line);

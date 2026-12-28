@@ -229,6 +229,8 @@ pub struct Host<A> {
     /// how many guests' hashes of a tick were compared with the host's
     reported: BTreeMap<u32, usize>,
     pause_requests: u32,
+    /// The line that a player who comes back is told (`notice`).
+    notice: Option<Vec<u8>>,
     /// the slot whose pause it is, while the match is paused
     pause_of: Option<u8>,
     /// who let the match go on last, and whose pause that ended, when it was another's: a second request of the same slot (its menu
@@ -280,6 +282,7 @@ impl<A: Clone + PartialEq> Host<A> {
             events: Vec::new(),
             reported: BTreeMap::new(),
             pause_requests: 0,
+            notice: None,
             pause_of: None,
             pause_ended: None,
             paused: false,
@@ -347,6 +350,25 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn say(&mut self, to: u16, text: Vec<u8>) {
         if fits(&text) {
             self.pass_on(Line { slot: self.host_slot, to, text });
+        }
+    }
+
+    /// A chat line of a computer player, which this host plays, for the guests: not of a slot that a person has.
+    pub fn say_for(&mut self, slot: u8, text: Vec<u8>) {
+        let a_persons = slot == self.host_slot || self.links.iter().any(|l| !l.gone && l.slot == slot) || self.held.iter().any(|h| h.slot == slot);
+        if slot < 10 && !a_persons && fits(&text) {
+            // one that watches is told no chat: what it is shown is older
+            for l in self.links.iter_mut().filter(|l| !l.gone && l.slot != WATCHER) {
+                l.dirty |= l.talk.out.push(Line { slot, to: !(1 << slot), text: text.clone() }).is_ok();
+            }
+        }
+    }
+
+    /// A chat line of this host's player that every guest is told: those here now, and each that comes back later.
+    pub fn notice(&mut self, text: Vec<u8>) {
+        if fits(&text) {
+            self.say(!0, text.clone());
+            self.notice = Some(text);
         }
     }
 
@@ -619,6 +641,9 @@ impl<A: Clone + PartialEq> Host<A> {
         l.acked = self.first_tick;
         l.played = self.first_tick.saturating_sub(1);
         l.catching = Some(Catching { sent: self.first_tick, acked: self.first_tick, moved_at: now, played: 0, played_at: now });
+        if let Some(text) = self.notice.clone() {
+            let _ = l.talk.out.push(Line { slot: self.host_slot, to: 1 << slot, text });
+        }
         let ticket = l.ticket;
         let until = now + self.rejoin_ms;
         match self.held.iter_mut().find(|h| h.slot == slot) {

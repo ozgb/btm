@@ -90,6 +90,9 @@ pub const NAMES: &[(&str, Api)] = &[
     ("Client.soundRule", super::rules::sound_rule),
     ("Client.textRule", super::rules::text_rule),
     ("Client.message", super::rules::write),
+    ("Client.ask", super::ask::ask),
+    ("Client.answer", super::ask::answer),
+    ("Client.say", super::ask::say),
     ("View.result", |c, _, o| {
         match result(host(c)) {
             Some(won) => o.str(if won { b"won" } else { b"lost" }),

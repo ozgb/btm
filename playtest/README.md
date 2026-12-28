@@ -53,6 +53,12 @@ btm doesn't survive a lost one. On a PC with two adapters btm runs on the one th
 With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size. Headless runs and the tests take
 wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a part of the adapter's name) too.
 
+## A language model for mods
+
+With `--features mods`, `--llm groq` or `--llm openrouter` (`llm` in the settings file) lets the client mods of a match this program runs ask that service with the player's key: `Client.ask` of
+`specs/client-lua.md`, section 4.20. `src/llm.rs` has the services, each a URL that takes OpenAI's chat completions, and the model asked when `llm_model` names none. It is the only thing btm asks of the web.
+The key is `llm_key` in the settings file or `BTM_LLM_KEY`; it has no flag, and `--config-schema` gives its type as `secret`.
+
 ## Settings
 
 `btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,

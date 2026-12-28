@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 mod api;
+pub mod ask;
 mod blasts;
 mod draw;
 mod look;
@@ -282,6 +283,7 @@ pub struct Client {
     blasts: blasts::Blasts,
     motion: motion::Motion,
     saves: saves::Saves,
+    pub asks: ask::Asks,
     sounds: sounds::Sounds,
     /// By a sound's name as rules compare it, the tick it was last asked for.
     asked: HashMap<Vec<u8>, u32>,
@@ -489,6 +491,7 @@ impl Client {
             blasts: Default::default(),
             motion: Default::default(),
             saves: Default::default(),
+            asks: Default::default(),
             sounds: Default::default(),
             asked: HashMap::new(),
             walls: Default::default(),
@@ -551,6 +554,7 @@ pub fn end_match(h: &mut Host) {
     cl.asked.clear();
     cl.walls = Default::default();
     cl.saves.close();
+    ask::end_match(&mut cl.asks);
     cl.categories.clear();
     cl.feature_categories = None;
     cl.scenes.end_match();
@@ -779,6 +783,7 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
     }
     let cl = client(c);
     cl.saves.frame();
+    cl.asks.frame();
     cl.mods.iter_mut().for_each(RunMod::new_frame);
     if author::costs() {
         cl.costs.iter_mut().for_each(Track::close);

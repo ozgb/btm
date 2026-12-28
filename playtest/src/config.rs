@@ -20,6 +20,24 @@ pub struct Layer {
     pub sharp_units: Option<bool>,
     #[cfg(feature = "gpu-renderer")]
     pub mod_shaders: Option<bool>,
+    #[cfg(feature = "mods")]
+    pub llm: Option<&'static str>,
+    #[cfg(feature = "mods")]
+    pub llm_key: Option<Text>,
+    #[cfg(feature = "mods")]
+    pub llm_model: Option<Text>,
+}
+
+/// A setting's text. What btm prints of its settings never has it, since it may be a key.
+#[cfg(feature = "mods")]
+#[derive(Default, PartialEq, Clone)]
+pub struct Text(pub String);
+
+#[cfg(feature = "mods")]
+impl std::fmt::Debug for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(if self.0.is_empty() { "empty" } else { "set" })
+    }
 }
 
 enum Kind {
@@ -30,6 +48,9 @@ enum Kind {
     Switch(fn(&mut Layer) -> &mut Option<bool>),
     /// One of these. The first is the default.
     Choice(&'static [&'static str], fn(&mut Layer) -> &mut Option<&'static str>),
+    /// Any text, empty by default. It has no flag: others on the computer can read a command line. `true`: not to be shown.
+    #[cfg(feature = "mods")]
+    Text(bool, fn(&mut Layer) -> &mut Option<Text>),
 }
 
 struct Setting {
@@ -54,6 +75,12 @@ const SETTINGS: &[Setting] = &[
     Setting { key: "sharp_units", label: "Sharp units", help: "With the GPU renderer: draw units at the window's resolution, sharper than the ground and the pictures around them.", kind: Kind::Switch(|l| &mut l.sharp_units) },
     #[cfg(feature = "gpu-renderer")]
     Setting { key: "mod_shaders", label: "Mod shaders", help: "With the GPU renderer: run the shaders of the loaded mods. A faulty one can hang the graphics adapter, which ends btm.", kind: Kind::Switch(|l| &mut l.mod_shaders) },
+    #[cfg(feature = "mods")]
+    Setting { key: "llm", label: "Replies by a language model", help: "In matches you host or play alone, let mods ask a language model, as for what a computer player answers in the chat. What players write there may then go to that service. Only the host sets this. It needs llm_key.", kind: Kind::Choice(crate::llm::SERVICES, |l| &mut l.llm) },
+    #[cfg(feature = "mods")]
+    Setting { key: "llm_key", label: "Language model key", help: "Your key for the service that llm names. Keep it to yourself. $BTM_LLM_KEY overrides it.", kind: Kind::Text(true, |l| &mut l.llm_key) },
+    #[cfg(feature = "mods")]
+    Setting { key: "llm_model", label: "Language model", help: "The model to ask, by that service's name for it. Empty: the one btm chose for the service.", kind: Kind::Text(false, |l| &mut l.llm_model) },
 ];
 
 /// The `graphics_card` that asks for the fastest one.
@@ -116,6 +143,12 @@ impl Layer {
             sharp_units: self.sharp_units.or(below.sharp_units),
             #[cfg(feature = "gpu-renderer")]
             mod_shaders: self.mod_shaders.or(below.mod_shaders),
+            #[cfg(feature = "mods")]
+            llm: self.llm.or(below.llm),
+            #[cfg(feature = "mods")]
+            llm_key: self.llm_key.or(below.llm_key),
+            #[cfg(feature = "mods")]
+            llm_model: self.llm_model.or(below.llm_model),
         }
     }
 }
@@ -152,6 +185,13 @@ fn parse(text: &str) -> (Layer, Vec<String>) {
                 Err(e) => Some(e),
             },
             (Kind::Choice(choices, _), _) => Some(format!("needs one of {}, in quotes", choices.join(", "))),
+            #[cfg(feature = "mods")]
+            (Kind::Text(_, slot), DeValue::String(v)) => {
+                *slot(&mut out) = Some(Text(v.to_string()));
+                None
+            }
+            #[cfg(feature = "mods")]
+            (Kind::Text(..), _) => Some("needs a text, in quotes".to_string()),
             (Kind::Dir, DeValue::String(v)) => {
                 // kept even with a problem, so that a start that needs it names it in its error
                 out.game_dir = Some(v.to_string());
@@ -216,6 +256,8 @@ fn default_text() -> String {
             Kind::Size => format!("{} = \"{}\"", s.key, size_text(MIN_SIZE)),
             Kind::Switch(_) => format!("{} = false", s.key),
             Kind::Choice(choices, _) => format!("{} = \"{}\"", s.key, choices[0]),
+            #[cfg(feature = "mods")]
+            Kind::Text(..) => format!("{} = \"\"", s.key),
         };
         let _ = write!(t, "\n# {}\n{line}\n", s.help);
     }
@@ -232,6 +274,8 @@ fn schema_text() -> String {
                 Kind::Size => serde_json::json!({ "type": "size", "default": size_text(MIN_SIZE), "min": size_text(MIN_SIZE), "max": size_text(MAX_SIZE), "choices": ["native"] }),
                 Kind::Switch(_) => serde_json::json!({ "type": "bool", "default": false }),
                 Kind::Choice(choices, _) => serde_json::json!({ "type": "choice", "default": choices[0], "choices": choices }),
+                #[cfg(feature = "mods")]
+                Kind::Text(secret, _) => serde_json::json!({ "type": if secret { "secret" } else { "text" }, "default": "" }),
             };
             if let (Some(v), serde_json::Value::Object(more)) = (v.as_object_mut(), more) {
                 v.extend(more);
@@ -292,7 +336,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, graphics_card: Some("display"), #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, graphics_card: Some("display"), #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off, #[cfg(feature = "mods")] llm: Some("off"), #[cfg(feature = "mods")] llm_key: Some(Text::default()), #[cfg(feature = "mods")] llm_model: Some(Text::default()) });
     }
 
     #[test]
@@ -321,6 +365,23 @@ mod tests {
         // a flag that asks for the default goes before the file
         let display = Layer { graphics_card: Some("display"), ..Layer::default() };
         assert_eq!(display.clone().over(fast), display);
+    }
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn a_key_is_read_and_never_shown() {
+        let (l, problems) = parse("llm = \"groq\"\nllm_key = \"gsk_abc\"\nllm_model = 3\n");
+        assert_eq!((l.llm, l.llm_key.as_ref().map(|k| k.0.as_str())), (Some("groq"), Some("gsk_abc")));
+        assert_eq!(problems, ["3: llm_model needs a text, in quotes"]);
+        let (_, problems) = parse("llm_key = [\"gsk_abc\"]");
+        assert!(!format!("{l:?} {problems:?}").contains("abc"));
+        // no flag takes it
+        let mut l = Layer::default();
+        assert!(!l.take_switch("--llm-key") && l.take_choice("--llm-key", || unreachable!()) == Ok(false));
+        assert_eq!(l.take_choice("--llm", || Some("openrouter".into())), Ok(true));
+        let v: serde_json::Value = serde_json::from_str(&schema_text()).unwrap();
+        let kind = |key: &str| v["settings"].as_array().unwrap().iter().find(|s| s["key"] == key).unwrap()["type"].clone();
+        assert_eq!([kind("llm"), kind("llm_key"), kind("llm_model")], ["choice", "secret", "text"]);
     }
 
     #[test]

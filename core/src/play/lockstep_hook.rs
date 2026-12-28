@@ -90,6 +90,14 @@ pub trait Lockstep {
     }
     /// A chat line of the local player, for the slots of the bits of `to`. It is no command: no tick waits for it and no record has it.
     fn say(&mut self, _to: u16, _line: &[u8]) {}
+    /// This machine runs the match: it is its player's alone, or the host's of a match between people.
+    fn hosts(&self) -> bool {
+        self.alone()
+    }
+    /// A chat line of the computer player of `slot` for everyone, on the machine that runs the match.
+    fn say_for(&mut self, _slot: u8, _line: &[u8]) {}
+    /// A chat line of the host's player for every other: those here now, and each that comes back later.
+    fn tell_all(&mut self, _line: &[u8]) {}
     /// The chat lines that came from the others since the last call, each with its player's slot.
     fn heard(&mut self) -> Vec<(u8, Vec<u8>)> {
         Vec::new()

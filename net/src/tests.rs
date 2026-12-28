@@ -826,6 +826,21 @@ fn a_chat_line_reaches_those_it_is_for_once_and_while_the_match_stands() {
 }
 
 #[test]
+fn a_computer_players_line_reaches_every_guest_and_no_persons_slot_is_spoken_for() {
+    let mut m = Match::new(2, Net::new(0x11, 200, 100, 20, 60));
+    m.run(300, true, false);
+    // the slots 0 to 2 are the host's and the guests'
+    for slot in [0, 1, 2, 5, 10, 255] {
+        m.host.say_for(slot, b"nice base".to_vec());
+    }
+    m.host.say_for(5, vec![b'x'; msg::MAX_LINE + 1]);
+    m.run(5000, false, false);
+    let line = [Line { slot: 5, to: !(1 << 5), text: b"nice base".to_vec() }];
+    assert_eq!(m.guests.iter_mut().map(|g| g.take_heard()).collect::<Vec<_>>(), [line.clone(), line]);
+    assert_eq!(m.host.take_heard(), []);
+}
+
+#[test]
 fn a_line_typed_just_before_leaving_arrives_when_its_first_packet_is_lost() {
     let mut m = Match::new(2, Net::new(1, 0, 0, 0, 0));
     m.run(100, true, false);
@@ -1416,6 +1431,21 @@ fn a_lost_player_comes_back_to_its_seat_twice_and_plays_the_whole_match() {
 }
 
 #[test]
+fn a_notice_is_told_to_those_here_and_to_one_who_comes_back() {
+    let mut m = with_seats(24);
+    m.alive[1] = false;
+    m.run(6_000, true, true);
+    m.host.notice(b"the chat may be sent".to_vec());
+    m.run(500, true, true);
+    let told = |slot: u8| [Line { slot: 0, to: 1 << slot, text: b"the chat may be sent".to_vec() }];
+    assert_eq!(m.guests[0].take_heard().iter().map(|l| (l.slot, &l.text[..])).collect::<Vec<_>>(), [(0, &b"the chat may be sent"[..])]);
+    assert!(m.comeback(2, 10));
+    m.run(20_000, true, true);
+    assert_eq!(m.guests[1].take_heard(), told(2));
+    assert!(m.guests[0].take_heard().is_empty());
+}
+
+#[test]
 fn a_held_seat_is_given_up_when_the_time_is_over() {
     let mut m = with_seats(22);
     m.host.rejoin_ms = 3_000;
@@ -1566,6 +1596,8 @@ fn a_watcher_sees_the_match_late_and_touches_nothing() {
     w.submit(LEAVE.to_vec());
     w.say(0xffff, b"hello".to_vec());
     m.host.say(0xffff, b"to all".to_vec());
+    m.host.say_for(5, b"nice base".to_vec());
+    m.host.notice(b"the chat may be sent".to_vec());
     watched(&mut m, &mut w, 1_000, true, false, &mut seen);
     assert!(!m.host.paused && m.host.take_pause_requests() == 0);
     assert!(m.host.take_heard().is_empty() && w.take_heard().is_empty());

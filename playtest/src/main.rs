@@ -5,6 +5,8 @@ mod draw;
 mod fps;
 mod frametimes;
 #[cfg(feature = "mods")]
+mod llm;
+#[cfg(feature = "mods")]
 mod mods;
 mod music;
 mod sounds;
@@ -72,6 +74,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --mod-dir DIR    a mod of either kind from its folder, for its maker: its client scripts and shaders start anew when a file changes, and
                    Ctrl+F12 starts the match again with the folder's files
   --mod-costs      start with the mods' costs shown, and write them when a match ends; Ctrl+F11 switches
+  --llm off|groq|openrouter  in the matches this program hosts or plays alone, let mods ask that language model, as for replies in the chat; the key is
+                   the settings file's llm_key, or $BTM_LLM_KEY
   --log-changes    write a line for each change of the match: its tick, its kind, who sent it, the unit and whether it was applied
   --mod-interfaces print what a mod may ask of this btm as JSON
   --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-dir DIR] [--mod-setting N:NAME=VALUE] ... [--config FILE] [--json]
@@ -431,6 +435,8 @@ struct Args {
     sharp_units: bool,
     #[cfg(feature = "gpu-renderer")]
     mod_shaders: bool,
+    #[cfg(feature = "mods")]
+    llm: Option<llm::Asker>,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -476,6 +482,8 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         sharp_units: false,
         #[cfg(feature = "gpu-renderer")]
         mod_shaders: false,
+        #[cfg(feature = "mods")]
+        llm: None,
         headless: false,
         realtime: false,
         script: None,
@@ -595,6 +603,16 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     a.keep_running = set.keep_running.unwrap_or(a.keep_running);
     a.fps = set.fps.unwrap_or(a.fps);
     a.fast_card = set.graphics_card == Some(config::FAST_CARD);
+    #[cfg(feature = "mods")]
+    {
+        let text = |t: Option<config::Text>| t.unwrap_or_default().0;
+        let key = std::env::var("BTM_LLM_KEY").ok().filter(|k| !k.is_empty()).unwrap_or_else(|| text(set.llm_key));
+        // the game starts without it as well
+        a.llm = llm::Asker::new(set.llm.unwrap_or("off"), key.trim(), text(set.llm_model).trim()).unwrap_or_else(|e| {
+            eprintln!("btm-playtest: warning: {e}");
+            None
+        });
+    }
     #[cfg(feature = "gpu-renderer")]
     {
         a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
@@ -1051,7 +1069,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
-    let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
+    #[cfg_attr(not(feature = "mods"), allow(unused_mut))]
+    let mut a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
     if a.fast_card {
         host_window::gpu::prefer_fast();
     }
@@ -1099,6 +1118,10 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     if let Some(c) = &net {
         // no menus, but the match shows its notice ("paused by a player") as one the menus started does
         engine_core::play::netlobby::install(Box::new(btm_netplay::menu::MatchNotice::new(&c.shared, link.notice.clone())));
+    }
+    #[cfg(feature = "mods")]
+    if let Some(l) = a.llm.take() {
+        engine_core::play::client::ask::install(Box::new(l));
     }
     let (tx, rx) = sync_channel(1);
     let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };

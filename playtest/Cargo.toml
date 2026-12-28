@@ -15,6 +15,9 @@ png = "0.17"
 toml = "0.9"
 dirs = "6"
 serde_json = "1"
+# the language model that client mods may ask (src/llm.rs)
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 
 # the game data of tests/menus.rs
 [dev-dependencies]
@@ -24,7 +27,7 @@ btm-made-data = { path = "../made-data" }
 default = ["jit"]
 # the modules compiled to machine code and not interpreted (docs/performance.md); --no-default-features interprets them
 jit = ["engine-core/jit", "btm-netplay/jit"]
-mods = ["engine-core/mods", "btm-netplay/mods"]
+mods = ["engine-core/mods", "btm-netplay/mods", "dep:ureq", "dep:rustls"]
 # --gpu-renderer: the frames drawn on the graphics adapter (README.md, "The GPU renderer")
 gpu-renderer = ["btm-host-window/gpu-renderer"]
 

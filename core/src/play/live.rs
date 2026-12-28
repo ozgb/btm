@@ -486,6 +486,11 @@ impl<F: Front> Live<'_, F> {
         self.clock.last_pace = self.clock.units();
         self.clock.owed = 0.0;
         self.clock.streak = 0;
+        host(c).present.get_or_insert_with(Default::default).chat = Some(netlobby::Chat { alone: true, ..Default::default() });
+        #[cfg(feature = "mods")]
+        if let Some(cl) = host(c).client.as_deref_mut() {
+            cl.asks.hosts = true;
+        }
         loop {
             if !self.pace() {
                 return Ok(Played::Quit);
@@ -536,6 +541,8 @@ impl<F: Front> Live<'_, F> {
             }
             s.first_view = false;
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok(Played::Quit) };
+            #[cfg(feature = "mods")]
+            mods_say(host(c), |_, _| {});
             if out.ret != 0 {
                 return Ok(Played::Quit);
             }
@@ -546,6 +553,18 @@ impl<F: Front> Live<'_, F> {
                 host(c).present.get_or_insert_with(Default::default).match_left();
                 return Ok(if over { Played::Over } else { Played::Left });
             }
+        }
+    }
+}
+
+/// Takes what client mods had said in the frame, for `send` to give to the others: a computer player's line by its slot, or a notice of
+/// this player. A computer player's line is shown here as one that came from another machine.
+#[cfg(feature = "mods")]
+fn mods_say(h: &mut Host, mut send: impl FnMut(Option<u8>, &[u8])) {
+    for (slot, line) in h.client.as_deref_mut().map(|cl| cl.asks.take_said()).unwrap_or_default() {
+        send(slot, &line);
+        if let (Some(slot), Some(chat)) = (slot, h.present.as_mut().and_then(|p| p.chat.as_mut())) {
+            chat.heard.push_back((slot, line));
         }
     }
 }
@@ -1005,6 +1024,7 @@ impl<F: Front> Live<'_, F> {
             #[cfg(feature = "mods")]
             if let Some(cl) = host(c).client.as_deref_mut() {
                 cl.room = Some(if catching_up || watching { 0 } else { ls.room() });
+                cl.asks.hosts = ls.hosts() && !catching_up && !watching;
             }
             if let Some(chat) = host(c).present.as_mut().and_then(|p| p.chat.as_mut()) {
                 chat.heard.extend(ls.heard());
@@ -1017,6 +1037,11 @@ impl<F: Front> Live<'_, F> {
             for line in lines.into_iter().filter(|_| !watching) {
                 ls.say(lh::recipients(host(c), seat, &line), &line);
             }
+            #[cfg(feature = "mods")]
+            mods_say(host(c), |slot, line| match slot {
+                None => ls.tell_all(line),
+                Some(slot) => ls.say_for(slot, line),
+            });
             // what the player asked in this frame travels to every machine
             if let Some(asked) = s.net.replace(Vec::new()) {
                 // a newcomer may still give up its seat; a machine that watches has none

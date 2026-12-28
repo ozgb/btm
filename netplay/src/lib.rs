@@ -2364,6 +2364,22 @@ impl Lockstep for NetHook {
         }
     }
 
+    fn hosts(&self) -> bool {
+        matches!(self.inner.lock().unwrap().role, Role::Host { .. })
+    }
+
+    fn say_for(&mut self, slot: u8, line: &[u8]) {
+        if let Role::Host { host, .. } = &mut self.inner.lock().unwrap().role {
+            host.say_for(slot, line.to_vec());
+        }
+    }
+
+    fn tell_all(&mut self, line: &[u8]) {
+        if let Role::Host { host, .. } = &mut self.inner.lock().unwrap().role {
+            host.notice(line.to_vec());
+        }
+    }
+
     fn heard(&mut self) -> Vec<(u8, Vec<u8>)> {
         let lines = match &mut self.inner.lock().unwrap().role {
             Role::Host { host, .. } => host.take_heard(),
