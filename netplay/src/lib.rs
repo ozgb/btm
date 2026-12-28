@@ -1846,7 +1846,7 @@ impl Inner {
             self.fix_match();
         }
         match &mut self.role {
-            Role::Host { host, expected, joined, room, loaded, started, due, paused, closed, max_ticks, ready, punching, keep, .. } => {
+            Role::Host { host, expected, joined, room, loaded, started, due, paused, closed, max_ticks, ready, punching, keep, newcomers, .. } => {
                 if let Some(k) = keep.as_mut() {
                     if started.is_none() && k.last.elapsed() >= Duration::from_secs(5) {
                         k.last = Instant::now();
@@ -1953,7 +1953,17 @@ impl Inner {
                                 self.notes.push("netplay: the match goes on: the player who paused it is gone".to_string());
                             }
                         }
-                        Event::Returned { slot } => self.notes.push(format!("netplay: slot {slot} is back and plays the match up to now")),
+                        Event::Returned { slot } => {
+                            // what is said to the player from now goes to the program that came back
+                            let new = newcomers.iter().rev().find(|n| host.addr_of(slot) == Some(n.addr));
+                            if let (Some(n), Some(m)) = (new, joined.iter_mut().find(|j| j.slot == slot)) {
+                                (m.nonce, m.addr) = (n.nonce, n.addr);
+                                if let Welcome::Joined { link, .. } = n.welcome {
+                                    m.link = link;
+                                }
+                            }
+                            self.notes.push(format!("netplay: slot {slot} is back and plays the match up to now"));
+                        }
                         Event::Live { slot } => self.notes.push(format!("netplay: slot {slot} has caught up")),
                         Event::Watched { here: true, .. } => self.notes.push(format!("netplay: somebody watches the match, {} of {}", host.watchers(), host.max_watchers)),
                         Event::Watched { here: false, why } => self.notes.push(format!("netplay: a watcher is gone ({why})")),
@@ -2279,6 +2289,10 @@ impl Lockstep for NetHook {
             Role::Guest { guest, .. } if guest.catching => Some((guest.tick, guest.newest_closed())),
             _ => None,
         }
+    }
+
+    fn holds_seat(&self) -> bool {
+        matches!(&self.inner.lock().unwrap().role, Role::Guest { guest, .. } if !guest.watching && guest.rejoin_secs() != 0)
     }
 
     fn watching(&self) -> bool {
@@ -3050,11 +3064,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         eprintln!("netplay: this build is {}", build_commit_short());
         eprintln!("netplay: joining the host at {to}");
         let key = mac::stretch(&sec, invite::VERSION);
-        // the file of an earlier match is not this one's to come back to
         let kept = std::fs::read_to_string(format!("{}/{REJOIN_FILE}", a.out)).ok().filter(|_| a.rejoin).and_then(|t| read_rejoin_text(&t));
-        if !a.rejoin {
-            forget_rejoin(&a.out);
-        }
         let as_who = match (a.rejoin, kept) {
             (false, _) if a.watch => Ok(As::Watcher),
             (false, _) => Ok(As::Player),
@@ -3064,7 +3074,13 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         let joined = as_who.and_then(|w| join_host(&sock, to, &key, &sec, w, a.slot, own_text.as_deref().filter(|_| !a.rejoin), &join::clean_name(&a.name), epoch, a));
         #[cfg_attr(not(feature = "mods"), allow(unused_mut))]
         let mut j = match joined {
-            Ok(j) => j,
+            Ok(j) => {
+                // the file of an earlier match is not this one's to come back to
+                if !a.rejoin && !a.watch {
+                    forget_rejoin(&a.out);
+                }
+                j
+            }
             Err(why) => {
                 // the host's word that the seat is gone: there is nothing to try again with
                 if why.ends_with(Refusal::Seat.text()) {

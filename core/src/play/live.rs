@@ -64,6 +64,9 @@ pub trait Front {
     }
 }
 
+/// The input that asks the window to close (engine-play.md 4.11, "The input").
+const INPUT_CLOSE: i32 = 11;
+
 const UNIT: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 /// The ticks a frame of a match between people runs when its machine isn't behind.
@@ -272,6 +275,10 @@ struct Live<'f, F: Front> {
     quiet: bool,
     /// This machine only watches the match between people.
     watching: bool,
+    /// The window was asked to close in this match.
+    close_asked: bool,
+    /// Whether the net match's pauses dropped while catching up leave one of this machine's unmatched.
+    pause_dropped: bool,
 }
 
 impl<'f, F: Front> Live<'f, F> {
@@ -287,6 +294,8 @@ impl<'f, F: Front> Live<'f, F> {
             sound_orders: Vec::new(),
             quiet: false,
             watching: false,
+            close_asked: false,
+            pause_dropped: false,
             #[cfg(feature = "mods")]
             author: Default::default(),
             #[cfg(feature = "mods")]
@@ -393,6 +402,7 @@ impl<F: Front> Live<'_, F> {
         let mut inputs = self.front.input(s.frame + 1, view && ev != 2);
         #[cfg(feature = "mods")]
         self.author.take(&mut inputs, view);
+        self.close_asked |= inputs.iter().any(|e| e.kind == INPUT_CLOSE);
         s.pending_inputs.extend(inputs.into_iter().map(|e| (e, 0)));
         {
             let st = host(c).present.get_or_insert_with(Default::default);
@@ -1001,6 +1011,8 @@ impl<F: Front> Live<'_, F> {
             }
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok("the player closed the match".to_string()) };
             self.see_leave(&out);
+            // a closed window gives no `Leave`: the seat is held for its player to come back to (the exit menu gives it up)
+            let keeps = self.closed && self.close_asked && ls.holds_seat();
             let lines = host(c).present.as_mut().and_then(|p| p.chat.as_mut()).map(|chat| std::mem::take(&mut chat.said)).unwrap_or_default();
             for line in lines.into_iter().filter(|_| !watching) {
                 ls.say(lh::recipients(host(c), seat, &line), &line);
@@ -1008,7 +1020,17 @@ impl<F: Front> Live<'_, F> {
             // what the player asked in this frame travels to every machine
             if let Some(asked) = s.net.replace(Vec::new()) {
                 // a newcomer may still give up its seat; a machine that watches has none
-                for cmd in asked.into_iter().filter(|cmd| !watching && (!catching_up || *cmd == Cmd::Leave)) {
+                for cmd in asked.into_iter().filter(|_| !watching) {
+                    match cmd {
+                        Cmd::Leave if keeps => continue,
+                        // a pause asks to turn the match's over: one dropped while catching up takes the one that closes it along
+                        Cmd::Pause if catching_up => self.pause_dropped = !self.pause_dropped,
+                        Cmd::Pause if std::mem::take(&mut self.pause_dropped) => continue,
+                        _ => {}
+                    }
+                    if catching_up && cmd != Cmd::Leave {
+                        continue;
+                    }
                     ls.submit(Command { slot: seat, cmd });
                 }
             }
@@ -1056,7 +1078,7 @@ impl<F: Front> Live<'_, F> {
                 return Ok(why);
             }
             if self.left {
-                if !watching {
+                if !watching && !keeps {
                     ls.submit(Command { slot: seat, cmd: Cmd::Leave });
                 }
                 return Ok("the player left the match".to_string());
@@ -1098,6 +1120,7 @@ impl<F: Front> Live<'_, F> {
     /// frames go on counting through it). Returns why the match ended and the session's last frame.
     fn net_match(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
         (self.decided, self.left) = (false, false);
+        (self.close_asked, self.pause_dropped) = (false, false);
         let r = self.net_match_on(game, m, ls, frame);
         // a match that ends early (a desync, the host gone) asks for no stop of its own
         if let Some(mut p) = self.front.music() {

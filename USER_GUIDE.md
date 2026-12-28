@@ -158,7 +158,8 @@ and go on with their orders, nobody waits, and everyone is told how long is left
 To come back, start btm-playtest as you did before, with `--rejoin` added and the same `--net-out`; btm-lobby does this for you
 if its version can. btm plays the match from the start as fast as your computer can, showing "Catching up: 12:30 of 46:10", and
 you give orders again once it has caught up. After a long match this takes some minutes. The `rejoin.txt` that btm writes into
-`--net-out` is what proves the seat is yours: don't share it.
+`--net-out` is what proves the seat is yours: don't share it. A player who joined through the MULTI menu comes back with
+`btm-playtest --join CODE --rejoin`, naming the same `--net-out` as before (`btm-net` in the folder it was started in, unless given).
 
 #### Watching a match
 

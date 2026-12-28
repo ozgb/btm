@@ -63,6 +63,10 @@ pub trait Lockstep {
     fn catching_up(&self) -> Option<(u32, u32)> {
         None
     }
+    /// The host holds this player's seat when its program ends without a `Leave`.
+    fn holds_seat(&self) -> bool {
+        false
+    }
     /// This machine only watches: its player has no seat and its orders go nowhere.
     fn watching(&self) -> bool {
         false
