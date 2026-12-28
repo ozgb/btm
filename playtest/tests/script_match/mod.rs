@@ -196,7 +196,9 @@ impl Dir {
             c.args(["--mod-set", set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
             Running(Some(c.stdout(Stdio::null()).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
         };
-        let host = start(frames[0], "host", &["--host", "--scenario", &self.at("scenario.txt"), "--advertise", "127.0.0.1", "--auto-start"]);
+        // no seat is held: a copy that has played its frames is a player who left
+        let args = ["--host", "--scenario", &self.at("scenario.txt"), "--advertise", "127.0.0.1", "--auto-start", "--rejoin-secs", "0"];
+        let host = start(frames[0], "host", &args);
         let read = |file: &str| std::fs::read_to_string(self.at(file)).unwrap_or_default();
         let code = (0..600).find_map(|_| {
             std::thread::sleep(std::time::Duration::from_millis(100));
