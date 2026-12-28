@@ -6,7 +6,7 @@ use super::input::Entry;
 use super::machine_test::ONE_AT_A_TIME;
 use super::region::splitmix64;
 use super::resolve::{build_base, resolve, Resolved};
-use super::session::{activate, Session};
+use super::session::{activate, Computer, Session};
 use super::store::TestStore;
 use crate::play::host::HOST_PAGES;
 use crate::play::layout_gen as L;
@@ -215,8 +215,9 @@ fn manifest(s: &Spec, digest: &str) -> String {
         .iter()
         .map(|(h, e, f, _)| format!(r#"{{"hook": "{h}", "part": "h", "export": "{e}"{}}}"#, if f.is_empty() { String::new() } else { format!(", \"filter\": {f}") }))
         .collect();
+    let computers = if s.handlers.iter().any(|h| h.0 == "ComputerTurn") { r#", "computers": [{"name": "a", "title": "A"}, {"name": "b", "title": "B"}]"# } else { "" };
     format!(
-        r#"{{"format": 1, "name": "{}", "version": "0.1", "requires": {{"hooks": 1}}, "parts": [{{"kind": "module", "digest": "{digest}", "name": "h", "fuel_budget": 100000, "imports": [{}]}}], "hooks": [{}], "sends": [{}], "store": {}}}"#,
+        r#"{{"format": 1, "name": "{}", "version": "0.1", "requires": {{"hooks": 1}}, "parts": [{{"kind": "module", "digest": "{digest}", "name": "h", "fuel_budget": 100000, "imports": [{}]}}], "hooks": [{}], "sends": [{}], "store": {}{computers}}}"#,
         s.name,
         imports.join(", "),
         hooks.join(", "),
@@ -404,6 +405,34 @@ fn a_no_wins_over_a_yes() {
     let mut alone = machine(&resolve_set(&ts, &[answers("Quiet", 0)]));
     let us = units(&mut alone);
     assert_eq!(reclaim(&mut alone, us[1], us[2]), 0, "no opinion keeps the engine's refusal");
+}
+
+/// The hook's two arguments into its store.
+fn plays(name: &'static str) -> Spec {
+    let turn: Body = || {
+        vec![Instruction::I32Const(0), Instruction::LocalGet(1), Instruction::I32Const(8), Instruction::Call(imp(A_IMPORTS, "StoreWrite")), Instruction::Drop, Instruction::I32Const(0)]
+    };
+    Spec { name, imports: A_IMPORTS, handlers: vec![("ComputerTurn", "turn", "", turn)], sends: "", store: 16 }
+}
+
+#[test]
+fn a_handler_module_plays_the_computer_player_its_mod_has_and_no_other() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-computer");
+    let mut m = machine(&resolve_set(&ts, &[plays("First"), plays("Second")]));
+    super::raise_test::two_players(&mut m, 2, [1, 1]);
+    let player = m.store.data().game + L::Game::players + L::Player::SIZE;
+    crate::play::machine::call_void(&mut m.store, Module::Ai, "CreateSquadManager", &[player as i32]).unwrap();
+    let h = m.store.data();
+    h.mod_region.as_ref().unwrap().assign(&h.mem, &[Computer { player: 1, mod_index: 1, index: 1 }]);
+    let turn = |m: &mut Machine, tick: u32| {
+        m.store.data().gw32(L::Game::ticks, tick);
+        crate::play::machine::call_void(&mut m.store, Module::Ai, "UpdateSquads", &[1]).unwrap();
+        (store_bytes(m, 0, 8), store_bytes(m, 1, 8))
+    };
+    let none = vec![0; 8];
+    assert_eq!(turn(&mut m, 0), (none.clone(), none.clone()), "not at the match load");
+    assert_eq!(turn(&mut m, 1), (none, [1u32.to_le_bytes(), 1u32.to_le_bytes()].concat()), "the player and the AI's place");
 }
 
 const S_IMPORTS: &[&str] = &["Send", "Outcome", "StoreWrite"];

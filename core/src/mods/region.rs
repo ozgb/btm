@@ -2,10 +2,15 @@
 //! (`specs/hooks.md`, section 4.7) and the sync step and sync hash with mods (sections 3.5 and 5.3).
 use super::manifest::{Filter, PartKind};
 use super::resolve::Resolved;
+use super::session::Computer;
 use super::{h_sync, Digest, HOOKS};
 
 /// *N*: the hook ids of the `hooks` version this engine implements.
-pub const N: u32 = 37;
+pub const N: u32 = 38;
+/// The section of the mods that play computer players, with an entry of 16 bytes for each of the ten players.
+pub const PLAYED: u32 = 20;
+const PLAYED_ENTRY: u32 = 16;
+const PLAYERS: u32 = 10;
 pub const MAGIC: u32 = 0x524d_5442;
 pub const RECORD: u32 = 1048;
 pub const LUA_WINDOW: u32 = 3145728;
@@ -15,6 +20,8 @@ pub const LUA_WINDOW_AT: u32 = 65536;
 pub const LUA_TABLE_SLOTS: u32 = 256;
 pub const CUSTOM_KEY_AREA: u32 = 4194304;
 pub const MAX_SIZE: u64 = 1 << 30;
+
+const COMPUTER_TURN: u32 = 38;
 
 pub const HASHED: u32 = 1;
 pub const HASHED_IN_TURN: u32 = 2;
@@ -115,6 +122,7 @@ impl Layout {
             (17, 8, HASHED, 8, vec![32 * (s.mods.iter().filter(|x| x.1 > 0).count() + s.mods.iter().filter(|x| x.2 > 0).count()) as u64]),
             (18, 64, 0, 64, hooks_used.iter().map(|h| range_of(*h) as u64 / 8).collect()),
             (19, 64, 0, 64, s.handlers.iter().map(|h| 80 + range_of(*h) as u64 / 8).collect()),
+            (PLAYED, 64, 0, 64, if l.counts[COMPUTER_TURN as usize - 1] > 0 { vec![(PLAYED_ENTRY * PLAYERS) as u64] } else { vec![] }),
             (32, 65536, HASHED_IN_TURN, 65536, s.mods.iter().filter(|x| x.2 > 0).map(|x| x.2 as u64).collect()),
         ];
         plan.retain(|(.., items)| items.iter().sum::<u64>() > 0);
@@ -402,12 +410,12 @@ impl Region {
         self.mod_digests.get(i).copied().unwrap_or([0; 32])
     }
 
-    /// The match load's part (`specs/hooks.md`, section 4.7): every hook state record, store, digest and arena back to 0, each
+    /// The match load's part (`specs/hooks.md`, section 4.7): every hook state record, store, digest, arena and player's mod back to 0, each
     /// store's digest then that of its zero bytes, the prefix's sync hash 0, and each mod's script stream seeded from `game_seed` and the mod-set digest; the custom-key
     /// area zero-filled but its first free offset, 64, and the custom-key words 0 (section 3.4).
     pub fn start_match(&self, mem: &dyn Memory, game_seed: u32) {
         let (b, l) = (self.base, &self.layout);
-        for id in [5, 6, 16, 17, 32] {
+        for id in [5, 6, 16, 17, PLAYED, 32] {
             if let Some(s) = l.section(id) {
                 mem.fill(b + s.off, s.len as usize, 0);
             }
@@ -425,6 +433,22 @@ impl Region {
         for a in &l.mods {
             let v = splitmix64(&mut s);
             mem.write(b + a.record + 8, &v.to_le_bytes());
+        }
+    }
+
+    /// The address of computer player `p`'s entry of the mod that plays it: None when no mod of the set plays one, or `p` is no player.
+    pub fn played(&self, p: i32) -> Option<u32> {
+        let p = u32::try_from(p).ok().filter(|p| *p < PLAYERS)?;
+        Some(self.base + self.layout.section(PLAYED)?.off + PLAYED_ENTRY * p)
+    }
+
+    /// Writes which mods play computer players in the match that is loaded, after `start_match`.
+    pub fn assign(&self, mem: &dyn Memory, computers: &[Computer]) {
+        for c in computers {
+            let (Some(e), Some(a)) = (self.played(c.player as i32), self.layout.mods.get(c.mod_index as usize)) else { continue };
+            for (i, w) in [a.record, c.mod_index, c.index].into_iter().enumerate() {
+                mem.w32(e + 4 * i as u32, w);
+            }
         }
     }
 
@@ -593,9 +617,9 @@ mod tests {
         assert_eq!(vm.read(base + 16, 32), [7; 32]);
         assert_eq!([vm.r32(base + 48), vm.r32(base + 52), vm.r32(base + 56), vm.r32(base + 60)], [0, 0, 9, 448]);
         assert_eq!(vm.r32(base + 64), 1);
-        assert_eq!(vm.r32(base + 128), 37);
+        assert_eq!(vm.r32(base + 128), 38);
         assert_eq!(vm.r32(base + 132), 1);
-        assert_eq!(vm.r32(base + 128 + 4 * 38), 689670272);
+        assert_eq!(vm.r32(base + 128 + 4 * 39), 689670272);
         assert_eq!(vm.read(base + 100480, 32), [0xff; 32]);
         assert_eq!([vm.r32(base + 448), vm.r32(base + 452), vm.r32(base + 456), vm.r32(base + 460)], [1, 640, 64, 0]);
         let e = base + 640;
@@ -644,6 +668,25 @@ mod tests {
         assert_eq!(vm.read(a2.arena_digest, 32), d2, "a dropped mod's digest stays");
         let turns = |i: u32| (1..30).filter(|p| *p == 1 + i % 29).collect::<Vec<_>>();
         assert_eq!((turns(0), turns(28), turns(29)), (vec![1], vec![29], vec![1]));
+    }
+
+    #[test]
+    fn the_players_mods_are_held_only_for_a_set_that_plays_computers() {
+        let of = |hook| Layout::of(&Shape { mods: vec![(0, 0, 0); 2], handlers: vec![hook; 2], ..Default::default() }).unwrap();
+        assert!(of(COMPUTER_TURN - 1).section(PLAYED).is_none());
+        let l = of(COMPUTER_TURN);
+        let s = l.section(PLAYED).unwrap();
+        assert_eq!((s.len, s.flags, s.off % 64), (160, 0, 0));
+        let r = Region { base: 0, layout: l.clone(), digest: [0; 32], table_size: 560, handlers: vec![], words: vec![vec![]; 2], mod_digests: vec![[0; 32]; 2] };
+        let vm = Vm(RefCell::new(vec![0xff; l.size as usize]), 0);
+        r.start_match(&vm, 1);
+        r.assign(&vm, &[Computer { player: 9, mod_index: 1, index: 3 }]);
+        let mut want = vec![0u8; 160];
+        for (i, w) in [l.mods[1].record, 1, 3, 0].into_iter().enumerate() {
+            want[144 + 4 * i..148 + 4 * i].copy_from_slice(&w.to_le_bytes());
+        }
+        assert_eq!(vm.read(s.off, 160), want);
+        assert_eq!((r.played(9), r.played(10), r.played(-1)), (Some(s.off + 144), None, None));
     }
 
     fn lua_and_store() -> (Region, Vm) {

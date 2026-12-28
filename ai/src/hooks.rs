@@ -16,6 +16,10 @@ const AI_BUILD_RATING: u32 = 31;
 const AI_BUILDER_LIMIT: u32 = 32;
 const AI_STOCKPILE: u32 = 33;
 const ALLOW_COMPUTER_PLAY: u32 = 37;
+const COMPUTER_TURN: u32 = 38;
+/// The mod region's section of the mods that play computer players, and the bytes of a player's entry (specs/hooks.md, section 3.6).
+const PLAYED: u32 = 20;
+const PLAYED_ENTRY: u32 = 16;
 /// The most a changed build rating or a stockpile order can be.
 const MOST_RATING: i32 = 1_000_000;
 const MOST_ROUNDS: i32 = 200;
@@ -27,10 +31,13 @@ const O_KIND: u32 = 4;
 const O_TICKS: u32 = 54;
 const O_NEXT: u32 = 74;
 
+/// A word of the mod region, which lies past the block.
+fn word(a: u32) -> u32 {
+    unsafe { read_unaligned(a as *const u32) }
+}
+
 /// The test of specs/hooks.md, section 4.1: the hook-active word, then the subject's bit of the interest bitset.
 fn wanted(hook: u32, subject: i32, range: u32) -> bool {
-    // The mod region lies past the block.
-    let word = |a: u32| unsafe { read_unaligned(a as *const u32) };
     let words = unsafe { read_volatile(&raw const g_hookWords) };
     if word(words + 4 * hook) == 0 {
         return false;
@@ -69,9 +76,47 @@ pub fn build_rating(pl: u32, unit: u32, ty: i32, engine: i32) -> i32 {
     }
 }
 
+/// The AI that plays this computer player in the game's place, by its number in its mod's `computers`. None without one, and once
+/// its mod is dropped.
+fn computer(p: i32) -> Option<i32> {
+    let words = unsafe { read_volatile(&raw const g_hookWords) };
+    if word(words + 4 * COMPUTER_TURN) == 0 {
+        return None;
+    }
+    let region = unsafe { read_volatile(&raw const g_modRegion) };
+    let directory = region + word(region + 60);
+    let mut k = 0;
+    while word(directory + 16 * k) != PLAYED {
+        k += 1;
+        if k == word(region + 56) {
+            return None;
+        }
+    }
+    let entry = region + word(directory + 16 * k + 4) + PLAYED_ENTRY * p as u32;
+    let record = word(entry);
+    if record == 0 || word(region + record) != 0 {
+        return None;
+    }
+    Some(word(entry + 8) as i32)
+}
+
+/// Whether the game takes this computer player's turn of the tick. If a mod's AI plays the player, it is told to take it.
+pub fn takes_turn(pl: u32) -> bool {
+    let p = ru8(pl + P_INDEX) as i32;
+    let Some(i) = computer(p) else { return plays(pl) };
+    // at tick 0 this is the end of the match load
+    if ticks() != 0 && wanted(COMPUTER_TURN, p, 32) {
+        unsafe { hooks_raise(COMPUTER_TURN as i32, [p, i].as_ptr(), 1, core::ptr::null_mut()) };
+    }
+    false
+}
+
 /// Whether the game plays for this computer player. If not, ai treats its units as a person's.
 pub fn plays(pl: u32) -> bool {
     let p = ru8(pl + P_INDEX) as i32;
+    if computer(p).is_some() {
+        return false;
+    }
     !wanted(ALLOW_COMPUTER_PLAY, p, 32) || ask(ALLOW_COMPUTER_PLAY, [p], 1) != 0
 }
 

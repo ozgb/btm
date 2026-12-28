@@ -144,6 +144,7 @@ fn scripts_anew(h: &mut Host, r: Renewed) -> bool {
     }
     // the set the match was started with is the one its hashes and its record name
     s.set = old.set;
+    s.computers = old.computers;
     session::set_launch(r.args);
     session::activate(Some(s));
     for name in started {

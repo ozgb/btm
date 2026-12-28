@@ -59,7 +59,8 @@ fn what_is_published_is_what_a_manifest_may_ask() {
     let hooks = v["hooks"].as_array().unwrap();
     assert!(hooks.contains(&"CanTarget".into()));
     for h in hooks {
-        assert_eq!(take(format!(r#", "hooks": [{{"hook": {h}, "part": "m"}}]"#)), Ok(()));
+        let computers = if h == "ComputerTurn" { r#", "computers": [{"name": "a", "title": "A"}]"# } else { "" };
+        assert_eq!(take(format!(r#", "hooks": [{{"hook": {h}, "part": "m"}}]{computers}"#)), Ok(()));
     }
 }
 

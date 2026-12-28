@@ -80,6 +80,7 @@ pub const POINTS: [Point; N as usize] = [
     Point { name: "AllowGuardMove", kind: Kind::Allow, fixed: 4, item: 0, subject: 2, range: 65536 },
     Point { name: "AllowSiteClearing", kind: Kind::Allow, fixed: 7, item: 0, subject: 2, range: 65536 },
     Point { name: "AllowComputerPlay", kind: Kind::Allow, fixed: 1, item: 0, subject: 0, range: 32 },
+    Point { name: "ComputerTurn", kind: Kind::Event, fixed: 2, item: 0, subject: 0, range: 32 },
 ];
 
 pub fn id_of(name: &str) -> Option<u32> {
@@ -200,6 +201,12 @@ fn parts(h: &mut Host) -> Option<(&Region, &mut Hooks)> {
 
 fn record(r: &Region, m: u32) -> u32 {
     r.base + r.layout.mods[m as usize].record
+}
+
+/// The mod whose AI plays computer player `p` (section 4.9, `ComputerTurn`).
+fn player_of(mem: &Mem, r: &Region, p: i32) -> Option<u32> {
+    let e = r.played(p)?;
+    (mem.r32(e) != 0).then(|| mem.r32(e + 4))
 }
 
 fn dropped(mem: &Mem, r: &Region, m: u32) -> bool {
@@ -350,10 +357,12 @@ fn dispatch<C: AsContextMut<Data = Host>>(c: &mut C, hook: u32, list: &[u8], cou
     let mem = h.mem;
     let Some((reg, k)) = parts(h) else { return Ok(engine.to_vec()) };
     k.raised += 1;
+    let only = (point.name == "ComputerTurn").then(|| player_of(&mem, reg, subject));
     let todo: Vec<usize> = (0..k.handlers.len())
         .filter(|i| {
             let x = &k.handlers[*i];
-            x.hook == hook && !dropped(&mem, reg, x.mod_index) && holds(&mem, x.filter, subject, point.range)
+            let its = only.is_none_or(|m| m == Some(x.mod_index));
+            x.hook == hook && its && !dropped(&mem, reg, x.mod_index) && holds(&mem, x.filter, subject, point.range)
         })
         .collect();
     let mut current = engine.to_vec();

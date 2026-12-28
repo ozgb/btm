@@ -64,6 +64,13 @@ pub struct Setting {
     pub kind: SettingKind,
 }
 
+/// An AI that can play a computer player: the name a match text gives it, and what players see.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Computer {
+    pub name: String,
+    pub title: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Manifest {
     pub name: String,
@@ -88,6 +95,7 @@ pub struct Manifest {
     /// The files and directories of the game's own data that the set doesn't see.
     pub hides: Vec<String>,
     pub hooks: Vec<Handler>,
+    pub computers: Vec<Computer>,
     /// The settings of scope `synced`: the only ones the set's encoding, the match text and the region hold.
     pub settings: Vec<Setting>,
     /// The settings of scope `client`, which each player picks for itself.
@@ -125,6 +133,10 @@ pub const OPTIONS: [(&str, i64, i64); 6] = [
     ("build_over_own_units", 0, 1),
 ];
 pub const SUPPORTED: [(&str, i64); 6] = [("layout", 1), ("hooks", 1), ("lua", 1), ("options", 1), ("client_lua", 1), ("shaders", 1)];
+/// The AIs a mod may have.
+const MAX_COMPUTERS: usize = 16;
+/// The hook that has one of them take its turn.
+const COMPUTER_TURN: &str = "ComputerTurn";
 /// The shader parts a mod may have.
 const MAX_SHADERS: usize = 64;
 /// The corners of a shader's shapes: a multiple of 3 up to the most.
@@ -239,7 +251,7 @@ fn who_of(v: &Json) -> Option<(String, String)> {
     (people_text(&n, 64) && people_text(&ver, 32)).then_some((n, ver))
 }
 
-pub const TOP: [&str; 16] = ["format", "name", "version", "description", "readme", "parts", "pictures", "requires", "options", "data_keys", "hides", "hooks", "settings", "sends", "store", "lua_memory"];
+pub const TOP: [&str; 17] = ["format", "name", "version", "description", "readme", "parts", "pictures", "requires", "options", "data_keys", "hides", "hooks", "computers", "settings", "sends", "store", "lua_memory"];
 
 /// An option's integer, within the limits OPTIONS gives it.
 fn option(o: &Obj, name: &str, v: &Json) -> Result<i64, String> {
@@ -365,6 +377,18 @@ fn check(v: &Json) -> Result<Manifest, String> {
     if let Some(h) = o.get("hooks") {
         for (i, x) in o.arr_of("hooks", h, usize::MAX)?.iter().enumerate() {
             m.hooks.push(handler(&format!("hooks[{i}]"), x)?);
+        }
+    }
+    if let Some(c) = o.get("computers") {
+        for (i, x) in o.arr_of("computers", c, MAX_COMPUTERS)?.iter().enumerate() {
+            let c = computer(&format!("computers[{i}]"), x)?;
+            if m.computers.iter().any(|e| e.name == c.name) {
+                return Err(format!("key computers[{i}].name repeats the name {}", c.name));
+            }
+            m.computers.push(c);
+        }
+        if m.computers.is_empty() {
+            return Err("key computers is empty".to_string());
         }
     }
     if let Some(s) = o.get("settings") {
@@ -627,6 +651,19 @@ fn handler(at: &str, v: &Json) -> Result<Handler, String> {
     Ok(Handler { hook, part, export, filter })
 }
 
+fn computer(at: &str, v: &Json) -> Result<Computer, String> {
+    let o = Obj::new(at, v, &["name", "title"])?;
+    let name = o.str_of("name", o.need("name")?)?;
+    if !(1..=32).contains(&name.len()) || !name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-')) {
+        return Err(format!("key {at}.name is not 1 to 32 of a to z, 0 to 9, _ and -"));
+    }
+    let title = o.str_of("title", o.need("title")?)?;
+    if !(1..=64).contains(&title.len()) || !title.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return Err(format!("key {at}.title is not a text of 1 to 64 bytes from 0x20 to 0x7e"));
+    }
+    Ok(Computer { name: name.to_string(), title: title.to_string() })
+}
+
 /// A setting, and whether its scope is `client`.
 fn setting(at: &str, v: &Json) -> Result<(Setting, bool), String> {
     let Json::Obj(fields) = v else { return Err(format!("key {at} is not an object")) };
@@ -704,7 +741,7 @@ impl Manifest {
         !self.parts.is_empty()
             && self.parts.iter().all(|p| !p.synced())
             && self.settings.is_empty()
-            && !self.keys.iter().any(|k| ["hooks", "sends", "store", "lua_memory", "options", "data_keys", "hides"].contains(&k.as_str()))
+            && !self.keys.iter().any(|k| ["hooks", "computers", "sends", "store", "lua_memory", "options", "data_keys", "hides"].contains(&k.as_str()))
     }
 
     /// The bytes of the mod's Lua arena: 0 without a synced part.
@@ -781,6 +818,11 @@ impl Manifest {
                 _ => return Err(format!("hook {}: the mod has no handler part {}", h.hook, h.part)),
             }
         }
+        match (self.computers.is_empty(), self.hooks.iter().any(|h| h.hook == COMPUTER_TURN)) {
+            (false, false) => return Err(format!("key computers is given, and the mod has no handler of {COMPUTER_TURN}")),
+            (true, true) => return Err(format!("hook {COMPUTER_TURN}: the manifest has no computers")),
+            _ => {}
+        }
         if let Some(n) = self.lua_memory {
             if !self.has_synced_lua() {
                 return Err("key lua_memory is given and the mod has no synced lua part".to_string());
@@ -834,6 +876,29 @@ mod tests {
         for bad in [r#"{"sizes": {"max_units": 249}}"#, r#"{"sizes": {"max_units": 6554}}"#, r#"{"sizes": 1500}"#, r#"{"search_steps": 1332}"#, r#"{"search_steps": 100001}"#, r#"{"build_over_own_units": 2}"#, r#"{"build_over_own_units": true}"#] {
             assert!(of(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_mods_computers_and_its_handler_need_each_other() {
+        let of = |more: &str| {
+            let t = format!(r#"{{"format": 1, "name": "x", "version": "1", "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "digest": "{D}", "name": "main.lua"}}]{more}}}"#);
+            read(t.as_bytes()).map_err(|b| b.what).and_then(|m| m.check_rest().map(|()| m.computers))
+        };
+        const HANDLER: &str = r#", "hooks": [{"hook": "ComputerTurn", "part": "main.lua"}]"#;
+        let list = |list: &str| of(&format!(r#"{HANDLER}, "computers": {list}"#));
+        let name = "a_-0".repeat(8);
+        let title = "~ ".repeat(32);
+        assert_eq!(list(&format!(r#"[{{"name": "{name}", "title": "{title}"}}]"#)), Ok(vec![Computer { name, title }]));
+        let many = |n: usize| format!("[{}]", (0..n).map(|i| format!(r#"{{"name": "a{i}", "title": "A"}}"#)).collect::<Vec<_>>().join(", "));
+        assert_eq!(list(&many(16)).unwrap().len(), 16);
+        for bad in [many(0), many(17), r#"{"name": "a", "title": "A"}"#.into(), r#"[{"name": "a", "title": "A"}, {"name": "a", "title": "B"}]"#.into(), format!(r#"[{{"name": "{}", "title": "A"}}]"#, "a".repeat(33)), format!(r#"[{{"name": "a", "title": "{}"}}]"#, "A".repeat(65))] {
+            assert!(list(&bad).unwrap_err().contains("computers"), "{bad}");
+        }
+        for bad in [r#""name": "", "title": "A""#, r#""name": "A", "title": "A""#, r#""name": "a b", "title": "A""#, r#""name": "a""#, r#""title": "A""#, r#""name": "a", "title": """#, r#""name": "a", "title": "é""#, r#""name": "a", "title": "A", "level": 1"#] {
+            assert!(list(&format!("[{{{bad}}}]")).unwrap_err().contains("computers[0]"), "{bad}");
+        }
+        assert_eq!(of(HANDLER).unwrap_err(), "hook ComputerTurn: the manifest has no computers");
+        assert_eq!(of(&format!(r#", "computers": {}"#, many(1))).unwrap_err(), "key computers is given, and the mod has no handler of ComputerTurn");
     }
 
     #[test]
