@@ -55,6 +55,18 @@ pub trait Lockstep {
     fn needs_hash(&self, _tick: u32) -> bool {
         false
     }
+    /// The ticks closed by the host and held here that are not played yet.
+    fn held(&self) -> u32 {
+        0
+    }
+    /// While a newcomer plays the match up to now: the last tick played and the newest it can reach. None once it is live.
+    fn catching_up(&self) -> Option<(u32, u32)> {
+        None
+    }
+    /// This machine only watches: its player has no seat and its orders go nowhere.
+    fn watching(&self) -> bool {
+        false
+    }
     fn status(&self) -> String {
         String::new()
     }
