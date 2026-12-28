@@ -45,7 +45,6 @@ mod read_fields_test;
 #[cfg(feature = "mods")]
 pub mod client;
 pub mod client_kind;
-pub mod fastimports;
 // Only with the compiled runtime, as tests/made_data.rs.
 #[cfg(all(test, feature = "jit"))]
 mod malformed_test;

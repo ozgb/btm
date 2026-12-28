@@ -681,11 +681,6 @@ pub fn note_upkeep<C: AsContextMut<Data = Host>>(c: &mut C, path: &str, n: u32) 
     ROW_DIAG.with(|d| d.borrow_mut().push_str(&t));
 }
 
-pub fn note_uinfo() {
-    let t = super::worlds::UINFO_DIAG.with(|d| d.borrow().join(" "));
-    ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" U {t}")));
-}
-
 pub fn note_frame2() {
     let t = super::present::display::FRAME2.with(|d| d.borrow().clone());
     ROW_DIAG.with(|d| d.borrow_mut().push_str(&format!(" F2 {t}")));
