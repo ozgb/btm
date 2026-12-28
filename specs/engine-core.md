@@ -360,15 +360,26 @@ whose code, as the module's file holds it, breaks the canonical-NaN rule of `kit
   module defines, the start function and code that never runs included;
 - or the module has a vector float operation. These are `f32x4` and `f64x2` `add`, `sub`, `mul`, `div`, `sqrt`,
   `min`, `max`, `ceil`, `floor`, `trunc` and `nearest`, `f32x4.demote_f64x2_zero`, `f64x2.promote_low_f32x4`, and
-  `relaxed_madd`, `relaxed_nmadd`, `relaxed_min` and `relaxed_max` of both shapes. The rule says nothing of any other
-  vector instruction, and the loader refuses none (vector `nan_refused_vector`: its `i32x4.add` is allowed, and only
-  its `f32x4.add` refuses the module).
+  `relaxed_madd`, `relaxed_nmadd`, `relaxed_min` and `relaxed_max` of both shapes;
+- or the module has a relaxed SIMD operation, any of the twenty instructions of the prefix 0xfd from 0x100 to 0x113 of
+  `kit:docs/module-abi.md`, section 3.3 (its table of opcodes and names). Eight of them are the vector float operations
+  above (`f32x4` and `f64x2` `relaxed_madd`, `relaxed_nmadd`, `relaxed_min` and `relaxed_max`). The other twelve are named
+  relaxed SIMD operations: `i8x16.relaxed_swizzle`, `i32x4.relaxed_trunc_f32x4_s`, `i32x4.relaxed_trunc_f32x4_u`,
+  `i32x4.relaxed_trunc_f64x2_s_zero`, `i32x4.relaxed_trunc_f64x2_u_zero`, `i8x16.relaxed_laneselect`,
+  `i16x8.relaxed_laneselect`, `i32x4.relaxed_laneselect`, `i64x2.relaxed_laneselect`, `i16x8.relaxed_q15mulr_s`,
+  `i16x8.relaxed_dot_i8x16_i7x16_s` and `i32x4.relaxed_dot_i8x16_i7x16_add_s`.
+
+The rule says nothing of any other vector instruction, and the loader refuses none (vector `nan_refused_vector`: its
+`i32x4.add` is allowed, and only its `f32x4.add` refuses the module). A core whose engine has relaxed SIMD off still
+refuses a module that has one of the twenty, as `nan_unwrapped` and never as `compile`: a module compiles (step 5 below)
+when it validates with the relaxed SIMD operations allowed, so the refusal of step 6 is what meets them.
 
 The reason is `nan_unwrapped`, naming the module: a start-up refusal (section 4.8). Outside the core gate the error
 also names the first operation that breaks the rule: the lowest function index, the module's imported functions
 numbered first, and within that function the first such operation in its body. The kit words it as
-`function <n>: <instruction> is not wrapped` or `function <n>: <instruction> is a vector float operation`, with the
-instruction named as section 3.3 names it (`f32.add`). No vector judges the message: its exact line, and the stream and
+`function <n>: <instruction> is not wrapped`, `function <n>: <instruction> is a vector float operation` (the eight
+relaxed float operations included) or `function <n>: <instruction> is a relaxed SIMD operation` (the other twelve), with
+the instruction named as section 3.3 names it (`f32.add`, `i8x16.relaxed_swizzle`). No vector judges the message: its exact line, and the stream and
 exit status of a run that is not in test mode, are free. Outside the core gate, a test-mode run ends as section 4.8
 says, with exit status 2 and the message on the error stream; in the core gate the run ends as 4.8 says for the gate,
 with the refusal's class as the value of the `load` call.
@@ -380,7 +391,7 @@ At `load` the loader refuses a module for the first of these that applies, in th
 2. there is no memory (`no_memory`);
 3. a module is already loaded under its name (`loaded_twice`);
 4. the loader refuses an interface major of its entry (`manifest`, `kit:docs/module-abi.md`, section 10);
-5. it does not compile (`compile`);
+5. it does not compile (`compile`): a module that is valid but for its relaxed SIMD operations compiles;
 6. it breaks the canonical-NaN rule (`nan_unwrapped`);
 7. it does not instantiate (`instantiate`): an import the host did not define or of another type, a memory or table
    import whose limits do not fit, or a trap in its start function;
@@ -570,7 +581,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v267` and `reference-traces-v128`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
 of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Every other statement was written against
