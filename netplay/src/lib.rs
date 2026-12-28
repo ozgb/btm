@@ -101,6 +101,8 @@ pub struct Args {
     pub watch_delay: u32,
     /// a guest only watches
     pub watch: bool,
+    /// the flag of a host's alone among `take_session_flag`'s that was given
+    pub host_flag: Option<&'static str>,
     /// the game's menus (menu.rs): what the session shows them, the lines that stand for the host's terminal, and a flag that ends
     /// the session before the match. None for the command line's way
     pub panel: Option<Arc<Mutex<menu::Panel>>>,
@@ -521,6 +523,7 @@ impl Args {
             watchers: 0,
             watch_delay: WATCH_DELAY,
             watch: false,
+            host_flag: None,
             panel: None,
             typed: None,
             cancel: None,
@@ -643,6 +646,9 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
 /// The flags of holding seats and coming back, which `btm-netplay` and `btm-playtest` take alike. False when `flag` is none of them.
 pub fn take_session_flag(a: &mut Args, flag: &str, value: &mut dyn FnMut() -> Result<String, String>) -> Result<bool, String> {
     let number = |s: String, most: u64| s.parse::<u64>().ok().filter(|n| *n <= most).ok_or_else(|| format!("{flag} is 0 to {most}"));
+    if let Some(host) = ["--rejoin-secs", "--watchers", "--watch-delay"].into_iter().find(|f| *f == flag) {
+        a.host_flag = Some(host);
+    }
     match flag {
         "--rejoin-secs" => a.rejoin_secs = number(value()?, MAX_REJOIN_SECS)? as u32,
         "--rejoin" => a.rejoin = true,
@@ -656,6 +662,9 @@ pub fn take_session_flag(a: &mut Args, flag: &str, value: &mut dyn FnMut() -> Re
 
 /// What the flags of `take_session_flag` need of the others.
 pub fn check_session_flags(a: &Args) -> Result<(), String> {
+    if let Some(flag) = a.host_flag.filter(|_| !a.host) {
+        return Err(format!("{flag} is for --host"));
+    }
     if a.rejoin && a.join.is_none() {
         return Err("--rejoin goes with --join".to_string());
     }
@@ -3596,6 +3605,9 @@ mod tests {
         let a = args(&format!("{host} --watchers 8 --watch-delay 0")).unwrap();
         assert_eq!((a.watchers, a.watch_delay), (8, 0));
         assert!(args(&format!("{host} --watchers 9")).is_err() && args(&format!("{host} --watch-delay 601")).is_err());
+        for flag in ["--rejoin-secs 0", "--watchers 0", "--watch-delay 0"] {
+            assert!(args(&format!("--game G --out O --join {flag}")).err().is_some_and(|e| e.ends_with("is for --host")));
+        }
         assert!(args("--game G --out O --join --watch").unwrap().watch);
         assert!(args("--game G --out O --join --watch --slot 1").is_err() && args("--game G --out O --join --watch --rejoin").is_err());
     }
