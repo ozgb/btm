@@ -377,7 +377,7 @@ From the menus: section 10. From the command line:
 
 ```
 btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
-             [--player-colors RRGGBB,-,...] [--ai SLOTS] [--commander-death 0|1]
+             [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
              [--name S] [--auto-start]
 btm-playtest --game DIR --host --scenario FILE ...
@@ -387,7 +387,7 @@ btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
 btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
-            [--player-colors ...] [--commander-death 0|1] [--ticks N]
+            [--player-colors ...] [--computers ...] [--commander-death 0|1] [--ticks N]
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
@@ -406,6 +406,8 @@ btm-netplay --version
   computer players (not slot 0). The host's terminal can still change all of them before the start.
 - `--player-colors` gives a value per seat too: six hex digits of red, green and blue, or `-` for the game's colour. It is for
   `--host --map` alone, and what every machine shows (section 7). The room still shows the game's colours.
+- `--computers` gives a value per seat too, for `--host --map` in a build with mods: `-` for the game's AI, or `M:NAME`, an AI of the
+  `M`-th mod, for a seat of `--ai` (`specs/mods.md`, section 4.8). The room doesn't show it.
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
@@ -421,7 +423,7 @@ belong to the port, so btm binding the same port within a second keeps them. btm
 ```
 btm-playtest --game DIR --host --port P --advertise IP --no-stun --secret - \
     --map NAME --players N --sides ARM,CORE,... --teams 1,2,... --colors 0,1,... [--ai 2,3] \
-    [--player-colors RRGGBB,-,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
+    [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
 btm-playtest --game DIR --join --port Q --no-stun --slot S --name NAME --net-out DIR
 ```
 
@@ -581,7 +583,7 @@ The host's commands, typed on its terminal or sent as the same lines by the menu
 | `start` | fixes the match and starts it when everyone has loaded |
 | `map NAME` | changes the map, checked against the `.ota` files of the game data's `maps` |
 | `kick SLOT` or `kick NAME` | removes a guest: it is sent a `Lobby` that says so 3 times and again whenever it asks, and its seat is free |
-| `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out |
+| `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out. One that is put in is the game's AI, also in a seat that `--computers` gave to a mod's |
 | `side SLOT ARM\|CORE`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0: no team) |
 | `option commander_death 0\|1`, `option start_positions fixed\|random`, `option mapping 0\|1`, `option los 0\|1\|2` | the match's options |
 | a reply code | starts the punch of 5.4, step 5 |
@@ -726,7 +728,7 @@ it: each peer adds its own slot, the one thing that differs.
   view) drawn by the host from the system's random source, the options (commander death 0 or 1, start
   positions fixed or random, mapping, line of sight), and for each player its controller (human or ai), side,
   colour and team. A colour is written only where it is not the slot's default and a team only where there is
-  one.
+  one. The AI of a computer player that a mod plays is `playerN.computer M NAME`, with *N* the player's number in the match and not its lobby seat.
 - **Names.** `playerN.name NAME` for each player that has one (at most 20 bytes, no control characters). A
   player with no name keeps the default.
 - **The players' own colours** (`--player-colors`): one line, `# player_colors D4FF1E,-,FF8000`, the values by the slots of

@@ -193,7 +193,7 @@ fn player(m: &Machine, p: u32) -> u32 {
 }
 
 /// A match of `game_type` with player 0 local, a person, against player 1, a computer: how many units each has.
-fn two_players(m: &mut Machine, game_type: u32, units: [u16; 2]) {
+pub(super) fn two_players(m: &mut Machine, game_type: u32, units: [u16; 2]) {
     let [conditions, region, info, mission] = [140, 84, 2 * L::PlayerInfo::SIZE, 256].map(|n| {
         let a = crate::play::machine::sim_alloc(&mut m.store, n).unwrap();
         m.store.data().mem.fill(a, n as usize, 0);

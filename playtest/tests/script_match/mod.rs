@@ -91,7 +91,7 @@ impl Dir {
         dir
     }
 
-    fn put(&self, bytes: &[u8]) -> String {
+    pub fn put(&self, bytes: &[u8]) -> String {
         let digest = hex(&sha256(bytes));
         let at = self.0.join("store/blobs").join(&digest[..2]);
         std::fs::create_dir_all(&at).unwrap();
@@ -117,6 +117,11 @@ impl Dir {
         self.run(scenario, orders, &self.match_mod_with(hooks, script, keys), input, shots)
     }
 
+    /// Plays 600 ticks of `scenario` with the mods of `set`, as `--mod-set` takes them: all that the run wrote.
+    pub fn with_set(&self, scenario: &str, set: &str) -> String {
+        self.run(scenario, "", set, "", None)
+    }
+
     fn run(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>) -> String {
         let client = self.client_mod(orders);
         self.scenario(scenario);
@@ -133,7 +138,7 @@ impl Dir {
         said
     }
 
-    fn at(&self, file: &str) -> String {
+    pub fn at(&self, file: &str) -> String {
         self.0.join(file).to_str().unwrap().to_string()
     }
 
@@ -149,10 +154,17 @@ impl Dir {
 
     /// As `match_mod`, with further keys of the manifest, each with a comma after it.
     fn match_mod_with(&self, hooks: &[&str], script: &str, keys: &str) -> String {
+        // a mod that hears of its computer players has them
+        let computers = if hooks.contains(&"ComputerTurn") { r#""computers": [{"name": "first", "title": "First"}, {"name": "second", "title": "Second"}],"# } else { "" };
+        self.named_mod("Rules", hooks, script, &format!("{computers}{keys}"))
+    }
+
+    /// As `match_mod_with`, with the name of the mod, for a set of several.
+    pub fn named_mod(&self, name: &str, hooks: &[&str], script: &str, keys: &str) -> String {
         let part = self.put(format!("{MATCH}{script}").as_bytes());
         let hooks: Vec<String> = hooks.iter().chain(&["GameFrame"]).map(|h| format!(r#"{{"hook": "{h}", "part": "main.lua"}}"#)).collect();
         let hooks = hooks.join(", ");
-        self.put(format!(r#"{{"format": 1, "name": "Rules", "version": "1", {keys} "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 197, 256, 265, 295, 65536, 65537, 65538, 65539, 65540], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
+        self.put(format!(r#"{{"format": 1, "name": "{name}", "version": "1", {keys} "requires": {{"hooks": 1, "lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{part}"}}], "hooks": [{hooks}], "sends": [193, 197, 256, 265, 295, 65536, 65537, 65538, 65539, 65540], "data_keys": {{"unit": ["limited"]}}}}"#).as_bytes())
     }
 
     fn scenario(&self, scenario: &str) {
@@ -162,7 +174,7 @@ impl Dir {
         std::fs::write(self.at("script.txt"), "").unwrap();
     }
 
-    fn command(&self, tick_ms: &str, frames: u32) -> Command {
+    pub fn command(&self, tick_ms: &str, frames: u32) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_btm-playtest"));
         c.args(["--headless", "--game", &self.at("game"), "--script", &self.at("script.txt"), "--tick-ms", tick_ms, "--frames", &frames.to_string()]);
         c.args(["--mod-store", &self.at("store")]);
@@ -172,12 +184,16 @@ impl Dir {
     /// Plays a match between two copies of btm on this machine, for at most `frames` frames of each, `orders` being each player's: what the
     /// script said on each, and how the match ended there.
     pub fn pair(&self, scenario: &str, orders: &str, hooks: &[&str], script: &str, frames: [u32; 2]) -> [(Vec<String>, String); 2] {
-        let set = self.match_mod(hooks, script);
+        self.pair_of(scenario, orders, &self.match_mod(hooks, script), frames).map(|(text, end)| (lines(&text), end))
+    }
+
+    /// As `pair`, with the mods of `set`: all that each copy wrote.
+    pub fn pair_of(&self, scenario: &str, orders: &str, set: &str, frames: [u32; 2]) -> [(String, String); 2] {
         let client = self.client_mod(orders);
         self.scenario(&(PEOPLE.to_string() + scenario));
         let start = |frames: u32, out: &str, args: &[&str]| {
             let mut c = self.command("8", frames);
-            c.args(["--mod-set", &set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
+            c.args(["--mod-set", set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
             Running(Some(c.stdout(Stdio::null()).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
         };
         let host = start(frames[0], "host", &["--host", "--scenario", &self.at("scenario.txt"), "--advertise", "127.0.0.1", "--auto-start"]);
@@ -190,7 +206,7 @@ impl Dir {
         let guest = start(frames[1], "guest", &["--join", code.trim()]);
         guest.wait();
         host.wait();
-        ["host", "guest"].map(|who| (lines(&read(&format!("{who}.txt"))), read(&format!("{who}/lockstep.txt"))))
+        ["host", "guest"].map(|who| (read(&format!("{who}.txt")), read(&format!("{who}/lockstep.txt"))))
     }
 }
 
@@ -214,7 +230,13 @@ impl Drop for Running {
 
 /// What the match script said.
 pub fn lines(text: &str) -> Vec<String> {
-    text.lines().filter_map(|l| l.split_once("mods: Rules: ")).map(|l| l.1.trim_start_matches("say: ").to_string()).collect()
+    lines_of(text, "Rules")
+}
+
+/// What the script of the mod with this name said.
+pub fn lines_of(text: &str, name: &str) -> Vec<String> {
+    let mark = format!("mods: {name}: ");
+    text.lines().filter_map(|l| l.split_once(mark.as_str())).map(|l| l.1.trim_start_matches("say: ").to_string()).collect()
 }
 
 pub const PEOPLE: &str = "player0.controller human\nplayer1.controller human\n";

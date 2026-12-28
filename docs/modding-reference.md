@@ -541,7 +541,8 @@ The word in **bold** is what a filter `{subjects = {...}}` picks calls by. A hoo
 | `AIBuildRating` | Value | player, builder, **type**, rating | How much a computer player's builder wants this type next: 0 leaves it out, and above 0 the choice between the types goes by their numbers. See [computer players](#computer-players) |
 | `AIBuilderLimit` | Value | **player**, builders, limit | A computer player's commander builds while the player has fewer than *limit* units that can build, 5 as the game has it. After that it moves with the scouts |
 | `AIStockpile` | Value | player, unit, **type**, slot, held, rounds | How many more rounds a computer player orders now for a stockpiled weapon, such as a nuclear missile. The game says 0, so it orders none. See [computer players](#computer-players) |
-| `AllowComputerPlay` | Allow | **player**, answer | Whether the game plays for this computer player, asked every tick and when its commander is attacked. `false` leaves its units to your mod. See [computer players](#computer-players) |
+| `AllowComputerPlay` | Allow | **player**, answer | Whether the game plays for this computer player, asked every tick and when its commander is attacked. `false` leaves its units to your mod. Not asked for one that a mod's AI plays. See [computer players](#computer-players) |
+| `ComputerTurn` | Event | **player**, index | Your AI's turn for a computer player that the match gave to it, every tick. *index* is its place in the manifest's `computers`, from 0. Only the mod that has the AI is called. See [Adding an AI](modding.md#adding-an-ai) |
 
 ### Computer players
 
@@ -563,7 +564,9 @@ end)
 
 A rating given so is used also when the player has as many as its profile allows, so count them yourself if there is to be a most.
 
-A mod can be the computer player itself. This takes all of them away from the game:
+A mod can bring AIs of its own, and the match says which of them plays which computer player: that is `ComputerTurn`, and [Adding an AI](modding.md#adding-an-ai) shows how. For such a player none of the other hooks of computer players is asked, in any mod.
+
+A mod can also take the game's computer players over without being chosen for them. This takes all of them away from the game:
 
 ```lua
 Mod.on("AllowComputerPlay", function() return false end)

@@ -260,8 +260,8 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                     return Err(bad(ln, key, "names a slot above 9"));
                 }
                 let sl = &mut s.slots[n];
-                // a name alone does not make a slot a player's: it names the player a slot's other keys make
-                if sub != "name" {
+                // a name or an AI alone does not make a slot a player's: it is of the player a slot's other keys make
+                if sub != "name" && sub != "computer" {
                     sl.named = true;
                 }
                 let f = || parse_num(val).map(|v| v as f64).or_else(|| val.parse::<f64>().ok());
@@ -281,6 +281,9 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                     "share_metal" => sl.share_metal = f(),
                     "share_energy" => sl.share_energy = f(),
                     "share_mapping" => sl.share_mapping = Some(num("is not a number")?),
+                    // read by the mods' own reader, as the mod keys are
+                    #[cfg(feature = "mods")]
+                    "computer" => {}
                     "name" => sl.name = Some(player_name(val)).filter(|v| !v.is_empty()),
                     _ => return Err(bad(ln, key, "is not a key")),
                 }
