@@ -33,6 +33,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --whole-steps    show the menus and 640x480 matches only at whole steps, unfiltered (default: as large as the window allows)
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
+  --graphics-card display|fast  on a PC with two: the one that shows the screen (default), or the fastest, for mods with heavy shaders
                    --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
  in a build with gpu-renderer:
   --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
@@ -418,6 +419,7 @@ struct Args {
     whole_steps: bool,
     keep_running: bool,
     fps: bool,
+    fast_card: bool,
     #[cfg(feature = "gpu-renderer")]
     gpu_renderer: bool,
     #[cfg(feature = "gpu-renderer")]
@@ -461,6 +463,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         whole_steps: false,
         keep_running: false,
         fps: false,
+        fast_card: false,
         #[cfg(feature = "gpu-renderer")]
         gpu_renderer: false,
         #[cfg(feature = "gpu-renderer")]
@@ -518,7 +521,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         if config::COMMANDS.contains(&k.as_str()) {
             return Err(format!("{k} goes alone, before anything else"));
         }
-        if flags.take_switch(&k) {
+        if flags.take_switch(&k) || flags.take_choice(&k, || it.next())? {
             continue;
         }
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -581,6 +584,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     a.whole_steps = set.whole_steps.unwrap_or(a.whole_steps);
     a.keep_running = set.keep_running.unwrap_or(a.keep_running);
     a.fps = set.fps.unwrap_or(a.fps);
+    a.fast_card = set.graphics_card == Some(config::FAST_CARD);
     #[cfg(feature = "gpu-renderer")]
     {
         a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
@@ -699,15 +703,18 @@ fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_wi
     use host_window::render::GpuRenderer;
     let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
         None => match host_window::gpu::own_errors(|| GpuRenderer::new(device, queue, &d.palette)) {
-            (g, None) => Ok((g, adapter.get_info().name)),
+            (g, None) => Ok((g, adapter)),
             (_, Some(why)) => Err(why),
         },
         Some(why) => Err(why),
     });
     match made {
-        Ok((mut g, name)) => {
+        Ok((mut g, adapter)) => {
             if mod_shaders {
-                eprintln!("btm-playtest: the shaders of mods run on {name}");
+                eprintln!("btm-playtest: the shaders of mods run on {}", adapter.get_info().name);
+                if let Some(fast) = host_window::gpu::faster_than(&adapter) {
+                    eprintln!("btm-playtest: if they are slow there, --graphics-card fast runs btm on {fast}");
+                }
                 g.allow_shaders();
             }
             d.gpu = Some(g);
@@ -1031,8 +1038,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
     let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
-    #[cfg(feature = "gpu-renderer")]
-    if a.gpu_renderer && a.mod_shaders {
+    if a.fast_card {
         host_window::gpu::prefer_fast();
     }
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between

@@ -48,7 +48,7 @@ and so does an error it reports later, which has the rasteriser draw that frame 
 
 `--mod-shaders`, or `mod_shaders = true`, runs the shaders of the loaded mods on the world's picture (`specs/client-lua.md`, section 4.16;
 `mods/dusk/` is an example). It is off by default: btm checks a shader, times it and switches it off when it stays slow, but one that never ends hangs the adapter, and
-btm doesn't survive a lost one. With no such shader the renderer does the same work and draws the same picture as without the setting.
+btm doesn't survive a lost one. On a PC with two adapters btm runs on the one that shows the screen; `--graphics-card fast`, or `graphics_card = "fast"`, takes the faster one. With no such shader the renderer does the same work and draws the same picture as without the setting.
 
 With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size. Headless runs and the tests take
 wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a part of the adapter's name) too.
@@ -69,7 +69,7 @@ never changes its meaning, and a program that writes the file keeps the keys it 
 map, the seats, the mods, the ports) is a flag and never a setting.
 
 The schema is `{"schema": 1, "settings": [...]}`, each setting with its `key`, `label`, `help`, `type` and `default`. The types are
-`bool`, `dir` (a full path to a directory; its `default` is null, for none), and `size`: a string `WxH` from `min` to `max`, or one of `choices`. A reader leaves out a type it doesn't know.
+`bool`, `dir` (a full path to a directory; its `default` is null, for none), `size`: a string `WxH` from `min` to `max`, or one of `choices`, and `choice`: a string, one of `choices`. A reader leaves out a type it doesn't know.
 
 `game_dir` is the game's directory, as a full path; `--game` and `$TA_DIR` override it, and with none of the three, or
 a directory that isn't there, the program stops. In the file, put a Windows path in single

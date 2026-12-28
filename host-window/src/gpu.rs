@@ -499,9 +499,21 @@ impl Sized {
 
 static FAST: AtomicBool = AtomicBool::new(false);
 
-/// From here on a device is of the fast adapter of a PC that has two, for the shaders of mods, which can be far too slow on the other.
+/// From here on a device is of the fast adapter of a PC that has two. Without it, it is of the one that `wgpu` lists first: drivers put
+/// the screen's there, and a frame drawn on another is copied to it.
 pub fn prefer_fast() {
     FAST.store(true, Ordering::Relaxed);
+}
+
+/// The dedicated adapter that `prefer_fast` would give in place of this one, when neither was asked for.
+pub fn faster_than(adapter: &wgpu::Adapter) -> Option<String> {
+    let dedicated = |a: &wgpu::Adapter| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu;
+    if FAST.load(Ordering::Relaxed) || PowerPreference::from_env().is_some() || dedicated(adapter) {
+        return None;
+    }
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let fast = Gpu::adapter(&instance, None, PowerPreference::HighPerformance).ok()?;
+    (dedicated(&fast) && renderer_refusal(&fast).is_none()).then(|| fast.get_info().name)
 }
 
 /// What `make` gives for the adapter that the user chose, for the fast one, or else for the one that `wgpu` picks by itself. That one is
@@ -520,7 +532,10 @@ fn renderer_refusal(adapter: &wgpu::Adapter) -> Option<String> {
     #[cfg(feature = "gpu-renderer")]
     let why = crate::render::GpuRenderer::refusal(adapter);
     #[cfg(not(feature = "gpu-renderer"))]
-    let why = Some(format!("this build has none for {}", adapter.get_info().name));
+    let why = {
+        let _ = adapter;
+        None
+    };
     why
 }
 
@@ -1349,7 +1364,7 @@ mod tests {
     }
 
     #[test]
-    fn mods_shaders_ask_for_the_fast_adapter() {
+    fn the_fast_adapter_is_taken_where_it_can_be() {
         use PowerPreference::{HighPerformance as Fast, LowPower, None as Usual};
         let asked = |chosen, fast, fails: &[PowerPreference]| {
             let mut asked = Vec::new();
