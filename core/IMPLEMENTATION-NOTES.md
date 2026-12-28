@@ -674,3 +674,17 @@ place in the order of refusals as the vector float operations (the eight relaxed
 Verdicts: req1 — loader equal (186 vectors, the twelve now equal); hash, commands, fuel, console, runtime equal; rand, events, host differ and
 files, raster, raster-made, play fail, as the baseline. The verdict gives play only per kind (commands, setup equal; display, sound, ui differ; trace, events
 failed), the same statuses as the baseline; it lists no scenarios. Specs/kit: nothing unclear.
+
+## Second session: the revised specs (merged from `spec-engine-core-relaxed-simd`)
+
+The revision adds: a relaxed SIMD opcode is known by the value of its LEB128 (a longer encoding is the same instruction); an
+opcode of the prefix above 0x113 is none of the twenty; a module valid but for its relaxed SIMD operations is `nan_unwrapped`,
+an invalid one is `compile` whether or not it has one. No source change was needed: the loader validates with all features
+first (`compile`), then `nan::scan` reads operators with wasmparser, which decodes the opcode by value.
+
+Checks (modules built by hand under /tmp/t, run as `core loader`, one `load` of `nan_any.json`'s manifest):
+- `i8x16.relaxed_swizzle` with opcode LEB `80 02`, `80 82 00` and the five-byte `80 82 80 80 00`: `nan_unwrapped`.
+- `i32x4.add` (`ae 01`) and its padded form `ae 81 00`: loads (`null`).
+- opcode 0x114 (`94 02`): `compile` (invalid); opcode 0x113 with too few operands, and a valid relaxed swizzle followed by
+  extra `drop`s: `compile`.
+Verdict of the second submission: see below.
