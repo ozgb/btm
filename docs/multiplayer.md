@@ -77,6 +77,7 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--colors 0,1` | the colour of each seat, in slot order, 0 to 9, each different (default: the slot's number) |
 | `--player-colors D4FF1E,-` | any red, green and blue to show each seat in, in slot order, as six hex digits; `-` keeps the game's colour. All players see them, and they change nothing in the match |
 | `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |
+| `--computers -,-,1:raider,-` | which AI plays each seat of `--ai`, in slot order: `-` for the game's own, or the place of a mod of the match, from 1, and the name of one of its AIs ([Adding an AI](modding.md#adding-an-ai)) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
 | `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |
 | `--port P` | the UDP port to listen on (default: any free one; for a guest too) |

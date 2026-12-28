@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "Rivals",
+  "version": "1.0",
+  "requires": {"hooks": 1, "lua": 1},
+  "parts": [
+    {"kind": "lua", "name": "main.lua", "digest": "ca8129800f44045854c72c1236e6532f22c80cea96322587b035709b4ecbe72a"}
+  ],
+  "hooks": [
+    {"hook": "ComputerTurn", "part": "main.lua"}
+  ],
+  "computers": [
+    {"name": "settler", "title": "Settler"},
+    {"name": "raider", "title": "Raider"}
+  ],
+  "sends": ["ORDERS_COMMAND", "ORDERS_QUEUE_BUILD"],
+  "lua_memory": 1048576
+}
