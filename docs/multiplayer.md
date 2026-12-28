@@ -147,6 +147,8 @@ built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines 
 - Your orders reach every machine a few ticks after you give them (the input delay).
 - The pause key pauses the match for everyone, and any player can let it go on. The other players' terminals say
   the match is paused.
+- A player whose computer can't keep up falls behind and plays on; nobody waits for them. From 5 seconds, everyone is told who
+  is behind and by how much.
 - Exit in the options menu leaves the match, for the main menu or the desktop. The options menu pauses the match, and
   the pause of a player who leaves goes with them.
 - `+` and `-` change the game's speed for everyone.

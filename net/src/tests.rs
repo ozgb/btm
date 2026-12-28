@@ -1,6 +1,6 @@
 //! The tests of docs/multiplayer-implementation.md, section 9.2, that need no socket.
 use crate::mac::{self, Key};
-use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, State, Verdict};
+use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, Note, State, Status, Verdict};
 use crate::packet::{self, Reject, Type, Window};
 use crate::reliable::{Inbox, Outbox};
 use crate::sequencer::{Sequencer, LEAVE, MAX_PER_SLOT};
@@ -30,7 +30,7 @@ fn key(n: u8) -> Key {
     [n; 32]
 }
 
-const TYPES: [Type; 16] = [
+const TYPES: [Type; 17] = [
     Type::Hello,
     Type::Welcome,
     Type::Lobby,
@@ -47,6 +47,7 @@ const TYPES: [Type; 16] = [
     Type::Bye,
     Type::Seat,
     Type::Chat,
+    Type::Status,
 ];
 
 // ---- mac
@@ -89,9 +90,9 @@ fn a_packet_of_every_type_round_trips() {
         assert_eq!((p.ty, p.link, p.number, p.body), (*ty, 0x1122334455667788, 42 + i as u64, &body[..]));
         assert_eq!(packet::peek(&d), Ok((*ty, 0x1122334455667788)));
     }
-    assert_eq!(TYPES.iter().filter(|t| Type::from_u8(**t as u8) == Some(**t)).count(), 16);
+    assert_eq!(TYPES.iter().filter(|t| Type::from_u8(**t as u8) == Some(**t)).count(), TYPES.len());
     assert_eq!(Type::from_u8(0), None);
-    assert_eq!(Type::from_u8(17), None);
+    assert_eq!(Type::from_u8(TYPES.len() as u8 + 1), None);
 }
 
 #[test]
@@ -461,6 +462,7 @@ struct Match {
     events: Vec<Event>,
     /// a peer whose sync hash is made wrong from this tick
     wrong: Option<(usize, u32)>,
+    idle: Option<usize>,
 }
 
 const DELAY: u32 = 2;
@@ -481,7 +483,7 @@ impl Match {
             host.add_link(i as u8, 1000 + i as u64, i, to_host, to_guest, 0);
             gs.push(Guest::new(1000 + i as u64, 0, to_guest, to_host, 1, 0));
         }
-        Match { net, host, guests: gs, alive: vec![true; guests], played: vec![Vec::new(); guests + 1], gave: vec![Vec::new(); guests + 1], now: 0, events: Vec::new(), wrong: None }
+        Match { net, host, guests: gs, alive: vec![true; guests], played: vec![Vec::new(); guests + 1], gave: vec![Vec::new(); guests + 1], now: 0, events: Vec::new(), wrong: None, idle: None }
     }
 
     fn sync(&self, peer: usize, tick: u32) -> u64 {
@@ -490,6 +492,13 @@ impl Match {
             Some((p, from)) if p == peer && tick >= from => h ^ 1,
             _ => h,
         }
+    }
+
+    /// As `step`, but guest `idle` plays none of its bundles.
+    fn step_without(&mut self, idle: usize, ticking: bool) {
+        self.idle = Some(idle);
+        self.step(ticking, false);
+        self.idle = None;
     }
 
     /// One millisecond. `ticking` is whether the host closes ticks; `giving` whether the players give commands.
@@ -524,7 +533,7 @@ impl Match {
                 }
             }
             for i in 0..self.guests.len() {
-                if !self.alive[i] {
+                if !self.alive[i] || self.idle == Some(i) {
                     continue;
                 }
                 // a guest that fell behind plays up to five ticks a pass
@@ -732,6 +741,45 @@ fn a_guest_that_cannot_keep_up_is_told_and_the_command_limit_holds() {
     // the guest has acknowledged tick 0: at tick 91 it is more than 90 behind
     assert_eq!(closed, crate::session::BEHIND_TICKS + 1);
     assert_eq!(h.stalled(), Some(1));
+}
+
+#[test]
+fn a_slow_guest_keeps_every_bundle_and_is_named_to_the_others() {
+    // guest 2 plays nothing while the match runs for two minutes, and its bundles arrive: the host never waits for it
+    let mut m = Match::new(2, Net::new(9, 0, 0, 5, 5));
+    m.run(200, false, false);
+    for g in &mut m.guests {
+        g.hash(0, 0xabc0_0000);
+    }
+    m.host.hash(0, 0xabc0_0000);
+    m.run(1_000, true, true);
+    let slow = |m: &mut Match, ms: u64| {
+        for _ in 0..ms {
+            m.step_without(1, true);
+        }
+    };
+    slow(&mut m, 120_000);
+    assert!(m.guests[1].waiting() > 3_000, "{} held", m.guests[1].waiting());
+    assert!(m.guests[1].ended.is_none(), "{:?}", m.guests[1].ended);
+    assert!(m.host.stalled().is_none());
+    let named = m.guests[0].notes(m.now).iter().find(|n| n.slot == 2).copied().unwrap();
+    assert!(named.what == msg::BEHIND && named.secs > 100, "{named:?}");
+    assert!(m.guests[0].notes(m.now).iter().all(|n| n.slot == 2));
+    // it then plays everything, and is named no more
+    m.run(30_000, true, false);
+    m.run(2_000, false, false);
+    check_all_equal(&m, &[1, 2]);
+    assert!(m.host.notes().is_empty() && m.guests[0].notes(m.now).is_empty());
+}
+
+#[test]
+fn a_status_round_trips_and_a_bad_one_is_refused() {
+    let s = Status { notes: vec![Note { slot: 1, what: msg::BEHIND, secs: 20 }] };
+    assert_eq!(Status::decode(&s.encode()), Some(s.clone()));
+    let b = s.encode();
+    assert!((0..b.len()).all(|n| Status::decode(&b[..n]).is_none()));
+    assert_eq!(Status::decode(&[1, 10, 1, 0, 0]), None);
+    assert_eq!(Status::decode(&[11]), None);
 }
 
 #[test]

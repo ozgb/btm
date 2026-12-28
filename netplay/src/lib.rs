@@ -28,7 +28,7 @@ use btm_net::invite::{self, Invite};
 pub use btm_net::join::MAX_MATCH_TEXT;
 use btm_net::join::{self, Hello, Lobby, LobbyState, Refusal, Seat, Welcome};
 use btm_net::mac;
-use btm_net::msg::Verdict;
+use btm_net::msg::{self, Note, Verdict};
 use btm_net::packet::{self, Type};
 use btm_net::playout::Playout;
 use btm_net::session::{Event, Guest, Host};
@@ -1146,6 +1146,8 @@ struct Inner {
     said_waiting: bool,
     /// the host's match once it is fixed: its text and the host's slot in it, for `connect` to take
     fixed: Option<(String, u8)>,
+    /// the players' names, by their slot in the match
+    names: Vec<(u8, String)>,
     /// the game's menus, when they are the way in (menu.rs): what the lobby shows them
     panel: Option<Arc<Mutex<menu::Panel>>>,
     /// the port the router forwards to the host, given back when the session ends
@@ -1694,6 +1696,7 @@ impl Inner {
                 if started.is_some() && !*paused {
                     // the game's speed is in tenths of the normal pace: the clock follows it
                     let period = Duration::from_micros(self.tick_ms * 10_000 / self.speed.clamp(1, 20) as u64);
+                    host.tick_us = period.as_micros() as u64;
                     let mut n = 0;
                     // never more than five in one go, and not far ahead of what this machine has played
                     // a host that leaves closes no more ticks: its match ended at `end_tick`, which its guests play to
@@ -1769,8 +1772,9 @@ impl Inner {
                     self.said_waiting = waiting;
                     self.notes.push(format!("netplay: {}", if waiting { "waiting for the host" } else { "the host is back" }));
                 }
-                if guest.lost(now) {
-                    self.failed = Some(HOST_LOST.to_string());
+                // a guest the host has said goodbye to plays what it holds, however long that takes it
+                if guest.ended.is_none() && guest.lost(now) {
+                    self.failed.get_or_insert(HOST_LOST.to_string());
                     self.lost = true;
                 }
                 if let Some(why) = guest.ended {
@@ -1803,6 +1807,28 @@ impl Inner {
         }
     }
 
+    /// The name of the player of a slot, as it is shown.
+    fn name_of(&self, slot: u8) -> String {
+        match self.names.iter().find(|(s, n)| *s == slot && !n.is_empty()) {
+            Some((_, n)) => menu::shown(n),
+            None => format!("Player {}", slot + 1),
+        }
+    }
+
+    /// What is said of the players behind: of this one first.
+    fn seats_text(&self, notes: &[Note]) -> Vec<String> {
+        let (own, others): (Vec<&Note>, Vec<&Note>) = notes.iter().partition(|n| n.slot == self.slot);
+        own.iter()
+            .filter(|n| n.what == msg::BEHIND)
+            .map(|n| format!("You are {} seconds behind: catching up", n.secs))
+            .chain(others.iter().map(|n| self.note_text(n)))
+            .collect()
+    }
+
+    fn note_text(&self, n: &Note) -> String {
+        format!("{} is {} seconds behind", self.name_of(n.slot), n.secs)
+    }
+
     /// What the player is told of the session's state, in a few words (`Lockstep::notice`).
     fn notice(&self) -> Option<String> {
         match &self.role {
@@ -1814,21 +1840,29 @@ impl Inner {
                     } else {
                         Some("waiting for the others to load".to_string())
                     }
-                } else if *paused {
-                    Some("paused by a player".to_string())
                 } else {
-                    host.stalled().map(|s| format!("waiting for slot {s}"))
+                    let mut said: Vec<String> = Vec::new();
+                    if *paused {
+                        said.push("paused by a player".to_string());
+                    } else if let Some(s) = host.stalled() {
+                        said.push(format!("waiting for {}", self.name_of(s)));
+                    }
+                    said.extend(self.seats_text(&host.notes()));
+                    (!said.is_empty()).then(|| said.join("; "))
                 }
             }
             Role::Guest { guest, .. } => {
-                if guest.host_paused {
-                    Some("paused by a player".to_string())
-                } else if guest.tick == 0 && guest.waiting() == 0 {
+                if guest.tick == 0 && guest.waiting() == 0 && !guest.host_paused {
                     Some("waiting for the others to load".to_string())
-                } else if self.said_waiting {
-                    Some("waiting for the host".to_string())
                 } else {
-                    None
+                    let mut said: Vec<String> = Vec::new();
+                    if guest.host_paused {
+                        said.push("paused by a player".to_string());
+                    } else if self.said_waiting {
+                        said.push("waiting for the host".to_string());
+                    }
+                    said.extend(self.seats_text(guest.notes(self.now())));
+                    (!said.is_empty()).then(|| said.join("; "))
                 }
             }
         }
@@ -1974,6 +2008,13 @@ impl Lockstep for NetHook {
                 Some(why) => Gate::Ended(why.clone()),
                 None => Gate::Wait,
             },
+        }
+    }
+
+    fn held(&self) -> u32 {
+        match &self.inner.lock().unwrap().role {
+            Role::Host { ready, .. } => ready.len() as u32,
+            Role::Guest { guest, .. } => guest.waiting() as u32,
         }
     }
 
@@ -2753,7 +2794,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         (slot, delay, hash_every, nonce) = (j.slot, j.delay, j.hash_every, j.nonce);
         role = Role::Guest { guest: j.guest, playout: Playout::default() };
     }
-    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, panel: a.panel.clone(), _portmap: held }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, names: Vec::new(), panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -2795,6 +2836,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         }
     }
     let (shared, player_colors) = take_player_colors(&shared);
+    inner.lock().unwrap().names = menu::names_of(&shared);
     let replays = format!("{}/replays", a.out);
     std::fs::create_dir_all(&replays).map_err(|e| e.to_string())?;
     let rec_path = format!("{replays}/match-{}-slot{slot}.btmrec", stamp());

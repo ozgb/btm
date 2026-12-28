@@ -4,7 +4,7 @@
 //! A star: each guest has one link, to the host. A guest sends its commands; the host closes one bundle a tick and sends every guest
 //! every bundle. Both ways an item is resent in every packet until it is acknowledged. `A` is whatever names a peer's address.
 use crate::mac::Key;
-use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, State, Verdict};
+use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, Note, State, Status, Verdict};
 use crate::packet::{self, Type, Window, MAX_BODY};
 use crate::reliable::{Inbox, Outbox};
 use crate::sequencer::Sequencer;
@@ -28,11 +28,17 @@ pub const MAX_PENDING_COMMANDS: usize = 256;
 /// The most commands of a guest that wait at the host for a bundle in a match of large armies (`Host::max_waiting`): a control group of 6,553 units is a command for each, a bundle takes
 /// 64, and none is closed while the match is paused.
 pub const MAX_WAITING_COMMANDS: usize = 32768;
-/// The most bundles a guest holds ahead of its tick, and the most the host keeps for a guest that does not acknowledge.
-pub const MAX_AHEAD: usize = 900;
-/// The most sync hashes waiting for an acknowledgement: more than five ticks a frame make in `DROP_MS`, so that only a host that is heard
-/// but never acknowledges fills it.
-const MAX_PENDING_HASHES: usize = 4096;
+/// The most bundles and the most bytes of them a guest holds ahead of its tick: nine hours of a match. A guest that far behind takes
+/// no more until it has played some. It is a bound on memory alone, so that a host cannot fill it: a slow machine is kept.
+pub const MAX_HELD: usize = 1 << 20;
+pub const MAX_HELD_BYTES: usize = 64 << 20;
+/// The most sync hashes waiting for an acknowledgement: a guest that catches up plays many ticks a second, and only a host that is
+/// heard but never acknowledges fills it.
+const MAX_PENDING_HASHES: usize = 1 << 16;
+/// A player is named to the others as behind from this many seconds.
+pub const BEHIND_SHOWN_SECS: u64 = 5;
+/// A `Status` not renewed for this long says nothing any more.
+pub const STATUS_MS: u64 = 1_500;
 /// A guest's `ended` when the host said goodbye: the match is over, not the link lost.
 pub const HOST_ENDED: &str = "the host ended the match";
 
@@ -101,8 +107,10 @@ struct Link<A> {
     window: Window,
     /// the guest's commands, by their number
     cmds: Inbox,
-    /// the bundles the guest has not acknowledged, by their tick
-    out: Outbox<Bundle>,
+    /// the tick of the first bundle the guest has not acknowledged: from there it is sent them out of the host's history
+    acked: u32,
+    /// the last tick the guest says it has played
+    played: u32,
     hashes: Inbox,
     talk: Talk,
     last_heard: u64,
@@ -135,6 +143,10 @@ pub struct Host<A> {
     /// the last tick closed
     tick: u32,
     first_tick: u32,
+    /// every bundle closed, the first that of `first_tick`: a link is sent from here what it has not acknowledged
+    history: Vec<Bundle>,
+    /// the length of a tick in microseconds as the host's clock has it, to say in seconds how far a player is behind
+    pub tick_us: u64,
     own_hashes: BTreeMap<u32, u64>,
     /// the guests' hashes of ticks the host has not hashed yet, and of the tick of a desync
     their_hashes: BTreeMap<u32, Vec<(u8, u64)>>,
@@ -171,6 +183,8 @@ impl<A: Clone + PartialEq> Host<A> {
             links: Vec::new(),
             tick: first_tick.saturating_sub(1),
             first_tick,
+            history: Vec::new(),
+            tick_us: 33_000,
             own_hashes: BTreeMap::new(),
             their_hashes: BTreeMap::new(),
             desync: None,
@@ -199,7 +213,8 @@ impl<A: Clone + PartialEq> Host<A> {
             number: 0,
             window: Window::default(),
             cmds: Inbox::new(0),
-            out: Outbox::new(self.seq.next_tick(), MAX_AHEAD * 4),
+            acked: self.seq.next_tick(),
+            played: 0,
             hashes: Inbox::new(0),
             talk: Talk::new(),
             last_heard: now,
@@ -277,22 +292,16 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// The slot of a guest the host waits for: one that is `BEHIND_TICKS` behind the last tick closed.
     pub fn stalled(&self) -> Option<u8> {
-        self.links.iter().find(|l| !l.gone && l.bye_wait.is_none() && l.out.first() + BEHIND_TICKS <= self.tick).map(|l| l.slot)
+        self.links.iter().find(|l| !l.gone && l.bye_wait.is_none() && l.acked + BEHIND_TICKS <= self.tick).map(|l| l.slot)
     }
 
     /// Closes the next tick: its number and its bundle, which the host's own match delivers and every guest is sent.
     pub fn close_tick(&mut self) -> (u32, Bundle) {
         let (tick, bundle) = self.seq.close();
         self.tick = tick;
-        let mut lost = Vec::new();
+        self.history.push(bundle.clone());
         for l in self.links.iter_mut().filter(|l| !l.gone) {
-            if l.out.push(bundle.clone()).is_err() {
-                lost.push(l.slot);
-            }
             l.dirty = true;
-        }
-        for slot in lost {
-            self.drop_slot(slot, "it acknowledged nothing for too many ticks");
         }
         (tick, bundle)
     }
@@ -403,8 +412,12 @@ impl<A: Clone + PartialEq> Host<A> {
         match p.ty {
             Type::Input => {
                 let Some(m) = Input::decode(p.body) else { return };
-                l.out.ack(m.ack_tick.wrapping_add(1));
-                if l.out.first() + BEHIND_TICKS > self.tick {
+                // an acknowledgement of what was never sent is no acknowledgement
+                let next = m.ack_tick.wrapping_add(1);
+                if next <= self.tick + 1 {
+                    l.acked = l.acked.max(next);
+                }
+                if l.acked + BEHIND_TICKS > self.tick {
                     l.behind_since = None;
                 }
                 let fresh = l.cmds.accept(m.first, m.cmds);
@@ -423,6 +436,9 @@ impl<A: Clone + PartialEq> Host<A> {
             }
             Type::State => {
                 let Some(m) = State::decode(p.body) else { return };
+                if m.tick <= self.tick {
+                    l.played = l.played.max(m.tick);
+                }
                 let fresh = l.hashes.accept(m.first, m.hashes);
                 if !fresh.is_empty() {
                     l.dirty = true;
@@ -472,7 +488,7 @@ impl<A: Clone + PartialEq> Host<A> {
                 gone.push((l.slot, "it left"));
             } else if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
                 gone.push((l.slot, "it was silent too long"));
-            } else if l.out.first() + BEHIND_TICKS <= self.tick {
+            } else if l.acked + BEHIND_TICKS <= self.tick {
                 let since = *l.behind_since.get_or_insert(now);
                 if self.drop_ms != 0 && now.saturating_sub(since) > BEHIND_DROP_MS {
                     gone.push((l.slot, "it stayed behind too long"));
@@ -486,7 +502,7 @@ impl<A: Clone + PartialEq> Host<A> {
         for i in 0..self.links.len() {
             let l = &mut self.links[i];
             // a guest told before it had every bundle (a forced `Bye`) may still be missing some, and is sent them until it has
-            l.settled |= l.told_bye && l.out.is_empty();
+            l.settled |= l.told_bye && l.acked > self.tick;
             if l.gone || l.settled || l.bye_wait.is_some() {
                 continue;
             }
@@ -502,6 +518,7 @@ impl<A: Clone + PartialEq> Host<A> {
     /// What link `i` is sent in one pass: its bundles, the state, the pongs and any verdict.
     fn traffic(&mut self, i: usize, now: u64, out: &mut Vec<(A, Vec<u8>)>) {
         let (tick, paused) = (self.tick, self.paused);
+        let status = Status { notes: self.notes() };
         let l = &mut self.links[i];
         l.dirty = false;
         l.last_sent = now.max(1);
@@ -511,11 +528,15 @@ impl<A: Clone + PartialEq> Host<A> {
                 out.push((l.addr.clone(), d));
             }
         };
-        let waiting: Vec<&Bundle> = l.out.iter().collect();
-        let (body, _) = Bundles::encode(l.cmds.next(), tick, l.out.first(), &waiting, MAX_BODY);
+        let at = (l.acked.saturating_sub(self.first_tick) as usize).min(self.history.len());
+        let waiting: Vec<&Bundle> = self.history[at..].iter().take(msg::MAX_BUNDLES).collect();
+        let (body, _) = Bundles::encode(l.cmds.next(), tick, l.acked, &waiting, MAX_BODY);
         send(l, Type::Bundles, &body);
         let state = State { tick, pause_rev: 0, paused, ack: l.hashes.next(), first: 0, hashes: Vec::new() };
         send(l, Type::State, &state.encode());
+        if !status.notes.is_empty() {
+            send(l, Type::Status, &status.encode());
+        }
         if let Some(body) = l.talk.body() {
             send(l, Type::Chat, &body);
         }
@@ -525,6 +546,20 @@ impl<A: Clone + PartialEq> Host<A> {
         if let Some(v) = &self.desync {
             send(l, Type::Verdict, &v.encode());
         }
+    }
+
+    /// What the players are shown of each other: who is behind, and by how many seconds.
+    pub fn notes(&self) -> Vec<Note> {
+        let secs = |ticks: u32| (ticks as u64 * self.tick_us / 1_000_000).min(u16::MAX as u64);
+        self.links
+            .iter()
+            .filter(|l| !l.gone && l.loaded && l.bye_wait.is_none())
+            .filter_map(|l| {
+                let behind = secs(self.tick.saturating_sub(l.played));
+                (behind >= BEHIND_SHOWN_SECS).then_some(Note { slot: l.slot, what: msg::BEHIND, secs: behind as u16 })
+            })
+            .take(msg::MAX_NOTES)
+            .collect()
     }
 
     /// How many guests have sent their sync hash of `tick`. The hash of tick 0 is a guest's word that it has loaded the match.
@@ -583,8 +618,8 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn bye(&mut self, force: bool) -> Vec<(A, Vec<u8>)> {
         let mut out = Vec::new();
         let last = self.end.unwrap_or(self.tick);
-        for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.told_bye || l.out.is_empty())) {
-            l.settled |= l.out.is_empty();
+        for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.told_bye || l.acked > self.tick)) {
+            l.settled |= l.acked > self.tick;
             if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &msg::encode_end(last)) {
                 l.number += 1;
                 l.told_bye = true;
@@ -603,7 +638,7 @@ impl<A: Clone + PartialEq> Host<A> {
         let mut out = Vec::new();
         for i in 0..self.links.len() {
             let l = &self.links[i];
-            if !l.gone && !l.told_bye && (force || l.out.is_empty()) {
+            if !l.gone && !l.told_bye && (force || l.acked > self.tick) {
                 self.traffic(i, now, &mut out);
             }
         }
@@ -637,7 +672,13 @@ pub struct Guest<A> {
     /// the bundles, by their tick
     bundles: Inbox,
     ready: VecDeque<Bundle>,
+    /// the bytes of the bundles in `ready`
+    held_bytes: usize,
+    /// what the host last said of the seats, and when
+    status: (Status, u64),
     hashes: Outbox<(u32, u64)>,
+    /// the tick the last `State` named
+    said_tick: u32,
     talk: Talk,
     heard: Vec<Line>,
     last_heard: u64,
@@ -676,7 +717,10 @@ impl<A: Clone + PartialEq> Guest<A> {
             out: Outbox::new(0, MAX_PENDING_COMMANDS),
             bundles: Inbox::new(first_tick),
             ready: VecDeque::new(),
+            held_bytes: 0,
+            status: (Status::default(), 0),
             hashes: Outbox::new(0, MAX_PENDING_HASHES),
+            said_tick: first_tick.saturating_sub(1),
             talk: Talk::new(),
             heard: Vec::new(),
             last_heard: now,
@@ -723,6 +767,11 @@ impl<A: Clone + PartialEq> Guest<A> {
         MAX_PENDING_COMMANDS.saturating_sub(self.out.len())
     }
 
+    /// The last tick the host has said it closed, which may be ahead of the bundles that are here.
+    pub fn newest_closed(&self) -> u32 {
+        self.host_tick.max(self.newest())
+    }
+
     /// The bundle of the next tick, when it has arrived: the tick and its commands.
     pub fn take_bundle(&mut self) -> Option<(u32, Bundle)> {
         // nothing after the last tick of the host's match is played, though it may have been closed before the host left
@@ -730,9 +779,21 @@ impl<A: Clone + PartialEq> Guest<A> {
             return None;
         }
         let b = self.ready.pop_front()?;
+        self.held_bytes = self.held_bytes.saturating_sub(b.wire_len());
+        // the host is told where this machine is, though it has nothing else to say
+        self.dirty = true;
         let tick = self.bundles.next() - self.ready.len() as u32 - 1;
         self.tick = tick;
         Some((tick, b))
+    }
+
+    /// What the host says of the seats, while it goes on saying it.
+    pub fn notes(&self, now: u64) -> &[Note] {
+        if now.saturating_sub(self.status.1) < STATUS_MS {
+            &self.status.0.notes
+        } else {
+            &[]
+        }
     }
 
     /// The last tick whose bundle has come, with those of every tick before it.
@@ -782,15 +843,15 @@ impl<A: Clone + PartialEq> Guest<A> {
                 let Some(m) = Bundles::decode(p.body) else { return };
                 self.out.ack(m.ack_cmd);
                 self.host_tick = self.host_tick.max(m.host_tick);
-                let fresh = self.bundles.accept(m.first, m.bundles);
+                // with no room left nothing is taken and so nothing is acknowledged: the host keeps it
+                let room = self.ready.len() < MAX_HELD && self.held_bytes < MAX_HELD_BYTES;
+                let fresh = if room { self.bundles.accept(m.first, m.bundles) } else { Vec::new() };
                 if !fresh.is_empty() {
                     self.dirty = true;
                     self.last_bundle = now;
                 }
+                self.held_bytes += fresh.iter().map(Bundle::wire_len).sum::<usize>();
                 self.ready.extend(fresh);
-                if self.ready.len() > MAX_AHEAD {
-                    self.ended = Some("this machine is too far behind the host");
-                }
                 self.check_end(now);
             }
             Type::State => {
@@ -798,6 +859,11 @@ impl<A: Clone + PartialEq> Guest<A> {
                 self.hashes.ack(m.ack);
                 self.host_tick = self.host_tick.max(m.tick);
                 self.host_paused = m.paused;
+            }
+            Type::Status => {
+                if let Some(s) = Status::decode(p.body) {
+                    self.status = (s, now);
+                }
             }
             Type::Verdict => {
                 if let Some(v) = Verdict::decode(p.body) {
@@ -886,8 +952,10 @@ impl<A: Clone + PartialEq> Guest<A> {
         let cmds: Vec<Command> = self.out.iter().cloned().collect();
         let (body, _) = Input::encode(self.bundles.next().wrapping_sub(1), self.out.first(), &cmds, MAX_BODY);
         send(self, Type::Input, &body);
-        if !self.hashes.is_empty() {
-            let hashes: Vec<(u32, u64)> = self.hashes.iter().take(msg::MAX_HASHES).copied().collect();
+        let hashes: Vec<(u32, u64)> = self.hashes.iter().take(msg::MAX_HASHES).copied().collect();
+        // the host is told where this machine is, to say how far behind it is
+        if !hashes.is_empty() || self.said_tick != self.tick {
+            self.said_tick = self.tick;
             let state = State { tick: self.tick, pause_rev: 0, paused: false, ack: 0, first: self.hashes.first(), hashes };
             send(self, Type::State, &state.encode());
         }

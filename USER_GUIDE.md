@@ -132,6 +132,12 @@ These do one thing and exit. Each stands alone on the command line:
 
 [docs/multiplayer.md](docs/multiplayer.md) explains hosting, invite codes and firewalls.
 
+#### A computer that can't keep up
+
+A computer that is too slow for a while, such as a laptop on a low battery, stays in the match. It falls behind, plays on and
+catches up when it can; the others don't wait for it. From 5 seconds behind, everyone is told: "CubeB is 20 seconds behind". The
+slow player is told "You are 20 seconds behind: catching up".
+
 ### Mod flags
 
 | Flag | What it does |

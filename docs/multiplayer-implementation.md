@@ -61,6 +61,9 @@ hook made. The core has no socket and no network dependency: it only knows the t
 trait Lockstep {
     fn submit(&mut self, cmd: Command);            // a command the local player gave
     fn gate(&mut self, next_tick: u32) -> Gate;    // Ready(commands) | Wait | Ended(reason)
+    fn held(&self) -> u32;                         // the ticks closed by the host, held here and not played
+    fn catching_up(&self) -> Option<(u32, u32)>;   // a newcomer: the last tick played and the newest it can reach
+    fn watching(&self) -> bool;                    // this machine only watches
     fn hash(&mut self, tick: u32, sync: u64);      // the sync hash after a tick
     fn status(&self) -> String;                    // a line for the log
     fn desync(&mut self) -> Option<u32>;           // the tick the peers first differ at
@@ -90,7 +93,10 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
 1. The seeds are the match text's. The sync hash of the loaded state is given to the hook as tick 0.
 2. Before each tick the loop asks `gate(n + 1)`. `Ready` gives that tick's commands; they are delivered in order
    (4.10) and the tick runs. `Wait` ends the pass and the frame is drawn with no step. `Ended` ends the match.
-3. At most 5 ticks run in a frame, so a peer that fell behind catches up without freezing its window.
+3. At most 5 ticks run in a frame while the hook holds fewer than 60 (`held`), so a peer that fell behind a little catches up without
+   freezing its window. From there a frame runs ticks until a time budget is used: about 30 ms from 60 held ticks (2 s),
+   100 ms from 300 (10 s), 200 ms while `catching_up`, and always at least 5 when they are there. The sounds of such a frame
+   are left out while catching up, and the player's orders are not submitted while `catching_up` or `watching`.
 4. The scenario's `spawn` and `console` lines are fixtures: every machine applies them at their tick with nobody
    viewed. Its `order` lines are not applied; the people give the orders.
 5. A tick's logic runs with nobody viewed and nobody local; the frame is drawn with the seat put back (8.2).
@@ -178,7 +184,8 @@ when the host leaves; there is no host migration and no rejoin of a match that h
 - The host closes at most 5 ticks in one pass of its network thread, none while it stalls for a guest (4.5),
   and none while 300 closed bundles wait to be played by its own match. A clock more than 30 ticks late is set
   to now instead of running to catch up.
-- A guest holds no bundle back: a frame plays every bundle that has come, at most 5. So that each frame finds one, a
+- A guest holds no bundle back: a frame plays every bundle that has come, at most 5 while it is less than 2 s behind (3.3). So
+  that each frame finds one, a
   guest starts its frames just after their ticks are expected (`net/src/playout.rs`; the rule is in
   `specs/engine-play.md`, 4.11, "The frames of a guest"). The host's own frames keep their own clock.
 - `BTM_NET_PACING=FILE` writes a line for each frame of a guest: its start, last tick, ticks played, the longest wait
@@ -208,6 +215,7 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command, sync hash and chat line numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
 | `Chat` | 16 | both | the number of the next chat line expected of the other side; the number of the first line here; a count (1 byte) and the unacknowledged lines: the player's slot (1), whom it is for (2, bit *n* for slot *n*), its length (1, 1 to 128) and its bytes (4.11) |
+| `Status` | 17 | host to guests | a count (1 byte, at most 10) and for each: a slot (1), what is said of it (1: it is behind) and seconds (2) (4.5) |
 
 `Hello`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
 with the hello key; every other type is tagged with the key of its link and direction (6).
@@ -238,9 +246,11 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 | commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 32768, since a control group of 6,553 units is 6,553 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
-| bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |
-| sync hashes waiting for an acknowledgement | 64 |
+| bundles a guest holds ahead of its tick | 1,048,576 (nine hours), or 64 MiB of them; with no room it takes no more, so the host keeps them and, after 4.5, drops it |
+| sync hashes waiting for an acknowledgement | 65,536 |
 
+- The host keeps every bundle it has closed, from the first tick, and sends each link from that history what it has not
+  acknowledged. A guest that acknowledges nothing costs the host no memory of its own.
 - The room of a bundle is given out a command at a time, slot by slot in turn, so a player who floods delays its
   own commands and not the others'. The bundle is then written in slot order.
 
@@ -256,7 +266,15 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
   `btm-netplay`, 0 waits for ever), or behind for 30 s, is dropped: its link is closed and a `Leave` for its slot
   goes into the next bundle with room, after any command of it still queued.
 - A guest dropped before the first tick was closed frees its slot and no `Leave` is made.
-- Nothing else adapts to a lagging player.
+- **A slow machine is kept.** A guest that receives its bundles and plays them more slowly than the host closes them
+  holds them and plays on; the host does not stall for it, since it goes by what the guest has received, and nothing ends its
+  match. It catches up when it can, several ticks a frame (3.3).
+- A guest says in its `State` the tick it has played, whenever it has moved. The host turns the difference to its last
+  closed tick into seconds at the match's speed, and from 5 s names that player in a `Status` in every pass to every guest.
+  Each machine shows "CubeB is 20 seconds behind", and the slow one "You are 20 seconds behind: catching up". A `Status` not
+  renewed for 1.5 s says nothing any more.
+- A guest the host has said `Bye` to plays the bundles it holds, up to the host's last tick, however long that takes it: the
+  silence that follows ends nothing.
 
 ### 4.6 Leaving
 
