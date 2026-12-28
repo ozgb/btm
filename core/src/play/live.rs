@@ -66,6 +66,60 @@ pub trait Front {
 
 const UNIT: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
+/// The ticks a frame of a match between people runs when its machine isn't behind.
+const TICKS_A_FRAME: u32 = 5;
+/// The most it runs when it is: half a minute of the match, so that what a frame hands on stays bounded however fast the ticks are.
+const TICKS_A_FRAME_BEHIND: u32 = 900;
+
+/// The time a frame may spend on ticks beyond the first `TICKS_A_FRAME` (specs/engine-play.md, 4.11 "A machine that is behind"):
+/// none below 2 s of held ticks (30 to the second), 30 ms from there, 100 ms from 10 s, and 200 ms for a newcomer.
+fn tick_budget(held: u32, catching_up: bool) -> Option<Duration> {
+    let ms = match held {
+        _ if catching_up => 200,
+        0..60 => return None,
+        60..300 => 30,
+        _ => 100,
+    };
+    Some(Duration::from_millis(ms))
+}
+
+/// Whether a frame that has run `steps` ticks in `spent` takes the next one it has.
+fn takes_more(steps: u32, budget: Option<Duration>, spent: Duration) -> bool {
+    steps < TICKS_A_FRAME || steps < TICKS_A_FRAME_BEHIND && budget.is_some_and(|b| spent < b)
+}
+
+/// A line of the sound log that ends a sound and starts none.
+fn ends_sound(line: &str) -> bool {
+    line.split(' ').nth(1).is_some_and(|kind| kind.starts_with("stop"))
+}
+
+/// The picture that says who looks at the screen has won or lost.
+fn says_won_or_lost(op: &LiveOp) -> bool {
+    matches!(op, LiveOp::Line(l) if l.contains("igtitles.gaf:igvictory") || l.contains("igtitles.gaf:igdefeat"))
+}
+
+#[cfg(test)]
+#[test]
+fn a_frame_takes_ticks_by_how_far_behind_it_is() {
+    let ms = |n| Some(Duration::from_millis(n));
+    for (held, catching_up, want) in [(0, false, None), (59, false, None), (60, false, ms(30)), (299, false, ms(30)), (300, false, ms(100)), (100_000, false, ms(100)), (0, true, ms(200)), (100_000, true, ms(200))] {
+        assert_eq!(tick_budget(held, catching_up), want, "{held} held, catching up: {catching_up}");
+    }
+    let spent = |n| Duration::from_millis(n);
+    // five whatever the time, and no more without a budget
+    assert!(takes_more(4, None, spent(1000)) && !takes_more(5, None, spent(0)));
+    assert!(takes_more(4, ms(30), spent(1000)));
+    assert!(takes_more(5, ms(30), spent(29)) && !takes_more(5, ms(30), spent(30)));
+    assert!(takes_more(TICKS_A_FRAME_BEHIND - 1, ms(200), spent(0)) && !takes_more(TICKS_A_FRAME_BEHIND, ms(200), spent(0)));
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_line_that_ends_a_sound_is_kept_from_a_newcomers_ticks() {
+    assert!(ends_sound("3 stop_all - - - - -") && ends_sound("3 stop_stream - - - - -"));
+    assert!(!ends_sound("3 play stopwatch - - - -"));
+}
+
 struct Clock {
     start: Instant,
     last_frame: u64,
@@ -214,6 +268,10 @@ struct Live<'f, F: Front> {
     again: Option<String>,
     /// For the mixer with the next frame, before the scripts' own.
     sound_orders: Vec<SoundOrder>,
+    /// The frames being drawn are of a newcomer's ticks, which are not heard.
+    quiet: bool,
+    /// This machine only watches the match between people.
+    watching: bool,
 }
 
 impl<'f, F: Front> Live<'f, F> {
@@ -227,6 +285,8 @@ impl<'f, F: Front> Live<'f, F> {
             left: false,
             closed: false,
             sound_orders: Vec::new(),
+            quiet: false,
+            watching: false,
             #[cfg(feature = "mods")]
             author: Default::default(),
             #[cfg(feature = "mods")]
@@ -353,7 +413,7 @@ impl<F: Front> Live<'_, F> {
         let scene = None;
         let player_colors = present::shown_player_colors(host(c));
         let st = host(c).present.get_or_insert_with(Default::default);
-        let p = Packet {
+        let mut p = Packet {
             frame: s.frame,
             tick,
             steps,
@@ -370,7 +430,16 @@ impl<F: Front> Live<'_, F> {
             client_sounds: std::mem::take(&mut self.sound_orders),
         };
         #[cfg(feature = "mods")]
-        let p = Packet { client_sounds: [p.client_sounds, super::super::client::sounds(host(c))].concat(), ..p };
+        {
+            p.client_sounds.extend(super::super::client::sounds(host(c)));
+        }
+        if self.quiet {
+            p.sounds.retain(|l| ends_sound(l));
+            p.client_sounds.retain(|o| !matches!(o, SoundOrder::Play(_)));
+        }
+        if self.watching {
+            p.ops.retain(|o| !says_won_or_lost(o));
+        }
         if !self.front.present(p) {
             self.closed = true;
             return Ok(Next::Quit);
@@ -732,7 +801,7 @@ pub struct NetMatch {
 
 impl<F: Front> Live<'_, F> {
     /// Plays a loaded match under a lockstep hook. The loop of `play`, with these differences: a tick runs when the hook has its
-    /// commands, not when the clock says so, at most five a frame; what the player asks goes to the hook and comes back in a later
+    /// commands, not when the clock says so, at most five a frame, or more where this machine is behind (`tick_budget`); what the player asks goes to the hook and comes back in a later
     /// tick's commands; the tick's logic runs with nobody viewed (viewer.rs) and the frame with this machine's player; and the match's
     /// end is the lockstep layer's to find. Returns why the match ended.
     fn play_net<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess, ls: &mut dyn lockstep_hook::Lockstep, m: &NetMatch) -> Result<String, String> {
@@ -759,6 +828,10 @@ impl<F: Front> Live<'_, F> {
         let mut said: Option<String> = None;
         host(c).present.get_or_insert_with(Default::default).chat = Some(Default::default());
         loop {
+            // a frame that starts in a newcomer's catch-up is quiet whole: all its ticks are old
+            let catching_up = ls.catching_up().is_some();
+            let watching = ls.watching();
+            (self.quiet, self.watching, s.view.see_all) = (catching_up, watching, watching);
             let notice = ls.notice();
             if notice != said {
                 self.front.status(notice.as_deref());
@@ -791,7 +864,9 @@ impl<F: Front> Live<'_, F> {
             // loading cost few frames; once the match stands still (paused, no tick to come) 10 ms, so that it does not crawl.
             let patience = Duration::from_millis(if still { 10 } else { 1000 });
             let wait = (!self.front.realtime()).then(|| Instant::now() + patience);
-            while steps < 5 && ended.is_none() && decided.is_none() {
+            let budget = tick_budget(ls.held(), catching_up);
+            let started = Instant::now();
+            while ended.is_none() && decided.is_none() && takes_more(steps, budget, started.elapsed()) {
                 let cmds = match ls.gate(n + 1) {
                     Gate::Wait if steps == 0 && wait.is_some_and(|until| Instant::now() < until) => {
                         std::thread::sleep(Duration::from_millis(1));
@@ -850,6 +925,18 @@ impl<F: Front> Live<'_, F> {
                 }
             }
             still = n > 0 && steps == 0;
+            if catching_up {
+                s.view.drop_passing_events();
+            }
+            if watching {
+                s.view.drop_watch_prompts();
+            }
+            if steps > TICKS_A_FRAME {
+                s.view.coalesce();
+            }
+            if watching {
+                s.view.reveal_radar(c);
+            }
             // the host went while the decided match waited for its end: it ends here, with its result
             if ending.waiting() && ended.as_deref().is_some_and(|why| ls.host_gone(why)) {
                 if !lockstep::is_sync_tick(n, every) {
@@ -874,7 +961,13 @@ impl<F: Front> Live<'_, F> {
                 let h = host(c);
                 let won = stand.plays[seat as usize] && !stand.out[seat as usize];
                 let f = h.g16(L::Game::endGameFlags);
-                h.gw16(L::Game::endGameFlags, f | 4 | if won { 0x20 } else { 0x40 });
+                // ended for all; a machine that only watches has no won or lost of its own
+                let result = match (watching, won) {
+                    (true, _) => 0,
+                    (false, true) => 0x20,
+                    (false, false) => 0x40,
+                };
+                h.gw16(L::Game::endGameFlags, f | 4 | result);
                 h.gw8(L::Game::endGameVictory, won as u8);
             }
             let over = decided.is_some();
@@ -901,7 +994,7 @@ impl<F: Front> Live<'_, F> {
             s.first_view = false;
             #[cfg(feature = "mods")]
             if let Some(cl) = host(c).client.as_deref_mut() {
-                cl.room = Some(ls.room());
+                cl.room = Some(if catching_up || watching { 0 } else { ls.room() });
             }
             if let Some(chat) = host(c).present.as_mut().and_then(|p| p.chat.as_mut()) {
                 chat.heard.extend(ls.heard());
@@ -909,12 +1002,13 @@ impl<F: Front> Live<'_, F> {
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok("the player closed the match".to_string()) };
             self.see_leave(&out);
             let lines = host(c).present.as_mut().and_then(|p| p.chat.as_mut()).map(|chat| std::mem::take(&mut chat.said)).unwrap_or_default();
-            for line in lines {
+            for line in lines.into_iter().filter(|_| !watching) {
                 ls.say(lh::recipients(host(c), seat, &line), &line);
             }
             // what the player asked in this frame travels to every machine
             if let Some(asked) = s.net.replace(Vec::new()) {
-                for cmd in asked {
+                // a newcomer may still give up its seat; a machine that watches has none
+                for cmd in asked.into_iter().filter(|cmd| !watching && (!catching_up || *cmd == Cmd::Leave)) {
                     ls.submit(Command { slot: seat, cmd });
                 }
             }
@@ -931,6 +1025,7 @@ impl<F: Front> Live<'_, F> {
                 let left: Vec<String> = stand.remaining().iter().map(|p| p.to_string()).collect();
                 // the match is over; the window stays, with what the module shows after a match, until the player closes it
                 eprintln!("lockstep: the match is over after tick {n}");
+                self.quiet = false;
                 while !self.left {
                     if self.front.realtime() {
                         let now = Instant::now();
@@ -961,7 +1056,9 @@ impl<F: Front> Live<'_, F> {
                 return Ok(why);
             }
             if self.left {
-                ls.submit(Command { slot: seat, cmd: Cmd::Leave });
+                if !watching {
+                    ls.submit(Command { slot: seat, cmd: Cmd::Leave });
+                }
                 return Ok("the player left the match".to_string());
             }
         }
@@ -1008,6 +1105,7 @@ impl<F: Front> Live<'_, F> {
         }
         // the viewer handling was this match's: the thread goes back to the menus, whose next match may be a single-player one
         viewer::disable();
+        (self.quiet, self.watching) = (false, false);
         // the machine that had the scripts is gone, and their sounds end with it
         self.sound_orders = vec![SoundOrder::StopAll];
         // what the player was told of the match (paused, waiting) is over with it
