@@ -189,7 +189,8 @@ If `size` is below 4, nothing changes and `kind` isn't read. Otherwise, by `kind
 | 69 RESET | 4 | `Game.windSpeedDenominator` becomes 5000, and `Game.windCounter` becomes 0 |
 | any other | | nothing |
 
-A PARAMS or LIMITS event whose `size` is below its payload's changes nothing. The only imports any event
+A PARAMS or LIMITS event whose `size` is below its payload's changes nothing. No kind names a unit or a player, so the rule of
+ozgb/btm#25 adds nothing here. The only imports any event
 makes are START's four draws. START makes no meteor fall: the first one falls in the next `UpdateMeteors`,
 on the same tick if it runs at the same `Game.ticks`.
 

@@ -11,7 +11,8 @@ use crate::mem::*;
 use crate::view::*;
 use crate::{cap, e, frame, interface, side};
 
-pub const MAX_SEL: usize = 5016;
+/// Room for every unit of the player.
+pub const MAX_SEL: usize = PLAYER_UNITS;
 pub const NK: usize = 29;
 pub const NQ: usize = 19;
 
@@ -342,7 +343,7 @@ pub unsafe fn placement() -> Option<(i32, i32, i32, i32, i32)> {
         return None;
     }
     let c = box_corners();
-    Some((c.0, c.1, c.2, c.3, if s.site_valid != 0 { 233 } else { 213 }))
+    Some((c.0, c.1, c.2, c.3, box_colour(s.site_valid)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -936,7 +937,7 @@ pub unsafe fn steps_2_to_4() {
         }
     }
     side::flush_counts();
-    side::refresh();
+    side::refresh(); #[cfg(feature = "mods")] crate::mods::reopen_panel();
     crate::a::make_visible();
     sync_battle_state();
 }
@@ -1025,5 +1026,23 @@ pub unsafe fn flush_speech() {
 
 /// The options menu's opening animation (4.6): the frames that start with the light bar running make the minimap's screen copy again.
 pub unsafe fn minimap_again() -> bool {
-    u().lb_start != 0
+    #[cfg(feature = "mods")] if crate::mods::blanked() { return true; } u().lb_start != 0
+}
+
+/// The placement box's colour: UiColour[10] where the site is valid and UiColour[4] where it is not.
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+fn box_colour(valid: i32) -> i32 {
+    if valid != 0 { 233 } else { 213 }
+}
+
+/// As above, with UiColour[14], yellow, where units of the player's own stand on a valid site (`specs/client-lua.md`, section 4.7).
+#[cfg(feature = "mods")]
+#[inline(always)]
+fn box_colour(valid: i32) -> i32 {
+    match valid {
+        0 => 213,
+        2 => 194,
+        _ => 233,
+    }
 }

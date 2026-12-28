@@ -20,7 +20,7 @@ CLIENT_IMPORT("Seed") int32_t api_seed(void);
 static const char *const events[] = {"input", "frame", "draw", "drawscreen", "site", "point", "count", "drawground", "drawworld", "selection"};
 #define EVENTS (int)(sizeof events / sizeof events[0])
 
-enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER };
+enum { T_NIL, T_BOOL, T_INT, T_FLOAT, T_STRING, T_INTS, T_BOOLS, T_MAP, T_ERROR, T_LIST, T_STRINGS, T_OTHER, T_STORE };
 
 /* An argument for the host, or a callback's result. T_BOOL and the lists have their value or count in n. */
 struct val {
@@ -116,6 +116,9 @@ static const unsigned char *push(lua_State *L, const unsigned char *p, int depth
       lua_rawseti(L, -2, (lua_Integer)i + 1);
     }
     return p;
+  case T_STORE:
+    store_decode(L, p, n);
+    return p + ((n + 3) & ~3u);
   case T_ERROR:
     lua_pushlstring(L, (const char *)p, n);
     luaL_error(L, "%s", lua_tostring(L, -1));
@@ -272,6 +275,7 @@ static int start_body(lua_State *L) {
   struct book *b = book_of(L);
   open_libs(L);
   seed_random(L);
+  open_require(L);
   lua_newtable(L);
   b->handlers = luaL_ref(L, LUA_REGISTRYINDEX);
   /* Kept referenced, so raising it from the count hook finds it interned and allocates nothing. */
@@ -290,10 +294,11 @@ static const char *read_part(lua_State *L, void *ud, size_t *size) {
   return n > 0 ? part : NULL;
 }
 
-/* Upvalue-free: the chunk's name is in the inbox, NUL-ended, and its text comes from the host piece by piece. */
+/* Upvalue-free: the chunk's name is in the inbox, NUL-ended, and its text comes from the host piece by piece. The argument is 1 for a library. */
 static int load_body(lua_State *L) {
+  int library = (int)lua_tointeger(L, 1);
   if (lua_load(L, read_part, NULL, (const char *)record.inbox, "t") != LUA_OK) return lua_error(L);
-  lua_call(L, 0, 0);
+  run_or_keep(L, library ? (const char *)record.inbox + 1 : NULL);
   return 0;
 }
 
@@ -348,8 +353,8 @@ int32_t Start(void) {
   return r;
 }
 
-/* Runs the script whose chunk name is in the inbox: 0, or 1 with the record's error. */
-int32_t Load(uint32_t limit) { return run(book_now()->L, load_body, 0, limit); }
+/* Runs the script whose chunk name is in the inbox, or keeps it for require when it is a library: 0, or 1 with the record's error. */
+int32_t Load(int32_t library, uint32_t limit) { return run(book_now()->L, load_body, library, limit); }
 
 /* Calls the callback of events[event] with the value in the inbox: 0 with the record's results, or 1 with its error. */
 int32_t Event(int32_t event, uint32_t limit) { return run(book_now()->L, event_body, event, limit); }

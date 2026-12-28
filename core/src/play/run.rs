@@ -127,7 +127,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         session::expect_game_data(replayed.map(|m| m.game_data));
     }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
-    let mut m = Machine::new_with(use_pres)?;
+    let mut m = super::machine::with_shared_sight(sc.share_sight, || Machine::new_with(use_pres))?;
     {
         let stem = std::path::Path::new(&a.scenario).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let mode = match stem.as_str() {
@@ -166,7 +166,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         });
         super::view::REF_VIEW.with(|c| c.set(super::refviews::lookup(&stem)));
     }
-    m.init_state();
+    m.init_state_sized(sc.block_bytes);
     let store: &mut Store<Host> = &mut m.store;
     // the files service: mounted as the game's start does
     {
@@ -871,7 +871,7 @@ fn write_out(dir: &str, name: &str, b: &[u8]) -> Result<(), String> {
 }
 
 /// The scripted lines of tick `n`: all `spawn` lines, then all `order` lines, then all `console` lines, each in file order.
-fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32) -> Result<(), String> {
+pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32) -> Result<(), String> {
     for l in sc.spawns.iter().filter(|l| l.tick == n) {
         cmds::spawn(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }
@@ -887,6 +887,10 @@ fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32
     }
     Ok(())
 }
+
+/// How the message of a match that couldn't read its map begins.
+#[cfg(feature = "mods")]
+pub const NO_MAP: &str = "can't load the map: ";
 
 /// The part of 4.2 that sets the game record: the players (items 5 to 9) and the mission.
 pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &mut setup::Setup) -> Result<(), String> {
@@ -904,6 +908,9 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
     super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);
+    if sc.share_sight {
+        super::eslots_players::share_sight(host(c));
+    }
     setup::put_player_names(host(c), sc, st.game_type);
     let map = st.map.clone();
     let campaign = st.campaign.clone();
@@ -913,6 +920,15 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         Err(em::MissionError::NoMission) => return Err(format!("testmode: no mission named \"{}\"", st.map)),
         Err(em::MissionError::NoCampaign) => return Err(format!("testmode: no campaign named \"{}\"", st.campaign.clone().unwrap_or_default())),
         Err(em::MissionError::Fatal(s)) => return Err(s),
+    }
+    // a map of a mod may still be in the store: a match reads it now, or doesn't start
+    #[cfg(feature = "mods")]
+    {
+        let h = host(c);
+        let terrain = em::map_file(h);
+        if let Some(f) = h.files.as_mut() {
+            f.hold_mod_file(&terrain).map_err(|why| format!("{NO_MAP}{why}"))?;
+        }
     }
     if st.game_type != 1 {
         let n = em::start_position_count(c);

@@ -23,7 +23,7 @@ pub struct Msg {
 /// An added message (4.A.7): `key` is the kind bits, `last` the player slot of the logo (10 for none).
 #[inline(never)]
 pub unsafe fn add(text: &[u8], key: u32, unit: i32, last: i32, time: i32) {
-    let s = st();
+    #[cfg(feature = "mods")] let text = crate::mods::message(text); let s = st();
     if text.is_empty() || s.text_lines <= 0 {
         return;
     }

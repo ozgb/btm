@@ -194,10 +194,22 @@ pub fn turn2(a: i32, x: i32, y: i32) -> (i32, i32) {
     if a == 0 {
         return (x, y);
     }
-    let (s, c) = turn_sincos(a);
+    turn_by(turn_sincos(a), x, y)
+}
+
+/// `Turn2` of an angle that is not 0, by its `turn_sincos`.
+#[inline(always)]
+pub fn turn_by((s, c): (f64, f64), x: i32, y: i32) -> (i32, i32) {
     let (xf, yf) = (x as f64, y as f64);
     let nx = xf * c - yf * s;
     let ny = yf * c + xf * s;
+    // Both within 2^30 of 0, so the results fit an i32: 1.5 * 2^52 more, a double's last bit is worth 1, so the addition rounds
+    // as `rint` does and the low word is the integer.
+    const R: i32 = 1 << 30;
+    if (x.wrapping_add(R) | y.wrapping_add(R)) >= 0 {
+        let low = |v: f64| (v + 6755399441055744.0).to_bits() as i32;
+        return (low(nx), low(ny));
+    }
     (rint(nx) as i32, rint(ny) as i32)
 }
 
@@ -209,7 +221,7 @@ const TRIG_N: usize = 1024;
 const _: () = assert!(TRIG >= TSIN + 1024 && TRIG + TRIG_N * 24 <= R_G + 0xc000);
 
 /// `sincos` of the angle `a` (a signed 16-bit angle, not 0) of `Turn2`.
-fn turn_sincos(a: i32) -> (f64, f64) {
+pub fn turn_sincos(a: i32) -> (f64, f64) {
     let e = TRIG + (a as usize & (TRIG_N - 1)) * 24;
     unsafe {
         if ri32(e) == a {

@@ -212,6 +212,28 @@ surface at the factor and offset above, and writes the frame texture's bytes as 
 surface and of the targets is one that makes no conversion between the byte and the value written. The rasteriser stays on the CPU
 and is not changed.
 
+**A renderer on the adapter (optional).** A host may let the player choose a renderer that draws the frame's display list on the
+graphics adapter, in true colour and at a whole number of times the frame's size, in place of the frame texture. It is off unless
+chosen, its picture need only be close to the rasteriser's and is not judged, and it changes nothing else: the game, its records and
+the place of the pointer in the frame are the same. A host whose adapter cannot do it shows the rasteriser's frame, and so may any host for some of the frames.
+Such a renderer may run the shaders of the player's mods on the world's picture, when the player has allowed that apart from choosing the renderer (`specs/client-lua.md`, section 4.16). With no such
+shader running, its picture is the same as if there were none. It may draw units and features as the scripts of the player's mods have them (the same spec, section 4.19), which needs no such leave;
+where no script has, its picture is the same as if none could. A shader that hangs the adapter can lose it for good: section 4.9 then ends the program.
+Where the player has allowed both and the machine has more than one adapter, the host asks for the fastest that can show the window, as a mod is switched off for being slow. It takes the one it would have
+taken otherwise where that one gives no device, has no format for the surface or can't run the renderer. The player's own choice goes before both, by the environment variable `WGPU_POWER_PREF`: `high`, `low`, or `none` for the
+host's usual choice. The host names the adapter that the shaders run on on standard error.
+
+**A picture under the frame.** A frame can come with a second picture of palette indices, of a size of its own, which lies in a rectangle of the frame: a
+scaled battle view (`specs/client-lua.md`, section 4.14). It takes the same palette. Where the frame's pixel is what the picture alone had made
+there, the window shows the picture, stretched from its own size to the rectangle's place in the window; everywhere else it shows the frame, and the cursor over both. A picture
+pixel larger than a window pixel is drawn as a block, with only its edges blended; of smaller ones a window pixel has the mean. A frame that is a
+screen with a UI scale (the same section) and is made larger is not blended, nor is the cursor on it: a window pixel has the colour of the one frame pixel
+under its middle. A frame with no such picture is shown as above.
+
+**Replaced player colours.** A frame can come with a byte for each of its pixels, and for each of the picture under it, that is 0 or the number of
+one of up to ten more palettes, from 1, which come with it too. A pixel with a number takes its colour from that palette in the
+place of the frame's (`specs/host-display.md`, "Replaced player colours"). The first step gives such a pixel that colour, and the second is the same. A frame without them is shown as above. `host_frame_read` gives the indices and the frame's palette alone.
+
 **Palette changes.** A call of `host_palette_create`, `host_palette_set` or `host_palette_apply` changes the palette the next
 redraw uses; the host redraws within the next 100 ms of its clock or at the next presented frame, whichever is first; the redraw needs no call of `host_pump_events` and no present.
 `host_palette_get` stores the entries last given (four bytes each, the fourth as given). `host_palette_system` stores 256
@@ -269,6 +291,8 @@ frame:
 the `x` and `y` of every mouse event (`host-display.md`, section Input, "The mouse"), and the screen coordinates of
 `host_cursor_get`, which stores them (320 and 240 before the pointer has been over the window), and of `host_cursor_set(x, y)`, which queues no event (the move it makes is not reported as a `MOUSE_MOVE` either, and `host_cursor_get` called right after gives the position set) and moves the pointer to the centre of pixel `(x, y)`
 of the frame when the platform lets a program move the pointer; when it does not, `host_cursor_get` gives the position set until the pointer next moves.
+When the frame takes another size (a match at a size other than 640 by 480 starts or ends), the host works out the position in the new frame of
+a pointer that has been over the window, and queues it as a `MOUSE_MOVE` though the pointer lies still: else the game would show its cursor, and take a click, at a place of the old frame.
 
 **Confinement.** While the window has the focus the host asks the window system to keep the pointer inside the window's inner
 area (`winit`'s `CursorGrabMode::Confined`), for the pointer at the edge of the frame. The host

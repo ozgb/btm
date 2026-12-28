@@ -46,6 +46,9 @@ A crate from outside may only have a licence that `deny.toml` lists, and a copyl
 a reviewer accepts. The `licences` workflow checks every crate; `sh tools/licences.sh` does the same locally, with cargo-deny
 0.22.1. A new crate of this repository says `license = "MIT"`.
 
+A release holds the licences and notices of its crates, which `tools/notices.py` writes from `playtest/Cargo.lock`. It fails for a
+crate that has no licence text. Code from outside that is not a crate, such as Lua, has to be added to the script.
+
 ## Commits
 
 - Source only. Built files (`*.wasm`, `target/`) are never committed: the hand-over refuses a branch with a

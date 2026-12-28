@@ -9,6 +9,7 @@ use crate::wasm::{Func, Instance};
 pub const SCRATCH_BASE: u32 = 720896;
 pub const SCRATCH_SIZE: u32 = 327680;
 pub const BLOCK_BASE: u32 = 1048576;
+pub const BLOCK_MIN: u32 = 33554432;
 pub const BLOCK_MAX: u32 = 268435456;
 pub const LOAD_BASE: u32 = 269484032;
 pub const LOAD_SIZE: u32 = 67108864;
@@ -96,8 +97,10 @@ pub struct Host {
     pub arena_stock: u32,
     /// Where the areas of a match above the default unit limit start (`view/tables.rs`); the end of the second region when it has none.
     pub far_base: u32,
-    // inboxes by Module index
-    pub inbox: Vec<VecDeque<Vec<u8>>>,
+    /// The block's extension, which a match of many units goes on in when the block is full: its address and its bytes, 0 for none.
+    pub block_more: (u32, u32),
+    // inboxes by Module index: each event with the module that published it
+    pub inbox: Vec<VecDeque<(Module, Vec<u8>)>>,
     pub delivering: bool,
     // calls
     pub stack: Vec<(Module, &'static str)>,
@@ -162,6 +165,7 @@ impl Host {
             queue_stock: 0,
             arena_stock: 0,
             far_base: LOAD_MORE_BASE + LOAD_MORE_SIZE,
+            block_more: (0, 0),
             inbox: (0..17).map(|_| VecDeque::new()).collect(),
             delivering: false,
             stack: Vec::new(),
@@ -257,6 +261,13 @@ impl Host {
         self.set_head(eng::HEAD_QUEUE_RECORDS, records);
         self.set_head(eng::HEAD_ARENA, arena);
         self.set_head(eng::HEAD_ARENA_BYTES, bytes);
+        let (at, n) = self.block_more;
+        if n != 0 && limit > tables::DEFAULT_LIMIT {
+            self.mem.w32(at, n - 16);
+            self.set_head(eng::HEAD_MORE, at - BLOCK_BASE);
+        } else {
+            self.set_head(eng::HEAD_MORE, 0);
+        }
     }
 
     /// The counters of the queue: `head`, `tail` and `dropped`.
@@ -336,7 +347,23 @@ impl Host {
     pub fn block_extent(&self) -> u32 {
         // the module's bump offset (the head's word 0x00, a block offset, 0 before its first allocation) bounds everything it wrote
         let top = self.head(0).max(64);
-        (BLOCK_BASE + top).min(self.mem.all().len() as u32)
+        (BLOCK_BASE + top.min(BLOCK_MAX)).min(self.mem.all().len() as u32)
+    }
+
+    /// `CORE_SMALL_BLOCK=1` (test aid): the block of a match with an extension ends where its load ended, so that what the match allocates
+    /// from there on is in the extension. No log may say otherwise.
+    pub fn shrink_block(&mut self) {
+        if self.head(eng::HEAD_MORE) != 0 && std::env::var_os("CORE_SMALL_BLOCK").is_some() {
+            self.set_head(eng::HEAD_SIZE, self.head(0) + 64);
+        }
+    }
+
+    /// The bytes of the block's extension in use, its header included: from its address on.
+    pub fn block_more_used(&self) -> u32 {
+        match self.head(eng::HEAD_MORE) {
+            0 => 0,
+            more => self.head(0).saturating_sub(more).max(16),
+        }
     }
 
     /// The depth of the module's load brackets.
@@ -431,11 +458,11 @@ pub struct RuleCtx<'a> {
 impl RouteCtx for RuleCtx<'_> {
     fn unit_has_script(&mut self, unit_block_off: u32) -> bool {
         use super::layout_gen::Unit;
-        let a = BLOCK_BASE + unit_block_off;
         if unit_block_off == 0 {
             return false;
         }
-        self.host.mem.r32(a + Unit::script) != 0
+        // an offset that isn't a unit is the subscriber's to refuse
+        self.host.mem.r32(BLOCK_BASE.wrapping_add(unit_block_off).wrapping_add(Unit::script)) != 0
     }
     fn unit_type_name(&mut self, type_index: i32) -> Vec<u8> {
         use super::layout_gen::{Game, UnitDef};

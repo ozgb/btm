@@ -1,0 +1,1 @@
+{"format": 1, "name": "Near units", "version": "1.0", "requires": {"hooks": 1, "lua": 1}, "parts": [{"kind": "lua", "digest": "27361deb21f6934fe283fee389d2c367bbebf33a66a4502250e9ac02df0e0afd", "name": "main.lua"}], "hooks": [{"hook": "GameFrame", "part": "main.lua"}], "sends": ["ECONOMY_INCOME"], "lua_memory": 1048576}

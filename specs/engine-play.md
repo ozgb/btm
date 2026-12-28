@@ -29,7 +29,7 @@ skirmish, 3 for the multiplayer rules) are those of `kit:docs/sim-events.md`, Te
 | --- | --- |
 | The scenario | `CORE play --game DIR SCENARIO --out DIR`: `SCENARIO` is one of the kit's scenarios, `kit:reference/scenarios/<name>.txt` (`kit:docs/scenario-format.md`), `--game` is the retail game directory (read-only), `--out` is an empty directory the core writes into (`kit:docs/core-gate.md`, "The scenario mode") |
 | The game data | the files service, `kit:interfaces/files.h`, version 3.0; its behaviour is `kit:docs/files-gate.md` |
-| The presentation module | a module of `kit:interfaces/presentation.h`, version 1.17, loaded by the core when it has one (`kit:docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
+| The presentation module | a module of `kit:interfaces/presentation.h`, version 1.20, loaded by the core when it has one (`kit:docs/module-abi.md`, section 17). A core with none writes `trace.txt` and `events.txt` only |
 | The modules | the core carries every module it runs, the presentation module included, inside its executable: the gate gives a core nothing but the executable, the game directory and one module for its `host` group (`kit:docs/core-gate.md`, "Running a core the gate doesn't trust"), and a live session is given the game directory alone |
 | The module's calls | `StartMatch`, `Pause`, `Speed`, `RestoreSpeed`, `Console`, `Send` and the others of `InterfaceCalls`, `CommandCalls`, `DisplayCalls` and `SoundCalls` |
 | In a live session: a clock, the player's input and the settings | 4.11 |
@@ -56,7 +56,7 @@ is `failed` for its whole scenario and its directory is not read, so a played ru
 
 ### The interfaces it names
 
-`kit:interfaces/presentation.h`, version 1.17: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
+`kit:interfaces/presentation.h`, version 1.20: `PresentationLoad`, `PresentationFrameInput`, `PresentationMatch`,
 `PresentationEntries` and the four call tables. `kit:interfaces/view.h`, version 3.2: the view the frame carries.
 `kit:interfaces/sim_events.h`, version 1.0. `kit:interfaces/players.h`, version 5.5, `kit:interfaces/features.h`, version 5.2,
 `kit:interfaces/mission.h`, version 2.0 and `kit:interfaces/los_radar.h`, version 5.1: the load slots of 4.3. `kit:interfaces/host.h`,
@@ -168,11 +168,25 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
    - setting a slot up zeroes its five per-slot arrays of 11 bytes, sets `type`, sets `allied[i]` and `alliedBy[i]` to 1, `ai` to 0,
      `index`, `rank` and `startPos` to *i*, `active` to 1, `alliance` to 5, `id` to *i*, `lobbyDataSynced` and
      `rejectReason` to 0, and, for a type of 1 or 2 in game types 1 and 2, `name` to `Player` for a human or `Arm` (side 0)
-     or `Core` (any other side) for a computer, and `fullName` to the same text. Each text ends with a terminator and
-     the bytes after it are not cleared: they are those of `Player <i> First` for `name` and `Player <i> Second` for
-     `fullName` (Q4). A slot of type 0 keeps both texts whole. The 30-byte fields are judged whole;
+     or `Core` (any other side) for a computer. Each text is written over the start of its field, with its terminator, and no
+     other byte of the field changes: the bytes after the terminator are those the field held before, which for a record
+     cleared as above are those of `Player <i> First` past `name`'s text and of `Player <i> Second` past `fullName`'s (Q4),
+     and for a slot set up twice are those the first set-up left (item 8). In game types 1 and 2, whatever the slot's
+     type, the set-up leaves `fullName` holding the text of `name` and its terminator, and then the bytes it held before. A
+     human or computer slot has just had its `name` set, so both fields hold that text. An open slot below the player count
+     (type 0) keeps its `name`, `Player <i> First`, so its `fullName` becomes `Player <i> First` too: 14 characters and a
+     terminator over `Player <i> Second`, whose next byte was already that text's terminator, and the rest is zero, so the
+     two 30-byte fields of such a slot are equal byte for byte. A slot at or above the count is not set up and keeps
+     `Player <i> Second`. Game type 3 makes no such step, and every slot keeps both texts (item 7). In the kit's manifest the
+     per-slot set-up is the slot `players.SetupPlayerSlot` (`kit:docs/module-abi.md`, section 18.9); what it leaves in the
+     record is as this item states. The 30-byte fields are judged whole;
    - for a human or computer slot, `allied[k]` is set to 1 for each slot *k* below the count that is not open and has the
      same ally group, when the group is not 5. `alliedBy` is not set here (game types 1 and 2);
+   - with the key `share_sight` not 0, which only a build with the `mods` feature takes, once every slot is set up (item 7 included):
+     `shareLos[k]` of slot *i* is set to 1 for each slot *k* other than *i* whose `allied[k]` in slot *i* is 1, and the match runs the mods build of
+     los_radar, also with the base set (`specs/los_radar.md`, "Shared sight"). The marks stay for the whole match, also when a mod
+     changes `allied`. The key is btm's own; its default is 0, which leaves the marks 0. A generated match between people has `share_sight 1`
+     when two of its players have the same team, and no such key otherwise;
    - a slot of a human controller makes `playerIndex` and `localPlayer` that slot, and the last one wins until the next
      item.
 6. **The local player** is the scenario's `local_player`, or else the lowest-numbered human slot that is not remote, or
@@ -197,13 +211,24 @@ spaces inside them are, so `campaign "Core Campaign - Core Contingency "` names 
    `allied` and `alliedBy` hold only the slot itself. Each slot's side and color are those of its `side` and `color` keys, or
    slot number modulo 2 for the side and the slot number for the color. The names follow the side (item 5's rule for game
    types 1 and 2: `Player` for slot 0, `Arm` or `Core` for slot 1). The local player is the scenario's `local_player`, or the
-   lowest named human slot, or 0, as item 6 says (slot 0 in every stored mission). A slot of 2 or above is not set up: type 0,
+   lowest named human slot, or 0, as item 6 says (slot 0 in every stored mission). With a count of 2, a slot of 2 or above is not set up (it keeps `Player <i> First` and
+   `Player <i> Second`): type 0,
    inactive, `index` 10, `id` -1, so a mission unit of player 3 or above ends the load with `Player number <n> invalid for
    unit <name>` (`kit:docs/scenario-format.md`, 3.3, has a scenario name a slot for every owner its mission uses; no stored scenario
    names slot 2 or above). The mission's own file gives every unit and start value.
 
+   **A slot set up twice.** A scenario's own set-up of slots 0 and 1 and this one are each a set-up of item 5, with no
+   clearing between them, so the bytes after each text are those the first left. When both are of the same type and side
+   nothing differs from one set-up. When slot 1 is set up as a human and then as a computer of side 1 (a scenario with
+   `player1.controller human`, as `mission-kill-mobile` has), `name` of slot 1 holds `Core`, a terminator, `r`, a terminator
+   and `1 First` with a terminator, and `fullName` holds `Core`, a terminator, `r`, a terminator and `1 Second` with a
+   terminator: `Player` leaves a terminator at byte 6 of each field, and `Core` then overwrites the first five bytes
+   (example 9b).
+
    **A mission the menus start** (4.7: `StartMatch` with game type 1, every slot of its record open, so no `side` or `color`
-   key exists) is set up the same way, and the core takes the two slots' sides and colours from the campaign: slot 0 is the human
+   key exists) is set up the same way, each of slots 0 and 1 once, from the cleared record and with no earlier set-up as an open slot, so
+   their name fields are those of one set-up (example 9 for a computer of side 0; for a computer of side 1, `name` of slot 1
+   holds `Core`, a terminator, then from the byte at offset 5 `r 1 First` and a terminator, and `fullName` the same with `r 1 Second`); the core takes the two slots' sides and colours from the campaign: slot 0 is the human
    and has the side the player chose, slot 1 is the computer and has the other side, and the colours are the slot numbers, 0
    for slot 0 and 1 for slot 1. The side the player chose is one of the two buttons of the new game screen, side 0 (Arm) or side 1 (Core), so the computer's side is 1 minus the human's. The `StartMatch` record carries the choice nowhere (every slot is open), so a core takes it from the campaign file: the key `campaignside` of the section `HEADER` of the file `campaign` names, as the position of that name in the game's side data, the name compared exactly, case included. The screen lists a campaign only when that key equals the chosen side's name or is `ALL`; a campaign whose file has no such key, or a name that is no side's, is never listed, so the menus start none: a core may refuse it or take side 0, and no stored run reaches either. The key and the choice agree for every campaign the menus can start that names a side, and in every stock campaign. A campaign marked `ALL` names no side: for a core that has no choice to read, the human has side 0 (Arm) and the computer side 1 (Core), Unrecorded (no stored run starts such a campaign; the game itself gives the human the side last chosen on the screen, which a core has no way to read; ozgb/btm#218). The colour is the slot number whichever side is chosen. The values are seen in the
    view's players (`ViewPlayer.side` and `color`, `kit:docs/view.md`), by the presentation's drawing of the interface and of the
@@ -745,6 +770,9 @@ machine shares, so that all of them end the match at the same tick:
 - A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
 - The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
   who leaves loses every unit, so one who leaves before the end has not won.
+- With a handler of `MatchResult` (`specs/hooks.md`, section 4.9), the results of a match are the handlers'. At each tick the countdown is checked at, at the scenario's last, and at one after which the engine's own results below aren't those of the last raise, the core raises it for
+  each player that plays, with 2 for one that is out, else 1 when the match is decided, else 0. The results hold until the next raise; a player whom no handler hears it for has the engine's, of the tick. A player with the result 2 is then
+  out, and the match is decided when every player that plays has the result 1 or 2. While it isn't, and some handler was heard, the countdown is not running.
 - When the host leaves, or the connection to it is lost, while the match is decided, the match ends at the last tick played, with
   that result. A session that breaks off for any other reason gives no result, and neither does a desync.
 
@@ -794,17 +822,20 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   core's bus, and is recorded in `commands.txt` as an `interface` line stamped with the frame's `tick` plus 1; the event is
   applied while no tick runs, with the tick counter still at the frame's `tick`, so an order it creates has that tick as its
   `created`, and it comes before any scripted line of the next tick (`kit:docs/commands.md`, section 1). A kind or a size
-  the kit does not allow is refused (`kit:docs/module-abi.md`, section 17).
+  the kit does not allow is refused (`kit:docs/module-abi.md`, section 17). With a mod that has a handler on `AllowCommand`, the event is published only
+  when that hook allows it, and a scenario's scripted command alike (`specs/hooks.md`, section 4.9).
 - **`LeaveMatch()`** (since interface 1.16) takes nothing and returns nothing. While a match is loaded it removes every unit of the
   match, which raises the removal's events (4.8); the session goes on in the menus with no `Shutdown` and no `Load`. A leave is not an end by play: the rule that the frame of the tick that ends a match has `matchEvent` `PRESENTATION_MATCH_ENDED` is for a match that ends by play, no tick runs inside the call, and no frame says `PRESENTATION_MATCH_ENDED` for a leave (the kit's `LeaveMatch` comment).
   In a match between people the call leaves the match, as `Frame` returning 1 does: the player's `Leave` goes to the other machines, which play on. After the call the main menu opens; after a `Frame` of 1 the session ends.
   While no match is loaded it does nothing. It is not a command: no record of `ui.txt` or `commands.txt` is made. The gate's
   host does not end the match at the call (the stored recording fixes its end) and writes a `testpresent: LeaveMatch` line in the
-  run's log. (`ui-exit-to-menu`'s frame 38 draws and sounds as the leave does, and the kit's interface document says the gate's host logs the call, a log that is not stored; the stored events digest of `ui-exit-to-menu` holds the removal's 27 events at tick 11, raised outside a tick, which are the reference's own leave, and no stored recording shows the core's effect of the call: Unrecorded are the `tick` and `steps` of the frames after the call, the frame that carries the removal's events, when the core unloads the match after the call and from which call on it accepts a `StartMatch` again (the gate's host does not end the match, so no recording shows either). btm's choice for them, in a live session of game type 1 or 2: the frame that made the call is finished and its other requests are applied; then the match is removed as 4.8, item 2, says for these types, before the next frame. The removal's events are delivered in that next frame, and it and the frames after it are the menus': `steps` 0, no view, `tick` the last tick played, `matchEvent` NONE. A `StartMatch` is accepted from that next frame on, and starts a new match as one after a match's end does (4.8); the module treats every frame of the leave state alike (the frontend spec's 4.F.1).)
+  run's log (btm's is the error stream). (`ui-exit-to-menu`'s frame 38 draws and sounds as the leave does, and the kit's interface document says the gate's host logs the call, a log that is not stored; the stored events digest of `ui-exit-to-menu` holds the removal's 27 events at tick 11, raised outside a tick, which are the reference's own leave, and no stored recording shows the core's effect of the call: Unrecorded are the `tick` and `steps` of the frames after the call, the frame that carries the removal's events, when the core unloads the match after the call and from which call on it accepts a `StartMatch` again (the gate's host does not end the match, so no recording shows either). btm's choice for them, in a live session of game type 1 or 2: the frame that made the call is finished and its other requests are applied; then the match is removed as 4.8, item 2, says for these types, before the next frame. The removal's events are delivered in that next frame, and it and the frames after it are the menus': `steps` 0, no view, `tick` the last tick played, `matchEvent` NONE. A `StartMatch` is accepted from that next frame on, and starts a new match as one after a match's end does (4.8); the module treats every frame of the leave state alike (the frontend spec's 4.F.1).)
 - **`GraphicsRuntimeTooOld()`** (since interface 1.17) takes nothing and returns an int: 1 when the platform's graphics runtime is
   too old for the game, 0 when it is not; the answer does not change during a run. The main menu's first opening of a run answers
   a 1 with a warning box (the frontend spec, 4.A.3.1 and 4.F.1). It is not a command: no record of `ui.txt` or `commands.txt` is
-  made. A live core's answer is the platform's own check, as 3.1c's is (Unrecorded: only the gate's host is defined); the module asks only in a run whose first `Load` has a map (the frontend spec's 4.F.1 "Which run asks"). The gate's host returns 1 in every recording, as the platform of the reference's recordings answers.
+  made. A live core's answer is the platform's own check, as 3.1c's is (Unrecorded: only the gate's host is defined). btm's check is
+  the opening of its window, before the session: with no graphics adapter that can show it the program ends there (`specs/host-window.md`, 4.9), so
+  every live session, one with no window included, answers 0; the module asks only in a run whose first `Load` has a map (the frontend spec's 4.F.1 "Which run asks"). The gate's host returns 1 in every recording, as the platform of the reference's recordings answers.
 - **`Scroll`, `View`, `Select`, `Group`, `Groupsel`** are records of the UI log (4.10); in a live session the core stores
   the camera and the selection the module reports.
 
@@ -920,6 +951,24 @@ A machine that cannot run 5 ticks a pass therefore runs slower than real time, n
 11 net capped passes; it regains one only after 101 net uncapped passes. In a network game a player whose tick lags by
 900 or more slows the rate by (3600 - lag) / 2700 (lag capped at 3600, a floor of 0.01 on the factor); a single machine has no such
 player. Network play is outside this contract.
+
+**The frames of a guest.** In a match between people whose ticks another machine (the host) closes, a frame runs every tick that has come, at most 5.
+Ticks that come at the pace of the frames but not in step with them would now and then miss their frame, which then
+runs none and the next one two. So a guest moves its frames after the ticks:
+
+1. The expected arrival of a tick is the least-squares line through the arrivals of the last 128 ticks, moved to the median of their
+   distances from it. Of ticks that come together only the last counts, arrivals more than 30 ms from the median are left
+   out, and there is no line before 32 arrivals.
+2. The margin is the lateness that 97% of those arrivals do not exceed, plus 2 ms, and at most 15 ms. A tick that is later is
+   played a frame late.
+3. While the line's time per tick is within 2% of a frame, a frame is meant to start at the expected arrival of its first tick plus the
+   margin, or a whole number of ticks before or after that, whichever is nearest. One frame's start moves at most 2 ms later
+   or 0.5 ms earlier than 1/30 second after the last one's. At any other pace (another game speed) the frames keep the cadence above.
+4. The arrivals start anew when a tick changes the game speed, and when arrivals have been more than 30 ms off the line for 250 ms
+   (a pause, a stall, another route).
+
+The clock of "The clock unit" moves with the start of a frame, so `frameTime` stays 1 while the frames follow the ticks. None of this
+changes what a tick does or which commands it has.
 
 **While paused** the pacer is not run at all (the pacing clock, the remainder and the streak keep their old values) and no
 tick runs; **while a dialog that stops ticks is open** the same. The first pass after either finds *d* equal to the whole time
@@ -1078,9 +1127,11 @@ This section is btm's own and, but for a frame's long input arrays, is reached o
 `PlayerView` holds no more. Without such a mod a match plays exactly as the rest of this spec says, with the same bytes in every log.
 
 - **The unit limit** is the options record's `maxUnits` when it is not 0: `Game.maxUnits` and `maxUnitsSetting`, from which
-  `units.AllocateUnitMemory` sizes the unit table. A campaign mission (game type 1) keeps 250, and its own `maxunits`. The highest limit is 3,200
-  because ten players' units and the unused slot 0 are then 32,001 numbers: a weapon slot keeps its target's number as a signed 16-bit value, and a
-  cell of the view keeps a unit's in 15 bits.
+  `units.AllocateUnitMemory` sizes the unit table. A campaign mission (game type 1) keeps 250, and its own `maxunits`. The highest limit is 6,553
+  because ten players' units and the unused slot 0 are then 65,531 numbers: every record keeps a unit's number in 16 bits, unsigned, and the view names
+  a unit by its number plus one. A weapon slot's target number is unsigned too (`specs/targeting.md`, section 3). A cell of the view
+  has 15 bits for its unit: the low 15 of the number, and 256 for the number 32,768, so that a cell that holds a unit is never 0. The presentation
+  module reads only whether a cell holds a unit, and the number's low byte.
 - **The search steps** are `searchSteps` when it is not 0: what `pathworld.SearchStepLimit` answers from the load on, and the head's word 0x1c.
 
 **At the default limit or below** every table and area is where the kit puts it, with the kit's size, but for a frame's input arrays that
@@ -1099,6 +1150,11 @@ pass the scratch area.
   arena, its header first.
 - **The head words.** At each match load the core writes the offsets of the match's queue and arena to the head's words 0x2c and 0x30, and their
   sizes to 0x34 and 0x38 (`specs/engine.md`, section 3, "Larger sizes"). At 250 or below the offsets are those of the block's own and the sizes are 0.
+- **The block's extension.** A unit takes 5 to 8 KiB of the sim block, most of it its script and its copy of the model's points, so the block's 256 MiB
+  hold about 40,000 units. The host's memory therefore goes on after the mod region (`specs/mods.md`, 3.1) with an extension of the block of 12 KiB
+  for each of the 10 x limit + 1 units, less 192 MiB, then 1/63 of that (for the engine module's own records, `specs/engine.md`, section 3,
+  "Larger sizes") and 64 bytes, in whole pages of 64 KiB: none up to a limit of 1,638, and 9,362 pages (about 585 MiB) at 6,553. The core writes its
+  offset to the head's word 0x3c at each match load.
 
 **Above 500** also:
 
@@ -1149,7 +1205,8 @@ own centre.
   by default). A slot at or above the count holds 0. The stored traces of `view-acid-plants` and of the `frontend-*` scenarios hash it; `kit:docs/scenario-format.md`, 3.2,
   says the same.
 - **Q4. Name tails.** A player record's name fields keep, past the end of their text, the bytes of `Player <i> First`
-  and `Player <i> Second`; they are hashed.
+  and `Player <i> Second`; they are hashed. The `fullName` of an open slot below the player count holds the text of its
+  `name` (4.2, item 5), so it keeps no tail of `Player <i> Second`: the two fields of such a slot are equal.
 - **Q5. Game type 3 draws before the skip.** The two `RandomInt` draws of a slot are made before the watching test, so a
   watching slot still moves the generator.
 - **Q6. The scripted lines run before each tick of a pass**, not the first.
@@ -1191,6 +1248,25 @@ own centre.
    byte at offset 7, `0 First` and a terminator, and `fullName` holding `Player` and a terminator, then, from offset 7,
    `0 Second` and a terminator. A computer slot 1 on side 0 has `Arm` and a terminator in `name` and in `fullName`, then, from the byte at
    offset 4, `er 1 First` and a terminator in `name` and `er 1 Second` and a terminator in `fullName`.
+9a. **An open slot's names.** In a game type 2 match of 4 slots where slots 2 and 3 are open
+   (`kit:reference/setup/frontend-skirmish.txt`: `player_slots 4`, only slots 0 and 1 named), `name` and `fullName` of slot 2 both
+   hold `Player 2 First`, a terminator and zeros (30 bytes each, equal), and slot 4, at the count, is not set up and keeps
+   `Player 4 First` in `name` and `Player 4 Second` in `fullName`. A view of such a match shows the same: in
+   `kit:reference/views/frontend-music-orders/21.bin`, a run with the same setup (`kit:reference/setup/frontend-music-orders.txt`),
+   `chatNames[2]` and `chatNames[3]` are `Player 2 First` and `Player 3 First`, `chatNames[4]` is `Player 4 Second`, and
+   `playerNames[2]` and `playerNames[4]` are `Player 2 First` and `Player 4 First` (`kit:docs/view.md`, `chatNames`, which says
+   the chat names of a skirmish are the same for each player: that holds for the slots below the count, and a slot at or above it
+   shows `Second`). `kit:reference/views/view-acid-plants/78.bin` (6 slots, slots 1 to 4 open) holds `Player <i> First` in
+   `chatNames[1]` to `chatNames[4]` and `Player <i> Second` in `chatNames[6]` to `chatNames[9]`. Record 10, which no view holds,
+   is hashed (`kit:docs/trace-format.md`, 7.4): `Player 10 First` in `name` and `Player 10 Second` in `fullName`, as in every
+   match. With these fields the `tick` row of tick 1 of `frontend-skirmish` is 2fcf3937d6a667b1
+   (`kit:reference/traces/frontend-skirmish.txt`).
+9b. **A slot set up twice.** In `mission-kill-mobile` (game type 1, slots 0 and 1 both `human`), the records of tick 1 hold,
+   in `name` of slot 0, `Player`, a terminator, `0 First` and a terminator; in `fullName` of slot 0, `Player`, a terminator,
+   `0 Second` and a terminator; in `name` of slot 1, `Core`, a terminator, `r`, a terminator, `1 First` and a terminator; and
+   in `fullName` of slot 1, `Core`, a terminator, `r`, a terminator, `1 Second` and a terminator. The `tick` row of tick 1 is
+   e0e3b861f95f47e0 (`kit:reference/traces/mission-kill-mobile.txt`); with slot 1's fields as one set-up leaves them
+   (`r 1 First` and `r 1 Second` after `Core` and a terminator) it is 3ce84d01f95f47e0, not a stored row.
 10. **A pause.** `view-pause-pieces`: frame 168 (tick 165) lists the key; frame 169 runs tick 166 and the module calls `Pause(1)`
     in it; frames 170 to 174 run no tick (`steps` 0, tick 166). `166.5` is queued at the end of frame 173 and listed in 174, where
     the module calls `Pause(0)`; frame 175 runs tick 167.
@@ -1212,7 +1288,7 @@ of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll i
 
 ## 8. Kit version
 
-Kit `interfaces-v235` and `reference-traces-v114`. Interfaces `presentation` 1.17, `view` 3.2, `players` 5.5, `features` 5.2,
+Kit `interfaces-v267` and `reference-traces-v128`. Interfaces `presentation` 1.20, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
 
-The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The cursor of a `Console` line (4.12, `Console`) is stated at `interfaces-v252` and `reference-traces-v120`. The loader's rules for the presentation module and the lines of a repeated or refused music call (4.12, "The groups the core provides" and "The music") are stated at `interfaces-v253` and `reference-traces-v120`. The pin above holds for the rest of this spec.
+The music (4.12, "The music" and "The input", the `sound.txt` lines of the music requests in 4.10, and the "Left to the host" line of 4.11) is stated at `interfaces-v249` and `reference-traces-v119`, presentation 1.20, which gives the module `MusicCalls` and the inputs `PRESENTATION_INPUT_TRACK_END` and, for the console's music commands, `PRESENTATION_INPUT_MUSIC_MODE`, `_MUSIC_PLAY` and `_MUSIC_STOP` (`specs/presentation-music.md`); that statement replaces this spec's earlier one that the core makes no music call. The frame time of 4.11, "Scrolling" (what the core passes in `frameTime` at the first `Frame` call and after it), is stated at the same pair. The group the core provides to the module, the manifest's `music` major and its nine signatures (4.12, "The groups the core provides"), is stated at the same pair. The cursor of a `Console` line (4.12, `Console`) is stated at `interfaces-v252` and `reference-traces-v120`. The loader's rules for the presentation module and the lines of a repeated or refused music call (4.12, "The groups the core provides" and "The music") are stated at `interfaces-v253` and `reference-traces-v120`. The pin above holds for the whole of this spec; the earlier pairs named here say at which kit a passage was last stated, not a second pin.

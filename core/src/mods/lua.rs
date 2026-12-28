@@ -1,5 +1,6 @@
 //! The Lua runtime module in a match (`specs/lua.md`): its calls at the mods' load point and for Lua handlers, the text of
 //! a mod's errors, and its globals and statics put back after a trap. Everything here is behind the `mods` feature.
+use super::author::error;
 use super::hooks::{as_loading_mod, data_word, Kind, DATA_WORDS};
 use super::manifest::PartKind;
 use super::resolve::Mod;
@@ -31,8 +32,13 @@ fn message_fuel() -> i64 {
 
 /// A mod's synced Lua scripts, in the order of its parts: each name and text.
 pub fn scripts(m: &Mod) -> impl Iterator<Item = (&str, &[u8])> {
-    m.manifest.parts.iter().zip(&m.files).filter_map(|(p, f)| match &p.kind {
-        PartKind::Lua { name, synced: true } => Some((name.as_str(), f.as_slice())),
+    synced_lua(m, false)
+}
+
+/// Its synced libraries, or its scripts.
+pub fn synced_lua(m: &Mod, libraries: bool) -> impl Iterator<Item = (&str, &[u8])> {
+    m.manifest.parts.iter().zip(&m.files).filter_map(move |(p, f)| match &p.kind {
+        PartKind::Lua { name, synced: true, library } if *library == libraries => Some((name.as_str(), f.held()?)),
         _ => None,
     })
 }
@@ -87,6 +93,7 @@ pub fn check_place(wasm: &[u8], window: (u32, u32), slots: (u32, u32)) -> Result
 struct Funcs {
     exports: [Func; 7],
     fuel_set: Func,
+    fuel_get: Func,
     /// The addresses of the data words, in the order of `DATA_WORDS`.
     data: [u32; 5],
 }
@@ -99,7 +106,8 @@ pub struct Lua {
     funcs: Funcs,
     /// Per mod in load order: its arena's address and size, 0 and 0 without one.
     arenas: Vec<(u32, u32)>,
-    scripts: Vec<Vec<(String, Vec<u8>)>>,
+    /// Per mod, its libraries and then its scripts: the number `Load` gets, −1 for a library, the name and the text.
+    scripts: Vec<Vec<(i32, String, Vec<u8>)>>,
     /// The mods whose calls failed since the last report, with the trap's text for a trap.
     failed: Vec<(u32, Option<String>)>,
     /// Per mod: the last error text reported.
@@ -117,7 +125,7 @@ fn instantiate<C: AsContextMut<Data = Host>>(c: &mut C, module: &Module, linker:
         _ => Err(format!("{who}: missing export {n}")),
     };
     let exports = [func(EXPORTS[0])?, func(EXPORTS[1])?, func(EXPORTS[2])?, func(EXPORTS[3])?, func(EXPORTS[4])?, func(EXPORTS[5])?, func(EXPORTS[6])?];
-    let fuel_set = func("__fuel_set")?;
+    let (fuel_set, fuel_get) = (func("__fuel_set")?, func("__fuel_get")?);
     let mut data = [0; 5];
     for (i, w) in DATA_WORDS.iter().enumerate() {
         data[i] = match instance.get_export(&mut *c, w).map(|g| match g {
@@ -128,14 +136,17 @@ fn instantiate<C: AsContextMut<Data = Host>>(c: &mut C, module: &Module, linker:
             _ => return Err(format!("{who}: missing data word {w}")),
         };
     }
-    Ok(Funcs { exports, fuel_set, data })
+    Ok(Funcs { exports, fuel_set, fuel_get, data })
 }
 
 impl Lua {
     /// Instantiates the module into its window, zeroed first, with the imports `linker` defines.
     pub fn new<C: AsContextMut<Data = Host>>(c: &mut C, module: Module, linker: Linker<Host>, window: (u32, u32), mods: &[Mod], arenas: Vec<(u32, u32)>) -> Result<Lua, String> {
         let funcs = instantiate(c, &module, &linker, window)?;
-        let scripts = mods.iter().map(|m| scripts(m).map(|(n, t)| (n.to_string(), t.to_vec())).collect()).collect();
+        let scripts = mods.iter().map(|m| {
+            let numbered = synced_lua(m, true).map(|l| (-1, l)).chain((0..).zip(synced_lua(m, false)));
+            numbered.map(|(i, (n, t))| (i, n.to_string(), t.to_vec())).collect()
+        }).collect();
         Ok(Lua { module, linker, window, funcs, arenas, scripts, failed: Vec::new(), reported: vec![Vec::new(); mods.len()], trapped: vec![false; mods.len()] })
     }
 }
@@ -189,7 +200,7 @@ pub fn trapped<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, e: &Error) -> Re
     let h = host(c);
     drop_mod(h, m);
     let Some(mut l) = h.hooks.as_deref_mut().and_then(|k| k.lua.take()) else { return Ok(()) };
-    l.failed.push((m, Some(e.to_string())));
+    l.failed.push((m, Some(crate::wasm::cause(e))));
     if let Some(t) = l.trapped.get_mut(m as usize) {
         *t = true;
     }
@@ -219,13 +230,20 @@ pub fn handler<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, script: u32, hoo
         Kind::Value => 4,
     };
     let (a, _) = arena(host(c), m);
-    call(c, f, FUEL_CALL, &[a as i32, script as i32, hook as i32, args as i32, count as i32, current as i32, out as i32])
+    let r = call(c, f, FUEL_CALL, &[a as i32, script as i32, hook as i32, args as i32, count as i32, current as i32, out as i32]);
+    let fuel_get = lua(host(c)).map(|l| l.funcs.fuel_get);
+    super::hooks::spent(c, m, fuel_get, FUEL_CALL);
+    r
 }
 
-/// `Start`, then `Load` for each of its scripts, for each mod with an arena in load order, at the mods' load point
+/// `Start`, then `Load` for each of its libraries and then of its scripts, for each mod with an arena in load order, at the mods' load point
 /// (`specs/lua.md`, sections 4.1 and 4.2). A mod whose call fails or traps is dropped and loads no more scripts.
 pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let Some(n) = lua(host(c)).map(|l| l.arenas.len()) else { return Ok(()) };
+    let Some(l) = lua(host(c)) else { return Ok(()) };
+    // of the match before on this machine: an error of this one is told again
+    l.reported.iter_mut().for_each(Vec::clear);
+    l.trapped.fill(false);
+    let n = l.arenas.len();
     for m in 0..n as u32 {
         let (a, size) = arena(host(c), m);
         if size == 0 {
@@ -236,7 +254,7 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
             continue;
         }
         let scripts = lua(host(c)).map(|l| l.scripts[m as usize].clone()).unwrap_or_default();
-        for (i, (name, text)) in scripts.iter().enumerate() {
+        for (number, name, text) in &scripts {
             let h = host(c);
             let mark = h.scratch_top;
             let room = (SCRATCH_BASE + SCRATCH_SIZE).saturating_sub((mark + 7) & !7) as usize;
@@ -246,7 +264,7 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
                 return Err(format!("mods: script {name} is {} bytes with its name, more than the {room} the scratch area has left at the mods' load point", bytes.len()));
             };
             let at_text = at_name + name.len() as u32;
-            let args = [a as i32, i as i32, at_name as i32, name.len() as i32, at_text as i32, text.len() as i32];
+            let args = [a as i32, *number, at_name as i32, name.len() as i32, at_text as i32, text.len() as i32];
             let loaded = as_loading_mod(c, m, |c| call(c, LOAD, FUEL_LOAD, &args));
             let h = host(c);
             h.mem.fill(at_name, bytes.len(), 0);
@@ -316,7 +334,7 @@ fn report_one<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, trap: Option<Stri
     {
         let name = host(c).hooks.as_ref().and_then(|k| k.names.get(m as usize).cloned()).unwrap_or_default();
         if let Some(t) = trap {
-            eprintln!("mods: {name}: dropped: the Lua runtime trapped: {t}");
+            error("mods: ", &name, &format!("dropped: the Lua runtime trapped: {t}"));
             return Ok(());
         }
         if lua(host(c)).is_some_and(|l| l.trapped[m as usize]) {
@@ -340,13 +358,13 @@ fn report_one<C: AsContextMut<Data = Host>>(c: &mut C, m: u32, trap: Option<Stri
         let is_dropped = dropped(h, m);
         let Some(l) = lua(h) else { return Ok(()) };
         if is_dropped && text.is_empty() {
-            eprintln!("mods: {name}: dropped: its Lua state doesn't fit its arena");
+            error("mods: ", &name, "dropped: its Lua state doesn't fit its arena");
             return Ok(());
         }
         if text.is_empty() || (!is_dropped && l.reported[m as usize] == text) {
             return Ok(());
         }
-        eprintln!("mods: {name}: {}{}", if is_dropped { "dropped: " } else { "" }, String::from_utf8_lossy(&text));
+        error("mods: ", &name, &format!("{}{}", if is_dropped { "dropped: " } else { "" }, String::from_utf8_lossy(&text)));
         l.reported[m as usize] = text;
     }
     Ok(())

@@ -20,7 +20,7 @@ when it is missing, runs `harness2.js` with `presentation/module.wasm` (or `--mo
 |---|---|
 | `export2.py SCENARIO OUT.bin` | A recording in the form `harness2.js` reads, with the **complete view** (below), and `OUT.bin.json` (the stored `scopes.txt` lines, tail and sound log). |
 | `harness2.js MODULE BIN GAMEDIR [options]` | The host: loads the module, hosts `Load` and every `Frame`, records what the module draws, plays and sends. |
-| `cmplist.py PREFIX SCENARIO [options]` | Compares the host's output with the stored display list, scope counts, sound log and UI log. |
+| `cmplist.py PREFIX SCENARIO [options]` | Compares the host's output with the stored display list, scope counts, sound log and UI log. `SW` and `SH` in the environment are the scenario's width and height, which `run_scenario.sh` sets from the recording. |
 | `check_view.py SCENARIO FRAME...` | Round trip of the exporter: the `PlayerView` in the module's memory against the recording's view, field by field. |
 | `learn_sizes.py` | Writes `fake/picsizes.json` (picture sizes) and `fake/fonts.json` (text metrics) from the 14 stored lists. |
 | `learn_game.py` | Writes `fake/learned.json` (unit types, heights, features, start positions, radar picture, GAF entries) from the lists and recordings. |

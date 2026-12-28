@@ -62,9 +62,9 @@ fn language<R: Runtime>(t: T<R>) {
         "return ('A\\xe9b'):upper(), ('\\xe9'):find('%a'), _VERSION",
         "A\u{fffd}B nil Lua 5.4",
     );
-    check(&mut t, "return type(print), type(dofile), type(loadfile), type(warn), type(io), type(os), type(package), type(debug), type(require),
+    check(&mut t, "return type(print), type(dofile), type(loadfile), type(warn), type(io), type(os), type(package), type(debug),
         type(string), type(table), type(math), type(coroutine), type(utf8), type(load), type(collectgarbage)",
-       "nil nil nil nil nil nil nil nil nil table table table table table function function");
+       "nil nil nil nil nil nil nil nil table table table table table function function");
     check(
         &mut t,
         "return math.pow, math.ldexp, math.log10",
@@ -76,3 +76,45 @@ fn language<R: Runtime>(t: T<R>) {
         return collectgarbage('count') < before + 100", "true");
 }
 both!(language_all, mods(), language);
+
+fn libraries<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    let library = |t: &mut T<R>, name: &str, text: &str| assert_eq!(t.l.load(0, -1, name, text), 0, "{name}");
+    library(&mut t, "counter", "ran = (ran or 0) + 1 local n = 0 return {next = function() n = n + 1 return n end, name = ...}");
+    library(&mut t, "globals", "shared = 5");
+    library(&mut t, "both", "return require('counter').next() + 100");
+    library(&mut t, "loop", "return require('loop')");
+    library(&mut t, "fails", "tries = (tries or 0) + 1 if tries < 2 then error('not yet', 0) end return tries");
+    let mut check = |body: &str, want: &str| assert_eq!(t.probe(0, body), want, "{body}");
+    check("return ran", "nil");
+    check("local c = require('counter') return c.next(), c.next(), c.name, require('counter') == c, ran", "1 2 counter true 1");
+    check("return require('both'), require('both'), require('counter').next()", "103 103 4");
+    check("return require('globals'), shared", "true 5");
+    // an error in a library is the caller's, and the next call runs it again
+    check("local ok, e = pcall(require, 'fails') return ok, e, require('fails'), require('fails'), tries", "false not yet 2 2 2");
+    check("local ok, e = pcall(require, 'loop') return ok, e", "false loop:1: library 'loop' requires itself");
+    check("local ok, e = pcall(require, 'none') return ok, e", "false the mod has no library 'none'");
+    // one that doesn't compile drops the mod, as a script does
+    assert_eq!(t.l.load(0, -1, "bad", "return ="), 1);
+    assert_eq!(t.l.load(0, 5, "later", "x = 1"), 1);
+}
+
+both!(libraries_run_once_when_first_required, mods(), libraries);
+
+/// The library that docs/modding.md shows, under "Sharing code between scripts and mods".
+fn the_guides_library<R: Runtime>(t: T<R>) {
+    let mut t = t.started();
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/modding.md")).unwrap();
+    let part = page.split("### Sharing code between scripts and mods").nth(1).unwrap();
+    let library = part.split("```lua").nth(1).and_then(|s| s.split("```").next()).unwrap();
+    assert_eq!(t.l.load(0, -1, "timers.lua", library), 0, "{}", t.l.message(0));
+    let body = "local now, done = 0, {} Game = {tick = function() return now end}
+        local timers = require('timers.lua')
+        timers.after(2, function() done[#done + 1] = 'a' .. now timers.after(1, function() done[#done + 1] = 'c' .. now end) end)
+        timers.after(2, function() done[#done + 1] = 'b' .. now end)
+        for tick = 1, 5 do now = tick timers.run(tick, tick % 30) end
+        return table.concat(done, ' ')";
+    assert_eq!(t.probe(0, body), "a2 b2 c3");
+}
+
+both!(the_guides_library_works, mods(), the_guides_library);

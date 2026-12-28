@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use super::hpi_write::ArchiveFile;
 use super::test_support::{authored_archive, write_file, TempDir};
-use super::{FindSource, GameFiles, LoadOutcome};
+use super::{FindSource, GameFiles, LoadOutcome, ReadAtOutcome};
 
 fn names(entries: &[super::FindEntry]) -> Vec<String> {
     entries
@@ -39,7 +39,12 @@ fn layer(f: &mut GameFiles, files: &[(&str, &str)]) {
     f.set_mod_files(
         files
             .iter()
-            .map(|(p, d)| (p.as_bytes().to_vec(), Arc::new(d.as_bytes().to_vec())))
+            .map(|(p, d)| {
+                (
+                    p.as_bytes().to_vec(),
+                    Arc::new(d.as_bytes().to_vec()) as crate::vfs::ModFile,
+                )
+            })
             .collect(),
     );
 }
@@ -145,6 +150,8 @@ fn only_the_presentation_reads_the_view_files() {
 fn a_mods_file_seeks_as_an_archived_one() {
     let (dir, mut f) = game();
     write_file(dir.join("units/LOOSE.FBI"), "loose");
+    // The mount has looked at the directory just now.
+    f.forget_disk();
     layer(&mut f, &[("units/armx.fbi", "mod")]);
     for (path, position) in [
         ("units\\LOOSE.FBI", 1),
@@ -193,4 +200,52 @@ fn hidden_paths_leave_only_the_mods_files() {
     );
     let root = f.list(b"*", false);
     assert!(!root.contains(&b"download".to_vec()) && root.contains(&b"weaponsets".to_vec()));
+}
+
+/// A file that is not held in memory, and can be read `once` or not at all.
+#[derive(Debug)]
+struct Unread {
+    once: std::sync::Mutex<Option<Arc<Vec<u8>>>>,
+}
+
+impl crate::vfs::ModData for Unread {
+    fn size(&self) -> u64 {
+        7
+    }
+    fn bytes(self: Arc<Self>) -> Result<Arc<Vec<u8>>, String> {
+        let once = self.once.lock().unwrap_or_else(|e| e.into_inner()).take();
+        once.ok_or_else(|| "gone".to_string())
+    }
+    fn held(&self) -> Option<&[u8]> {
+        None
+    }
+    fn digest(&self) -> Option<&[u8; 32]> {
+        Some(&[1; 32])
+    }
+}
+
+fn unread(once: Option<&str>) -> (TempDir, GameFiles) {
+    let (dir, mut f) = game();
+    let once = std::sync::Mutex::new(once.map(|d| Arc::new(d.as_bytes().to_vec())));
+    f.set_mod_files(vec![(b"maps/a.tnt".to_vec(), Arc::new(Unread { once }))]);
+    (dir, f)
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_as_if_it_were_not_there_and_ends_nothing() {
+    let (_dir, mut f) = unread(None);
+    assert_eq!(f.load(b"maps\\A.tnt"), LoadOutcome::Nothing);
+    assert_eq!(f.read_at(b"maps\\A.tnt", 0, 4), ReadAtOutcome::Nothing);
+    assert_eq!(f.open(b"maps\\A.tnt"), None);
+    assert_eq!(f.hold_mod_file(b"maps\\A.tnt"), Err("gone".to_string()));
+}
+
+#[test]
+fn holding_a_file_reads_it_and_passes_over_one_that_is_no_mods() {
+    let (_dir, mut f) = unread(Some("terrain"));
+    assert_eq!(f.hold_mod_file(b"units\\ARMY.FBI"), Ok(()));
+    assert_eq!(f.hold_mod_file(b"maps\\none.tnt"), Ok(()));
+    assert_eq!(f.hold_mod_file(b"maps\\A.TNT"), Ok(()));
+    // it was read then: a second read of this source would find it gone
+    assert_eq!(f.hold_mod_file(b"maps\\A.TNT"), Err("gone".to_string()));
 }

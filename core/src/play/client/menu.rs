@@ -42,7 +42,7 @@ fn rows(defs: &[ScriptMod]) -> Vec<Row> {
 
 /// The panel in the middle of the battle rect, and how many of `n` rows it shows.
 fn place(state: &State, n: usize) -> (Rect, usize) {
-    let r = state.rect();
+    let r = state.shown_rect();
     let room = (r[3] - r[1] - 2 * MARGIN - HEAD - FOOT) / ROW;
     let shown = n.min(room.max(1) as usize);
     let (w, h) = (WIDTH.min(r[2] - r[0]), HEAD + FOOT + ROW * shown as i32);
@@ -52,6 +52,10 @@ fn place(state: &State, n: usize) -> (Rect, usize) {
 
 /// Takes a press, or a turn of the wheel, that is the menu's.
 pub fn take(cl: &mut Client, kind: i32, a: i32, repeated: bool) -> bool {
+    // the client side runs with no script mod under the option `build_over_own_units`: there is no menu then
+    if cl.defs.is_empty() {
+        return false;
+    }
     let [shift, ctrl, alt] = cl.modifiers();
     if kind == 1 {
         let menu = &mut cl.menu;

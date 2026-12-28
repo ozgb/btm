@@ -266,8 +266,9 @@ not one of the six below (an effect kind included) changes nothing and gives 0.
 | 229 LIMIT | `AiLimit`, 80 bytes: `limit`, `fix`, `types[16]` | the limits are set, 1; 0 when the commands are off |
 | 230 RELOAD_PROFILES | the header alone, 8 bytes | the profiles are reloaded, 1 |
 
-An event's `unit` is a unit as its block offset; 0 is no unit. An event naming no unit where its kind needs one
-(REACT_TO_ATTACK, SET_SQUAD) gives 0. The recorder's schema names the kinds and events of the module: a
+An event's `unit` is a unit as its block offset; 0 is no unit, and neither is an offset that is not `Game.units` + 280 *k*
+for a record *k* of the unit table, whose last record is at `Game.unitsEnd`. An event naming no unit where its kind needs one
+(REACT_TO_ATTACK, SET_SQUAD) gives 0 and changes nothing (ozgb/btm#25; no recording holds one). The recorder's schema names the kinds and events of the module: a
 recording's `a event.kind` line gives the number and its other `a event.*` lines the fields.
 
 **REACT_TO_ATTACK.** If the unit's definition has `UnitDef.capture` (flags2 bit 12) set, its player is active
@@ -664,6 +665,29 @@ cell, or, with the bit clear, when `los_radar.IsPointVisible(player, pos)` says 
 the probe's whole x divided by 32, and its whole z minus half its whole y, that difference divided by 32; each
 is compared as unsigned against the player's
 explored width and height, and the byte at the row times the width plus the column is the answer.
+
+### The hooks
+
+A build with the `mods` feature, which a mod set other than the base set runs (`specs/hooks.md`), raises four hooks. Each is preceded by the test of `specs/hooks.md`,
+section 4.1: with no handler the module reads one word and goes on, so its imports, writes and draws are those of this spec. Its entry differs from section 2's in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and `raises`
+is `["AIBuildRating", "AIBuilderLimit", "AIStockpile", "AllowComputerPlay"]`.
+
+A computer player is played on every machine of a match, from the same state and the same draws, so the raises happen on every machine alike.
+
+- **`AIBuildRating`**, in "the build choice": after the build rating of each entry, with the type as the subject. The result takes the rating's place.
+- **`AIBuilderLimit`**, in `ScoutTimer`: once, before the first pass, with the player's number and `builders`. The result takes the place of the 5 that `builders` is compared with,
+  in both passes, as a signed compare.
+- **`AIStockpile`**, in the assignment pass: after a unit's SET_STATES and before it joins a squad. For each unit whose `Unit.alive` is set, `killPending` clear and `buildLeft` 0.0, and
+  for each of its weapon slots 0 to 2 in turn whose `WeaponDef` has `flags` bit 28 (`stockpile`), with the unit type as the subject. A slot for which the unit's second list
+  (`Unit.list2`) holds an order whose `kind` is `BuildWeapon` (13) and whose `Order.ticks` is the slot is passed over, with no raise: the orders of the list all run, so two for one
+  weapon would charge side by side. The rounds held are the slot's `stockpile`. A result above 0 publishes ADD_ORDER for the unit: `type` 13, `queue` 1, no target and no position, `params` the slot and the result.
+- **`AllowComputerPlay`**, with the player's number as the only fixed word and the subject, and the answer word 1, at two points:
+  - in `UpdateSquads`, once the player is found to have a manager, to be active and of type 2, before `countdown` is written. Refused, the rest of the call is the other branch's: the
+    cursor pass without force, and no write of `countdown` or of a timer.
+  - in `Apply` of REACT_TO_ATTACK, once the unit's definition is found to have `UnitDef.capture`, its player to be active and of type 2, and the player to have a manager, before the draw. Refused, nothing changes: no draw,
+    no write of `nextAction` and no STOP. The result is still 1.
+  `UpdatePlayerAI` doesn't raise it: its unit tables and its draw are the same with any answer.
 
 ### WriteState(writer)
 

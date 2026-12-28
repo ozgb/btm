@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "Keep Panel",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "13c3628079780c680d135559763854605b69f204a5e24761ed2e74c834dde224", "name": "main.lua", "synced": false}
+  ]
+}

@@ -92,7 +92,10 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "SimAlloc" => |c, p, r| engine_slot(c, "SimAlloc", p, r),
-        "SimAllocTagged" => |c, p, r| engine_slot(c, "SimAlloc", &p[1.min(p.len())..], r),
+        "SimAllocTagged" => |c, p, r| {
+            check(c, "SimAllocTagged", 0, au32(p, 0), 1)?;
+            engine_slot(c, "SimAlloc", &p[1.min(p.len())..], r)
+        },
         "SimFree" => |c, p, r| {
             let a = au32(p, 0);
             check(c, "SimFree", 0, a, 1)?;
@@ -372,20 +375,24 @@ fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate
 }
 
 /// The calls of the `network` group (`interfaces/network.h`), each answered by the engine module's slot of the same name: outside a net
-/// game they send nothing and write nothing, and the two script calls return 0.
+/// game they send nothing and write nothing, and the two script calls return 0. The numbers after a name are its arguments that are
+/// addresses of the module's memory, checked before the slot is called.
 pub fn resolve_network(name: &str) -> Option<Native> {
     macro_rules! slots {
-        ($($n:literal),*) => {
+        ($($n:literal $([$($arg:literal),*])?),*) => {
             match name {
-                $($n => Some(|c, p, r| engine_slot(c, $n, p, r)),)*
+                $($n => Some(|c, p, r| {
+                    $($(check(c, $n, $arg, au32(p, $arg), 1)?;)*)?
+                    engine_slot(c, $n, p, r)
+                }),)*
                 _ => None,
             }
         };
     }
     slots!(
         "BroadcastPlayerInfo", "SendNewUnit", "SendBuilderLink", "SendUnitKilled", "SendUnitDamage", "SendAttach", "SendOwnershipTransfer",
-        "SendActivateFlags", "SendWeaponFire", "SendWeaponFireAt", "SendProjectileDetonated", "SendFeatureHit", "SendFeatureKilled",
-        "SendFeatureBurning", "SendFeatureReclaimed", "SendScriptCall", "SendScriptCallByName", "SendShareMetal", "SendShareEnergy",
+        "SendActivateFlags", "SendWeaponFire" [3, 4], "SendWeaponFireAt" [1, 2], "SendProjectileDetonated", "SendFeatureHit", "SendFeatureKilled",
+        "SendFeatureBurning", "SendFeatureReclaimed", "SendScriptCall", "SendScriptCallByName" [1], "SendShareMetal", "SendShareEnergy",
         "SendShareMapInfo", "BroadcastPlayerEconomy", "SendUnitStates"
     )
 }

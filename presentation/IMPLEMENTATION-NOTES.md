@@ -478,7 +478,7 @@ Fixed (commit "Fix: Review findings of the battle view"):
   game types 1 and 2). No stored list tests it.
 - **2** A later match: a frame with `matchEvent == PRESENTATION_MATCH_LOADED` when a match was already built clears `tables`, `in_match`
   and `LOADED`, so the load of the battle state, the tables and `match_load` run again. Not exercised by any stored recording.
-- **6** The selection holds up to 5016 units (the view's unit table) and a control group the whole selection; both live in the
+- **6** The selection holds up to 6560 units (every unit of a player at the highest unit limit) and a control group the whole selection; both live in the
   presentation region (`R_SEL`, 110 KB, a compile-time assert keeps it clear of 4.D's pool); the unit list of a selection by type is in the temporary arena.
 - **7** `side_font()` reads `sidedata.tdf` once per side and keeps the name; the read is released at once.
 - **8** The use-only file is `camps\useonly\<value up to its last '.'>.tdf` exactly as 4.B.2 step 3 says; no other spelling is tried; an empty value allows every type.
@@ -964,7 +964,7 @@ their frames are menus drawn by the frontend part (no view), so the frontend own
    of the viewer's own units and no alive bit; the earlier sessions' tests of the bit were switched off because they made scenarios differ. The dead conditions are deleted.
 7. **Capture overflow** (`cap.rs`): fixed. A full buffer (4096 calls or 160 KiB of strings) is made now, in order, and emptied (the calls come out of the pass early instead
    of being dropped); `lost` is gone. The doc comment now says what `replay` does (it ends with `Target("screen")`; a clip is per target and no call restores it).
-8. **Per-frame cost**: answered. `page_state_update` touches a table of fixed size (5016 bytes) once a frame; `pick_unit` runs for the frame's one mouse event and its
+8. **Per-frame cost**: answered. `page_state_update` touches a table of fixed size (a bit for each unit number, 8 KiB) once a frame; `pick_unit` runs for the frame's one mouse event and its
    `hull_points` reads from the file cache. Neither grows without bound and the fuel budget (2^31 a frame) is far above them; a bounding-box reject would be a rule the
    spec does not give (4.6 picks by the hull test alone), so it is not added.
 9. **Dead code**: removed the unused `a.rs` fields and functions, `dlg::quit_pending` and `D.quit` (`ui.quit` is the one), `ui::dialog_open`, the `e.rs` constants and

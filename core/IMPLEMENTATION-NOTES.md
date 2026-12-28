@@ -26,7 +26,7 @@ full recordings of `tests/replay/wind_meteors/`.
 
 ## Crates
 
-- `wasmi` 2.0.3 (features `std`, `validate`, `stable`): the WebAssembly runtime that hosts the module and the loader's
+- `wasmi` 2.0.3 (features `std`, `validate`, `stable`, `simd`): the WebAssembly runtime that hosts the module and the loader's
   fixtures. Pure Rust, links statically with musl, and reports trap codes, which the gate's error classes need.
   Engine fuel is off: metering is the module's own (`__fuel_set`, `__fuel_get`).
 - `wasm-encoder` 0.228 (feature `wasmparser`) and `wasmparser` 0.228 (the version wasmi already uses): `nan.rs` once rewrote a module at load (removed, see "Canonical NaNs at build time" below);
@@ -603,7 +603,7 @@ The engine module (`/work/engine/`, first entry of the manifest, `data_base` 163
 ## The engine module: unclear in the specs and the kit
 
 - Where the game record lies (the transition spec lists three allocations through `SimAlloc`; the game record is a fourth, first).
-- Which block size the host writes at 0x18 (a multiple of 65536 from `block_size` to `block_max`: the core writes `block_max`).
+- Which block size the host writes at 0x18 (a multiple of 65536 from `block_size` to `block_max`: the core writes the scenario's `block_bytes`, or `block_max` when it gives none).
 - Whether the streams hold 0 or 1 in a new block (the ABI says 1; the `rand` group's `state` reads 0 of an unseeded stream).
 - That the ABI's "the host allocates the class word table by calling the module's `LoadAlloc`" means the process-start bracket of kind 0, which also holds `orders.RegisterAllOrderTypes` (the header's comment on `ENGINE_LOAD_PROCESS` says so).
 - What the host group's replayer does with a recorded import of a service the module answers (it answers `GameRand` from the recording and still calls the slot, so the words move as the module moves them).
@@ -693,3 +693,18 @@ What keeps the crossing small: no world view read goes to the host. A module's i
 - `the_core_provides_what_it_declares`: the test now skips the `econworld`/`pathworld` slots other than `Emit`, `BeginSearch`, `EndSearch`, which the engine module answers (machine.rs, "A world view answered by a module").
 - Run here: the engine crate's `cargo clippy --target wasm32-unknown-unknown -- -D warnings` and `sh build.sh` (exit 0); that test (with `RUSTFLAGS="-C target-feature=-crt-static"`, since the default musl target cannot build proc macros). Not run: clippy of core/netplay/playtest and the full test suites (too slow / no gnu target here).
 - Verdict of the round-2 submission (req1, v267): 1362 equal, 118 differ, 173 failed — the same counts as the head 95ecb73, nothing worse than the baseline.
+
+## Open slot names (branch impl/engine-open-slot-names)
+
+Change: `setup_player_of_side` (`src/play/eslots_players.rs`) now, in game types 1 and 2 and for every slot type, writes the text of
+`name` and its terminator over the start of `fullName`. Before, only human and computer slots did, so an open slot below the count
+kept `Player <i> Second` in `fullName` (spec 4.2 item 5, Q4, example 9a). Verdicts: see below.
+
+Build note: `cargo build --release` without `--target` fails on this musl host (`cannot produce proc-macro for async-trait`, the
+`.cargo/config.toml` flags reach the host build); I built with `--target x86_64-unknown-linux-musl`, which on the baseline tree
+fails the same way without it. Not changed.
+
+Verdicts: req1 — play trace 156 equal (the eight scenarios now equal), 9 differ and 5 failed as on the baseline (the nine
+named scenarios and the five screen-* ones); events 156/9/5, display 147/18, sound 159/6, ui 158/12, commands 165, setup 11,
+as the baseline. Other groups as the baseline. Specs/kit: unclear only that `cargo build --release` without `--target` fails on
+this musl host.

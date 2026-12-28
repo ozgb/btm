@@ -429,7 +429,8 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         w16(out, b);
         w16(out + sel as usize * 2, a);
     }
-    if np < 3 {
+    // a primitive's number has 16 bits here
+    if np < 3 || np > 0x10000 {
         return np;
     }
     // heights, by the file's order of primitives
@@ -448,23 +449,24 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         }
         sum / n
     };
-    let mut guard = 0;
-    loop {
-        let mut swapped = false;
-        for k in 1..np - 1 {
-            let (a, b) = (r16(out + k * 2) as usize, r16(out + (k + 1) * 2) as usize);
-            if height(a) > height(b) {
-                w16(out + k * 2, b as u32);
-                w16(out + (k + 1) * 2, a as u32);
-                swapped = true;
-            }
-        }
-        guard += 1;
-        if !swapped || guard > 4096 {
-            break;
-        }
+    // a row for each primitive but the first: its height, worked out once, and the primitive
+    let tm = tmp_mark();
+    let rows = tmp_alloc((np - 1) * 8);
+    for k in 1..np {
+        let prim = r16(out + k * 2);
+        wi32(rows + (k - 1) * 8, height(prim as usize));
+        w32(rows + (k - 1) * 8 + 4, prim);
     }
+    sort_rows(rows, 8, np - 1, higher);
+    for k in 1..np {
+        w16(out + k * 2, r32(rows + (k - 1) * 8 + 4));
+    }
+    tmp_release(tm);
     np
+}
+
+unsafe fn higher(a: usize, b: usize) -> bool {
+    ri32(a) > ri32(b)
 }
 
 /// The shade row of every vertex of a piece with the lit bit: `rows` gets one byte for each vertex. `pv` holds the posed vertices as

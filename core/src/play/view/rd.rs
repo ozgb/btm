@@ -1,26 +1,31 @@
 //! Bounds-checked little-endian reads of the simulation's memory (an address outside the slice reads 0, as `Mem` does) and writes into the
 //! view region. `fill` splits the memory once at `VIEW_BASE`, so the reads of the state and the writes of the view never alias; the load
 //! data's second region (`LOAD_MORE_BASE`) lies above the view and is read from its own part of the split.
-use crate::play::host::LOAD_MORE_BASE;
+use crate::play::host::{HOST_PAGES, LOAD_MORE_BASE};
 
 pub struct Rd<'a> {
     pub b: &'a [u8],
     /// The load data's second region (`LOAD_MORE_BASE`, above the view and the presentation memory), empty when there is none.
     pub more: &'a [u8],
+    /// What lies after the host's own regions (`HOST_PAGES`): the mod region and the block's extension; empty when `more` reaches it.
+    pub rest: &'a [u8],
 }
 
 impl<'a> Rd<'a> {
     /// The reader of the memory below `b`'s end and of the load data's second region.
     pub fn new(b: &'a [u8], all: &'a [u8]) -> Rd<'a> {
-        Rd { b, more: all.get(LOAD_MORE_BASE as usize..).unwrap_or(&[]) }
+        Rd { b, more: all.get(LOAD_MORE_BASE as usize..).unwrap_or(&[]), rest: &[] }
     }
-    /// `n` bytes at `a`, None when they are not all inside one of the two parts.
+    /// `n` bytes at `a`, None when they are not all inside one of the parts.
     #[inline]
     fn get(&self, a: u32, n: usize) -> Option<&'a [u8]> {
         let a = a as usize;
         match self.b.get(a..a.wrapping_add(n)) {
             Some(s) => Some(s),
-            None => self.more.get(a.checked_sub(LOAD_MORE_BASE as usize)?..)?.get(..n),
+            None => match self.more.get(a.checked_sub(LOAD_MORE_BASE as usize)?..).and_then(|m| m.get(..n)) {
+                Some(s) => Some(s),
+                None => self.rest.get(a.checked_sub(HOST_PAGES as usize * 65536)?..)?.get(..n),
+            },
         }
     }
     #[inline]
@@ -135,7 +140,10 @@ mod tests {
     fn reads_the_load_data_second_region() {
         let low = [1u8, 2, 3, 4];
         let more = [5u8, 6, 7, 8];
-        let rd = Rd { b: &low, more: &more };
+        let rest = [9u8, 10, 11, 12];
+        let rd = Rd { b: &low, more: &more, rest: &rest };
+        assert_eq!(rd.r32(HOST_PAGES * 65536), 0x0c0b_0a09);
+        assert_eq!(rd.r32(HOST_PAGES * 65536 - 2), 0);
         assert_eq!(rd.r32(0), 0x0403_0201);
         assert_eq!(rd.r32(LOAD_MORE_BASE), 0x0807_0605);
         assert_eq!(rd.r16(LOAD_MORE_BASE + 2), 0x0807);

@@ -827,7 +827,7 @@ all (not specified, A-U9). While the controller is not the viewer the view does 
 a target, where 3.1c would take its position anew (Gap, A-U9).
 
 *The controller sees a target* when the target is the controller's own unit. Else it does not when bit 0x4 of the target's
-`activateFlags` is set (cloaked), nor when its `flags` lack bit 0x200 (sonar has it) and `y + H` is below `seaLevel << 16`
+`activateFlags` is set (cloaked; btm's mods builds leave this test out while the controller is the viewer, whom a mod can show cloaked units, `specs/los_radar.md`, "The mods build"), nor when its `flags` lack bit 0x200 (sonar has it) and `y + H` is below `seaLevel << 16`
 (`y` the target's 16.16 height, `H` its definition's model height, 4.C.2). Else it does when one of four points counts. With
 `lo` and `hi` the target's position plus the low and high model corners of its definition (4.C.2; 32-bit 16.16 sums), the points
 are `(lo.x, hi.y, lo.z)`, `(hi.x, hi.y, lo.z)`, `(hi.x, lo.y, hi.z)` and `(lo.x, lo.y, hi.z)`. A point counts when its cell of
@@ -1473,7 +1473,7 @@ Of `sightOptions` only bit 0x2 is read, here and by the fog (4.B.6). Bit 0x4 (tr
 | Draw | Tested by | Point(s) and rule |
 | --- | --- | --- |
 | Features of definitions with `nodrawundergray`, and of the definitions `DragonsTeeth`, `DragonsTeeth_Core`, `Fortification` and `Fortification_Core` whatever their key says (names ignoring case; the dragon's teeth and fortification walls of `kit:docs/view.md`, "Features"), whose cell is not the viewer's | the view: `ViewFeature.drawn` | two points, each with `yw` the cell's height byte: (`16*cellX`, height, `16*cellZ`) and (`16*(cellX+fx)`, height, `16*(cellZ+fz)`), each coordinate cut to 16 bits; drawn when either is in sight. Other features are always drawn |
-| Units, with their selection boxes, health bars and group digits | the view: membership of `ViewUnit` rows without `VIEW_RELATION_UNSEEN` | `kit:docs/view.md`, "Units": the viewer's own, or a unit not cloaked, not under water unless sonar has it, with one of four corners of its model's box in sight |
+| Units, with their selection boxes, health bars and group digits | the view: membership of `ViewUnit` rows without `VIEW_RELATION_UNSEEN` | `kit:docs/view.md`, "Units": the viewer's own, or a unit not cloaked, not under water unless sonar has it, with one of four corners of its model's box in sight. btm's own: a cloaked one too, for a player whom a mod shows them (`specs/los_radar.md`, "The mods build") |
 | Projectiles | the view: membership of `PlayerView.projectiles` | the projectile's position is in sight, and `active` is 0 (`kit:docs/view.md`, "Projectiles") |
 | Explosions, debris, exploded pieces | none | `kit:docs/view.md`, "Explosions and debris": drawn anywhere on screen; only the fog hides them |
 | Particles: teleport, thrust, wake, nano, smoke | the draw | each particle's own position, with `xw` its column coordinate, `zw` its row coordinate and `yw` its height (16-bit whole parts), by the rule above; a particle out of sight makes no item |

@@ -160,7 +160,11 @@ zero-extended (ABI 7).
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the load region |
 | `files.FindFirst`, `files.FindNext`, `files.FindClose` | `[linear, linear, int, int] -> int`, `[int, linear] -> int`, `[int] -> int` | listing the feature files (`LoadFeatureFileList`) |
 
-- Hooks: every slot of `kit:interfaces/features.h` says "Hooks: none", and the module raises none.
+- Hooks: every slot of `kit:interfaces/features.h` says "Hooks: none", and the module raises none. With the `mods` feature its mods build,
+  the one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1)
+  and raises `FeatureDestroyed` (section 4, "The hook"). Its entry differs from this one in these only: `majors` has `hooks` 1; `imports` has
+  `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then `g_hookWords` last; and
+  `raises` is `["FeatureDestroyed"]`.
 
 ### Kit gaps
 
@@ -284,7 +288,7 @@ left there (Q3, Q4, Q5).
 | `Cell.unit` | the unit on a cell, 0 for none (map's) |
 | `Cell.height` | u8, the cell's height (map's) |
 | `Unit.playerIndex` | u8, the reclaiming unit's player: the only field of the unit that RECLAIM's behaviour uses (the recordings restore `Unit.cell` and `Unit.footprint` before the call too; they are inputs the module does not use) |
-| `Game.units`, `Game.unitsEnd` | block offsets: the unit table's first unit and its end, units of 280 bytes (`Unit`) |
+| `Game.units`, `Game.unitsEnd` | block offsets: the unit table's first unit and its last, units of 280 bytes (`Unit`) |
 
 The fields of a feature type (`Feature`, by `kit:layout.json`) that the slots of a tick read: `footprint` (two signed 16-bit numbers,
 x then z), `object` (the address of the type's model, load data, or 0), `seqburn`, `seqburnshad`, `seqdie`,
@@ -567,6 +571,22 @@ the placement does. A REMOVE_ALL (`Apply`) is a forced remove (D8) of each cell 
 alone. The `vel` words that a PLACE with `FEATURES_SINK` writes (`Apply`, PLACE) are written after the placement's
 PASS_MAPS.
 
+**The hook.** In a build with the `mods` feature, each of these places makes the test of `specs/hooks.md`, section 4.1, for
+`FeatureDestroyed`, with *t*, the number of the feature's type, as the subject. When it passes and the type lacks the indestructible bit, it
+raises the hook once with *t*, the origin's cell position, the cause, the weapon and the unit. A raise changes nothing that
+the place returns or writes, and with the base set, a word of 0 or the type's bit 0 each place is exactly as the definitions state it.
+
+| Place | Cause | Weapon | Unit |
+| --- | --- | --- | --- |
+| D11, in its two cases that fell the feature (a spot is taken, or D12 is made), after its `GetMapCell`s and before its next import or write, reached from D14 | 0 | *w* | −1 |
+| the same, reached from D15 | 2 | −1 | the unit number of *u* |
+| D13, after its `GetMapCell`, when c is not 0 and `c.Cell.feature` is below 0xfffb | 1 | −1 | −1 |
+
+D11's cases that do nothing (no feature, or a full pool) raise nothing, although D14 and D15 give 1 then. The D12 that ends an animation
+raises nothing: its feature was raised when the animation began. Nor does D11 for a sprite whose origin cell c has `c.Cell.flag0` set and whose
+spot has `used` clear: it is in that animation, and D15 can still reach it by a covered cell, which has no flag.
+A removal or placement on its own (REMOVE, REMOVE_ALL, PLACE) raises nothing.
+
 ### `UpdateFeatures()`
 
 The features phase. Its effects, in order: for k from 0 to `Game.featureCount` - 1 (the count read once, first), D18
@@ -627,7 +647,7 @@ them.
 | PLACE 32 | `x` from 0 to `Game.width` - 1, `z` from 0 to `Game.height` - 1; `feature` below `Game.featureCount`, or 0xffff, or 0xfffc; `owner` from 0 to 10 | placing `feature` (its low 16 bits) on the cell at (`x`, `z`) (D1), with the position `pos` when `flags` has `FEATURES_HAS_POS` (1) and none otherwise, the rotation of the low 16 bits of each `rot` word when `flags` has `FEATURES_HAS_ROT` (2) and none otherwise, and `owner` (D9). When a spot was placed and `flags` has `FEATURES_SINK` (4): the spot's `vel.y` becomes -11468 and its `vel.z` 0; `vel.x` stays (Q3) | 1 when a spot was placed, 0 otherwise (Q12) |
 | REMOVE 33 | `x`, `z` on the map, as for PLACE | removing the feature of the cell at (`x`, `z`) (D8), forced when `force` is not 0 and plain when it is 0 | D8's result |
 | DAMAGE 34 | `x`, `z` on the map; `weapon` from 0 to 255 | the hit on (`x`, `z`) by `weapon` (D14) | D14's result |
-| RECLAIM 35 | `unit` not 0, at least `Game.units`, below `Game.unitsEnd`, and a multiple of 280 bytes from `Game.units` | the reclaim by that unit at (`pos[0]`, `pos[1]`, `pos[2]`) (D15) | D15's result |
+| RECLAIM 35 | `unit` not 0, at least `Game.units`, at most `Game.unitsEnd` (the last unit), and a multiple of 280 bytes from `Game.units` | the reclaim by that unit at (`pos[0]`, `pos[1]`, `pos[2]`) (D15) | D15's result |
 | REMOVE_ALL 36 | none | for each cell of `Game.cells` in index order whose `Cell.feature` is below 0xfffb or is 0xfffe, as the cell is when it is visited: a forced remove of that cell (D8) | 1 |
 
 ### `Place(place)`

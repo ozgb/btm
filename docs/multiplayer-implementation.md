@@ -97,7 +97,8 @@ so that its record replays in the headless core. Then `play_net` runs frames at 
 7. What the player asks in a frame goes to `Lockstep::submit` instead of being applied: a `Send` payload as it
    is, `Pause`, `Speed` (also for `RestoreSpeed`), and `Leave` in the place of `PLAYERS_LEAVE_GAME`. A
    console line is dropped.
-8. The clock-driven pacer of a single-player match does not run. The loop does not stop while the window has
+8. The clock-driven pacer of a single-player match does not run. Before each frame the loop asks `Lockstep::frame_start`
+   when to start it, and moves the clock of `frameTime` by as much (4.2). The loop does not stop while the window has
    no focus.
 9. While the other players join and load, frames are drawn with no view, so the window lives and can be closed.
 10. `Lockstep::notice` is passed to the front when it changes. `btm-playtest` shows it in the window's title
@@ -175,7 +176,11 @@ when the host leaves; there is no host migration and no rejoin of a match that h
 - The host closes at most 5 ticks in one pass of its network thread, none while it stalls for a guest (4.5),
   and none while 300 closed bundles wait to be played by its own match. A clock more than 30 ticks late is set
   to now instead of running to catch up.
-- A guest has no jitter buffer: it plays each bundle as soon as it has it, at most 5 a frame.
+- A guest holds no bundle back: a frame plays every bundle that has come, at most 5. So that each frame finds one, a
+  guest starts its frames just after their ticks are expected (`net/src/playout.rs`; the rule is in
+  `specs/engine-play.md`, 4.11, "The frames of a guest"). The host's own frames keep their own clock.
+- `BTM_NET_PACING=FILE` writes a line for each frame of a guest: its start, last tick, ticks played, the longest wait
+  of a tick for it, the margin, and whether the frames follow the ticks.
 - The first tick is 1.
 
 ### 4.3 Messages
@@ -226,8 +231,8 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 | Bound | Value |
 | --- | --- |
-| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message. With a mod that raises the unit limit (`specs/engine-play.md`, 4.14), up to 8192 more first wait on the guest until there is room |
-| commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 16384, since a control group of 3,200 units is 3,200 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
+| commands a guest may have unacknowledged | 256; a further order is dropped locally with a message. With a mod that raises the unit limit (`specs/engine-play.md`, 4.14), up to 16384 more first wait on the guest until there is room |
+| commands of a guest waiting at the host for a bundle | 512; more are discarded. With such a mod 32768, since a control group of 6,553 units is 6,553 commands. When the guest leaves, the oldest 512 go out before its `Leave` and the rest are discarded |
 | commands of one slot in one bundle | 64; the rest go to the next tick |
 | bytes of commands in one bundle | 1000, so that any bundle fits one datagram |
 | bundles a guest holds ahead of its tick | 900 (30 s); more ends the match for that guest |
@@ -240,6 +245,9 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
 
 - Guest: no new bundle for 300 ms while not paused gives the notice "waiting for the host". No valid packet
   from the host for 15 s ends the match on that guest with "connection to host lost".
+- A guest keeps sending while it reads and checks its mods after the welcome, which may take longer than the
+  drop timeout with large map packs: the host would else drop it as silent. A player who leaves meanwhile says
+  `Bye` at once.
 - Host: while a guest's acknowledged tick is 90 ticks (3 s) behind the last tick closed, the host closes no
   tick and its notice names that guest. A guest silent for the drop timeout (15 s; `--drop-ms N` on
   `btm-netplay`, 0 waits for ever), or behind for 30 s, is dropped: its link is closed and a `Leave` for its slot
@@ -351,7 +359,7 @@ From the menus: section 10. From the command line:
 
 ```
 btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
-             [--ai SLOTS] [--commander-death 0|1]
+             [--player-colors RRGGBB,-,...] [--ai SLOTS] [--commander-death 0|1]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
              [--name S] [--auto-start]
 btm-playtest --game DIR --host --scenario FILE ...
@@ -361,7 +369,7 @@ btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
 btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
-            [--commander-death 0|1] [--ticks N]
+            [--player-colors ...] [--commander-death 0|1] [--ticks N]
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
@@ -378,6 +386,8 @@ btm-netplay --version
   `--players N` counts every seat, people and computer players (2 to 10). `--sides`, `--teams` (0 no team, 1 to 4)
   and `--colors` (0 to 9, all different) give one value per seat, in slot order; `--ai SLOTS` names the seats of
   computer players (not slot 0). The host's terminal can still change all of them before the start.
+- `--player-colors` gives a value per seat too: six hex digits of red, green and blue, or `-` for the game's colour. It is for
+  `--host --map` alone, and what every machine shows (section 7). The room still shows the game's colours.
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
@@ -393,7 +403,7 @@ belong to the port, so btm binding the same port within a second keeps them. btm
 ```
 btm-playtest --game DIR --host --port P --advertise IP --no-stun --secret - \
     --map NAME --players N --sides ARM,CORE,... --teams 1,2,... --colors 0,1,... [--ai 2,3] \
-    --commander-death 0|1 --auto-start --name NAME --net-out DIR
+    [--player-colors RRGGBB,-,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
 btm-playtest --game DIR --join --port Q --no-stun --slot S --name NAME --net-out DIR
 ```
 
@@ -701,7 +711,16 @@ it: each peer adds its own slot, the one thing that differs.
   one.
 - **Names.** `playerN.name NAME` for each player that has one (at most 20 bytes, no control characters). A
   player with no name keeps the default.
-- **Teams.** `playerN.team`; players of one team are allies for the whole match.
+- **The players' own colours** (`--player-colors`): one line, `# player_colors D4FF1E,-,FF8000`, the values by the slots of
+  the match, up to the last that has one; no line when none has. A line that begins with `#` is a comment in the scenario
+  format, so a guest of another build that doesn't know this one plays the same match in the game's colours, and the join
+  protocol number stays. A peer takes the line out of the text once the match is fixed, before the match is loaded and its record begun: the
+  colours are display only, and no command, record or sync hash has them (a guest that doesn't know the line keeps it in its own record, as a comment). Six hex digits or `-`, and at most ten values: a
+  line with anything else gives no colours, and the peer says so. They are shown as `Draw.playerColor`'s are, which wins on
+  its player's machine (`specs/client-lua.md`, section 4.18).
+- **Teams.** `playerN.team`; players of one team are allies for the whole match. When two players of the match have one
+  team, a build with the feature `mods` writes `share_sight 1`: each sees what its team's units see, on the map and on radar
+  (`specs/los_radar.md`, "Shared sight"). A build that doesn't know the key refuses the match text.
 - **Computer players** are slots with `playerN.controller ai`; every peer runs them itself.
 - **Game type** 2, the skirmish. In game type 3 the features module refuses weapon damage unless the viewed
   player is the host, and nobody is viewed during a tick (8.3).
@@ -876,6 +895,7 @@ Unit tests in `lockstep_hook.rs` cover validation, the wire form, the record's p
 - joins: by invite code, with `--lan`, with another scenario or another secret, another build and other data
   (test knobs `BTM_NET_TEST_BUILD_SALT`, `BTM_NET_TEST_DATA_SALT`), the lobby's commands, the computer-player
   mod's digest;
+- a host's `--player-colors` with two players and with three: every machine has them, and no record;
 - fake STUN servers on loopback: a code made from their answer, two that disagree, one that does not answer,
   the keepalive; the reply code and the punch against a host that hears no hello (`--deaf`).
 
@@ -900,7 +920,8 @@ and reports which bytes of the state differ, named by record and field.
 module loaded and a script of mouse and key input. Each player's order is in the record; the records are equal
 as far as both go; the pause key pauses and releases both, with the notice on both; players at different sizes
 have equal records; and the host's record replays in the headless core with no presentation module, so the
-windowed loop computes the match the headless loop computes.
+windowed loop computes the match the headless loop computes. With `--mods`, for a build with the feature mods, players
+with other values of a mod's client setting have equal records too.
 
 ### 9.8 The screens
 
@@ -954,7 +975,7 @@ line of text for a wait. The module's own pause request draws nothing then: any 
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its four imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its six imports). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
   the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
@@ -977,6 +998,8 @@ backend. The calls are pull style, so that text of any length passes:
 | `Act(kind, a, b, ptr, len) -> ok` | asks the backend to do something; the text is at most 4096 bytes |
 | `ClipboardGet(buf, cap) -> len` | the clipboard's text |
 | `ClipboardSet(ptr, len) -> ok` | puts text on the clipboard |
+| `MusicKeep(ptr, len) -> ok` | the module, at each frame's end: its music options. The core keeps them itself, with no backend |
+| `MusicKept(buf, cap) -> len` | the module, at `Load` and at each frame's start: the options kept last, by the menus' module or a match's; 0 when there are none |
 
 The backend is `MenuLobby` in `netplay/src/menu.rs`. It is the lobby of `connect` (5.7) driven by calls:
 `connect` runs on a thread of its own, the host's lobby commands and a guest's seat changes are sent to it as

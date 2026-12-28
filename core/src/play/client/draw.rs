@@ -2,7 +2,7 @@
 //! presentation's own drawing is made of.
 use super::api::{bad, coord, file, flag, footprint, int, ints, opt_int, sight_grid, text as text_arg, to_screen, unit_type, Out};
 use super::lua::{Arg, Enc};
-use super::{is_covered, map_size, read_bank, read_file, running, spend, test_sites, Cost};
+use super::{is_covered, map_size, note_colors, player_colors, read_bank, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
 use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
@@ -35,14 +35,22 @@ pub struct Ground {
     land: Option<Arc<Land>>,
     palette: Option<Arc<Palette>>,
     colors: HashMap<i32, i32>,
+    /// By the interface's colours, the palette index they are drawn in.
+    pub interface: Option<Arc<Vec<u8>>>,
     /// The heights of sites, by type and cell: of the terrain and the sea alone, so they stay for the match.
     pub sites: HashMap<(i32, i32, i32), i32>,
 }
 
+/// The index that pictures are see-through in, unless they say another.
+const SEE_THROUGH: usize = 9;
+
 impl Ground {
     /// The palette's index nearest a colour; without a palette, black or white.
     pub fn nearest(&self, rgb: [i32; 3]) -> i32 {
-        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest(rgb) as i32)
+        self.nearest_but(rgb, None)
+    }
+    fn nearest_but(&self, rgb: [i32; 3], not: Option<usize>) -> i32 {
+        self.palette.as_ref().map_or(if rgb.iter().sum::<i32>() > 382 { 255 } else { 0 }, |p| p.nearest_but(rgb, not) as i32)
     }
 }
 
@@ -57,9 +65,18 @@ impl Palette {
         p.gray = p.rgb.iter().map(|c| (c[0] + c[1] + c[2]) / 3).map(|g| p.nearest([g, g, g])).collect();
         p
     }
+    /// For each colour of the interface's palette file the index of the nearest here, as the presentation finds it
+    /// (`specs/presentation-battle.md`, chapter 4.A): by the sum of the differences, the lowest index of equals.
+    fn interface(&self, gui: &[u8]) -> Vec<u8> {
+        let far = |c: &[u8], p: &[i32; 3]| (0..3).map(|i| (c[i] as i32 - p[i]).abs()).sum::<i32>();
+        gui.chunks_exact(4).take(256).map(|c| (0..self.rgb.len()).min_by_key(|i| far(c, &self.rgb[*i])).unwrap_or(0) as u8).collect()
+    }
     fn nearest(&self, c: [i32; 3]) -> u8 {
+        self.nearest_but(c, None)
+    }
+    fn nearest_but(&self, c: [i32; 3], not: Option<usize>) -> u8 {
         let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
-        (0..self.rgb.len()).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
+        (0..self.rgb.len()).filter(|i| Some(*i) != not).min_by_key(|i| far(&self.rgb[*i])).unwrap_or(0) as u8
     }
 }
 
@@ -223,14 +240,26 @@ pub fn site(c: C, a: &[Arg], _: &mut Enc) -> Out {
     Ok(())
 }
 
-/// A player's colour: the middle of its logo on the minimap, whose frames are by colour.
-pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+/// Where the view has the player that argument 1 is the index of.
+fn player_arg(a: &[Arg]) -> Out<u32> {
     let player = int(a, 0)?;
     if !(0..PV::players_N as i32).contains(&player) {
         return bad("no such player");
     }
+    Ok(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize) as u32)
+}
+
+/// The palette index of a player's colour: the nearest to the one a mod gave it, else the middle of its logo on the minimap, whose
+/// frames are by colour.
+pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let player = player_arg(a)?;
     let h = host(c);
-    let frame = h.mem.r8(VIEW_BASE + (PV::players + ViewPlayer::SIZE * player as usize + ViewPlayer::color) as u32) as i32;
+    let frame = h.mem.r8(player + ViewPlayer::color as u32) as i32;
+    if let Some(rgb) = player_colors(h).get(frame as usize).copied().flatten() {
+        // a picture that a script recolours with it must not become see-through
+        o.int(running(h).0.ground.nearest_but(rgb.map(i32::from), Some(SEE_THROUGH)));
+        return Ok(());
+    }
     if let Some(v) = running(h).0.ground.colors.get(&frame) {
         o.int(*v);
         return Ok(());
@@ -239,6 +268,40 @@ pub fn color(c: C, a: &[Arg], o: &mut Enc) -> Out {
     let v = logo.map_or(0, |f| f.at(f.width as i32 / 2, f.height as i32 / 2).0 as i32);
     running(host(c)).0.ground.colors.insert(frame, v);
     o.int(v);
+    Ok(())
+}
+
+/// The red, green and blue a player's colour is shown in from now on; the game's own again without them.
+pub fn player_color(c: C, a: &[Arg], _: &mut Enc) -> Out {
+    player_arg(a)?;
+    let rgb = if matches!(a.get(1), None | Some(Arg::Nil)) {
+        None
+    } else {
+        let v = [int(a, 1)?, int(a, 2)?, int(a, 3)?];
+        if v.iter().any(|v| !(0..=255).contains(v)) {
+            return bad("red, green and blue are from 0 to 255");
+        }
+        Some(v.map(|v| v as u8))
+    };
+    let h = host(c);
+    note_colors(h);
+    let cl = running(h).0;
+    cl.color_turn += 1;
+    let given = rgb.map(|v| (cl.color_turn, v));
+    let color = cl.colors[int(a, 0)? as usize];
+    if let Some(slot) = color.and_then(|v| cl.mods[cl.cur].player_colors.get_mut(v as usize)) {
+        *slot = given;
+    }
+    Ok(())
+}
+
+/// A palette index's red, green and blue, each from 0 to 1.
+pub fn rgb(c: C, a: &[Arg], o: &mut Enc) -> Out {
+    let k = color_arg(a, 0)? as usize;
+    let rgb = running(host(c)).0.ground.palette.as_ref().map_or([0; 3], |p| p.rgb[k]);
+    for v in rgb {
+        o.float(v as f64 / 255.0);
+    }
     Ok(())
 }
 
@@ -400,6 +463,29 @@ fn pcx(b: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_nearest_of_a_cubes_entries_is_the_nearest_of_the_palette() {
+        let mut seed = 1u64;
+        let mut byte = move |most: u64| {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            ((seed >> 33) % most) as u8
+        };
+        // colours all over, a few levels that give many entries as near as each other and the same entry twice, and one colour
+        for (step, most) in [(1, 256), (64, 4), (1, 1)] {
+            let entries: Vec<u8> = (0..1024).map(|_| byte(most) * step).collect();
+            let palette = super::Palette::new(&entries);
+            let mut nearest = super::Nearest::new(&palette);
+            // every channel of 0 to 255 at its ends of a cube and between
+            let levels = [0, 1, 15, 16, 31, 32, 63, 64, 100, 127, 128, 160, 191, 192, 240, 254, 255];
+            let random: Vec<[i32; 3]> = (0..20000).map(|_| std::array::from_fn(|_| byte(256) as i32)).collect();
+            let n = levels.len();
+            let grid = (0..n * n * n).map(|i| [levels[i / n / n], levels[i / n % n], levels[i % n]]);
+            for c in grid.chain(random) {
+                assert_eq!(nearest.to(c), palette.nearest(c), "{c:?} in levels of {step}");
+            }
+        }
+    }
+
     #[test]
     fn a_pcx_with_padded_rows_is_not_slanted() {
         let file = |width: u8, line: u8, data: &[u8]| {
@@ -590,10 +676,11 @@ pub fn image_recolor(c: C, a: &[Arg], o: &mut Enc) -> Out {
 pub fn prepare(h: &mut Host) {
     let Some(map) = h.client.as_deref().map(|cl| cl.map.clone()) else { return };
     let palette = file(h, b"palettes\\palette.pal", true).filter(|b| b.len() >= 1024).map(|b| Arc::new(Palette::new(&b)));
+    let interface = file(h, b"palettes\\guipal.pal", true).filter(|b| b.len() >= 1024).zip(palette.as_ref()).map(|(b, p)| Arc::new(p.interface(&b)));
     let tnt = file(h, format!("maps\\{map}.tnt").as_bytes(), true).and_then(|b| files::tnt::Tnt::parse(&b).ok());
     let land = palette.as_ref().zip(tnt).map(|(p, t)| Arc::new(Land::new(t, p)));
     if let Some(cl) = h.client.as_deref_mut() {
-        (cl.ground.palette, cl.ground.land) = (palette, land);
+        (cl.ground.palette, cl.ground.land, cl.ground.interface) = (palette, land, interface);
     }
 }
 
@@ -650,6 +737,41 @@ fn scaled(land: &Land, p: &Palette, w: i32, h: i32) -> Vec<u8> {
     }
 }
 
+/// `Palette::nearest`, for a caller with very many colours: it looks only at the entries that can be nearest to some colour of the
+/// cube of 16 by 16 by 16 that the colour is in, which it finds once for a cube.
+struct Nearest<'a> {
+    of: &'a Palette,
+    /// By cube, its entries in their order; empty for a cube not asked for yet, as none is without.
+    cubes: Vec<Vec<u8>>,
+}
+
+impl<'a> Nearest<'a> {
+    fn new(of: &'a Palette) -> Nearest<'a> {
+        Nearest { of, cubes: vec![Vec::new(); 1 << 12] }
+    }
+
+    /// The channels of `c` are 0 to 255, as a mean of colours is.
+    fn to(&mut self, c: [i32; 3]) -> u8 {
+        let rgb = &self.of.rgb;
+        let cube = &mut self.cubes[c.iter().fold(0, |k, &v| k << 4 | (v >> 4) as usize & 15)];
+        if cube.is_empty() {
+            // the least and the most that an entry is from a colour of the cube
+            let far = |p: &[i32; 3]| {
+                (0..3).fold((0, 0), |(least, most), i| {
+                    let (from, to) = (c[i] & !15, c[i] | 15);
+                    let (near, off) = ((from - p[i]).max(p[i] - to).max(0), (p[i] - from).abs().max((p[i] - to).abs()));
+                    (least + near * near, most + off * off)
+                })
+            };
+            // no colour of the cube is farther from its nearest entry than this
+            let reach = rgb.iter().map(|p| far(p).1).min().unwrap_or(0);
+            cube.extend(rgb.iter().enumerate().filter(|(_, p)| far(p).0 <= reach).map(|(i, _)| i as u8));
+        }
+        let far = |p: &[i32; 3]| (0..3).map(|i| (p[i] - c[i]) * (p[i] - c[i])).sum::<i32>();
+        cube.iter().copied().min_by_key(|&i| far(&rgb[i as usize])).unwrap_or(0)
+    }
+}
+
 /// `scaled` over tiles of `side` by `side` colours, on several threads when there is much to do.
 fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl Fn(usize) -> [i32; 3] + Sync) -> Vec<u8> {
     let (tw, th) = (land.tnt.tile_map_width as usize, land.tnt.tile_map_height as usize);
@@ -657,18 +779,23 @@ fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl 
         let (from, to) = (i * size / n, ((i + 1) * size / n).max(i * size / n + 1).min(size));
         (from..to).step_by(((to - from) / 8).max(1))
     };
-    let columns: Vec<Vec<usize>> = (0..w).map(|x| samples(x, w, side * tw).collect()).collect();
+    // a side is a power of two, and a shift costs much less than a division for each of millions of samples
+    let shift = side.trailing_zeros();
+    // of each pixel column, the tile and the column in it of each sample
+    let columns: Vec<Vec<(usize, usize)>> = (0..w).map(|x| samples(x, w, side * tw).map(|x| (x >> shift, x & (side - 1))).collect()).collect();
     let part = |first: usize, out: &mut [u8]| {
         // by colour: 1 with the colour and its nearest index, or 0
         let mut near = vec![0u64; 1 << 14];
+        let mut nearest = Nearest::new(p);
         for (y, line) in out.chunks_exact_mut(w).enumerate() {
             let rows: Vec<usize> = samples(first + y, h, side * th).collect();
             for (xs, pixel) in columns.iter().zip(line) {
                 let mut sum = [0i32; 3];
                 for z in &rows {
-                    for x in xs {
-                        let tile = land.tnt.tile_indices.get(z / side * tw + x / side).copied().unwrap_or(0) as usize;
-                        let rgb = color(side * side * tile + side * (z % side) + x % side);
+                    let (tiles, row) = ((z >> shift) * tw, (z & (side - 1)) << shift);
+                    for &(tx, x) in xs {
+                        let tile = land.tnt.tile_indices.get(tiles + tx).copied().unwrap_or(0) as usize;
+                        let rgb = color((tile << (2 * shift)) + row + x);
                         (0..3).for_each(|i| sum[i] += rgb[i]);
                     }
                 }
@@ -676,7 +803,7 @@ fn blend(land: &Land, p: &Palette, w: usize, h: usize, side: usize, color: impl 
                 let key = 1 << 24 | (mean[0] as u64) << 16 | (mean[1] as u64) << 8 | mean[2] as u64;
                 let slot = &mut near[(key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 50) as usize];
                 if *slot >> 8 != key {
-                    *slot = key << 8 | p.nearest(mean) as u64;
+                    *slot = key << 8 | nearest.to(mean) as u64;
                 }
                 *pixel = *slot as u8;
             }

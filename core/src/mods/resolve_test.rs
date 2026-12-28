@@ -187,6 +187,39 @@ fn the_largest_unit_limit_and_search_steps_of_the_set_count() {
     assert_eq!((units, steps), (1500, 6665));
 }
 
+/// The manifest of an example with a script names the script by its digest.
+#[test]
+fn the_example_of_the_unit_grid_is_a_mod() {
+    let t = TestStore::new("near-units");
+    let script = t.put(include_bytes!("../../../mods/examples/near-units/main.lua"));
+    let example = t.put(include_bytes!("../../../mods/examples/near-units/manifest.json"));
+    let r = resolve(&[entry(example)], &t.store(), &base(&[("units", "GameFrame")]), None).unwrap_or_else(|e| panic!("{e}: main.lua is {}", hex(&script)));
+    assert!(r.has_lua);
+}
+
+#[test]
+fn the_largest_number_delay_counts_and_any_mod_turns_allied_jamming_off() {
+    let t = TestStore::new("rules");
+    let b = base(&[]);
+    let put = |name: &str, options: &str| t.put(format!(r#"{}, "options": {options}}}"#, manifest(name, "")).as_bytes());
+    let short = put("Short", r#"{"unit_number_delay": 30, "no_allied_jamming": 1}"#);
+    let long = put("Long", r#"{"unit_number_delay": 150, "no_allied_jamming": 0}"#);
+    let r = resolve(&[entry(long), entry(short)], &t.store(), &b, None).unwrap();
+    assert_eq!((r.options[OPTION_UNIT_NUMBER_DELAY], r.options[OPTION_NO_ALLIED_JAMMING]), (150, 1));
+}
+
+#[test]
+fn any_mod_of_the_set_turns_on_building_over_ones_own_units() {
+    let t = TestStore::new("over-own");
+    let b = base(&[]);
+    let put = |name: &str, options: &str| t.put(format!(r#"{}, "options": {options}}}"#, manifest(name, "")).as_bytes());
+    let on = put("On", r#"{"build_over_own_units": 1}"#);
+    let off = put("Off", r#"{"build_over_own_units": 0}"#);
+    let word = |list: &[Entry]| resolve(list, &t.store(), &b, None).unwrap().options[OPTION_BUILD_OVER_OWN_UNITS];
+    assert_eq!(word(&[entry(off)]), 0);
+    assert_eq!(word(&[entry(on), entry(off)]), 1);
+}
+
 #[test]
 fn the_encoding_reads_back_and_the_mod_set_key_is_checked() {
     let t = TestStore::new("decode");
@@ -283,7 +316,7 @@ fn the_data_files_are_layered_latest_first() {
     let m1 = t.put(format!("{}}}", manifest("M1", &format!(r#"{{"kind": "data", "digest": "{}", "path": "units/ARMX.FBI"}}"#, hex(&f1)))).as_bytes());
     let m2 = t.put(format!("{}}}", manifest("M2", &format!(r#"{{"kind": "data", "digest": "{}", "path": "units/armx.fbi"}}, {{"kind": "data", "digest": "{}", "path": "b.txt"}}"#, hex(&f2), hex(&f1)))).as_bytes());
     let r = resolve(&[entry(m1), entry(m2)], &t.store(), &base(&[]), None).unwrap();
-    let d: Vec<(String, String)> = r.data_files().into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.to_vec()).unwrap())).collect();
+    let d: Vec<(String, String)> = r.data_files().into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.bytes().unwrap().to_vec()).unwrap())).collect();
     assert_eq!(d, [("units/armx.fbi".to_string(), "two".to_string()), ("b.txt".to_string(), "one".to_string()), ("units/ARMX.FBI".to_string(), "one".to_string())]);
     assert_eq!(first_difference(&r, &r), None);
     let shorter = resolve(&[entry(m1)], &t.store(), &base(&[]), None).unwrap();
@@ -304,7 +337,7 @@ fn christmas(t: &TestStore) -> Digest {
 }
 
 fn texts(files: super::session::Files) -> Vec<(String, String)> {
-    files.into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.to_vec()).unwrap())).collect()
+    files.into_iter().map(|(p, b)| (String::from_utf8(p).unwrap(), String::from_utf8(b.bytes().unwrap().to_vec()).unwrap())).collect()
 }
 
 fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -346,6 +379,38 @@ fn each_player_picks_the_client_settings_and_the_set_stays_the_same() {
     assert!(refused(&[("--client-setting", format!("{}:snow=0", hex(&m)))]).starts_with("mods: client setting snow is given for "));
 }
 
+/// A match resolves its set for the match text and for the launch arguments, and again while the last one is still held.
+#[test]
+fn resolves_of_a_set_that_is_held_share_its_files() {
+    let t = TestStore::new("shared-resolve");
+    let part = format!(r#"{{"kind": "data", "digest": "{}", "path": "maps/shared.tnt"}}"#, hex(&t.put(b"a map of this test alone")));
+    let m = t.put(format!("{}}}", manifest("Maps", &part)).as_bytes());
+    let args = launch(&t, &[("--mod-set", hex(&m))]);
+    let first = super::session::start(&args, None, None).unwrap().set.unwrap();
+    let again = super::session::start(&args, Some(&format!("mod {}\n", hex(&m))), None).unwrap().set.unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first.mods[0].files[0], &again.mods[0].files[0]));
+}
+
+/// The terrain of a set's maps is not held in memory, and reads through the game's files as any mod's file does.
+#[test]
+fn a_maps_terrain_is_read_from_the_store_when_it_is_opened() {
+    use files::vfs::{GameFiles, LoadOutcome};
+    let _one = super::stored::ONE_READER.lock().unwrap_or_else(|e| e.into_inner());
+    let t = TestStore::new("lazy-maps");
+    let part = |path: &str, text: &str| format!(r#"{{"kind": "data", "digest": "{}", "path": "{path}"}}"#, hex(&t.put(text.as_bytes())));
+    let parts = [part("Maps/Lazy One.TNT", "lazy terrain"), part("maps/lazy one.ota", "lazy schema"), part("units/lazy.fbi", "lazy unit"), part("maps.tnt", "not of maps")];
+    let m = t.put(format!("{}}}", manifest("Lazy", &parts.join(", "))).as_bytes());
+    let set = super::session::start(&launch(&t, &[("--mod-set", hex(&m))]), None, None).unwrap().set.unwrap();
+    let held: Vec<bool> = set.mods[0].files.iter().map(|f| f.held().is_some()).collect();
+    assert_eq!(held, [false, true, true, true]);
+    let mut files = GameFiles::new(&t.dir);
+    files.set_mod_files(set.data_files());
+    assert_eq!(files.length_by_name(b"maps\\lazy one.tnt"), 12);
+    assert!(matches!(files.load(b"maps\\lazy one.tnt"), LoadOutcome::Data(d) if d == b"lazy terrain"));
+    let handle = files.open(b"MAPS\\LAZY ONE.TNT").unwrap();
+    assert_eq!(files.length(handle), 12);
+}
+
 #[test]
 fn a_client_mods_data_is_read_before_the_sets() {
     let t = TestStore::new("client-data");
@@ -379,4 +444,16 @@ fn a_script_mod_is_kept_with_its_scripts_off() {
     assert_eq!(used(&[("--mod-unsynced-off", "1".to_string())]), [""; 0]);
     let all: Vec<(String, u32, Change)> = mods(&[])[0].settings.iter().map(|s| (s.name.clone(), s.word, s.change)).collect();
     assert_eq!(all, [("rules".to_string(), 1, Change::Never), ("snow".to_string(), 0, Change::BeforeMatch), ("more".to_string(), 0, Change::Any)]);
+}
+
+#[test]
+fn a_mod_of_shaders_alone_is_a_script_mod() {
+    let t = TestStore::new("shader-mod");
+    let part = format!(r#"{{"kind": "shader", "digest": "{}", "name": "dusk.wgsl"}}"#, hex(&t.put(b"fn")));
+    let m = |requires: &str| hex(&t.put(format!(r#"{}, "requires": {{{requires}}}}}"#, manifest("Dusk", &part)).as_bytes()));
+    let start = |d: &str| super::session::start(&launch(&t, &[("--client-mod", d.to_string())]), None, None);
+    let s = start(&m(r#""shaders": 1"#)).unwrap().script_mods;
+    assert_eq!((s.len(), s[0].scripts.len(), s[0].shaders[0].name.as_str(), s[0].shaders[0].text.as_slice()), (1, 0, "dusk.wgsl", &b"fn"[..]));
+    assert!(start(&m(r#""shaders": 9"#)).unwrap_err().ends_with("needs shaders version 9; this btm has shaders version 1"));
+    assert!(start(&m("")).unwrap_err().ends_with("doesn't name the shaders version"));
 }

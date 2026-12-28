@@ -333,3 +333,17 @@ pub unsafe fn single_keys(l: &mut Layer) {
         gui::w().changed = 1;
     }
 }
+
+/// The sparks on the player's screen (4.A.4.2), over the backdrop and under what the redraw draws next. The original writes them into the
+/// layer's pixels, which its display log does not show: the plain build, whose items are compared with that log, leaves them out. At the
+/// end of the file, so that the plain build's line numbers stay.
+#[cfg(feature = "mp")]
+pub unsafe fn draw_sparks(l: &Layer) {
+    if !l.is(b"MAINMENU.GUI") || mm().b_valid == 0 {
+        return;
+    }
+    for s in mm().sparks.iter().filter(|s| s.active != 0) {
+        let (x, y) = (s.x as i32, s.y as i32);
+        crate::display::Fill(x, y, x + 1, y + 1, 0xaa);
+    }
+}

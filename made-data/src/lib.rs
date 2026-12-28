@@ -35,7 +35,12 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
 
 /// Writes the game directory `dir`, which is made when it isn't there.
 pub fn write(dir: &Path) -> std::io::Result<()> {
-    let files: Vec<ArchiveFile> = files().iter().map(|(p, d)| ArchiveFile::new(p, d)).collect();
+    write_files(dir, &files())
+}
+
+/// `write` with `files` as the data, for a test that changes some of it.
+pub fn write_files(dir: &Path, files: &[(String, Vec<u8>)]) -> std::io::Result<()> {
+    let files: Vec<ArchiveFile> = files.iter().map(|(p, d)| ArchiveFile::new(p, d)).collect();
     let archive = write_archive(&files, ArchiveWriteOptions::default()).map_err(std::io::Error::other)?;
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join(ARCHIVE), archive)

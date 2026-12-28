@@ -131,7 +131,8 @@ pub fn picture(width: u16, height: u16) -> Vec<u8> {
         let mut left = width;
         while left > 0 {
             let run = left.min(63);
-            out.extend([0xc0 | run as u8, 16 + (y / 16 % 2) as u8]);
+            // the sparks of the main menu go over colors whose low digit is 13 or more
+            out.extend([0xc0 | run as u8, if y / 16 % 2 == 0 { 16 } else { 29 }]);
             left -= run;
         }
     }

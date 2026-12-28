@@ -7,6 +7,7 @@ on:
       - "**/Cargo.lock"
       - "deny.toml"
       - "tools/licences.sh"
+      - "tools/notices*.py"
       - ".github/workflows/licences.yml"
   pull_request:
     paths: *paths
@@ -35,3 +36,5 @@ jobs:
         run: command -v cargo-deny || cargo install cargo-deny --version 0.22.1 --locked
       - name: Licences
         run: sh tools/licences.sh
+      - name: Test the notices of a release
+        run: python3 tools/notices_test.py

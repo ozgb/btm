@@ -88,7 +88,7 @@ fn play(game: &str, name: &str, scripts: &[&str], script: &'static [(u32, &'stat
     // the core's modules call each other deeply through the interpreter
     let run = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
         let (mut front, mut hook) = (Front { script, texts: Vec::new() }, Hook::default());
-        let m = live::NetMatch { scenario: if water { MATCH.replace("Painted Desert", "Coast To Coast") } else if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, hash_every: 1, dump_dir: None };
+        let m = live::NetMatch { scenario: if water { MATCH.replace("Painted Desert", "Coast To Coast") } else if offers { format!("{MATCH}{UNITS}") } else { MATCH.into() }, player_colors: Default::default(), hash_every: 1, dump_dir: None };
         live::run_match(&game, &mut front, &m, &mut hook).unwrap();
         (front.texts, hook.commands, hook.hashes)
     });
@@ -233,6 +233,12 @@ fn client_mods_in_a_match() {
     let order = "local n = 0 Client.on('frame', function() n = n + 1 if n == 30 then local u = View.units({'id', 'x', 'y', 'z'}) assert(Order.give({u.id[1]}, 2, u.x[1] - 80, u.y[1], u.z[1])) end end)";
     let (_, commands, hashes) = play(&game, "order", &[order], &[]);
     assert_eq!((commands, hashes == idle), (1, false));
+
+    // the scales are the player's own: the match is as with nobody's input, and a click in a scaled view finds what it shows
+    let scaled = "UI.scale(0.5) UI.zoom(2, 384, 230) Client.on('draw', function() local s = UI.state() Draw.text(200, 200, table.concat({s.screenW, s.viewW, s.scale, s.zoom}, ' '), 255) end)";
+    let (texts, commands, hashes) = play(&game, "scaled", &[scaled], &[]);
+    assert_eq!((commands, hashes == idle), (0, true));
+    assert!(texts.iter().any(|t| t == "1280 288 0.5 2.0"), "{:?}", texts.last());
 
     // a drawn site is where the game's box is, also over water
     let (texts, _, _) = play(&game, "water", &[WATER], &[(30, "mouse move 300 200")]);

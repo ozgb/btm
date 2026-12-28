@@ -26,8 +26,12 @@ pub fn builtin_modules() -> Vec<(&'static str, &'static [u8])> {
     v.push(("presentation_mp", wasm_bytes!("presentation_mp")));
     #[cfg(feature = "mods")]
     v.extend([
+        ("ai_mods", wasm_bytes!("ai_mods")),
         ("economy_mods", wasm_bytes!("economy_mods")),
+        ("features_mods", wasm_bytes!("features_mods")),
+        ("los_radar_mods", wasm_bytes!("los_radar_mods")),
         ("orders_mods", wasm_bytes!("orders_mods")),
+        ("players_mods", wasm_bytes!("players_mods")),
         ("scripts_mods", wasm_bytes!("scripts_mods")),
         ("targeting_mods", wasm_bytes!("targeting_mods")),
         ("units_mods", wasm_bytes!("units_mods")),
@@ -45,6 +49,19 @@ pub fn use_presentation_mp(on: bool) {
     PRESENTATION_MP.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+thread_local! {
+    static SHARED_SIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes a machine with `make` for a match whose teams share their sight, when `on`: it loads the mods build of los_radar, also with
+/// the base set.
+pub fn with_shared_sight<T>(on: bool, make: impl FnOnce() -> T) -> T {
+    let was = SHARED_SIGHT.replace(on);
+    let made = make();
+    SHARED_SIGHT.set(was);
+    made
+}
+
 /// What a machine loads in place of the plain builds.
 #[derive(Clone, Copy, Default)]
 struct Builds {
@@ -54,10 +71,12 @@ struct Builds {
     mods: bool,
     /// The mods build of the presentation module: client mods run (`specs/client-lua.md`).
     client: bool,
+    /// The mods build of los_radar: teams share their sight (`specs/los_radar.md`, "Shared sight").
+    sight: bool,
 }
 
 /// The binary a machine loads for the module `name`.
-fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8] {
+fn module_bytes(name: &str, Builds { mp, mods, client, sight }: Builds) -> &'static [u8] {
     #[cfg(feature = "mods")]
     if name == "presentation" && client {
         return if mp { wasm_bytes!("presentation_mp_mods") } else { wasm_bytes!("presentation_mods") };
@@ -67,10 +86,10 @@ fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8
         return wasm_bytes!("presentation_mp");
     }
     #[cfg(feature = "mods")]
-    if let Some(b) = mods_build(name).filter(|_| mods) {
+    if let Some(b) = mods_build(name).filter(|_| mods || sight && name == "los_radar") {
         return b;
     }
-    let _ = mods;
+    let _ = (mods, sight);
     plain_module_bytes(name)
 }
 
@@ -78,8 +97,12 @@ fn module_bytes(name: &str, Builds { mp, mods, client }: Builds) -> &'static [u8
 #[cfg(feature = "mods")]
 pub fn mods_build(name: &str) -> Option<&'static [u8]> {
     match name {
+        "ai" => Some(wasm_bytes!("ai_mods")),
         "economy" => Some(wasm_bytes!("economy_mods")),
+        "features" => Some(wasm_bytes!("features_mods")),
+        "los_radar" => Some(wasm_bytes!("los_radar_mods")),
         "orders" => Some(wasm_bytes!("orders_mods")),
+        "players" => Some(wasm_bytes!("players_mods")),
         "scripts" => Some(wasm_bytes!("scripts_mods")),
         "targeting" => Some(wasm_bytes!("targeting_mods")),
         "units" => Some(wasm_bytes!("units_mods")),
@@ -653,16 +676,18 @@ fn engine_call<C: AsContextMut<Data = Host>>(c: &mut C, slot: &str, args: &[i32]
 
 /// Starts a block: the head words the host owns (the streams at 1 until seeded, the block's size, the load words of the last block), then the
 /// records through `SimAlloc` in the order of the transition spec, the Game record first, and the queue's and the arena's offsets in the head.
-pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+/// `block_bytes` is the scenario's key of the name, or 0 when it gives none: the block may then grow to the manifest's ceiling.
+pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C, block_bytes: u32) -> Result<(), String> {
+    let size = if block_bytes == 0 { BLOCK_MAX } else { block_bytes };
     {
         let h = host(c);
         // the load words outlive a block (docs/module-abi.md, section 19, "The block's head"): the new block starts with the last one's
         let w = [h.head(eng::HEAD_DEPTH), h.head(eng::HEAD_FILL), h.head(eng::HEAD_MARK)];
-        h.block_size = BLOCK_MAX;
+        h.block_size = size;
         h.mem.fill(BLOCK_BASE, 64, 0);
         h.set_head(eng::HEAD_MAIN, 1);
         h.set_head(eng::HEAD_LOAD, 1);
-        h.set_head(eng::HEAD_SIZE, BLOCK_MAX);
+        h.set_head(eng::HEAD_SIZE, size);
         h.game = 0;
         h.sim = 0;
         h.set_head(eng::HEAD_DEPTH, w[0]);
@@ -773,6 +798,30 @@ pub fn apply_event<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8]
     })
 }
 
+/// `apply_event` for an event that `by` sent, with a line in the log of changes when that is on (`specs/mods.md`, section 4.20).
+#[cfg(feature = "mods")]
+pub fn apply_from<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8], by: &str) -> Result<i32, crate::wasm::Error> {
+    use crate::mods::author;
+    if !author::changes() {
+        return apply_event(c, m, ev);
+    }
+    let word = |at: usize| ev.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let kind = word(0);
+    // the unit's number as it is before the change, which may free it
+    let field = super::unit_refs_gen::UNIT_REF_FIELDS.iter().find(|(k, _)| *k == kind);
+    let first = host(c).g32(super::layout_gen::Game::units);
+    let unit = field.and_then(|(_, at)| word(*at).checked_sub(first)).filter(|_| first != 0).map(|n| n / 280);
+    let void = host(c).mods[m as usize].funcs.get("Apply").cloned().is_some_and(|f| crate::wasm::result_type(&f, &*c).is_none());
+    let got = apply_event(c, m, ev)?;
+    author::change(host(c).tick, kind, by, unit, void || got != 0);
+    Ok(got)
+}
+
+#[cfg(not(feature = "mods"))]
+fn apply_from<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, ev: &[u8], _: &str) -> Result<i32, crate::wasm::Error> {
+    apply_event(c, m, ev)
+}
+
 /// The engine's handler of pathfinding's inbox: PATHFINDING_SET_SEARCH (`steps`, `hasScale`, `scale`).
 fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Result<i32, crate::wasm::Error> {
     let kind = ev.get(0..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
@@ -793,8 +842,8 @@ pub fn deliver_inbox<C: AsContextMut<Data = Host>>(c: &mut C, m: Module) -> Resu
     loop {
         let ev = host(c).inbox[m as usize].pop_front();
         match ev {
-            Some(ev) => {
-                apply_event(c, m, &ev)?;
+            Some((by, ev)) => {
+                apply_from(c, m, &ev, by.name())?;
             }
             None => return Ok(()),
         }
@@ -843,12 +892,12 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
                 let sub = row.subscriber;
                 if immediate {
                     deliver_inbox(c, sub)?;
-                    apply_event(c, sub, &bytes)?;
+                    apply_from(c, sub, &bytes, publisher.name())?;
                 } else {
                     if host(c).inbox[sub as usize].len() >= INBOX_CAP {
                         deliver_inbox(c, sub)?;
                     }
-                    host(c).inbox[sub as usize].push_back(bytes);
+                    host(c).inbox[sub as usize].push_back((publisher, bytes));
                 }
             }
             Built::Slot { name, args } => {
@@ -856,6 +905,10 @@ pub fn publish<C: AsContextMut<Data = Host>>(c: &mut C, publisher: Module, effec
                 if let Target::Slot { .. } = row.target {
                     deliver_inbox(c, row.subscriber)?;
                     invoke_raw(c, row.subscriber, name, &a, &mut [])?;
+                    #[cfg(feature = "mods")]
+                    if crate::mods::author::changes() {
+                        crate::mods::author::change(host(c).tick, kind, publisher.name(), None, true);
+                    }
                 }
             }
         }
@@ -961,7 +1014,8 @@ impl Machine {
     /// A machine that a player plays on: with the presentation, and with the client mods the session runs.
     pub fn new_live() -> Result<Machine, String> {
         #[cfg(feature = "mods")]
-        let client = super::client::wanted();
+        // the rule of building over one's own units is in the mods build of the presentation, like the client mods
+        let client = super::client::wanted() || crate::mods::session::builds_over_own_units();
         #[cfg(not(feature = "mods"))]
         let client = false;
         Machine::build(true, PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), client)
@@ -999,7 +1053,12 @@ impl Machine {
         #[cfg(not(feature = "mods"))]
         let table_extra = 0;
         #[cfg(feature = "mods")]
-        let pages = HOST_PAGES + region.as_ref().map_or(0, |(r, _)| r.pages());
+        let own = HOST_PAGES + region.as_ref().map_or(0, |(r, _)| r.pages());
+        // the block's extension, for a mod that raises the unit limit far enough, is after the mod region
+        #[cfg(feature = "mods")]
+        let extension = region.as_ref().map_or(0, |(_, o)| super::view::tables::extension_pages(o[crate::mods::resolve::OPTION_MAX_UNITS]));
+        #[cfg(feature = "mods")]
+        let pages = own + extension;
         #[cfg(not(feature = "mods"))]
         let pages = HOST_PAGES;
         let memory = crate::wasm::memory(&mut store, pages).map_err(|e| format!("memory: {e}"))?;
@@ -1010,6 +1069,7 @@ impl Machine {
         if let Some((r, options)) = region {
             r.write(&store.data().mem, &options);
             store.data_mut().mod_max_units = options[crate::mods::resolve::OPTION_MAX_UNITS];
+            store.data_mut().block_more = (own * 65536, extension * 65536);
             store.data_mut().mod_search_steps = options[crate::mods::resolve::OPTION_SEARCH_STEPS];
             store.data_mut().mod_region = Some(Box::new(r));
         }
@@ -1045,8 +1105,13 @@ impl Machine {
     /// owns, the Game and SimGlobals records, the queue and the arena through the module's `SimAlloc`, and the class word table as the
     /// first allocation of the load region, in the bracket of the process-start load, which stays open until `end_process_load`.
     pub fn init_state(&mut self) {
+        self.init_state_sized(0)
+    }
+
+    /// `init_state` with a block of the scenario's `block_bytes`, 0 when it gives none.
+    pub fn init_state_sized(&mut self, block_bytes: u32) {
         let c = &mut self.store;
-        if let Err(e) = start_block(c) {
+        if let Err(e) = start_block(c, block_bytes) {
             eprintln!("engine: {e}");
             host(c).fatal.get_or_insert(e);
         }
@@ -1079,7 +1144,7 @@ impl Machine {
         let mods = self.store.data().mod_region.is_some();
         #[cfg(not(feature = "mods"))]
         let mods = false;
-        let builds = Builds { mp, mods, client };
+        let builds = Builds { mp, mods, client, sight: SHARED_SIGHT.get() };
         let set: Vec<(&str, &[u8])> = entries.iter().filter_map(|e| e["name"].as_str()).map(|n| (n, module_bytes(n, builds))).collect();
         let checked = crate::linkcheck::check_set(&self.manifest, &set, routes::payload_size)?;
         let window = self.manifest["window"].as_u64().unwrap_or(32768) as usize;
@@ -1212,7 +1277,7 @@ impl Machine {
             #[cfg(feature = "mods")]
             if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
                 for id in raises.iter().filter_map(|n| n.as_str().and_then(crate::mods::hooks::id_of)) {
-                    k.raises[module as usize] |= 1 << id;
+                    k.raises[module as usize] |= 1u64 << id;
                 }
             }
             instances.push((module, instance, exports, data));
@@ -1277,7 +1342,8 @@ impl Machine {
                     exports.push(e.clone());
                 }
             }
-            let wasm: &[u8] = &m.files[part];
+            // a module's file is held: only a map's terrain isn't
+            let wasm: &[u8] = m.files[part].held().unwrap_or_default();
             let base = bases[j];
             wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all()).validate_all(wasm).map_err(|e| format!("{who}: compile: {e}"))?;
             if !crate::nan::is_core_module(wasm) {
@@ -1334,6 +1400,10 @@ impl Machine {
                 Some(Extern::Func(f)) => Some(f),
                 _ => None,
             };
+            let fuel_get = match instance.get_export(&mut self.store, "__fuel_get") {
+                Some(Extern::Func(f)) => Some(f),
+                _ => None,
+            };
             for call in crate::mods::handler_module::LOAD_CALLS {
                 let Some(Extern::Func(f)) = instance.get_export(&mut self.store, call) else { continue };
                 if let Some((g, top)) = stack {
@@ -1346,7 +1416,7 @@ impl Machine {
                 };
                 run.map_err(|e| format!("{who} traps in {call}: {e}"))?;
             }
-            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_budget: *fuel_budget as i64, stack });
+            modules.push(HandlerModule { name: hm.name.clone(), data_words, fuel_set, fuel_get, fuel_budget: *fuel_budget as i64, stack });
             loaded.push((mod_index, part, funcs));
         }
         let mut handlers = Vec::new();
@@ -1414,7 +1484,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" | "scene" => None,
         g => Module::from_name(g),
     }
 }
@@ -1444,6 +1514,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCel
         // only the presentation module's mods builds import it
         #[cfg(feature = "mods")]
         "client" => super::client::resolve(n),
+        #[cfg(feature = "mods")]
+        "scene" => super::client::scene::resolve(n),
         _ => None,
     };
     match native {
@@ -1496,7 +1568,7 @@ mod tests {
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         Machine::build(true, true, false).map(|_| ()).unwrap();
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
-        assert_eq!(imports(wasm_bytes!("presentation_mp")), 4);
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), 6);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
@@ -1507,8 +1579,8 @@ mod tests {
         }
     }
 
-    /// The presentation's two mods builds fit with the core's manifest and the client group's declaration, and the others do not import
-    /// the group.
+    /// The presentation's two mods builds fit with the core's manifest and the declarations of the client and scene groups, and the
+    /// others import neither.
     #[cfg(feature = "mods")]
     #[test]
     fn the_mods_presentations_fit() {
@@ -1516,12 +1588,13 @@ mod tests {
         for mp in [false, true] {
             assert!(Machine::build(true, mp, true).unwrap().store.data().client.is_some());
         }
-        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client").count();
+        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client" || g == "scene").count();
         let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
-        assert_eq!(all.map(imports), [0, 0, 9, 9]);
+        assert_eq!(all.map(imports), [0, 0, 15, 15]);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         super::super::client::declare(&mut core);
         assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));
+        assert!(core["signatures"]["scene"].as_object().unwrap().keys().all(|slot| super::super::client::scene::resolve(slot).is_some()));
     }
 
     /// The mods build of the scripts module fits in the plain set in place of the plain one, its import of the mission
@@ -1550,7 +1623,7 @@ mod tests {
         assert!(resolve_import(&d, &mut HashMap::new()).is_ok());
     }
 
-    /// The mods builds of economy, orders, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
+    /// The mods builds of ai, economy, features, orders, players, targeting, units and weapons fit in the plain set in place of the plain ones, with the data words
     /// g_modRegion and g_hookWords and no import the plain ones lack but hooks.Raise, and the plain builds have no such word.
     #[cfg(feature = "mods")]
     #[test]
@@ -1558,8 +1631,11 @@ mod tests {
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         crate::mods::hooks::declare(&mut core);
         let mods = |n: &str| match n {
+            "ai" => Some(wasm_bytes!("ai_mods")),
             "economy" => Some(wasm_bytes!("economy_mods")),
+            "features" => Some(wasm_bytes!("features_mods")),
             "orders" => Some(wasm_bytes!("orders_mods")),
+            "players" => Some(wasm_bytes!("players_mods")),
             "targeting" => Some(wasm_bytes!("targeting_mods")),
             "units" => Some(wasm_bytes!("units_mods")),
             "weapons" => Some(wasm_bytes!("weapons_mods")),
@@ -1574,7 +1650,7 @@ mod tests {
             .map(|n| (n, mods(n).unwrap_or_else(|| plain_module_bytes(n))))
             .collect();
         let checked = crate::linkcheck::check_set(&core, &set, routes::payload_size).unwrap();
-        for name in ["economy", "orders", "targeting", "units", "weapons"] {
+        for name in ["ai", "economy", "features", "orders", "players", "targeting", "units", "weapons"] {
             let c = checked.iter().find(|c| c.manifest["name"] == name).unwrap();
             assert_eq!(c.manifest["data"].as_array().unwrap().last().unwrap(), "g_hookWords");
             let (plain, with) = (crate::linkcheck::Binary::read(plain_module_bytes(name)), crate::linkcheck::Binary::read(mods(name).unwrap()));
@@ -1584,6 +1660,74 @@ mod tests {
             want.push(("hooks".to_string(), "Raise".to_string()));
             want.sort();
             assert_eq!(with.imports.into_keys().collect::<Vec<_>>(), want);
+        }
+    }
+
+    /// The host's function of an import with a signature of the core's manifest, as a module reaches it.
+    fn import(m: &mut Machine, group: &str, name: &str) -> (crate::linkcheck::Sig, Func) {
+        let sig = crate::linkcheck::parse_sig(&m.manifest["signatures"][group][name]).unwrap();
+        let d = ImportDesc { group: group.into(), name: name.into(), ty: sig_type(&m.engine, &sig) };
+        let target = resolve_import(&d, &mut HashMap::new()).unwrap();
+        (sig, import_func(&mut m.store, &d, target))
+    }
+
+    #[test]
+    fn an_address_outside_the_memory_is_refused_before_the_slot() {
+        #[cfg(feature = "mods")]
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = Machine::new().unwrap();
+        m.init_state();
+        let past = m.store.data().mem.len() as i32;
+        let names: Vec<String> = m.manifest["signatures"]["network"].as_object().unwrap().keys().cloned().collect();
+        let mut seen = Vec::new();
+        for (group, name) in names.iter().map(|n| ("network", n.as_str())).chain([("services", "SimAllocTagged")]) {
+            let (sig, f) = import(&mut m, group, name);
+            let good: Vec<Val> = sig.0.iter().map(|k| if k == "f32" { Val::from(0f32) } else { Val::I32(8) }).collect();
+            let mut out = vec![Val::I32(-1); (sig.1 != "void") as usize];
+            f.call(&mut m.store, &good, &mut out).unwrap_or_else(|e| panic!("{group}.{name}: {e}"));
+            for i in (0..sig.0.len()).filter(|i| sig.0[*i] == "linear") {
+                let mut args = good.clone();
+                args[i] = Val::I32(past);
+                let calls = m.store.data().calls;
+                assert!(f.call(&mut m.store, &args, &mut out).is_err(), "{name}: argument {i} was taken");
+                let h = host(&mut m.store);
+                assert_eq!(h.fatal.take().unwrap(), format!("import {name}: pointer argument {i} is outside the module memory"));
+                assert_eq!(h.calls, calls, "{name}: the slot ran");
+                seen.push(format!("{name} {i}"));
+            }
+        }
+        seen.sort();
+        assert_eq!(seen, ["SendScriptCallByName 1", "SendWeaponFire 3", "SendWeaponFire 4", "SendWeaponFireAt 1", "SendWeaponFireAt 2", "SimAllocTagged 0"]);
+    }
+
+    /// The weapon slot of an effect of kind 80 is looked at only for wind_meteors, the one module that publishes the kind.
+    #[test]
+    fn the_weapon_slot_of_kind_80_is_its_publishers() {
+        #[cfg(feature = "mods")]
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = Machine::new().unwrap();
+        m.init_state();
+        let (_, emit) = import(&mut m, "services", "Emit");
+        let at = host(&mut m.store).scratch_put(&[80u32, 256, 0, 0, 0, 0, 0, 0, 0].map(u32::to_le_bytes).concat()).unwrap();
+        for by in Module::INBOX_ORDER {
+            host(&mut m.store).stack.push((by, "Apply"));
+            assert!(emit.call(&mut m.store, &[Val::I32(at as i32), Val::I32(36)], &mut []).is_err());
+            let h = host(&mut m.store);
+            h.stack.clear();
+            let why = if by == Module::WindMeteors { "the weapon slot is outside the table of weapons" } else { "the kind is not in the module's publishes table" };
+            assert_eq!(h.fatal.take().unwrap(), format!("import Emit: {why}"), "{}", by.name());
+        }
+    }
+
+    #[test]
+    fn the_block_has_the_size_the_scenario_gives() {
+        #[cfg(feature = "mods")]
+        let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        for (given, size) in [(0, BLOCK_MAX), (BLOCK_MIN, BLOCK_MIN), (67108864, 67108864)] {
+            let mut m = Machine::new().unwrap();
+            m.init_state_sized(given);
+            let h = m.store.data();
+            assert_eq!((h.fatal.as_deref(), h.head(eng::HEAD_SIZE), h.block_size), (None, size, size));
         }
     }
 

@@ -24,6 +24,9 @@ done
 [ -f "$MODULE" ] || { echo "run_scenario: no module at $MODULE (build.sh makes presentation/module.wasm; or pass --module FILE)" >&2; exit 2; }
 mkdir -p "$BINS" "$OUT"
 [ -f "$BINS/$S.bin" ] && [ "$BINS/$S.bin" -nt "$HERE/export2.py" ] || python3 -I "$HERE/export2.py" "$S" "$BINS/$S.bin"
+# the recording's width and height (export2.py's header), which cmplist.py takes the battle view from
+SIZE=$(python3 -I -c 'import struct, sys; print(*struct.unpack("<2i", open(sys.argv[1], "rb").read(16)[8:]), end="")' "$BINS/$S.bin")
+SW=${SIZE% *} SH=${SIZE#* }; export SW SH
 [ -d "$GAME" ] || python3 -I "$HERE/fake/build_all.py" "$GAME"
 F=; [ -n "$FRAMES" ] && F="--frames $FRAMES"
 node "$HERE/harness2.js" "$MODULE" "$BINS/$S.bin" "$GAME" --out "$OUT/$S" $F $HOPT

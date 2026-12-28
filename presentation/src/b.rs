@@ -645,7 +645,7 @@ unsafe fn draw_feature(row: usize) {
     if idx >= st().count as usize {
         return;
     }
-    let f = feat(idx);
+    let f = feat(idx); #[cfg(feature = "mods")] crate::mods::feature(row, f.fx as i32, f.fz as i32);
     if r8(row + F_MODEL) != 0 {
         c::draw_feature_model(row);
         return;
@@ -667,8 +667,8 @@ unsafe fn draw_feature(row: usize) {
         let n = ticks_run();
         if f.rec[1] != 0 && shadows {
             let fr = if anim { clock(f.rec[1] as usize, n) } else if frames_of(f.rec[1]) > 0 { Some(0) } else { None };
-            if let Some(fr) = fr {
-                draw_pic(f, f.rec[1], fr, x, y, f.flags & 4 != 0);
+            if let Some(fr) = fr { #[cfg(feature = "mods")] crate::mods::shadow(true);
+                draw_pic(f, f.rec[1], fr, x, y, f.flags & 4 != 0); #[cfg(feature = "mods")] crate::mods::shadow(false);
             }
         }
         if f.rec[0] != 0 {
@@ -684,8 +684,8 @@ unsafe fn draw_feature(row: usize) {
         }
         let (a, s) = (f.rec[kind * 2], f.rec[kind * 2 + 1]);
         let sf = r16(row + F_SHADOW_FRAME) as usize;
-        if s != 0 && shadows && sf < frames_of(s) {
-            draw_pic(f, s, sf, x, y, false);
+        if s != 0 && shadows && sf < frames_of(s) { #[cfg(feature = "mods")] crate::mods::shadow(true);
+            draw_pic(f, s, sf, x, y, false); #[cfg(feature = "mods")] crate::mods::shadow(false);
         }
         let fr = r16(row + F_FRAME) as usize;
         if a != 0 && fr < frames_of(a) {

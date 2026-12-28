@@ -159,7 +159,7 @@ exactly (ABI 9.1). In full:
   one that runs with a set other than the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`,
   section 1): its entry also has `hooks` 1 in `majors`, `hooks.Raise`, of the kinds
   `[["int", "linear", "int", "linear"], "int"]`, in `imports`, and
-  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel", "UnitDamaged", "DamageAmount", "WeaponFired"]` (section 4, "The hooks").
+  `raises` `["CanTarget", "CanFire", "CanReachOutOfWater", "ProjectileLeavesWater", "VeterancyLevel", "UnitDamaged", "DamageAmount", "WeaponFired", "ProjectileHit", "ProjectileCreated"]` (section 4, "The hooks").
 
 ### Arguments outside the block
 
@@ -639,13 +639,14 @@ writes, and a check that says the rule ends leaves the later ones unmade:
 The event is refused, with outcome 0 and no change, when any of these holds (which of them is met first is not
 observable): a `size` below 8, the size of the `WeaponsEventHeader` (`kit:docs/module-abi.md`, section 6.1: the
 test is made before `kind` is read); a `kind` that is not one of the event kinds of the table below; a `size` below
-the kind's payload; for every kind but SPAWN, AREA_DAMAGE and AIM_DONE, a `unit` of 0 (null); RELEASE or CLAIM a
-`weapon` outside 0 to 3; ADD_STOCKPILE a `weapon` outside 0 to 2; AIM_DONE a `callback` of 0; SPAWN a `weapon`
-below −1 or above 255; AREA_DAMAGE a `weapon` below 0 or above 255. These are the refusals of
-`kit:interfaces/weapons.h`. The reference tests nothing else: a non-null `unit` or `callback` that names no unit of the
-pool or no slot's aim callback has no reference result and is outside the contract, and no recording or vector holds
-one. No weapons recording carries a `Game.poolCount` line, so a replay does not define what a module reads there, and a
-refusal must not depend on it (section 8). A SPAWN with `weapon` −1 is not refused (the header allows it: it
+the kind's payload; for every kind but SPAWN, AREA_DAMAGE and AIM_DONE, a `unit` that is 0 (null) or not a unit; DAMAGE or
+REMOTE_DAMAGE a `source` that is neither 0 nor a unit; RELEASE or CLAIM a
+`weapon` outside 0 to 3; ADD_STOCKPILE a `weapon` outside 0 to 2; AIM_DONE a `callback` that is 0 or not an aim callback of a slot of a living unit; SPAWN a `weapon`
+below −1 or above 255; AREA_DAMAGE a `weapon` below 0 or above 255. *A unit* here is the block offset `Game.units` + 280 *k*
+of a slot 0 ≤ *k* < `Game.poolCount`, whether or not the slot's unit is alive. The refusals of an offset that is not 0 are the
+rule of ozgb/btm#25; the others are those of `kit:interfaces/weapons.h`. The reference tests nothing else: it has no result for a
+non-null `unit`, `source` or `callback` that names no unit of the pool or no slot's aim callback, and no recording or vector holds
+one. No weapons recording carries a `Game.poolCount` line, so none shows these refusals (section 8). A SPAWN with `weapon` −1 is not refused (the header allows it: it
 names no weapon); the reference has no result for it, so what it does is outside the contract, no recording or
 scenario holds one, and the module must not trap on it (a module may answer 0 with no change).
 
@@ -666,8 +667,8 @@ scenario holds one, and the module must not trap on it (a module may answer 0 wi
 | ADD_STOCKPILE 269 | the slot's stockpile rises by one (8 bits) | 1 |
 
 **The `source` of DAMAGE and REMOTE_DAMAGE** is 0 (no attacker) or the block offset of a unit (the first slot of
-`Game.units` included). Any other value is outside the contract: the reference has no result for it, and no
-recording holds one. The event is not refused for it.
+`Game.units` included). An event with any other value is refused, as above: the reference has no result for it, and no
+recording holds one.
 
 **A unit's slots set up** (INIT_SLOTS): for each slot *w*: `reloadTimer` 0; `flags` keeps bits 5 to 7,
 its bit 0 becomes 0, bits 2 and 3 become *w*, its bit 4 becomes 1 and its bit 1 becomes 1 when the
@@ -1073,17 +1074,19 @@ above.
 
 ### The hooks
 
-In a build with the `mods` feature this module raises eight hooks, each after the test of `specs/hooks.md`, section 4.1, and as
+In a build with the `mods` feature this module raises ten hooks, each after the test of `specs/hooks.md`, section 4.1, and as
 section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of this section
 states.
 
 - **`CanTarget` and `CanFire`**, in `UpdateUnitWeapons`, between steps 4 and 5, for a slot whose `reloadTimer` is 0, with
-  the weapon's ID as the subject. `CanTarget` is asked only of a released slot, and not when
-  the unit's first order (`list`) is an `Attack_Chase` (`kind` 6) whose `ticks` is *w* and whose target is that unit: that order aims slot 1
-  without claiming it. When either passes the test, `targeting.GetWeaponTargetUnit(u, w)`
+  the weapon's ID as the subject. `CanTarget` is asked of a slot that the unit's own attack order aims, which is any slot whose target is
+  the target of an order of the unit's list, when the first such order has `flags_42` bit 0x2000000 (`specs/orders.md`, "The hooks"): a landing on a repair pad may be in front of it. Of the other slots it is asked only of a released one, and not when
+  the first order is an `Attack_Chase` (`kind` 6) whose `ticks` is *w* and whose target is that unit: that order aims slot 1
+  without claiming it. When either hook passes the test, `targeting.GetWeaponTargetUnit(u, w)`
   is called once, before both, one call more than step 9's. Then, in this order:
-  - `CanTarget`, when the slot is released and that gave a unit that such an order doesn't aim the slot at, the one candidate, the answer word 1. Refused: the slot's bit 0 is
-    cleared, targeting's CLEAR (kind 98) is published with the unit and the slot, and the slot is done, with no `CanFire`;
+  - `CanTarget`, when that gave a unit and the slot is one to ask, the one candidate, the answer word 1. Refused: the slot's bit 0 is
+    cleared and the slot is done, with no `CanFire`. When the slot is a released one that no such `Attack_Chase` aims, targeting's CLEAR (kind 98) is first published
+    with the unit and the slot. Any other slot keeps its target, and orders ends the order in the same update of the unit, or once it is the unit's first;
   - `CanFire`, the answer word 1. Refused: the slot's bit 0 is cleared, `WeaponCanReachPos(u, &u.pos, &pos, w)` is
     asked as in step 8 and OUT_OF_REACH published on the unit when it gives 0, and the slot is done.
 - **`CanReachOutOfWater`**, in `WeaponCanReachUnit` with `waterWeapon` set, when either test of the target's height gives 0:
@@ -1102,6 +1105,38 @@ states.
   MARK_DAMAGED is published, with the unit's type as the subject. REMOTE_DAMAGE, which is the application alone, raises it too.
 - **`WeaponFired`**, in `UpdateUnitWeapons`, when a slot's handler has fired, before the stock or the reload is written, with the
   weapon's ID as the subject and the target unit of step 9.
+- **`ProjectileHit`**, in `UpdateProjectiles`, right before each detonation that "A projectile's collision" and the steps of `UpdateProjectiles` make, once
+  the tests for it have passed, with the weapon's ID as the subject and the answer word 1. The causes are: 0 steps 4 and 5 of the collision, with
+  the unit; 1 step 8; 2 step 7, a surviving feature; 3 step 9; 4 the end of a `burnBlow` weapon's `time`; 5 a turn of 0; 6 step 2. The
+  place is the high 16 bits of each of `pos`'s words, read as signed, the player is the projectile's owner, and the last word its number. Allowed, the projectile detonates.
+  Refused, it doesn't, and for cause 1, which ends the rule, and cause 4 it is untracked and its `dead` bit is set, unless its weapon has
+  `noExplode`. For causes 0, 2 and 6 the rule goes on with the next step, for cause 3 it ends, and for cause 5 the step goes on as after another
+  turn. A projectile that has gone off by step 2 and meets a later one is asked about again there, as it would detonate again. A raise comes also before a detonation that
+  "A detonation", step 3, then ends. A detonation by an interceptor's area damage and DETONATE raise nothing.
+
+- **`ProjectileCreated`**, with the weapon's ID as the subject, for an entry whose `active` is 0: as the last act of the handlers that make a projectile, after
+  the direction, `time`, `targetUnit` and `active` are written and the unit has rocked; in `UpdateProjectiles` for a burst's copy, after *p*'s spread; and as the last act of SPAWN.
+
+**A projectile's number.** Such a build counts the entries it allocates, from 1 after each `AllocWeaponArray`, and keeps the count with each entry, the entry of a burst included. A compaction moves the
+number with its entry. It is no part of the record.
+
+**The changes to one projectile.** `Apply` takes two more kinds (`specs/hooks.md`, section 4.5). Both name a projectile by its number, and are refused, with outcome 0 and no change, when no live entry
+whose `active` is 0 has it.
+
+`WEAPONS_SET_PROJECTILE`, 64 bytes, sets the parts whose bits `what` has, in this order. It is refused as a whole, too, when `what` is 0 or above 63, or when a part it sets can't be:
+
+| Bit | Fields | What is set | Refused |
+| --- | --- | --- | --- |
+| 1 | `x`, `y`, `z`, 16 fractional bits | `position`; `start` moves by the same way | |
+| 2 | `vx`, `vy`, `vz`, 16 fractional bits, a tick's way | `direction`; `speed`, the length of the three, truncated; `pitch`, the angle of `vy` over the length of (`vx`, `vz`); and `heading`, so that "the direction from angles" gives them back, unless `vx` and `vz` are 0 | a length of 2147483648 or more |
+| 4 | `target`, a unit number, −1 for none | `targetUnit`; `interceptedProjectile` becomes 0 | a number of no living unit |
+| 8 | `tx`, `ty`, `tz`, 16 fractional bits | `target` | |
+| 16 | `ticks` | `time`, the current tick plus `ticks` | below 0 or above 1048576 |
+| 32 | `owner`, a unit number, −1 for none | `attacker`, and `owner`: the unit's `playerIndex`, or 10 | a number of no living unit |
+
+The projectile's next step goes on from there by its weapon's rules: gravity and the wind still act on one that they act on, and one that seeks turns to its target again.
+
+`WEAPONS_END_PROJECTILE`, 16 bytes, is refused when `explode` isn't 0 or 1. With 1 the projectile detonates with no unit, and raises no `ProjectileHit`. Then it is untracked if it isn't dead, and the table is compacted at once.
 
 DETONATE's `selfDestruct`, in such a build, also takes 2 to 257: the weapon is then `Game.weapons[selfDestruct − 2]`, which
 units' `DeathWeapon` hook answered (`specs/units.md`).

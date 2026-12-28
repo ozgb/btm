@@ -939,9 +939,11 @@ pub fn attack_order(r: &Run, v: u32, forced: bool) -> bool {
         insert_front(u, o1);
         let o2 = new_order(k, v, None, 0, 0, r16(r.d + D_LEASH) as i32);
         set_start(o2, ri16(u + U_X_WHOLE), ri16(u + U_Z_WHOLE));
+        crate::hooks::mark_attack(o2, r.o, v);
         insert_front(u, o2);
     } else {
         let o2 = new_order(k, v, None, 0, 0, 0);
+        crate::hooks::mark_attack(o2, r.o, v);
         insert_front(u, o2);
     }
     true

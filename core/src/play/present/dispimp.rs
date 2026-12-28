@@ -4,6 +4,7 @@ use super::PresentState;
 use crate::play::host::Host;
 use crate::play::machine::*;
 use crate::wasm::{Caller, Val};
+use std::fmt::Write;
 
 type R = Result<(), crate::wasm::Error>;
 
@@ -141,52 +142,44 @@ fn model_item(c: &mut Caller<'_, Host>, p: &[Val], imp: &str, kind: &str) -> R {
         }
     }
     let i = |o: u32| m.r32(a + o) as i32;
-    let hexf = |o: u32| format!("{:08x}", m.r32(a + o));
-    let key = if i(64) == 1 { format!("f{}", i(68)) } else { format!("{}", i(68)) };
-    let cache = match i(72) {
-        1 => "n",
-        2 => "k",
-        _ => "-",
-    };
+    let mut f = String::with_capacity(256 + 48 * n);
+    push_name_field(&mut f, &ty);
+    f.push(' ');
+    push_name_field(&mut f, &md);
+    push_ints(&mut f, &[i(8), i(12), i(16), i(20), i(24), i(28), i(32), i(36), i(40)]);
+    let _ = write!(f, " {:08x}", m.r32(a + 44));
+    push_ints(&mut f, &[i(48)]);
+    let _ = write!(f, " {:08x},{:08x},{:08x} ", m.r32(a + 52), m.r32(a + 56), m.r32(a + 60));
+    if i(64) == 1 {
+        f.push('f');
+    }
+    push_int(&mut f, i(68));
+    f.push_str(match i(72) {
+        1 => " n ",
+        2 => " k ",
+        _ => " - ",
+    });
     let draw = i(76) as u32;
-    let mut d = String::new();
+    let bare = f.len();
     for (bit, ch) in [(1, 's'), (2, 'm'), (4, 't'), (8, 'z'), (16, 'u'), (32, 'n'), (64, 'h'), (128, 'v'), (256, 'r'), (512, 'p'), (1024, 'l'), (2048, 'a')] {
         if draw & bit != 0 {
-            d.push(ch);
+            f.push(ch);
         }
     }
-    if d.is_empty() {
-        d.push('-');
+    if f.len() == bare {
+        f.push('-');
     }
-    let mut f = format!(
-        "{} {} {} {} {} {} {} {} {} {} {} {} {} {},{},{} {} {} {}",
-        name_field(&ty),
-        name_field(&md),
-        i(8),
-        i(12),
-        i(16),
-        i(20),
-        i(24),
-        i(28),
-        i(32),
-        i(36),
-        i(40),
-        hexf(44),
-        i(48),
-        hexf(52),
-        hexf(56),
-        hexf(60),
-        key,
-        cache,
-        d
-    );
     if n == 0 {
         f.push_str(" -");
     }
     for k in 0..n as u32 {
         let q = pa + 60 * k;
-        let nm = m.field_str(q, 32);
-        f.push_str(&format!(" {},{},{},{},{},{},{},{}", name_field(&nm), m.r32(q + 32) as i32, m.r32(q + 36) as i32, m.r32(q + 40) as i32, m.r32(q + 44) as i32, m.r32(q + 48) as i32, m.r32(q + 52) as i32, m.r32(q + 56) as i32));
+        f.push(' ');
+        push_name_field(&mut f, &m.field_str(q, 32));
+        for o in (32..60).step_by(4) {
+            f.push(',');
+            push_int(&mut f, m.r32(q + o) as i32);
+        }
     }
     let area = st.disp.clip;
     st.disp.add(kind, area, &f, None);

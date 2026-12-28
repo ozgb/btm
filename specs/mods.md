@@ -17,7 +17,7 @@ them for the whole match: the data namespace, the module set, the order of hook 
 mod region. Every player of a match plays the same set, identified by one 32-byte **mod-set digest**. btm reads mods
 only from a local store, by digest, and never fetches one; finding and fetching mods, keeping mod presets and choosing
 the order are the lobby program's (#237). The base game is a mod set too, the **base set**, and with it btm plays and
-records exactly as it does without mods. Beside the set, each player may use **client mods**, unsynced Lua and data files of its own
+records exactly as it does without mods. Beside the set, each player may use **client mods**, unsynced Lua, shaders and data files of its own
 that are not part of the set; each player's list of them is declared to every peer and recorded (section 4.16).
 
 ## 2. Interface
@@ -62,7 +62,7 @@ mods, the mod set, the game data) are always SHA-256.
 
 A mod is one manifest file. The **mod digest** is the digest of the manifest's bytes. The manifest lists every other
 file of the mod by its digest, so a change to one byte of any file of a mod changes that file's digest, the manifest's
-bytes and so the mod digest.
+bytes and so the mod digest. The README that `readme` names (below) is the exception: it has no digest there.
 
 The manifest is a JSON text (RFC 8259, https://www.rfc-editor.org/rfc/rfc8259), encoded in UTF-8 without a byte order
 mark, whose value is an object. The mod is refused (section 4.14) when the text is not that, when an object holds the
@@ -75,6 +75,8 @@ top-level object:
 | `format` | yes | the integer 1: the version of this manifest format |
 | `name` | yes | the mod's name for people: 1 to 64 bytes, no byte below 0x20 and no 0x7f |
 | `version` | yes | the mod's version for people: 1 to 32 bytes, the same bytes allowed. The digest, not the name or version, identifies the mod |
+| `description` | no | a string of 1 to 500 Unicode code points and no control characters (as `version`): what the mod does, for people and for programs that list mods. It has no effect on the match; as part of the manifest's bytes it counts in the mod digest |
+| `readme` | no | a string: the path of the mod's README from the manifest's folder, under the rules of a `data` part's `path` (below). It is for programs that publish or list mods and has no effect on the match. The key makes the file no part: it needn't be in the store, and btm never reads it or reports it missing. The key counts in the mod digest, as part of the manifest's bytes; the README's text doesn't, so it can be corrected without making another mod |
 | `parts` | yes | an array of part objects (below), at most 4096, in the mod's own load order. It may be empty |
 | `requires` | no | an object: the versions the mod was built for (below) |
 | `options` | no | an object: the built-in options it turns on (section 4.6) |
@@ -82,7 +84,8 @@ top-level object:
 | `hides` | no | an array of at most 256 paths, each as a `data` part's `path`: the files and directories of the game's own data that the set doesn't see (section 4.4) |
 | `hooks` | no | an array of handler objects, in the mod's own order (below) |
 | `settings` | no | an array of setting objects, at most 64, in their declaration order (section 4.7) |
-| `sends` | no | an array of at most 1024 distinct integers, each from 0 to 2147483647: the effect kinds its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused |
+| `sends` | no | an array of at most 1024 distinct effect kinds: those its handlers may send through `hooks.Send` (`specs/hooks.md`, section 4.5); the empty array when left out, so its handlers' sends are all refused. A kind is its number, an integer from 0 to 2147483647, or its name, a string, such as `"PLAYERS_SET_STORE"` for 197: the name, in capitals, of a kind of section 4.11 of `specs/lua.md` that some module's `Apply` takes, those not for scripts included. A name and its number are the same kind, so a list with both repeats it. The name is only another way to write the number |
+| `pictures` | no | an array of at most 48 picture objects (below): those that the mod's shaders draw into and read; none when left out |
 | `store` | no | an integer from 0 to 1048576: the bytes of the mod's store (`specs/hooks.md`, section 3.3); 0 when left out |
 | `lua_memory` | no | an integer: the bytes of the mod's Lua arena (section 3.4) |
 
@@ -90,18 +93,27 @@ top-level object:
 
 | Key | Kinds | Value |
 | --- | --- | --- |
-| `kind` | all | `data`, `lua` or `module` |
+| `kind` | all | `data`, `lua`, `shader` or `module` |
 | `digest` | all | the digest of the part's file, as 64 lower-case hexadecimal digits |
 | `path` | `data` | where the file sits in the game's namespace: 1 to 255 bytes of ASCII from 0x20 to 0x7e, components separated by `/`, none of them empty, `.` or `..` or with a space at either end, and no `\`, `:`, `*` or `?` |
-| `name` | `lua`, `module` | 1 to 64 bytes of ASCII letters, digits, `_`, `-` and `.`; unique among the mod's `lua` and `module` parts, compared byte for byte |
+| `name` | `lua`, `shader`, `module` | 1 to 64 bytes of ASCII letters, digits, `_`, `-` and `.`; unique among the mod's `lua`, `shader` and `module` parts, compared byte for byte |
 | `replaces` | `module`, optional | the name of a base module this part takes the place of (section 4.5) |
 | `fuel_budget` | `module` without `replaces` | required: the fuel of one handler call, from 1 to 2147483647 (`specs/hooks.md`, section 4.6) |
 | `imports` | `module` without `replaces` | required: an array of the names of the `hooks` import group the module imports, each once, `Raise` not among them (`specs/hooks.md`, section 2) |
 | `synced` | `data`, `lua`, optional | `true` or `false`: whether the part is synced; `true` when left out (section 4.16) |
-| `when` | `data`, `lua`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part: on a synced one the mod is refused |
+| `library` | `lua`, optional | `true` or `false`: whether the part is a **library**, which isn't run by itself but when a script of the mod asks for it with `require` (`specs/lua.md`, section 4.10); `false` when left out |
+| `at` | `shader`, optional | `"ground"`, `"world"` or `"end"`: where in the frame the shader runs; `"end"` when left out |
+| `corners` | `shader`, optional | an integer from 3 to 36, a multiple of 3: the corners of each shape that the shader draws; 6 when left out |
+| `blend` | `shader`, optional | `"over"`, `"add"`, `"max"` or, with `into`, `"add-max"` or `"set"`: how its shapes are put on the picture; `"over"` when left out |
+| `solid` | `shader`, optional | `true` or `false`: whether its shapes give their height and direction; `false` when left out. With `true` there is no other `blend` than `"over"` |
+| `into` | `shader`, optional | the name of one of the mod's `pictures`: the shader draws into it, and not on the world's picture. Not with `solid` |
+| `reads` | `shader`, optional | an array of at most 8 distinct names of the mod's `pictures`: those that the shader can read, in the order of their numbers there |
+| `when` | `data`, `lua`, `shader`, optional | the name of a `bool` setting of the mod whose `scope` is `client` (section 4.7): the part is used only by a player whose value of it is true. Only on an unsynced part, and not on a library: on another the mod is refused |
 
 A `data` part is a file of the game's data, layered over the game's archives (section 4.4). A `lua` part is a text chunk
-of a Lua script (`specs/lua.md`). A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `module` part is a WebAssembly module: a handler module that answers hooks
+of a Lua script or library (`specs/lua.md`). A mod's scripts are its `lua` parts that aren't libraries. A synced library is there for all scripts of its mod, an unsynced one for its unsynced
+scripts only. Several mods share a library by naming the same digest, or use different versions of it by naming others: each has a copy of its own. A `data` or `lua` part is a **synced part** unless its `synced` is `false`, and an **unsynced part** then. A `shader` part is a WGSL file for the player's own renderer
+(`specs/client-lua.md`, section 4.16, which says what `at`, `corners`, `blend`, `solid`, `into` and `reads` do), and is always an unsynced part; a mod has at most 64. One with the key `corners`, `blend` or `solid` draws shapes, whatever its file says. A `module` part is a WebAssembly module: a handler module that answers hooks
 (`specs/hooks.md`), or, with `replaces`, a replacement of a base module. A part's file must be in the store when the
 set is resolved, whatever its kind. Two synced `data` parts of one mod whose paths are equal after folding (section 4.4) make
 the mod refused, and so do two unsynced ones, whatever their `when`; a synced and an unsynced one may have the same path. An unsynced part makes the mod
@@ -118,23 +130,37 @@ refused when its folded path is that of a file the simulation and the presentati
 So an unsynced part can be a picture, a model, an animation, a sound, a palette, a font, a text or any other screen. An unsynced
 model keeps the piece names of the one it replaces, by which the presentation matches it to the unit's script.
 
+**A picture** is an object. What it is for is in `specs/client-lua.md`, section 4.16:
+
+| Key | Required | Value |
+| --- | --- | --- |
+| `name` | yes | as a part's `name`; unique among the mod's pictures. A part may have the same name |
+| `size` | yes | `"view"`: as large as the battle view is drawn; `"world"`: as large as it is in pixels of the world; one of these with `/2`, `/4`, `/8`, `/16`, `/32` or `/64` after it, such as `"world/4"`: that part of it each way; or an array of two integers from 1 to 4096: its width and height in pixels |
+| `format` | no | `"colour"` or `"wide"`: what a pixel can hold; `"colour"` when left out |
+| `keep` | no | `true` or `false`: whether it holds from one frame to the next what was drawn into it; `false` when left out |
+| `repeat` | no | `true` or `false`: whether it goes on from its other side past its edge; `false` when left out |
+| `levels` | no | an integer from 1 to 13: how many it is, each with half of the sides of the one before; 1 when left out |
+
+A picture that a part with the `at` `"world"` draws into can't have `keep`, and no part with another `at` can read it: the mod is refused otherwise.
+
 **`requires`** maps each of these keys to a positive integer, the major version the mod needs:
 
 | Key | What it versions | This btm supports |
 | --- | --- | --- |
 | `layout` | the record layout of `kit:layout.json` that modules are built against (#177) | 1 |
-| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.3) |
+| `hooks` | the major of the `hooks` import group of `specs/hooks.md`: its imports and the catalogue of hook points | 1 (catalogue version 1.12) |
 | `lua` | the Lua runtime and its API, `specs/lua.md` | 1 |
-| `client_lua` | the client Lua runtime and its API, `specs/client-lua.md` | 1 |
+| `client_lua` | the major of the client Lua runtime and its API, `specs/client-lua.md` | 1 (API version 1.9, its section 4.11) |
+| `shaders` | what a `shader` part is given and gives, `specs/client-lua.md`, section 4.16 | 1 |
 | `options` | the options record (section 3.3) and the `options` key | 1 |
 
-A key that is left out is not needed. A value this btm doesn't support, and a key this table doesn't name, make the
+A key that is left out is not needed, but a mod with a `shader` part must have `shaders`. A value this btm doesn't support, and a key this table doesn't name, make the
 mod refused, with a message naming the mod, the key and the version it needs (section 4.14).
 
 **A handler** is an object with the keys `hook`, the name of a hook point of the catalogue of `specs/hooks.md`; `part`,
 the `name` of one of the mod's `lua` or `module` parts; and, for a `module` part only, `export`, the name of the
 module's function export that answers (1 to 64 bytes of ASCII letters, digits and `_`). A hook name the catalogue
-doesn't have, a part the mod doesn't have, a handler on an unsynced part, a handler on a `module` part with `replaces`
+doesn't have, a part the mod doesn't have, a handler on an unsynced part or on a library, a handler on a `module` part with `replaces`
 (which stands in for a base module and is no handler part: it is refused as a part the mod doesn't have), a `module` handler without `export` and a
 `lua` handler with one make the mod refused. A part may answer several hooks, and a hook may have several handlers
 in one mod. How a Lua part's code is reached for a hook is `specs/lua.md`. A `module` handler may also have `filter`, an
@@ -175,8 +201,8 @@ The mod region is a span of the shared memory that btm owns, outside the kit's r
 ### 3.2 The layout
 
 Offsets are from the region's start. Every word is a 32-bit little-endian integer. An address is a linear address of
-the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (19 at version
-1.3, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
+the shared memory, 0 for none. *N* is the number of hook ids of the `hooks` version the engine implements (37 at version
+1.12, `specs/hooks.md`, section 3.1), and *P* is 4 × (1 + 2*N*) rounded up to a multiple of 64.
 
 | Offset | Bytes | Name | Meaning | Written |
 | --- | --- | --- | --- | --- |
@@ -210,7 +236,7 @@ digests of its arenas are (section 3.5). Every other bit is 0. A section of leng
 sections lie in the order of the directory, but for the Lua module's window (id 4), which lies before the handler
 windows (id 3): each at the first offset at or after the end of the one before (the first, at or after the end of the
 directory) that is a multiple of its alignment. The header, the options record, the hook-active words, the directory,
-the mod table and the mod settings always end below offset 65536: at catalogue version 1.3 they take at most 20992
+the mod table and the mod settings always end below offset 65536: at catalogue version 1.12 they take at most 21120
 bytes (*K* at most 12, 64 mods of 64 settings each), and a later `hooks` version keeps them below it. So the first
 section aligned to 65536 is at offset 65536: the Lua module's window when the set has the Lua module, else the first
 handler window. Section ids:
@@ -243,10 +269,13 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 0 | `optionsVersion` | 1, kept for a later version of the record: no module reads or checks it |
 | 1 | `cobValuesSet1` | 1 when COB value set 1 is on: the numbers 32 and 69 to 75 of #201 part 1; else 0 |
 | 2 | `cobValuesSet2` | 1 when COB value set 2 is on: the read-only numbers of #201 part 2; else 0 |
-| 3 | `maxUnits` | the most units each player can have, 250 to 3200 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
+| 3 | `maxUnits` | the most units each player can have, 250 to 6553 (`specs/engine-play.md`, 4.14); 0, the stock 250 |
 | 4 to 10 | | reserved for the other table sizes of #200, which are deferred: 0, the stock size |
 | 11 | `searchSteps` | the pathfinding steps of a tick, 1333 to 100000; 0, the stock number |
-| 12 to 15 | | reserved: 0 |
+| 12 | `unitNumberDelay` | the ticks a dead unit's number stays unused, 1 to 18000 (`specs/units.md`, "The unit number delay"); 0, none |
+| 13 | `noAlliedJamming` | 1 when allies' jammers don't act on the viewing player's sensors (`specs/los_radar.md`, `UpdateSensorRadarAndCloak`); else 0 |
+| 14 | `buildOverOwnUnits` | 1 when a building may be placed where only mobile units of the player's own stand (`specs/client-lua.md`, section 4.7, "Building over your own units"); else 0 |
+| 15 | | reserved: 0 |
 
 What each set answers is `specs/scripts.md`. With the base set both toggles are off: there is no region, and a module
 that finds `g_modRegion` 0 behaves as if every word of this record but `optionsVersion` were 0.
@@ -285,7 +314,7 @@ calls reach only its own functions.
 module's static data and stack, always at offset 65536, so one Lua module with a fixed `data_base` fits every set. The
 module's `data_base` is its address, the region's start + 65536 (689635328 with this btm's manifest), and its
 `table_base` the manifest's `table_size`; it has 256 table slots, from `table_size` (560 to 815 with this btm's
-manifest), of which it uses 137. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
+manifest), of which it uses 178. Its entry in the modules' manifest gives its own `window`, 3145728, and `stack_size`, 1048576, which
 replace the manifest's `window` and `stack_size` for that entry only (`specs/lua.md`); the loader checks its window
 against those.
 
@@ -414,9 +443,15 @@ that mod's settings). It comes from one of:
     for this player (section 4.17);
   - `--client-setting D:NAME=VALUE`, any number of times: this player's value of the setting `NAME`, of scope `client`, of
     the mod whose digest is `D`, a mod of the set or one of the player's client mods (section 4.7). Of one setting given
-    twice, the last value counts.
+    twice, the last value counts;
+  - `--mod-dir DIR`, any number of times: the mod in the folder `DIR` (section 4.2, "A mod folder"). A client mod is added
+    to the player's client mods, as `--client-mod` adds one, and any other mod to the list of the set, each in the order of the
+    arguments. Of several `--mod-set` the last counts, and the folders given before it stay before its mods. A folder's mod has
+    its position `N` in the list like any other, and after its `--mod-dir`, `--client-setting DIR:NAME=VALUE` sets a setting of it.
+    The same mod from two folders is an argument error.
 
-  A `--mod-setting` without `--mod-set`, or one whose `N` is not a position of the list, is an argument error.
+  A `--mod-setting` with neither `--mod-set` nor a mod of the set from a folder, or one whose `N` is not a position of the list, is
+  an argument error.
 - **The match text's keys**, in the scenario format (`kit:docs/scenario-format.md`): `mod D`, one line per mod, in load
   order (the order of the lines); `mod_setting N NAME VALUE`, with `N` counted from 1 over the `mod` lines and `VALUE` every byte of the
   line after the one space that follows `NAME`, to the end of the line, so a choice's text may hold spaces; and
@@ -445,15 +480,48 @@ when `XDG_DATA_HOME` is unset or empty, on Linux and other Unix systems; `%LOCAL
   store a mod with a synced `data` part for each file of an `.hpi`, `.ufo`, `.ccx` or `.gp3` archive, in the archive's
   stored order, with its own bytes, and prints the mod digest. Of the entries of a directory with one folded name only the
   last is taken, as a lookup reaches only that one. The name is the archive's file name and the version the
-  first 12 digits of the archive's SHA-256, unless `--name` and `--version` give others, so the same archive under the
-  same name makes the same mod for every player. An archive with a path that a part can't have (section 2), such as one
+  first 12 digits of the archive's SHA-256, unless `--name` and `--version` give others. The manifest follows from the
+  archive's bytes and these arguments alone, so the same archive with the same arguments makes the same mod for every
+  player. An archive with a path that a part can't have (section 2), such as one
   with a byte outside ASCII, or with a file that can't be unpacked, is refused with those files listed, and nothing is written;
   `--leave-out` imports the other files and lists the ones left out.
+- **Renaming and hiding at import.** A game program that was changed may read its own directory where the game reads
+  another. `--rename FROM=TO`, which may be given more than once, imports the files under the root directory `FROM` of
+  the archive with `TO` in its place, both compared after folding (section 4.4). The archive's own files under `TO`, and a
+  file at its root that folds like `TO`, are then not imported, and are listed; files under `TO` that another rename
+  takes elsewhere are imported there. The import is refused, and nothing is
+  written, when the archive has no file under `FROM`, when `FROM` and `TO` fold alike, when two renames have the same
+  `FROM` or the same `TO`, or when either is not the name of one directory that a part's path can have. Renames are made
+  together, so two directories can trade names. `--hide PATH`, which may be given more than once, at most 256 times,
+  puts `PATH` in the manifest's `hides` (section 2), in the order given; a path that `hides` can't hold refuses the
+  import. A directory that is renamed to is not hidden unless `--hide` names it too: without that, the game's own files
+  in it stay beside the mod's.
 - **Reading.** btm reads the store only while it resolves a set (section 4.3), replays a record (section 4.8) or loads a
-  saved game (section 4.9). It checks the digest of every file it reads; a file whose bytes don't have the digest of its
-  name counts as missing, and the message says it doesn't match.
+  saved game (section 4.9), but for a map's terrain (below). It checks the digest of every file it reads; a file whose
+  bytes don't have the digest of its name counts as missing, and the message says it doesn't match.
+- **A map's terrain.** A `data` part whose path, with `A` to `Z` turned into `a` to `z`, starts with `maps/` and ends with
+  `.tnt` is read and checked like any other file while the set is resolved. btm need not hold its bytes from then on: it
+  may read the file again when the game first opens that path, so that a match holds the terrain of the map it plays and
+  not of every map of a pack. It checks the digest again then. A match has read its map before it starts, gets the bytes
+  that were resolved, and reads the store no more. One that can't read them, or whose file no longer has the part's
+  digest, doesn't start, with a message that names the part: a match between people goes back to its lobby, and
+  otherwise btm ends. Outside a match, as for a map's picture in a menu, such a file is listed with its length, its bytes
+  read as not there and btm prints why; it never gives other bytes. btm may keep the file open from the resolution on,
+  and a system may then refuse another program's writes into it, and let a deleted or replaced file still be read as it
+  was. Where btm doesn't, a deleted part is one that can't be read.
 - **A missing file** refuses the set, naming the mod and the digest that is missing (section 4.14). btm never fetches a
   file and never writes the store.
+- **A mod folder** (`--mod-dir`) is a mod as its maker keeps it: the manifest, in a file with the name mod.json, and the file of each part, at the
+  part's `name`, or at its `path` for a `data` part without a name, under the folder. A part's place that leads out of the folder is
+  refused. btm reads all of them once, when it reads the argument, and works out the digest of each file; the digest that the manifest
+  gives a part counts for nothing, and may be left out. The mod's manifest is that file with these digests in the place of
+  those it has, and with `"digest": "D", ` straight after the opening brace of a part that has none, and no other byte changed: so a
+  program that puts a folder in the store by the same rule gives the mod the same digest. From then on it is a mod like
+  any other, looked up as if the store held its files, and everything of this spec holds for it. In a match between
+  people it goes by its digest like any mod: the set it is in must equal the other players' (section 4.11), and each of them
+  has it from its own store or folder. A record or a saved game names it by its digest, and needs it in the store, or the same
+  folder, to be played again. A folder that can't be read is refused with a line that names the file, and the line in it when
+  the manifest is not JSON. Section 4.20 says when a folder is read anew.
 - **The base modules** are resolved from the build, never from the store. A module digest that the build doesn't carry
   (in a record of another build) is looked up in the store like any other file.
 - With the base set, btm doesn't look for the store, and a missing store is not an error.
@@ -470,7 +538,7 @@ failure refuses the set (section 4.14):
    `hooks`, `settings`, `sends`, `store` and `lua_memory`; then the settings the list gives it (section 4.7).
 2. **The data namespace** is formed (section 4.4).
 3. **The module set** is formed (section 4.5), and the checks of `specs/hooks.md`, section 4.10, are made: a handler
-   whose hook no module of the set lists in its `raises`, or whose `export` its module doesn't have, refuses the set.
+   whose hook no module of the set lists in its `raises` and the engine doesn't raise, or whose `export` its module doesn't have, refuses the set.
 4. **The hook handler order** is every handler of every mod, in load order, and within a mod in the order of its
    `hooks` array. Lua and module handlers are treated alike. A mod that is dropped during the match keeps its place,
    and its handlers are skipped (`specs/hooks.md`).
@@ -526,10 +594,11 @@ The module set is every module that plays the logic or answers hooks, each by na
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
   of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons,
-  targeting, orders and economy are the ones that run, and the module set names their digests: each is the module's build with the
+  targeting, orders, economy, features, los_radar, players and ai are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
-  The base set names the plain modules;
+  The base set names the plain modules, and runs them, but for the mods build of los_radar in a match whose teams share their
+  sight (`specs/engine-play.md`, section 4.2, item 5);
 - a mod's `module` part with `replaces` takes the place of the base module of that name, under that name, and must
   meet that module's manifest entry as the base module does (its exports, data words, imports and `raises`); the loader
   checks it as it checks the base module. A `replaces` that names no base module, and two parts of the set that replace
@@ -553,10 +622,15 @@ on. The options record (section 3.3) is the union over the set: `cobValuesSet1` 
 
 It may also hold these keys, whose word of the options record is the largest value a mod of the set gives, or 0 when none gives one:
 
-- `sizes`, an object with the key `max_units`, an integer from 250 to 3200: the most units each player can have (`maxUnits`);
-- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`).
+- `sizes`, an object with the key `max_units`, an integer from 250 to 6553: the most units each player can have (`maxUnits`);
+- `search_steps`, an integer from 1333 to 100000: the pathfinding steps of a tick (`searchSteps`);
+- `unit_number_delay`, an integer from 0 to 18000: the ticks a dead unit's number stays unused (`unitNumberDelay`);
+- `no_allied_jamming`, 0 or 1: 1 keeps allies' radar and sonar jammers from acting on your sensors (`noAlliedJamming`);
+- `build_over_own_units`, 0 or 1: with 1 a building may be placed where only mobile units of the player's own stand, and the builder's order sends them off
+  the site (`buildOverOwnUnits`, `specs/client-lua.md`, section 4.7, "Building over your own units").
 
-They change a match as `specs/engine-play.md`, section 4.14, says, and nothing else can: no key of the match text, launch argument or option of
+They change a match as `specs/engine-play.md`, section 4.14, `specs/units.md`, "The unit number delay", and
+`specs/los_radar.md`, `UpdateSensorRadarAndCloak`, say, and nothing else can: no key of the match text, launch argument or option of
 the battle room sets them, so a match of the base set always has 3.1c's. Any other key, of `options` or of `sizes`, makes the mod refused, as an
 option this btm doesn't support. `mods/examples/large-armies/` is an example.
 
@@ -657,8 +731,8 @@ from carrying the declared lists, the join protocol doesn't change.
 
 Behind the `mods` cargo feature, and absent from a build without it:
 
-- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off` and
-  `--client-setting`, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
+- the launch arguments `--mod-set`, `--mod-setting`, `--mod-store`, `--client-mod`, `--mod-unsynced-off`,
+  `--client-setting` and `--mod-dir`, those of section 4.20, the commands of section 4.19, and the match text's keys `mod`, `mod_setting`, `mod_set`, `client_mod` and `client_mod_policy`; a build without the feature refuses the arguments as unknown, and the keys as it refuses any key it
   doesn't know;
 - the store, resolving, the data layering of section 4.4 and the module set of section 4.5 beyond the base modules;
 - the mod region, a non-zero `g_modRegion` and a `g_hookWords` inside the region, the options record, the sync hash of
@@ -689,12 +763,13 @@ The causes, in the order of section 4.3:
 
 | Cause | The line names |
 | --- | --- |
-| a manifest, a part or a module not in the store, or a stored file whose bytes don't match its digest | the mod, and the digest |
+| a manifest, a part or a module not in the store, a stored file that can't be read, or one whose bytes don't match its digest | the mod, and the digest; for a file that can't be read, why |
 | a manifest that section 2 refuses | the mod, and the first key that is wrong |
 | a version in `requires` that this btm doesn't support, or a key it doesn't know | the mod, the key, the version needed and the version this btm has: `mods: TADR keys 0.1 (9c1e05a7b3f2) needs hooks version 2; this btm has hooks version 1` |
+| a `shader` part in a mod whose `requires` has no `shaders` (section 2) | the mod, and that the version is missing |
 | two `data` parts of one mod, both synced or both unsynced, with the same folded path | the mod and the path |
 | an option this btm doesn't support | the mod and the option |
-| a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that no module of the set raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
+| a hook not in the catalogue, a handler that names a part or an export the mod doesn't have, or a hook that neither a module of the set nor the engine raises (`specs/hooks.md`, section 4.10) | the mod and the hook |
 | a setting, of either scope, that section 4.7 refuses | the mod and the setting |
 | a handler's `filter` that section 2 or `specs/hooks.md`, section 4.10, refuses | the mod and the hook |
 | a `store`, `lua_memory`, `sends`, `fuel_budget` or `imports` that section 2 or 3.4 refuses | the mod and the key |
@@ -704,6 +779,7 @@ The causes, in the order of section 4.3:
 | a region larger than 1 GiB | the size |
 | a synced `lua` part whose name and file together are more than 327664 bytes (section 4.16) | the mod and the part: `mods: TADR keys 0.1 (9c1e05a7b3f2): lua part keys is too large (400000 bytes with its name; at most 327664)` |
 | a client mod that is in the mod set's list too, or a mod in a `--client-mod` list that is not a client mod (section 4.16) | the mod |
+| a mod folder that can't be read, whose manifest is not JSON or is refused by section 2, or a part of it whose file is not there (section 4.2) | the file, with the line in it where it stops being JSON: `mods: my-mod/mod.json:7: this is not JSON` |
 | a declared client mod that the host's `client_mod_policy` doesn't allow (section 4.16) | the mod: `mods: client mod Megamap 1.2 (5d0c2e91aa47) is not allowed by the host` |
 | a `mod_set` key that the resolved digest doesn't equal, two lists that differ (section 4.1), or a saved game of another set | the first mod that differs, or the base modules |
 
@@ -729,9 +805,11 @@ file holds. Those warnings are deferred.
   (`specs/hooks.md`). They act on the match only through the player's own input, as the player's commands do.
   `specs/client-lua.md` states when they run, what they can read and change, and their limits. Running them changes no
   record, match text, digest or hash.
+- **`shader` parts** change only the picture of the player's own renderer (`specs/client-lua.md`, section 4.16). They read nothing but that picture and
+  what goes with it, and give no command. The mod's own pictures are the renderer's alone.
 - **A client mod** is a mod whose `parts` has at least one part and only unsynced parts, whose settings are all of
   scope `client`, and whose manifest has none of `hooks`, `sends`, `store`, `lua_memory`, `options`, `data_keys` and `hides`,
-  when a player loads it with `--client-mod`. Its scripts are text, so any player can read what it does. A player's client
+  when a player loads it with `--client-mod`. Its scripts and shaders are text, so any player can read what it does. A player's client
   mods are not in the set's list, the canonical encoding or the mod-set digest, so players with different client mods play
   together. The same mod may be in a set's list instead: then every player has it, it is in the encoding as any mod of the
   set, and each player turns it off, or parts of it, for itself (sections 4.7 and 4.17).
@@ -761,16 +839,17 @@ file holds. Those warnings are deferred.
 
 A mod of the set may have unsynced parts, which every player has, since the manifest lists them. Each player may switch
 off the unsynced parts of a mod of the set for itself, with `--mod-unsynced-off N`; they are on when it doesn't. The
-switch covers the unsynced `data` parts and the unsynced `lua` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
+switch covers the unsynced `data` parts, the unsynced `lua` parts and the `shader` parts. It is the player's own preference: it is not in the canonical encoding, the mod-set digest, the match text or the
 record, and it changes nothing of the synced parts, the region or the hash. An unsynced `lua` part
-that is switched off is never loaded (`specs/client-lua.md`). During a match the mod menu switches a mod's unsynced `lua` parts, and a
+that is switched off is never loaded (`specs/client-lua.md`). During a match the mod menu switches a mod's unsynced `lua` parts and its `shader` parts, and a
 client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer switches gives its unsynced parts a `when` (section 2).
 
 ### 4.18 The reference mods
 
-Three mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
-in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, and one of a higher unit limit, in
-`mods/examples/large-armies/`. They are not part of the
+Five mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, one of a higher unit limit, in
+`mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, and one that finds units with
+the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`). They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
 key, or with a value that has no meaning below, gets the engine's rule.
@@ -790,7 +869,7 @@ key, or with a value that has no meaning below, gets the engine's rule.
 Blast damage is unchanged by the two `CanTarget` keys, and a player's attack order is obeyed whatever they say, since `CanTarget`
 is not raised for it (`specs/hooks.md`, `CanTarget`).
 
-Four client mods, **Megamap**, **Hook**, **Snap** and **Hotkeys**, live there too; `specs/client-lua.md`, section 4.12,
+Five client mods, **Megamap**, **Hook**, **Snap**, **Hotkeys** and **Scale**, live there too; `specs/client-lua.md`, section 4.12,
 states what they do.
 
 ### 4.19 What a program that manages mods asks btm
@@ -808,7 +887,7 @@ changes when a key's meaning does; a reader ignores a key it doesn't know.
 | `requires` | each key `requires` may have, with the version this btm supports |
 | `options` | each option this btm supports, an option inside another as `sizes.max_units`, with the `min` and `max` of its integers |
 | `keys` | the top-level keys a manifest may have |
-| `hooks` | the names of the hook points that a module of this build raises, in the order of the catalogue |
+| `hooks` | the names of the hook points that a module of this build or its engine raises, in the order of the catalogue |
 | `imports` | the names `imports` of a handler module may list |
 | `replaces` | the base modules a `module` part may replace: none in this version, whose loader doesn't run a replacement |
 
@@ -819,7 +898,7 @@ refused, for another rule of section 2 or for what only its files show: `--check
 A release has this object as a file beside each archive, `<archive's name without its ending>-mods.json`, so that a program knows which mods a
 build plays before it downloads the build.
 
-**`--check-mods`**, with the launch arguments of section 4.1 and optionally `--json`, resolves the session as a start with these arguments
+**`--check-mods`**, with the launch arguments of section 4.1 and optionally `--config FILE` and `--json`, resolves the session as a start with these arguments
 does, client mods included, and loads it: the modules, the handler modules and the Lua runtimes. It doesn't run a script, which a match does only after the map is loaded, so it
 says nothing of an error in one. It exits with 0 when the set can be played. Otherwise it exits with 1 and writes the line of section 4.14 on the
 error stream; an error in the arguments is written there too. Without `--json` it prints the same facts as text for a person. With it, it prints:
@@ -829,13 +908,83 @@ error stream; an error in the arguments is written there too. Without `--json` i
   `client_mods`: the player's, each with `digest`, `name` and `version`; `options` and `warnings`, below;
 - when it is refused, `ok`: `false` and `error`: the line.
 
-A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units` and `search_steps` are each
+A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units`, `search_steps`, `unit_number_delay`, `no_allied_jamming` and `build_over_own_units` (a mod that sets 0 is not listed) are each
 `{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
 less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
 
 A warning doesn't refuse the set. `{"kind": "match_text", "bytes": B, "max": M}` says that the set's lines of the match text (section 4.8) take *B* bytes, more than
 the *M* a match between people may have, so the set can only be played alone; just under *M*, the rest of the match text may still not fit. `{"kind": "data_overlap", "path": P, "mods": [N, ...]}` is a path, folded as section 4.4 says, that more than one mod of the set
 supplies for this player: the last mod's file is used. An unsynced part that is off (section 4.17, or its `when`) doesn't count.
+`{"kind": "gpu_renderer", "mods": [N, ...], "client_mods": [D, ...], "available": A, "enabled": E, "mod_shaders": S}` says that the shaders of these mods (`specs/client-lua.md`, section 4.16), the set's by
+place and the player's client mods by digest, don't show: *A* is whether this build has the GPU renderer, and *E* and *S* are the settings `gpu_renderer` and `mod_shaders` of
+the player's settings file, the one `--config` names or else the default one, both false where *A* is. It is there when one of the three is false and a shader is on;
+a shader that is off, as above, doesn't count. The mods load all the same. A program shows the effects by starting btm with `--gpu-renderer --mod-shaders`. The settings file is read for this warning only.
+
+### 4.20 What btm tells the maker of a mod
+
+Nothing of this section is part of a match. It changes no state, record, match text, digest or hash, no script and no module can
+tell whether it is on, and one player may use it in a match where nobody else does.
+
+**Errors.** A script's error is told to the player on whose machine it was raised, a synced script's on every machine:
+
+- on the error stream, as one line with the mod's name and the error's text, which begins with the script's name and the line (a text of
+  several lines is joined with spaces): `mods: ` first for a
+  synced script and a handler module, and nothing first for an unsynced one (`specs/client-lua.md`, section 4.8);
+- over the battle view, below its top edge at the left, as `NAME: TEXT`, for 450 frames in which the
+  battle is drawn. The last 4 are shown at once, each cut at the edge of the view.
+
+Only the first of a run of the same error in a match is told: an error of a mod with the text of the one that was told last for it isn't told again, and an unsynced script's
+is told once for each text. A handler module's trap is told too, once, since it drops the mod. The errors of a mod leave the screen when its client scripts start anew, and every line when the match ends.
+
+**`Mod.log`** and the `Log` import of handler modules (`specs/hooks.md`, section 2) write a line of a mod's own on the error stream:
+`NAME: tick T: TEXT`, with *T* the match's tick, 0 while the scripts load.
+
+**What a mod costs.** Ctrl+F11 shows and hides a table over the battle view, at the right, in a match with a mod or a client mod. It has a line
+for each mod with a synced side that has handlers, then one for each running mod (`specs/client-lua.md`), with two numbers over the last 150
+ticks or frames: the average and the most.
+
+- For a synced side, the **steps** of all its handler calls in a tick: the fuel they used, one step for each function entered and each pass of a loop in the
+  module that runs them (`kit:docs/module-abi.md`, section 11). For a script that module is the Lua runtime, which spends one for each instruction at
+  least and more in a library function that loops. A mod's limits are in the same steps, so the number shows how near it is.
+- For client scripts, the time in all its callbacks of a frame, in milliseconds on this machine.
+
+What a mod spends while its scripts load isn't in either. Costs are measured only while the table is on, and `--mod-costs` starts with it on. When it is on as a
+match ends, a line for each mod on the error stream has the average and the most of all the ticks or frames that were measured: `cost: NAME: 1200 steps a tick on average, 5400 at most, over 9000 ticks`,
+or `cost: NAME: 0.80 ms a frame on average, ...`.
+
+**The applied changes.** `--log-changes` writes a line on the error stream for every event that a publisher of the match sent
+and the engine took to the module that owns it (`specs/engine-core.md`), when that module is done with it, so that one it caused at once stands before it:
+`change: tick T: KIND by WHO: unit N applied`.
+
+- *T* is the match's tick and *KIND* the event's name in the interface headers (`kit:interfaces/`), or `kind K` for one without.
+- *WHO* is the module that published it by its name, or the name of the mod that sent it.
+- `unit N` is the number of the first unit the event names; an event that names none has no such part.
+- The last word is what the outcome of a mod's ticket would be (`specs/hooks.md`, section 4.5): `refused` when the `Apply` of the module that owns the kind
+  returned 0, and `applied` otherwise. Most return 0 when they did nothing, as for a target that is gone already, but it is the module's
+  word: features returns 0 also for a hit that a feature withstands.
+
+It is off by default, for its lines are many.
+
+**A mod folder in a match that runs.** btm looks at the files of the folders of `--mod-dir` about four times a second while a match is played that nobody else
+plays: one from the menus, or one from a scenario with one person. A change of a file counts once two looks have found the files the same.
+Then the folders are read anew, whole, and the set is resolved with them:
+
+- The unsynced scripts start anew, in the same frame, of every mod whose folder changed, with its shaders as they are now, as they do after a change in the mod menu
+  (`specs/client-lua.md`, section 4.10), and count no error of before. What the player set in the mod menu stays. If the list of mods with such scripts is another
+  than before, all start anew.
+- What the match itself is played with doesn't change: synced scripts, handler modules, synced files, options and settings stay as the match was loaded.
+  A line on the screen says that they wait. Unsynced `data` parts are those of the new folder from then on, unless something for the match waits: the pictures are read anew at once, and what
+  else the presentation has read already it may keep until the match starts again. The sounds are read anew with the pictures, and those that play then stop.
+- A folder that can't be read, or a set that is refused, changes nothing: the line of section 4.14 is on the error stream and on the screen.
+
+**Ctrl+F12** starts such a match again with the folders as they are then, in a match with a folder. The match is the same one from its first tick: the same map, players, options and seeds, and the
+mods' set resolved anew, so with files that haven't changed it is played as the first time by the same commands. If the set is refused, the match that runs goes on. If the match can't be loaded with it, the match starts again with the mods as they were. In a match between people, and in a replay, the key does nothing, no folder is read again during it, and
+a room reads the folders once, when the player opens or joins it. They are its own: after its match, or when it comes to none, the menus and their next match go on with the folders
+as they were read before it, and a change since then is told in that match as any other.
+
+btm takes Ctrl+F11 and Ctrl+F12, their repeats and their release before any mod or the game is offered them, only while a battle is shown and only where they do something.
+
+**The exit status.** With `--headless`, `btm-playtest` ends with 1 in place of 0 when a script, a handler module or the load of one raised an error, in a match that otherwise ran to its end. Any other status stays.
 
 ## 5. Exactness
 
@@ -897,15 +1046,15 @@ None.
    `02` and `19 00 00 00`. Without the argument the last four bytes are `00 00 00 00`, as they are with `range_bonus=0`
    given, so those two give the same digest.
 3. **The region of one mod** with one setting, a `store` of 1000 bytes, no `lua` part and one handler module with one
-   handler, on `CanTarget` with no filter, at catalogue version 1.3 (*N* = 19, so *P* = 192): the hook-active words are at
-   128, and the directory at 320 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
-   464. The mod table is at 512 (64 bytes), the settings at 576 (4 bytes), the handler window at 65536 (32768 bytes),
+   handler, on `CanTarget` with no filter, at catalogue version 1.12 (*N* = 37, so *P* = 320): the hook-active words are at
+   128, and the directory at 448 has *K* = 9 entries (ids 1, 2, 3, 6, 15, 16, 17, 18 and 19; 144 bytes), ending at
+   592. The mod table is at 640 (64 bytes), the settings at 704 (4 bytes), the handler window at 65536 (32768 bytes),
    the store at 98304 (1000 bytes), the sync prefix at 99328, the hook state record at 99392 (1048 bytes) and the store
    digest at 100440, ending at 100472; `CanTarget`'s interest bitset is at 100480 (32 bytes), and the one handler
    filter record at 100544 (112 bytes), ending at 100656. The size is 131072, two pages, so with this btm's manifest the memory has
    10524 pages (6426, then 4096 for the second load region, then 2), the region starts at 689569792, and the handler module's window, and
-   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 20 is 689670272, the bitset's address. The mod
-   table's entry has the settings offset 576 and count 1, the record offset 99392, the store offset 98304 and size 1000,
+   so its `__memory_base`, is at 689635328; it has its own table, and the shared table stays at the manifest's `table_size`, 560 slots. Hook-active word 38 is 689670272, the bitset's address. The mod
+   table's entry has the settings offset 704 and count 1, the record offset 99392, the store offset 98304 and size 1000,
    and 0 for the arena. With a synced `lua` part as well, the Lua module's window would be at 65536 (its `data_base`
    689635328, its `table_base` 560, the shared table 816 slots), the handler window at 3211264 (`__memory_base`
    692781056), and the

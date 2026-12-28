@@ -198,6 +198,18 @@ pub fn set_fill(on: bool) {
     FILL.store(on, Ordering::Relaxed);
 }
 
+static SCALED: AtomicBool = AtomicBool::new(false);
+
+/// The next frame size is a scaled one (`specs/client-lua.md`, section 4.14): it fills the window whatever it is, and the window
+/// doesn't grow to it.
+pub fn set_scaled(on: bool) {
+    SCALED.store(on, Ordering::Relaxed);
+}
+
+pub fn scaled() -> bool {
+    SCALED.load(Ordering::Relaxed)
+}
+
 /// Where a frame is shown in a window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fit {
@@ -205,6 +217,8 @@ pub struct Fit {
     /// The size the frame is shown at, in physical pixels.
     pub shown: (u32, u32),
     pub offset: (u32, u32),
+    /// The frame is a scaled one: where it is made larger its pixels aren't blended, so that its text stays sharp.
+    pub sharp: bool,
 }
 
 /// The scale factor of a frame in a window: the largest whole one that fits, and at least 1.
@@ -216,7 +230,7 @@ impl Fit {
     /// The frame in the middle of the window: 640 by 480 at its whole factor (the spec's rule), another size as large as fits;
     /// 640 by 480 too when `set_fill` turned that on.
     pub fn new(frame: (u32, u32), window: (u32, u32)) -> Fit {
-        Fit::with(frame, window, FILL.load(Ordering::Relaxed))
+        Fit { sharp: scaled(), ..Fit::with(frame, window, FILL.load(Ordering::Relaxed) || scaled()) }
     }
 
     /// As `new`, with `fill` in place of the setting of `set_fill`.
@@ -244,6 +258,7 @@ impl Fit {
                 window.0.saturating_sub(shown.0) / 2,
                 window.1.saturating_sub(shown.1) / 2,
             ),
+            sharp: false,
         }
     }
 

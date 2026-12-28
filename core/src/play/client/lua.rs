@@ -7,6 +7,12 @@ pub const WASM: &[u8] = include_bytes!("../../../modules/lua_client.wasm");
 pub const LOAD_FUEL: i64 = 1_100_000_000;
 pub const CALL_FUEL: i64 = 110_000_000;
 const INBOX: usize = 4096;
+/// What of the API is written in Lua: every state runs it before a mod's own texts.
+#[cfg(not(test))]
+pub const PRELUDE: &str = include_str!("prelude.lua");
+/// With what the tests call of it, which a mod can't reach.
+#[cfg(test)]
+pub const PRELUDE: &str = concat!(include_str!("prelude.lua"), "PreludeTest = {host = host, ask = ask, column = column}\n");
 const RECORD_INBOX: u32 = 48;
 /// The module's own arena, which bounds every length a script can give.
 pub const ARENA: usize = 16_777_216;
@@ -22,6 +28,7 @@ const T_MAP: u32 = 7;
 const T_ERROR: u32 = 8;
 const T_LIST: u32 = 9;
 const T_STRINGS: u32 = 10;
+const T_STORE: u32 = 12;
 
 /// Values for a script, in the form `push` of client.c reads.
 #[derive(Default)]
@@ -57,6 +64,11 @@ impl Enc {
     }
     pub fn str(&mut self, v: &[u8]) -> &mut Enc {
         self.bytes(T_STRING, v);
+        self
+    }
+    /// The value that a store's bytes hold, which the module reads as match Lua's `Store.load` does (`lua/src/store.c`).
+    pub fn stored(&mut self, v: &[u8]) -> &mut Enc {
+        self.bytes(T_STORE, v);
         self
     }
     pub fn ints(&mut self, v: &[i32]) -> &mut Enc {
@@ -222,13 +234,13 @@ impl Inst {
         self.mem.write(self.record + RECORD_INBOX, &b[..b.len().min(INBOX)]);
     }
 
-    /// Runs the script the host's reader holds (`Read`).
-    pub fn load<C: AsContextMut<Data = Host>>(&self, c: &mut C, name: &str, limit: u32) -> Result<(), Failed> {
+    /// Runs the script the host's reader holds (`Read`), or keeps it for `require` when it is a library.
+    pub fn load<C: AsContextMut<Data = Host>>(&self, c: &mut C, name: &str, library: bool, limit: u32) -> Result<(), Failed> {
         let mut chunk = vec![b'@'];
         chunk.extend(name.bytes().take(255));
         chunk.push(0);
         self.inbox(&chunk);
-        self.call(c, self.load, &[Val::I32(limit as i32)], LOAD_FUEL)
+        self.call(c, self.load, &[Val::I32(library as i32), Val::I32(limit as i32)], LOAD_FUEL)
     }
 
     /// Calls the callback `event` with one value: its two results, and the firings of its count hook, which an error gives too.

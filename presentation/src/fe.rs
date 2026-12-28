@@ -585,7 +585,7 @@ pub unsafe fn leave() {
     }
     f.gfx_pending = (f.gfx_done == 0) as i32;
     interface::LeaveMatch();
-    crate::d::match_end();
+    crate::d::match_end(); #[cfg(feature = "mp")] crate::screen::set(crate::screen::MENU_W, crate::screen::MENU_H); // on this line, so that the plain build's line numbers stay
     g().left = 1;
     f.mode = MODE_MENUS;
     f.stage = ST_MM_BLANK;
@@ -879,10 +879,10 @@ unsafe fn main_layer_pixels(l: &mut gui::Layer) {
 
 /// The third loading frame: the kept pictures are freed, then the light bars (interface spec 4.5).
 #[inline(never)]
-unsafe fn light_bars() {
+pub(crate) unsafe fn light_bars() {
     pics_free_all();
     // the first frame that holds the size of the match (interface spec 4.11, "The first frames")
-    let (w, h) = crate::fe_opt::display_size();
+    let (w, h) = crate::fe_opt::display_size(); #[cfg(feature = "mods")] let (w, h) = crate::mods::frame_size(w, h);
     crate::screen::set(w, h);
     blank();
     let m = tmp_mark();

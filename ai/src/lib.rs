@@ -3,6 +3,12 @@
 
 use core::ptr::{copy_nonoverlapping, read_unaligned, read_volatile, write_bytes, write_unaligned};
 
+#[cfg(feature = "mods")]
+mod hooks;
+#[cfg(not(feature = "mods"))]
+#[path = "nohooks.rs"]
+mod hooks;
+
 #[link(wasm_import_module = "orders")]
 extern "C" {
     #[link_name = "GetOrderType"]
@@ -931,7 +937,7 @@ fn build_choice(pl: u32, a: u32, unit: u32) -> i32 {
     let mut i = 0;
     while i < count {
         let ty = ru16(ids + 2 * i as u32) as i32;
-        let r = build_rating(pl, a, ty);
+        let r = hooks::build_rating(pl, unit, ty, build_rating(pl, a, ty));
         if r > 0 {
             total = total.wrapping_add(r);
             if rnd(total) < r {
@@ -1217,6 +1223,8 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
     let mut base = [r32(a + A_CENTRE), r32(a + A_CENTRE + 4), r32(a + A_CENTRE + 8)];
     let g = gm();
     let n = squad_len(sq);
+    // below how many units that build a capture unit builds: one answer for both passes
+    let limit = hooks::builder_limit(pl, r32(a + A_BUILDERS));
     // pass 1: build
     let mut i = 0;
     while i < n {
@@ -1227,7 +1235,7 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
             continue;
         }
         let capture = ru32(d + D_FLAGS2) & 0x1000 != 0;
-        if capture && !(r32(a + A_BUILDERS) < 5 && ticks() >= ru32(m + M_NEXTACTION)) {
+        if capture && !(r32(a + A_BUILDERS) < limit && ticks() >= ru32(m + M_NEXTACTION)) {
             continue;
         }
         if order_flagged(u) {
@@ -1267,7 +1275,7 @@ fn run_scout(pl: u32, a: u32, m: u32, t: u32) {
         let capture = ru32(d + D_FLAGS2) & 0x1000 != 0;
         let list = ad(ru32(u + U_LIST));
         let idle = list == 0 || ru32(list + O_FLAGS42) & 0x4000 != 0;
-        if !idle || (capture && r32(a + A_BUILDERS) < 5) {
+        if !idle || (capture && r32(a + A_BUILDERS) < limit) {
             continue;
         }
         let up = upos(u);
@@ -1606,6 +1614,7 @@ fn assign_pass(pl: u32) {
             let f1 = ru32(d + D_FLAGS1);
             let mv = if ru32(d + D_FLAGS2) & 0x1000 != 0 { 1 } else { 2 };
             eff_set_states(u, mv, 2);
+            hooks::stockpile(pl, u);
             if r32(u + U_GROUP) == 0 {
                 let sq = if f & F_IMMOBILE != 0 {
                     if f & F_ARMED != 0 {
@@ -1713,13 +1722,25 @@ fn cursor_pass(m: u32, pl: u32, force: bool) {
 // ---------------------------------------------------------------------------------------------
 // Slots
 
+/// The unit at a block offset, null for one that isn't a record of the unit table.
+fn unit_at(off: u32) -> u32 {
+    let first = ru32(gm() + G_UNITS);
+    let d = off.wrapping_sub(first);
+    if d.is_multiple_of(USTRIDE) && d <= ru32(gm() + G_UNITSEND).wrapping_sub(first) {
+        ad(off)
+    } else {
+        0
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
     if size < 8 {
         return 0;
     }
     let kind = r32(event);
-    let unit = ad(ru32(event + 4));
+    // null for an offset that isn't a unit, too
+    let unit = unit_at(ru32(event + 4));
     match kind {
         224 => {
             if size < 16 || unit == 0 {
@@ -1729,7 +1750,7 @@ pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
             let pl = ad(ru32(unit + U_PLAYER));
             if d != 0 && pl != 0 && ru32(d + D_FLAGS2) & 0x1000 != 0 && r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 {
                 let m = ad(ru32(pl + P_AI));
-                if m != 0 {
+                if m != 0 && hooks::plays(pl) {
                     let v = rnd(300);
                     wu32(m + M_NEXTACTION, (v as u32).wrapping_add(ticks()).wrapping_add(30));
                     publish(&[243, of(unit) as i32, 0]);
@@ -2002,7 +2023,7 @@ pub extern "C" fn UpdateSquads(player: i32) {
     if m == 0 {
         return;
     }
-    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 {
+    if r32(pl + P_ACTIVE) != 0 && ru8(pl + P_TYPE) == 2 && hooks::plays(pl) {
         let c = r32(m + M_COUNTDOWN) - 1;
         w32(m + M_COUNTDOWN, c);
         if c <= 0 {

@@ -23,6 +23,7 @@ pub static mut g_blockBase: u32 = 0;
 const H_TOP: u32 = 0x00; // the allocator's: the bump offset (0 until the first call)
 const H_LARGE: u32 = 0x04; // the allocator's: the free list of the large chunks, a block offset
 const H_MERGED: u32 = 0x08; // the allocator's: 1 after a `defrag` until the next free, 0 otherwise
+const H_FIRST: u32 = 0x0c; // the allocator's: the block offset of the first chunk, 0 until the first call
 const H_MAIN: u32 = 0x10;
 const H_LOAD: u32 = 0x14;
 const H_SIZE: u32 = 0x18;
@@ -34,6 +35,7 @@ const H_ARENA: u32 = 0x30;
 // btm's own (specs/engine.md, section 3): 0 for the kit's sizes
 const H_QUEUE_RECORDS: u32 = 0x34;
 const H_ARENA_BYTES: u32 = 0x38;
+const H_MORE: u32 = 0x3c; // the block offset of the extension, 0 for none
 
 // The data records (kit:layout.json)
 const GAME_TICKS: u32 = 232007;
@@ -48,9 +50,12 @@ const BLOCK_CEILING: u32 = 268_435_456;
 // The allocator. Every allocation is a chunk: a header of 16 bytes (the chunk's size, the size last asked for, a tag that holds
 // the chunk's address while it is live, the next free chunk) and the payload. The head's words 0x00 and 0x04 are the bump offset
 // and the large free list; the free chunks of up to MAX_SMALL bytes are in 128 lists, one for each size, whose heads follow the head.
+// After them comes the live map: a bit for every 8 bytes of the block, set while a live allocation's address is there. The tag cannot
+// answer whether an address is live, because the bytes before an address inside an allocation are the caller's. An extension has a map
+// of its own for its bytes, at its start and before its chunks, so that neither the block nor the gap between the two is spent on it.
 const BINS: u32 = 64;
 const NBINS: u32 = 128;
-const FIRST_TOP: u32 = BINS + 4 * NBINS;
+const LIVE_MAP: u32 = BINS + 4 * NBINS;
 const HEADER: u32 = 16;
 const MIN_CHUNK: u32 = 24;
 const MAX_SMALL: u32 = MIN_CHUNK + 8 * (NBINS - 1);
@@ -72,6 +77,16 @@ fn rd(a: u32) -> u32 {
 #[inline(always)]
 fn wr(a: u32, v: u32) {
     unsafe { write_unaligned(a as *mut u32, v) }
+}
+
+#[inline(always)]
+fn rd8(a: u32) -> u8 {
+    unsafe { *(a as *const u8) }
+}
+
+#[inline(always)]
+fn wr8(a: u32, v: u8) {
+    unsafe { *(a as *mut u8) = v }
 }
 
 #[inline(always)]
@@ -222,12 +237,12 @@ fn take_larger(b: u32, chunk: u32) -> u32 {
 }
 
 /// Merges every run of neighbouring free chunks and gives the free space back to the lists (the last one to the bump offset): the
-/// chunks lie one after the other from FIRST_TOP to the bump offset, each with its size in its first word. Run only when a request
+/// chunks lie one after the other from the first to the bump offset, each with its size in its first word. Run only when a request
 /// found no space, so that a block with room left in pieces holds what it has room for.
 fn defrag(b: u32) {
     let top = b + rd(b + H_TOP);
     // the walk is checked first: a header that is not a chunk leaves the lists as they are
-    let mut at = b + FIRST_TOP;
+    let mut at = b + rd(b + H_FIRST);
     while at < top {
         let held = rd(at);
         if held < MIN_CHUNK || held & 7 != 0 || at as u64 + held as u64 > top as u64 {
@@ -241,7 +256,7 @@ fn defrag(b: u32) {
         i += 1;
     }
     wr(b + H_LARGE, 0);
-    let mut at = b + FIRST_TOP;
+    let mut at = b + rd(b + H_FIRST);
     let mut run = 0;
     let mut run_len = 0u32;
     while at < top {
@@ -264,27 +279,62 @@ fn defrag(b: u32) {
     wr(b + H_MERGED, 1);
 }
 
+/// The block offsets of the extension's live map, its first chunk and its end, all 0 without one. It starts with a header whose first
+/// word is the bytes after it; the map of those bytes is first among them.
+fn more(b: u32) -> (u32, u32, u32) {
+    match rd(b + H_MORE) {
+        0 => (0, 0, 0),
+        m => {
+            let (map, n) = (m + HEADER, rd(b + m));
+            (map, map + round8(n / 64 + 1) as u32, map + n)
+        }
+    }
+}
+
+/// Where a new chunk of `want` bytes goes when the bump offset is `top`: there, or at the start of the extension when the block has no
+/// room for it, or 0. With an extension the block always keeps room for the header of the chunk that stands for what lies between them.
+fn place(b: u32, top: u32, want: u64) -> u32 {
+    let size = rd(b + H_SIZE) as u64;
+    let (_, start, end) = more(b);
+    let (room, keep) = if start == 0 {
+        (size, 0)
+    } else if top >= start {
+        (end as u64, 0)
+    } else {
+        (size, HEADER as u64)
+    };
+    if top as u64 + want + keep <= room {
+        top
+    } else if top < start && start as u64 + want <= end as u64 {
+        start
+    } else {
+        0
+    }
+}
+
 fn alloc(size: u32) -> u32 {
     let b = base();
     if rd(b + H_TOP) == 0 {
-        wr(b + H_TOP, FIRST_TOP);
+        let first = round8(LIVE_MAP + rd(b + H_SIZE) / 64 + 1) as u32;
+        wr(b + H_FIRST, first);
+        wr(b + H_TOP, first);
     }
     let payload = round8(size).max(8);
     let want = payload + HEADER as u64;
-    let limit = rd(b + H_SIZE) as u64;
-    if want > limit {
+    let (_, start, end) = more(b);
+    if want > rd(b + H_SIZE).max(end - start) as u64 {
         fail_out_of_memory(b);
         return 0;
     }
     let want = want as u32;
     let mut c = take_free(b, want);
-    if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
+    if c == 0 && place(b, rd(b + H_TOP), want as u64) == 0 {
         // with nothing freed since the last pass there is nothing to merge
         if rd(b + H_MERGED) == 0 {
             defrag(b);
             c = take_free(b, want);
         }
-        if c == 0 && rd(b + H_TOP) as u64 + want as u64 > limit {
+        if c == 0 && place(b, rd(b + H_TOP), want as u64) == 0 {
             c = take_larger(b, want);
         }
     }
@@ -297,27 +347,51 @@ fn alloc(size: u32) -> u32 {
         }
     } else {
         let top = rd(b + H_TOP);
-        if top as u64 + want as u64 > limit {
+        let at = place(b, top, want as u64);
+        if at == 0 {
             fail_out_of_memory(b);
             return 0;
         }
-        c = b + top;
-        wr(b + H_TOP, top + want);
+        if at != top {
+            // a chunk that is neither live nor free stands for the rest of the block and what lies before the extension, so that the
+            // chunks still lie one after the other
+            wr(b + top, at - top);
+            wr(b + top + 4, 0);
+            wr(b + top + 8, 0);
+            wr(b + top + 12, 0);
+        }
+        c = b + at;
+        wr(b + H_TOP, at + want);
     }
     wr(c, held);
     wr(c + 4, size);
     wr(c + 8, LIVE ^ c);
     wr(c + 12, 0);
     zero(c + HEADER, held - HEADER);
+    let (at, bit) = live_bit(b, c + HEADER);
+    wr8(at, rd8(at) | bit);
     c + HEADER
+}
+
+/// The byte and the bit of the live map, the block's or the extension's, for an address inside either that is a multiple of 8.
+fn live_bit(b: u32, p: u32) -> (u32, u8) {
+    let (start, _, _) = more(b);
+    let off = p - b;
+    let (map, unit) = if start != 0 && off >= start { (b + start, (off - start) / 8) } else { (b + LIVE_MAP, off / 8) };
+    (map + unit / 8, 1 << (unit % 8))
 }
 
 /// The chunk of a live allocation, or 0 for an address that is none.
 fn live_chunk(b: u32, p: u32) -> u32 {
     let top = rd(b + H_TOP);
-    if top == 0 || p & 7 != 0 || p < b + FIRST_TOP + HEADER || p as u64 >= b as u64 + top as u64 {
+    if top == 0 || p & 7 != 0 || p < b + rd(b + H_FIRST) + HEADER || p as u64 >= b as u64 + top as u64 {
         return 0;
     }
+    let (at, bit) = live_bit(b, p);
+    if rd8(at) & bit == 0 {
+        return 0;
+    }
+    // a chunk whose header was written over by a run past an allocation's end is left alone
     let c = p - HEADER;
     if rd(c + 8) != LIVE ^ c {
         return 0;
@@ -330,11 +404,15 @@ fn live_chunk(b: u32, p: u32) -> u32 {
 }
 
 fn outside(b: u32, p: u32) -> bool {
-    p < b || p as u64 >= b as u64 + rd(b + H_SIZE) as u64
+    // all of the extension after its header is inside, its map included, where no address is live
+    let (start, _, end) = more(b);
+    p < b || (p - b >= rd(b + H_SIZE) && !(start..end).contains(&(p - b)))
 }
 
 fn release(b: u32, c: u32) {
     let held = rd(c);
+    let (at, bit) = live_bit(b, c + HEADER);
+    wr8(at, rd8(at) & !bit);
     wr(b + H_MERGED, 0);
     if c + held == b + rd(b + H_TOP) {
         wr(c + 8, FREE ^ c);
@@ -426,7 +504,7 @@ pub extern "C" fn SimRealloc(p: u32, size: u32) -> u32 {
     let top = rd(b + H_TOP);
     if c + held == b + top {
         // the last chunk grows into the bump space
-        if want <= rd(b + H_SIZE) as u64 && top as u64 - held as u64 + want <= rd(b + H_SIZE) as u64 {
+        if place(b, top - held, want) == top - held {
             let new = want as u32;
             wr(b + H_TOP, top - held + new);
             wr(c, new);
@@ -683,7 +761,7 @@ const CLASS_SIZE: u32 = 16;
 const PASS_MAP_SIZE: u32 = 32;
 
 #[inline(always)]
-fn rd8(a: u32) -> u32 {
+fn rd8w(a: u32) -> u32 {
     unsafe { read_unaligned(a as *const u8) as u32 }
 }
 
@@ -726,13 +804,13 @@ pub extern "C" fn Difficulty() -> u32 {
 #[no_mangle]
 pub extern "C" fn SharingEnabled() -> u32 {
     let g = game();
-    if rd8(g + G_NET_FLAGS) & 1 != 0 {
+    if rd8w(g + G_NET_FLAGS) & 1 != 0 {
         return 1;
     }
     if unsafe { host_test_mode() } != 0 {
         let mut i = 0;
         while i < 10 {
-            if rd8(g + G_PLAYERS + PLAYER_SIZE * i + P_TYPE) == 3 {
+            if rd8w(g + G_PLAYERS + PLAYER_SIZE * i + P_TYPE) == 3 {
                 return 1;
             }
             i += 1;
@@ -763,16 +841,16 @@ pub extern "C" fn PlayerInfo(player: u32, out: u32) {
     let info = rd(p + P_INFO);
     if info != 0 {
         let i = at(info);
-        human = (rd8(i + PI_KIND) == 1) as u32;
-        let f = rd8(i + PI_SHARE);
+        human = (rd8w(i + PI_KIND) == 1) as u32;
+        let f = rd8w(i + PI_SHARE);
         metal = (f >> 1) & 1;
         energy = (f >> 2) & 1;
         mapping = (f >> 5) & 1;
     }
     let in_game = (rd16(p + P_UNIT_COUNT) != 0 || rd(p + P_UNITS_CREATED) == 0) as u32;
     wr(out, rd(p + P_ACTIVE));
-    wr(out + 4, rd8(p + P_TYPE));
-    wr(out + 8, rd8(p + P_INDEX));
+    wr(out + 4, rd8w(p + P_TYPE));
+    wr(out + 8, rd8w(p + P_INDEX));
     wr(out + 12, human);
     wr(out + 16, metal);
     wr(out + 20, energy);
@@ -783,7 +861,7 @@ pub extern "C" fn PlayerInfo(player: u32, out: u32) {
 
 #[no_mangle]
 pub extern "C" fn Allied(from: u32, to: u32) -> u32 {
-    (rd8(player_at(from) + P_ALLIED + to) != 0) as u32
+    (rd8w(player_at(from) + P_ALLIED + to) != 0) as u32
 }
 
 #[no_mangle]
@@ -803,17 +881,21 @@ pub extern "C" fn NextUnit(unit: u32) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn UnitSlot(unit: u32) -> i32 {
-    (unit.wrapping_sub(rd(game() + G_UNITS)) as i32) / UNIT_SIZE as i32
+    let off = unit.wrapping_sub(rd(game() + G_UNITS)) as i32;
+    if off % UNIT_SIZE as i32 != 0 {
+        return -1;
+    }
+    off / UNIT_SIZE as i32
 }
 
 #[no_mangle]
 pub extern "C" fn UnitInfo(unit: u32, out: u32) -> u32 {
     let u = at(unit);
     let flags = rd(u + U_FLAGS);
-    wr(out, rd8(u + U_PLAYER_INDEX));
+    wr(out, rd8w(u + U_PLAYER_INDEX));
     wr(out + 4, rd16(u + U_DEF_INDEX));
     wr(out + 8, (flags >> 29) & 1);
-    wr(out + 12, rd8(u + U_ACTIVATE) & 1);
+    wr(out + 12, rd8w(u + U_ACTIVATE) & 1);
     wr(out + 16, (flags >> 11) & 1);
     wr(out + 20, (flags >> 12) & 1);
     wr(out + 24, (flags & 0xc != 0) as u32);
@@ -836,7 +918,7 @@ pub extern "C" fn TypeInfo(kind: u32, out: u32) {
         wr(out + 4 * i, rd(d + DEF_FIRST_FLOAT + 4 * i));
         i += 1;
     }
-    wr(out + 40, rd8(d + DEF_MAKES_METAL));
+    wr(out + 40, rd8w(d + DEF_MAKES_METAL));
 }
 
 #[no_mangle]
@@ -847,7 +929,7 @@ pub extern "C" fn CellMetal(x: i32, y: i32) -> i32 {
         return -1;
     }
     let i = (y as u32).wrapping_mul(w as u32).wrapping_add(x as u32);
-    rd8(at(rd(g + G_CELLS)) + i.wrapping_mul(CELL_SIZE) + C_METAL) as i32
+    rd8w(at(rd(g + G_CELLS)) + i.wrapping_mul(CELL_SIZE) + C_METAL) as i32
 }
 
 #[no_mangle]
@@ -866,8 +948,8 @@ pub extern "C" fn IsPlaying(player: i32) -> u32 {
         return 0;
     }
     let p = player_at(player as u32);
-    let t = rd8(p + P_TYPE);
-    (rd(p + P_ACTIVE) != 0 && (1..=3).contains(&t) && rd8(p + P_INDEX) != 10) as u32
+    let t = rd8w(p + P_TYPE);
+    (rd(p + P_ACTIVE) != 0 && (1..=3).contains(&t) && rd8w(p + P_INDEX) != 10) as u32
 }
 
 #[no_mangle]
@@ -1006,13 +1088,13 @@ fn terrain_cell(g: u32, m: u32, x: i32, y: i32) -> u32 {
     let c = cells.wrapping_add(n.wrapping_mul(CELL_SIZE));
     let v = rd16(c + C_FEATURE);
     let count = rd(g + G_FEATURE_COUNT) as i32;
-    let blocking = |i: u32| rd8(at(rd(g + G_FEATURES)) + 256 * i + 254) & 0x40 != 0;
+    let blocking = |i: u32| rd8w(at(rd(g + G_FEATURES)) + 256 * i + 254) & 0x40 != 0;
     let blocked = if v == 0xffff {
         false
     } else if v < 0xfffb {
         v as i32 >= count || blocking(v)
     } else if v == 0xfffe {
-        let o = cells.wrapping_add(n.wrapping_sub(rd8(c + C_OFFSET_Y).wrapping_mul(w).wrapping_add(rd8(c + C_OFFSET_X))).wrapping_mul(CELL_SIZE));
+        let o = cells.wrapping_add(n.wrapping_sub(rd8w(c + C_OFFSET_Y).wrapping_mul(w).wrapping_add(rd8w(c + C_OFFSET_X))).wrapping_mul(CELL_SIZE));
         let v2 = rd16(o + C_FEATURE);
         v2 < 0xfffb && blocking(v2)
     } else {
@@ -1022,13 +1104,13 @@ fn terrain_cell(g: u32, m: u32, x: i32, y: i32) -> u32 {
         return 0;
     }
     let sea = rd(g + G_SEA_LEVEL) as i32;
-    let (low, high) = (rd8(c + C_LOW) as i32, rd8(c + C_HIGH) as i32);
+    let (low, high) = (rd8w(c + C_LOW) as i32, rd8w(c + C_HIGH) as i32);
     let slope = (high - low) & 255;
     let (max_water_depth, min_water_depth) = (rd16s(m + 4) as i32, rd16s(m + 6) as i32);
     if low < sea - max_water_depth || high > sea - min_water_depth {
         return 0;
     }
-    let (max_slope, bad_slope, max_water_slope, bad_water_slope) = (rd8(m + 8) as i32, rd8(m + 9) as i32, rd8(m + 10) as i32, rd8(m + 11) as i32);
+    let (max_slope, bad_slope, max_water_slope, bad_water_slope) = (rd8w(m + 8) as i32, rd8w(m + 9) as i32, rd8w(m + 10) as i32, rd8w(m + 11) as i32);
     if low < sea {
         if slope > bad_water_slope {
             return (slope <= max_water_slope) as u32;

@@ -143,6 +143,7 @@ pub fn picture_pixels(
                 h,
                 pix,
                 ext: None,
+                own: None,
             },
         );
         // A panic inside the item loses the cursor, as it loses an item of a frame; the scratch target does not stay behind.

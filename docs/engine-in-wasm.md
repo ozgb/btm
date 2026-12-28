@@ -1,6 +1,6 @@
 # Moving the engine's simulation duties into WebAssembly
 
-Status: proposal, 2026-12-19. Nothing here is built yet.
+Status: proposal, 2026-12-19. Nothing here was built then; step 1 of section 10 has been since, and section 3.7 says how it is now.
 
 ## 1. Summary
 
@@ -109,10 +109,11 @@ module.
 
 ### 3.7 Preparing a module
 
-`core/src/nan.rs` rewrites each module at load time so that every float result that can be a NaN comes out canonical
-(`core/src/wasm.rs` turns off Cranelift's own canonicalization for that reason). So the bytes that run are not the
-bytes that were hashed, and the rewrite's version is part of the match. Fuel is already compiled into each module
-(`__fuel_set`), so it is not a problem.
+Every module ships with its NaNs already canonical: its build wraps each float operation whose NaN result is not
+fixed (`tools/wasm_nan.py`), and `core/src/nan.rs` only reads the code at load and refuses a module that isn't wrapped
+(`nan_unwrapped`). `core/src/wasm.rs` turns off Cranelift's own canonicalization for that reason. So the bytes that run
+are the bytes that were hashed. Fuel is compiled into each module in the same way (`__fuel_set`). Nothing is left to
+move here.
 
 ### 3.8 The hash walk
 
@@ -230,11 +231,9 @@ This leaves room for a concurrent scheduler in the host's executor, but it doesn
 
 WebAssembly is deterministic only within these limits, and the loader should enforce each of them:
 
-- **Canonical NaNs** are done at build time, not load time (section 3.7). The loader checks for them, or refuses a
-  module whose float operations aren't wrapped. The bytes it runs are then exactly the bytes whose digest a replay names.
-  The kit's modules, which the core runs beside its own (`specs/engine-core-transition.md`), aren't built that way.
-  Either the kit rebuilds them with the wrapping, or the load-time rewrite stays for them alone. Either way, step 1 of
-  section 10 changes the kit.
+- **Canonical NaNs** are done at build time, not load time (section 3.7). The loader refuses a module whose float
+  operations aren't wrapped, whoever built it, and rewrites none. The bytes it runs are then exactly the bytes whose
+  digest a replay names.
 - **No non-deterministic features**: no threads, no relaxed SIMD, no memory growth (the memory never grows already).
   The loader refuses a module that uses them.
 - **Fuel** traps at the same call on every host, because it is counted in the module and the budgets come from the
@@ -402,7 +401,7 @@ spec states it. **This is a non-conformant decision, and the PRs that make it sh
 Each step leaves traces identical, so each one is a PR on its own.
 
 1. **Canonical NaNs at build time**, with the loader checking. Module digests become digests of the bytes that run.
-   Changes the kit (section 6).
+   Built (section 3.7).
 2. **The `engine` module, with the services that are pure functions of the state**: the random words, the allocators
    (the load allocator included, through the host-called `LoadBegin` and `LoadEnd`), the sim event queue and radar
    arena, `Fail`, `TestMode` and the network stub. The module is the first entry of the manifest, imports only

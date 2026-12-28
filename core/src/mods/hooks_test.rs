@@ -542,6 +542,15 @@ fn a_trapping_handler_drops_its_mod_the_same_way_on_two_machines() {
     assert!(run() == run(), "the same region after the same calls");
 }
 
+#[test]
+fn a_line_of_log_is_one_line() {
+    use super::hooks::log_line;
+    assert_eq!(log_line(b"a\nb\r\tc\x1b[1m\0", false), "a b  c [1m ");
+    assert_eq!(log_line(b"a\xffb", false), "a\u{fffd}b");
+    assert_eq!(log_line(b"a\xe2\x82", true), "a", "the limit cut a character in two");
+    assert_eq!(log_line(b"a\xe2\x82", false), "a\u{fffd}", "the script's own text ends in a part of one");
+}
+
 const P_IMPORTS: &[&str] = &["Random", "Self", "FindMod", "StoreSize", "StoreWrite"];
 
 /// A draw, Self, FindMod of its own name and mod 1's store size, into its store.
@@ -881,4 +890,51 @@ fn a_store_write_marks_its_store_for_the_next_digest_step() {
     let with = crate::play::lockstep::sync_hash(&mut m.store).unwrap();
     m.store.data().mem.write(at(&m), &zero);
     assert_ne!(crate::play::lockstep::sync_hash(&mut m.store).unwrap(), with, "the written store's digest changes H_sync");
+}
+
+const L_IMPORTS: &[&str] = &["Log"];
+
+/// CobSetValue: as many bytes from the value on as the value says.
+fn logs() -> Vec<Instruction<'static>> {
+    vec![Instruction::LocalGet(1), Instruction::I32Const(8), Instruction::I32Add, Instruction::LocalGet(1), Instruction::I32Load(at(8)), Instruction::Call(imp(L_IMPORTS, "Log")), Instruction::I32Const(0)]
+}
+
+#[test]
+fn a_handler_logs_without_a_trace_in_its_record() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-log");
+    let mut m = machine(&resolve_set(&ts, &[Spec { name: "Logs", imports: L_IMPORTS, handlers: vec![("CobSetValue", "logs", "", logs)], sends: "", store: 0 }]));
+    let logged = |m: &Machine| m.store.data().hooks.as_ref().unwrap().logged[0];
+    let of_record = |m: &Machine| m.store.data().mem.read(record(m, 0), 24 + 1024);
+    let before = of_record(&m);
+    for size in [4, 0, 2000] {
+        set(&mut m, 5000, size);
+    }
+    assert_eq!(logged(&m), 3);
+    assert!(of_record(&m) == before);
+    crate::mods::hooks::new_tick(m.store.data_mut());
+    assert_eq!(logged(&m), 0);
+    set(&mut m, 5000, u32::MAX);
+    assert_eq!(m.store.data().mem.r32(record(&m, 0)), 1, "a text that runs past the memory drops the mod");
+    assert!(crate::mods::author::failed(), "a handler module's trap is told");
+}
+
+#[test]
+fn the_steps_of_a_mods_calls_are_counted_while_the_costs_are_on() {
+    use crate::mods::{author, hooks};
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-costs");
+    let mut m = machine(&resolve_set(&ts, &[notes(), answers("Quiet", 0)]));
+    let cost = |m: &mut Machine, sets: usize| {
+        (0..sets).for_each(|_| set(m, 5000, 1));
+        hooks::new_tick(m.store.data_mut());
+        let k = m.store.data().hooks.as_ref().unwrap();
+        (k.costs[0].total, k.costs[0].periods, k.costs[1].total)
+    };
+    assert_eq!(cost(&mut m, 1), (0, 0, 0));
+    author::set_costs(true);
+    let (one, two) = (cost(&mut m, 1), cost(&mut m, 2));
+    author::set_costs(false);
+    assert!(one.0 > 0 && one.2 == 0, "{one:?}");
+    assert_eq!(two, (3 * one.0, 2, 0));
 }

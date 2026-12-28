@@ -28,6 +28,12 @@ unsafe fn text(p: *const c_char) -> Option<String> {
 
 /// End the program: stop all sound, end the music, give up the pointer and the window, and exit with `code`.
 pub fn end_program(code: i32) -> ! {
+    close_program();
+    std::process::exit(code)
+}
+
+/// Stop all sound, end the music, give up the pointer and the window.
+pub fn close_program() {
     if let Some(a) = shared().audio.get() {
         let mut m = lock(&a.mixer);
         m.stop_all();
@@ -35,7 +41,6 @@ pub fn end_program(code: i32) -> ! {
         m.music.close();
     }
     winsys::close_silently();
-    std::process::exit(code)
 }
 
 // ---- time

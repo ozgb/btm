@@ -3,16 +3,18 @@ mod alone;
 mod config;
 mod draw;
 mod fps;
+mod frametimes;
 #[cfg(feature = "mods")]
 mod mods;
 mod music;
 mod sounds;
 
-use draw::Drawer;
+use draw::{Drawer, Shown};
 use fps::Fps;
 use engine_core::play::frame_types::FInput;
 use engine_core::play::present::MusicPlayer;
 use engine_core::play::client_kind;
+use engine_core::play::present::display::LiveOp;
 use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
@@ -32,14 +34,20 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --keep-running   do not stop the game while the window has no focus
   --fps            start with the frame-rate counter shown; F9 switches
                    --no-fullscreen, --no-whole-steps, --no-keep-running and --no-fps turn off what the settings file turns on
+ in a build with gpu-renderer:
+  --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
+  --sharp-units    with it, draw units at the window's resolution; --no-sharp-units turns it off
+  --mod-shaders    with it, run the shaders of the loaded mods; --no-mod-shaders turns it off
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
   --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
-  --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS] [--commander-death 0|1]
+  --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS]
+         [--player-colors RRGGBB,-,...] [--commander-death 0|1]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
-         none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots
+         none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots; --player-colors
+         gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour
          one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
          [--port P] [--secret HEX | --secret -] [--auto-start]: the host's terminal is the lobby: type start to begin (players,
          map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
@@ -53,16 +61,24 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --check-config [FILE]  print what is wrong with a settings file (default: as --config) and exit with 1, or say it is ok
   --config-schema  print the settings, their types, limits and defaults as JSON
  in a build with mods:
+  --mod-set D1,D2,...  the match's mods, by digest, from the mod store (--mod-store DIR); --client-mod D  a client mod of this player's
+  --mod-setting N:NAME=VALUE, --client-setting D:NAME=VALUE  a setting of a mod;  --mod-unsynced-off N  its client parts off
+  --mod-dir DIR    a mod of either kind from its folder, for its maker: its client scripts and shaders start anew when a file changes, and
+                   Ctrl+F12 starts the match again with the folder's files
+  --mod-costs      start with the mods' costs shown, and write them when a match ends; Ctrl+F11 switches
+  --log-changes    write a line for each change of the match: its tick, its kind, who sent it, the unit and whether it was applied
   --mod-interfaces print what a mod may ask of this btm as JSON
-  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-setting N:NAME=VALUE] ... [--json]
+  --check-mods [--mod-store DIR] [--mod-set D1,D2,...] [--mod-dir DIR] [--mod-setting N:NAME=VALUE] ... [--config FILE] [--json]
                    print what a mod set resolves to, or why it is refused, and start no match
- exit status: 0 the match ended (decided, or a player left), 1 an error, 2 the match never started, 3 the connection was lost,
- 4 desync";
+ exit status: 0 the match ended (decided, or a player left), 1 an error (with --headless, also one that a mod's script raised),
+  2 the match never started, 3 the connection was lost, 4 desync";
 
 /// The game's input waiting for the next frames, delivered as the game reads its own (host-display.md, "Input"): one mouse
 /// event and one key press a frame.
 #[derive(Default)]
 struct Queues {
+    /// The size of the frame the mouse events are of.
+    size: (u32, u32),
     /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
     /// By button, left, right and middle: the queue has taken its press and not its release.
@@ -80,7 +96,24 @@ struct Queues {
     alt: bool,
 }
 
+/// The mouse event of a frame of one size as an event of another's.
+fn of_size(e: FInput, from: (u32, u32), to: (u32, u32)) -> FInput {
+    if from == to || from.0 == 0 || from.1 == 0 || to.0 == 0 || to.1 == 0 || !(4..=8).contains(&e.kind) {
+        return e;
+    }
+    let of = |v: i32, from: u32, to: u32| (v as i64 * to as i64 / from as i64).min(to as i64 - 1) as i32;
+    FInput { kind: e.kind, a: of(e.a, from.0, to.0), b: of(e.b, from.1, to.1) }
+}
+
 impl Queues {
+    /// The window's frame takes another size: the waiting events keep their place in proportion.
+    fn resize(&mut self, to: (u32, u32)) {
+        let from = std::mem::replace(&mut self.size, to);
+        for e in self.mouse.iter_mut().chain(self.latest_move.iter_mut()) {
+            *e = of_size(*e, from, to);
+        }
+    }
+
     fn push(&mut self, kind: i32, a: i32, b: i32) {
         let e = FInput { kind, a, b };
         if kind <= 3 {
@@ -193,6 +226,8 @@ struct Front {
     work_from: Instant,
     /// The pointer's position as the game was last told it.
     pointer: Option<(i32, i32)>,
+    /// The size of the game's own screen, which the window has only when it shows the frame.
+    screen: (u32, u32),
     script: Option<Vec<(u32, String)>>,
     realtime: bool,
     size: (u32, u32),
@@ -224,7 +259,8 @@ impl live::Front for Front {
             self.link.quit.store(true, Ordering::SeqCst);
         }
         let mut q = self.link.queues.lock().unwrap();
-        let (m, w, k) = (q.take_mouse(), q.take_wheel(), q.take_keys());
+        let from = q.size;
+        let (m, w, k) = (q.take_mouse().map(|e| of_size(e, from, self.screen)), q.take_wheel(), q.take_keys());
         if let Some(m) = m.as_ref().filter(|m| (4..=8).contains(&m.kind)) {
             self.pointer = Some((m.a, m.b));
         }
@@ -232,6 +268,13 @@ impl live::Front for Front {
         k.into_iter().chain(m).chain(w).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
+        if let Some((w, h)) = p.ops.iter().rev().find_map(|o| if let LiveOp::Screen(w, h) = o { Some((*w, *h)) } else { None }) {
+            self.screen = (w as u32, h as u32);
+        }
+        #[cfg(feature = "mods")]
+        if p.new_files {
+            layer_mods();
+        }
         let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
@@ -244,6 +287,9 @@ impl live::Front for Front {
     }
     fn realtime(&self) -> bool {
         self.realtime
+    }
+    fn player(&self) -> bool {
+        !self.headless
     }
     fn paced(&mut self) {
         self.work_from = Instant::now();
@@ -267,6 +313,24 @@ impl live::Front for Front {
             *self.link.status.lock().unwrap() = Some(text.map(str::to_string));
         }
     }
+}
+
+/// A mod's file of the session as the drawing's reader of the game's files takes it.
+#[cfg(feature = "mods")]
+struct Shared(files::vfs::ModFile);
+
+#[cfg(feature = "mods")]
+impl btm_raster::vfs::ModData for Shared {
+    fn bytes(self: Arc<Self>) -> Option<Arc<Vec<u8>>> {
+        self.0.clone().bytes().map_err(|why| eprintln!("{why}")).ok()
+    }
+}
+
+/// Gives the drawing the active session's files, for the next mount.
+#[cfg(feature = "mods")]
+fn layer_mods() {
+    btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files().into_iter().map(|(p, f)| (p, Arc::new(Shared(f)) as btm_raster::vfs::ModFile)).collect());
+    btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
 }
 
 /// A script's `wait` line: `wait phase N` (the menus' session is in phase N, menu.rs), `wait started` (the match is fixed or
@@ -354,6 +418,12 @@ struct Args {
     whole_steps: bool,
     keep_running: bool,
     fps: bool,
+    #[cfg(feature = "gpu-renderer")]
+    gpu_renderer: bool,
+    #[cfg(feature = "gpu-renderer")]
+    sharp_units: bool,
+    #[cfg(feature = "gpu-renderer")]
+    mod_shaders: bool,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -371,9 +441,16 @@ struct Args {
     teams: Vec<u8>,
     colors: Vec<u8>,
     ai: Vec<u8>,
+    player_colors: String,
     commander_death: u32,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
+    /// Start with the mods' costs shown, and write them when a match ends.
+    #[cfg(feature = "mods")]
+    mod_costs: bool,
+    /// Write a line for each applied change of the match.
+    #[cfg(feature = "mods")]
+    log_changes: bool,
 }
 
 fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<Args, String> {
@@ -384,6 +461,12 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         whole_steps: false,
         keep_running: false,
         fps: false,
+        #[cfg(feature = "gpu-renderer")]
+        gpu_renderer: false,
+        #[cfg(feature = "gpu-renderer")]
+        sharp_units: false,
+        #[cfg(feature = "gpu-renderer")]
+        mod_shaders: false,
         headless: false,
         realtime: false,
         script: None,
@@ -398,9 +481,14 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         teams: Vec::new(),
         colors: Vec::new(),
         ai: Vec::new(),
+        player_colors: String::new(),
         commander_death: 1,
         #[cfg(feature = "mods")]
         mods: Default::default(),
+        #[cfg(feature = "mods")]
+        mod_costs: false,
+        #[cfg(feature = "mods")]
+        log_changes: false,
     };
     let mut n = btm_netplay::Args::new();
     n.out = NET_OUT.into();
@@ -444,6 +532,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--teams" => a.teams = btm_netplay::seat_numbers(&k, &v()?)?,
             "--colors" => a.colors = btm_netplay::seat_numbers(&k, &v()?)?,
             "--ai" => a.ai = btm_netplay::seat_numbers(&k, &v()?)?,
+            "--player-colors" => a.player_colors = v()?,
             "--commander-death" => a.commander_death = num(v()?)? as u32,
             "--lan" => n.lan = true,
             "--advertise" => n.advertise = Some(v()?.parse().map_err(|_| "--advertise takes an IPv4 address")?),
@@ -471,6 +560,10 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--script" => a.script = Some(v()?),
             "--shots" => a.shots = v()?,
             "--frames" => a.frames = v()?.parse().map_err(|_| "--frames needs a number")?,
+            #[cfg(feature = "mods")]
+            "--mod-costs" => a.mod_costs = true,
+            #[cfg(feature = "mods")]
+            "--log-changes" => a.log_changes = true,
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -488,6 +581,12 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     a.whole_steps = set.whole_steps.unwrap_or(a.whole_steps);
     a.keep_running = set.keep_running.unwrap_or(a.keep_running);
     a.fps = set.fps.unwrap_or(a.fps);
+    #[cfg(feature = "gpu-renderer")]
+    {
+        a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
+        a.sharp_units = set.sharp_units.unwrap_or(a.sharp_units);
+        a.mod_shaders = set.mod_shaders.unwrap_or(a.mod_shaders);
+    }
     a.net_out = n.out.clone();
     check_net_flags(&a, &n)?;
     if !std::path::Path::new(&a.game).is_dir() {
@@ -503,6 +602,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             let map = a.map.clone().ok_or("--host needs --map NAME or --scenario FILE")?;
             let mut g = btm_netplay::Generated::new(&map, n.players, &a.sides, a.commander_death, None)?;
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
+            g.set_player_colors(&a.player_colors)?;
             g.check_host_slot(n.slot)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
@@ -536,9 +636,9 @@ fn net_out_of(argv: &[String]) -> Option<String> {
 
 /// What the flags of a match between people allow together, before anything is read.
 fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
-    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty());
+    let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty());
     if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
-        return Err("--teams, --colors and --ai are for --host --map".into());
+        return Err("--teams, --colors, --ai and --player-colors are for --host --map".into());
     }
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
@@ -561,39 +661,135 @@ fn read_script(path: &str) -> Result<Vec<(u32, String)>, String> {
         .collect()
 }
 
-fn shot(dir: &str, frame: u32, (w, h): (u32, u32), pix: &[u8], pal: &[u8]) -> Result<(), String> {
+/// Writes what a frame's operations show, a line for each layer and thing.
+fn scene(dir: &str, frame: u32, p: &live::Packet) -> Result<(), String> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    if let Some(s) = &p.scene {
+        let _ = writeln!(out, "{:?}", s.view);
+        for (l, ops) in &s.layers {
+            let _ = writeln!(out, "{l:?} {ops:?}");
+            for t in s.things.iter().filter(|t| ops.contains(&t.ops.start)) {
+                let [x, y, z] = t.at.map(|c| c as f32 / 65536.0);
+                let _ = write!(out, "  {:?} {:?} id {:x} at {x:.1} {y:.1} {z:.1}", t.kind, t.ops, t.id);
+                for (name, v) in [("of", t.of), ("unit", t.unit)] {
+                    let _ = v.map(|v| write!(out, " {name} {v}"));
+                }
+                let _ = t.from.map(|f| write!(out, " from {:?}", f.map(|c| c >> 16)));
+                let _ = writeln!(out, "{}{}", if t.shadow { " shadow" } else { "" }, if t.seen { "" } else { " unseen" });
+            }
+        }
+    }
+    let path = std::path::Path::new(dir).join(format!("scene-{frame:05}.txt"));
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, out)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn shot(dir: &str, frame: u32, (w, h): (u32, u32), rgb: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(format!("{dir}/frame-{frame:05}.png")).map_err(|e| e.to_string())?;
     let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     e.set_color(png::ColorType::Rgb);
     e.set_depth(png::BitDepth::Eight);
-    let rgb: Vec<u8> = pix.iter().flat_map(|&i| pal[i as usize * 4..i as usize * 4 + 3].to_vec()).collect();
-    e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())
+    e.write_header().and_then(|mut w| w.write_image_data(rgb)).map_err(|e| e.to_string())
+}
+
+/// Has the frames drawn on the adapter when that is asked for; the rasteriser draws them where the adapter cannot.
+#[cfg(feature = "gpu-renderer")]
+fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_window::render::Device, host_window::render::Queue), String>, mod_shaders: bool) {
+    use host_window::render::GpuRenderer;
+    let made = device.and_then(|(adapter, device, queue)| match GpuRenderer::refusal(&adapter) {
+        None => match host_window::gpu::own_errors(|| GpuRenderer::new(device, queue, &d.palette)) {
+            (g, None) => Ok((g, adapter.get_info().name)),
+            (_, Some(why)) => Err(why),
+        },
+        Some(why) => Err(why),
+    });
+    match made {
+        Ok((mut g, name)) => {
+            if mod_shaders {
+                eprintln!("btm-playtest: the shaders of mods run on {name}");
+                g.allow_shaders();
+            }
+            d.gpu = Some(g);
+        }
+        Err(e) => eprintln!("btm-playtest: warning: no GPU renderer: {e}"),
+    }
 }
 
 fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: &[(u32, String)]) -> Result<(), String> {
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    #[cfg(feature = "gpu-renderer")]
+    if a.gpu_renderer {
+        use_gpu(&mut d, host_window::render::windowless(), a.mod_shaders);
+        // no window needs the device
+        if let Some(why) = host_window::gpu::take_failure().filter(|_| d.gpu.take().is_some()) {
+            eprintln!("btm-playtest: warning: no GPU renderer: {why}");
+        }
+    }
+    // test knob: how many times the frame's size the GPU renderer draws
+    #[cfg(feature = "gpu-renderer")]
+    let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok());
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
-    while let Ok((mut p, _, _)) = rx.recv() {
+    // every frame's times in a file, for measuring (docs/performance.md)
+    let mut times = match std::env::var_os("BTM_FRAME_TIMES") {
+        Some(path) => {
+            let file = std::fs::File::create(&path).map_err(|e| format!("BTM_FRAME_TIMES: {}: {e}", std::path::Path::new(&path).display()))?;
+            Some(frametimes::FrameTimes::new(std::io::BufWriter::new(file)))
+        }
+        None => None,
+    };
+    while let Ok((mut p, _, work)) = rx.recv() {
+        let received = Instant::now();
+        #[cfg(feature = "gpu-renderer")]
+        let on_adapter = d.gpu.is_some();
         let t = Instant::now();
-        let pix = d.draw(&mut p);
+        let shown = d.draw(
+            &mut p,
+            #[cfg(feature = "gpu-renderer")]
+            draw::OnGpu { scale, overlay: None },
+        );
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
+        if let Some(times) = times.as_mut() {
+            times.frame((p.frame, p.tick, p.steps), work, t.elapsed(), received, p.ops.len()).map_err(|e| format!("BTM_FRAME_TIMES: {e}"))?;
+        }
+        // the window's code looks for it when there is a window
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(why) = host_window::gpu::take_failure().filter(|_| on_adapter) {
+            return Err(format!("the graphics adapter is lost: {why}"));
+        }
         n = p.frame;
         for s in &p.sounds {
             println!("frame {n} sound {s}");
         }
         if script.iter().any(|(f, t)| *f == n && t == "shot") {
             println!("shot of frame {n}, tick {}", p.tick);
-            shot(&a.shots, n, d.size(), &pix, &d.palette)?;
+            let (size, rgb) = match &shown {
+                Shown::Indexes(pix) => (d.size(), draw::rgb(pix, d.size().0, &d.palette, d.players.as_ref())),
+                #[cfg(feature = "gpu-renderer")]
+                Shown::Drawn(f) => {
+                    let (rgba, error) = host_window::gpu::own_errors(|| d.gpu.as_ref().map(|g| g.read_shown()).unwrap_or_default());
+                    if let Some(why) = error.or_else(host_window::gpu::take_failure) {
+                        return Err(format!("no shot of frame {n}: {why}"));
+                    }
+                    ((f.texture.width(), f.texture.height()), rgba.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect())
+                }
+            };
+            shot(&a.shots, n, size, &rgb)?;
+        }
+        if script.iter().any(|(f, t)| *f == n && t == "scene") {
+            scene(&a.shots, n, &p)?;
         }
         if n >= a.frames {
             break;
         }
     }
     println!("{n} frames in {:?}; drawing {:?}, worst frame {worst:?}", t0.elapsed(), drawing);
+    if let Some(times) = times {
+        println!("{}", times.finish().map_err(|e| format!("BTM_FRAME_TIMES: {e}"))?);
+    }
     Ok(())
 }
 
@@ -676,28 +872,52 @@ fn open_window(a: &Args) -> Result<(u32, u32), String> {
 
 /// A frame ready to be shown.
 struct Drawn {
-    pix: Vec<u8>,
+    shown: Shown,
+    view: Option<draw::View>,
+    players: Option<host_window::display::Players>,
     palette: Vec<u8>,
     size: (u32, u32),
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
     sounds: Vec<String>,
+    client_sounds: Vec<engine_core::play::client_sound::SoundOrder>,
     map: Option<String>,
     /// The game's work on the frame, and the drawing so far.
     game: Duration,
     draw: Duration,
 }
 
+/// The frame-rate counter for the GPU renderer's next frame, whose pixels are out of the window's thread's reach.
+#[cfg(feature = "gpu-renderer")]
+type Counter = Arc<Mutex<Option<([i32; 2], btm_raster::formats::Picture)>>>;
+
 /// Draws the game's frames until either end hangs up.
-fn draw_frames(game: &str, rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, #[cfg(feature = "gpu-renderer")] (sharp, mod_shaders): (bool, bool), rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
+    #[cfg(feature = "gpu-renderer")]
+    if on_gpu.is_some() {
+        use_gpu(&mut d, host_window::winsys::device().ok_or("the window is closed".into()), mod_shaders);
+    }
     let mut counts = host_window::cursor::FrameCounts::default();
     while let Ok((mut p, cursor_at, work)) = rx.recv() {
+        // the window's sounds are of the mods' files too
+        #[cfg(feature = "mods")]
+        if p.new_files {
+            host_window::requests::set_game_dir(std::path::Path::new(game));
+            sounds::set_table(game);
+        }
         let t = Instant::now();
-        let pix = d.draw(&mut p);
+        let shown = d.draw(
+            &mut p,
+            #[cfg(feature = "gpu-renderer")]
+            draw::OnGpu {
+                scale: sharp.then(|| host_window::winsys::shown_scale(d.size())),
+                overlay: on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
+            },
+        );
         let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
         let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { pix, palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, map: p.map, game: work, draw: t.elapsed() };
+        let drawn = Drawn { shown, view: d.view.take(), players: d.players.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work, draw: t.elapsed() };
         if tx.send(drawn).is_err() {
             break;
         }
@@ -712,16 +932,39 @@ fn follow_session() {
     host_window::winsys::set_scripts(engine_core::play::client::wanted());
 }
 
-fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link) -> Result<(), String> {
+/// `own`: the size the matches are shown at.
+fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link, own: (u32, u32)) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
+    let mut scripts = sounds::Player::default();
     let mut size = MIN_SIZE;
+    let mut scaled = false;
+    link.queues.lock().unwrap().resize(size);
     let mut switching = false;
     let mut fps = Fps::new(a.fps);
     let (tx, drawn) = sync_channel(1);
     let game = a.game.clone();
     // Apart from the window's thread, so that the cursor moves while a frame is drawn.
-    let drawer = std::thread::Builder::new().stack_size(64 << 20).spawn(move || draw_frames(&game, rx, tx)).map_err(|e| e.to_string())?;
+    #[cfg(feature = "gpu-renderer")]
+    let counter = a.gpu_renderer.then(Counter::default);
+    #[cfg(feature = "gpu-renderer")]
+    let for_drawer = counter.clone();
+    #[cfg(feature = "gpu-renderer")]
+    let how = (a.sharp_units, a.mod_shaders);
+    let drawer = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            draw_frames(
+                &game,
+                #[cfg(feature = "gpu-renderer")]
+                for_drawer,
+                #[cfg(feature = "gpu-renderer")]
+                how,
+                rx,
+                tx,
+            )
+        })
+       .map_err(|e| e.to_string())?;
     loop {
         #[cfg(feature = "mods")]
         follow_session();
@@ -743,29 +986,63 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
-        if f.size != size {
-            size = f.size;
+        let has_view = match &f.shown {
+            Shown::Indexes(_) => f.view.is_some(),
+            #[cfg(feature = "gpu-renderer")]
+            Shown::Drawn(frame) => frame.view.is_some(),
+        };
+        let is_scaled = has_view && f.size != own;
+        if (f.size, is_scaled) != (size, scaled) {
+            (size, scaled) = (f.size, is_scaled);
+            host_window::keys::set_scaled(scaled);
             host_window::winsys::resize_frame(size.0, size.1);
+            link.queues.lock().unwrap().resize(size);
         }
         f.sounds.iter().for_each(|s| sounds::play(s));
+        f.client_sounds.iter().for_each(|s| scripts.follow(s));
         // The counter shows the readings before this frame: presenting it is part of what it counts.
-        fps.draw(&mut f.pix, f.size, &f.palette);
-        let t = Instant::now();
-        host_window::listplayer::present_at(&f.pix, &f.palette, f.cursor, f.cursor_at);
+        let t = match f.shown {
+            Shown::Indexes(mut pix) => {
+                fps.draw(&mut pix, f.players.as_mut(), f.size, &f.palette);
+                let t = Instant::now();
+                let under = f.view.take().map(|v| v.under(&pix, f.players.as_mut(), f.size));
+                host_window::listplayer::present_over(&pix, &f.palette, f.cursor, f.cursor_at, under, f.players);
+                t
+            }
+            #[cfg(feature = "gpu-renderer")]
+            Shown::Drawn(frame) => {
+                let t = Instant::now();
+                host_window::listplayer::present_drawn(frame, &f.palette, f.cursor, f.cursor_at);
+                t
+            }
+        };
         fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(c) = &counter {
+            *lock(c) = fps.picture(f.size, &f.palette).map(|(w, h, pix)| {
+                let p = btm_raster::formats::Picture { w: w as i32, h: h as i32, pix, ..Default::default() };
+                ([f.size.0 as i32 - p.w, 0], p)
+            });
+        }
         lock(&audio().mixer).frame_drawn(now_ms());
     }
 }
 
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
 fn run(argv: Vec<String>) -> Result<i32, String> {
-    let a = args(argv, config::default_path().as_deref()).map_err(|e| format!("{e}\n{USAGE}"))?;
+    let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
+    #[cfg(feature = "gpu-renderer")]
+    if a.gpu_renderer && a.mod_shaders {
+        host_window::gpu::prefer_fast();
+    }
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus, and only its notice is installed, below
     engine_core::play::machine::use_presentation_mp(true);
     #[cfg(feature = "mods")]
     {
-        use engine_core::mods::session;
+        use engine_core::mods::{author, session};
+        author::set_costs(a.mod_costs);
+        author::set_changes(a.log_changes);
         session::set_launch(a.mods.clone());
         if a.net.is_none() {
             session::activate(Some(session::start(&a.mods, None, None)?));
@@ -788,10 +1065,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     let script = a.script.as_deref().map(read_script).transpose()?;
     btm_raster::vfs::HPI_LIMIT.store(usize::MAX, Ordering::Relaxed);
     #[cfg(feature = "mods")]
-    {
-        btm_raster::vfs::set_mod_files(engine_core::mods::session::view_files());
-        btm_raster::vfs::set_hidden(engine_core::mods::session::hidden());
-    }
+    layer_mods();
     let size = match a.size {
         _ if !a.headless => open_window(&a)?,
         Size::Pixels(w, h) => (w, h),
@@ -807,7 +1081,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         engine_core::play::netlobby::install(Box::new(btm_netplay::menu::MatchNotice::new(&c.shared, link.notice.clone())));
     }
     let (tx, rx) = sync_channel(1);
-    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
+    let mut front = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: if a.headless { Some(script.clone().unwrap_or_default()) } else { None }, realtime: !a.headless || a.realtime, size, headless: a.headless };
     let game = a.game.clone();
     // The core's modules call each other deeply through the interpreter.
     let sim = match net {
@@ -816,7 +1090,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
             #[cfg(feature = "mods")]
             text.push_str(&engine_core::mods::session::host_lines(&a.mods, Some(&text))?);
             std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
-                let m = live::NetMatch { scenario: std::mem::take(&mut text), hash_every: 30, dump_dir: None };
+                let m = live::NetMatch { scenario: std::mem::take(&mut text), player_colors: Default::default(), hash_every: 30, dump_dir: None };
                 let mut hook = alone::Alone::new();
                 eprintln!("{}", live::run_match(&game, &mut front, &m, &mut hook)?);
                 Ok(0)
@@ -828,7 +1102,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
             std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
                 use engine_core::play::lockstep_hook::Lockstep;
                 let c = *c;
-                let m = live::NetMatch { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(out.clone()) };
+                let m = live::NetMatch { scenario: format!("{}local_player {}\n", c.shared, c.slot), player_colors: c.player_colors, hash_every: c.hash_every, dump_dir: Some(out.clone()) };
                 let mut hook = c.hook;
                 let why = live::run_match(&game, &mut front, &m, &mut hook)?;
                 let msg = format!("lockstep: {why}; {}", hook.status());
@@ -846,7 +1120,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         }
     }
     .map_err(|e| e.to_string())?;
-    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link) };
+    let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link, size) };
     link.quit.store(true, Ordering::SeqCst);
     let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
     // the program closes in a room of the menus: the others are told at once (a host's guests that it closed the game, a guest's
@@ -856,7 +1130,13 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         engine_core::play::netlobby::with(|l| l.act(11, 0, 0, &[]));
         std::thread::sleep(Duration::from_millis(300));
     }
-    shown.and(played)
+    let code = shown.and(played)?;
+    #[cfg(feature = "mods")]
+    if code == 0 && a.headless && engine_core::mods::author::failed() {
+        eprintln!("mods: a script raised an error");
+        return Ok(btm_netplay::Outcome::Error.code());
+    }
+    Ok(code)
 }
 
 #[cfg(test)]
@@ -873,7 +1153,7 @@ mod tests {
 
     fn front(link: &Arc<Link>) -> (Front, Receiver<(live::Packet, CursorAt, Duration)>) {
         let (tx, rx) = sync_channel(1);
-        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, script: None, realtime: false, size: (640, 480), headless: false };
+        let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: None, realtime: false, size: (640, 480), headless: false };
         (f, rx)
     }
 
@@ -912,6 +1192,27 @@ mod tests {
         assert_eq!(q.take_wheel(), Some(FInput { kind: client_kind::WHEEL, a: 28, b: 0 }));
         assert_eq!(q.take_wheel(), None);
         assert_eq!(mouse(&mut q), [5, 6]);
+    }
+
+    #[test]
+    fn a_mouse_event_keeps_its_place_when_the_screen_takes_another_size() {
+        use live::Front as _;
+        let link = Arc::new(Link::default());
+        let (mut f, _rx) = front(&link);
+        let push = |x, y| {
+            let mut q = link.queues.lock().unwrap();
+            q.resize((1920, 1080));
+            q.push(5, x, y);
+            q.push(client_kind::WHEEL, 3, 0);
+        };
+        push(960, 1079);
+        // the game has changed its size, and the window not yet
+        f.screen = (1280, 720);
+        assert_eq!(f.input(1, true), [FInput { kind: 5, a: 640, b: 719 }, FInput { kind: client_kind::WHEEL, a: 3, b: 0 }]);
+        push(960, 540);
+        link.queues.lock().unwrap().resize((1280, 720));
+        assert_eq!(f.input(2, true)[0], FInput { kind: 5, a: 640, b: 360 });
+        assert_eq!(f.pointer, Some((640, 360)));
     }
 
     #[test]
@@ -1151,6 +1452,8 @@ fn main() {
     }
     btm_netplay::install_crash_report();
     let net_out = net_out_of(&argv);
+    #[cfg(feature = "mods")]
+    let headless = argv.iter().any(|a| a == "--headless");
     let result = match &net_out {
         Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv)),
         None => run(argv),
@@ -1160,6 +1463,16 @@ fn main() {
     }
     let code = result.unwrap_or_else(|e| {
         eprintln!("btm-playtest: {e}");
+        // a player with a window sees no terminal; one who came from the lobby is told there
+        #[cfg(feature = "mods")]
+        if net_out.is_none() && !headless && e.starts_with(engine_core::play::run::NO_MAP) {
+            // the sound stops and the window goes first: nothing draws it while the box is up
+            if shared().audio.get().is_some() {
+                close_program();
+            }
+            host_window::errorbox::show("btm", &e);
+            std::process::exit(btm_netplay::Outcome::Error.code());
+        }
         btm_netplay::Outcome::Error.code()
     });
     if shared().audio.get().is_some() {

@@ -10,12 +10,19 @@ pub struct Picture {
     pub compressed: u8,
     pub blend: u8,
     pub pix: Vec<u8>,
+    /// Each cell's owner, as `owners::Owners` has them; empty for none.
+    pub owners: Vec<u8>,
     /// Present cells of a compressed picture (1 present); empty for an uncompressed one.
     pub mask: Vec<u8>,
     pub layers: Vec<Picture>,
 }
 
 impl Picture {
+    /// The cell's owner, or 0.
+    #[inline]
+    pub fn owner(&self, i: usize) -> u8 {
+        self.owners.get(i).copied().unwrap_or(0)
+    }
     #[inline]
     pub fn present(&self, i: usize) -> bool {
         if self.compressed != 0 {

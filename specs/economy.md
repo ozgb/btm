@@ -276,7 +276,8 @@ nothing:
 | `event.unit` 0 and `Game.players[event.player].econ` null (RESET, REQUEST, INCOME), or LOAD with `event.unit` 0 | none |
 | `event.unit` not 0 and `econworld.UnitSlot(event.unit)` outside 0 to `map.unitSlots` − 1 | `econworld.UnitSlot(event.unit)` |
 
-These are the limits ozgb/btm#25 asks for; no recording reaches them. Every other event is applied as
+These are the limits ozgb/btm#25 asks for; no recording reaches them. An offset that is not a unit has a `UnitSlot` outside the
+range, one inside a unit's record included (`specs/engine.md`, `econworld`). Every other event is applied as
 below.
 
 **RESET (0)**, the header alone. Outcome 1.

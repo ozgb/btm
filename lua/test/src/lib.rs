@@ -11,6 +11,9 @@ pub const WINDOW: u32 = REGION + PAGE;
 pub const WINDOW_SIZE: u32 = 3 << 20;
 pub const STACK_SIZE: u32 = 1 << 20;
 pub const TABLE_BASE: u32 = 560;
+/// The mods' hook state records (specs/hooks.md, section 3.2), in the region's first page.
+const RECORDS: u32 = REGION + 8192;
+const RECORD_SIZE: u32 = 1048;
 const KEYS_AREA: u32 = WINDOW + WINDOW_SIZE;
 const KEYS_SIZE: u32 = 1 << 20;
 const STORES: u32 = KEYS_AREA + KEYS_SIZE;
@@ -21,9 +24,13 @@ const ARENAS: u32 = STORES + STORE_ROOM * MAX_MODS;
 /// Outside the region: the block, the hook buffer and a scratch area for names, texts and messages.
 pub const BLOCK_BASE: u32 = 16 << 20;
 pub const GAME: u32 = BLOCK_BASE + 0x1000;
+/// The SimGlobals record.
+pub const SIM: u32 = BLOCK_BASE + 0x8_0000;
 /// kit:layout.json: Game.units and Game.unitsEnd, Unit's size, unitDefIndex and flags.
 const G_UNITS: u32 = 82775;
 const G_UNITSEND: u32 = 82779;
+/// Game.unitDefCount.
+const G_DEFCOUNT: u32 = 82831;
 pub const UNIT_SIZE: u32 = 280;
 const U_DEFINDEX: u32 = 166;
 const U_FLAGS: u32 = 272;
@@ -131,6 +138,10 @@ pub struct Host {
     pub stores: Vec<(u32, u32)>,
     pub sent: Vec<(usize, Vec<u8>)>,
     pub outcomes: Vec<i32>,
+    /// Send refuses every effect, as it does one that the manifest's sends doesn't list.
+    pub refuses: bool,
+    /// What Log was given: the mod and the text.
+    pub lines: Vec<(usize, Vec<u8>)>,
     /// Every import call, in order.
     pub log: Vec<String>,
 }
@@ -153,6 +164,9 @@ impl Host {
         let m = self.mod_of("Send")?;
         if self.loading {
             return Err(refuse("Send"));
+        }
+        if self.refuses {
+            return Ok(0);
         }
         let b = mem[p as usize..p as usize + n as usize].to_vec();
         self.log
@@ -220,6 +234,13 @@ impl Host {
             (a + off as u32) as usize,
         );
         Ok(1)
+    }
+    pub fn log_line(&mut self, mem: &[u8], p: i32, n: i32) -> Result<(), String> {
+        let m = self.mod_of("Log")?;
+        self.log.push(format!("Log {n}"));
+        self.lines
+            .push((m, mem[p as usize..p as usize + n as usize].to_vec()));
+        Ok(())
     }
 }
 
@@ -340,6 +361,7 @@ impl<R: Runtime> Lua<R> {
                 setting += 4;
             }
             let store = STORES + STORE_ROOM * i as u32;
+            w(e + 40, RECORDS + RECORD_SIZE * i as u32 - REGION);
             w(e + 44, if s.store > 0 { store - REGION } else { 0 });
             w(e + 48, s.store);
             w(e + 52, arena - REGION);
@@ -378,7 +400,7 @@ impl<R: Runtime> Lua<R> {
             "g_blockBase",
             "g_modRegion",
         ];
-        let values = [GAME, 0, 0, BLOCK_BASE, REGION];
+        let values = [GAME, SIM, 0, BLOCK_BASE, REGION];
         let words = names
             .iter()
             .zip(values)
@@ -620,6 +642,22 @@ impl<R: Runtime> Lua<R> {
         self.rt.read(a, n as usize)
     }
 
+    /// The tickets mod m was given in the match, and before the tick it is in.
+    pub fn set_sent(&mut self, m: usize, sent: u32, tick_first: u32) {
+        let record = RECORDS + RECORD_SIZE * m as u32;
+        self.rt.write(record + 4, &sent.to_le_bytes());
+        self.rt.write(record + 16, &tick_first.to_le_bytes());
+    }
+
+    pub fn set_unit_types(&mut self, count: u32) {
+        self.rt.write(GAME + G_DEFCOUNT, &count.to_le_bytes());
+    }
+
+    /// Unit *k*'s block offset, by which an effect names it.
+    pub fn unit_offset(k: u32) -> u32 {
+        UNITS_OFFSET + UNIT_SIZE * k
+    }
+
     pub fn set_unit(&mut self, k: u32, def: u16, flags: u32) {
         let u = BLOCK_BASE + UNITS_OFFSET + UNIT_SIZE * k;
         self.rt.write(u + U_DEFINDEX, &def.to_le_bytes());
@@ -732,6 +770,16 @@ macro_rules! hooks_imports {
                 move |mut c: $Caller<'_, Host>, o: i32, s: i32, n: i32| {
                     let (d, h) = m.data_and_store_mut(&mut c);
                     h.store_write(d, o, s, n).map_err($err)
+                },
+            )
+            .unwrap();
+        $linker
+            .func_wrap(
+                "hooks",
+                "Log",
+                move |mut c: $Caller<'_, Host>, p: i32, n: i32| {
+                    let (d, h) = m.data_and_store_mut(&mut c);
+                    h.log_line(d, p, n).map_err($err)
                 },
             )
             .unwrap();

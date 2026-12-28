@@ -178,9 +178,9 @@ recordings reach it: `mission-build-unit.txt`, tick 121 (radius 13107200, answer
   none". The lines only fix where each hook runs (ABI section 6, "Hook points"); in this kit version the module
   calls none and behaves as section 4 states. With the `mods` feature its mods build, the one that runs with a set other than
   the base set (`specs/mods.md`, section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises `CanTarget`, `CanReachOutOfWater`,
-  `VeterancyLevel` and `WeaponSlotsForOrder` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
+  `VeterancyLevel`, `WeaponSlotsForOrder`, `AllowCommand` and `AllowBuild` (section 4, "The hooks"), and its entry differs from the one above in these only: `majors` has `hooks` 1;
   `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_modRegion` and then
-  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel", "WeaponSlotsForOrder"]`.
+  `g_hookWords` last; and `raises` is `["CanTarget", "CanReachOutOfWater", "VeterancyLevel", "WeaponSlotsForOrder", "AllowCommand", "AllowBuild"]`.
 
 ### Arguments outside the block
 
@@ -347,6 +347,8 @@ pending bits from `subFlags` and sets `flags` to 0; the run then sets `flags` to
 | bit 22 (4194304) | the order has started its unit's building script: "stop the building script" and the end of the order stop it. |
 | 0x800000 | set by result 9 of `RunOrders`. Movement reads it in the block. |
 | 0x1000000 | (table) the engine slots number the saved kinds without it. |
+| 0x2000000 | only in a build with the `mods` feature, and with a handler of `CanTarget`: the unit gave itself this attack order (section 4, "The hooks"). |
+| 0x4000000 | only in a build with the `mods` feature, and with a handler of `AllowGuardMove`: this guard order has given its unit work (section 4, "The hooks"). |
 
 **The order type table** (`SimGlobals.g_missionOrderTableVec`): a block vector of `OrderTableEntry` records
 (`kit:layout.json` `OrderTableEntry`, 25 bytes, packed: no padding, so `flags` and `name` are not aligned): `value` (0, the kind's status text), `notify` (4, the kind's run, a code
@@ -1008,7 +1010,7 @@ is 0. Then, with *u* as the running unit *U*:
    i)` (asked only when W is not 0) is 0, or `D.weaponCategories{i}` contains `W.unitDefIndex` (looked at only when that
    answer was not 0): SET_UNIT (*i*, A).
 
-**The hooks.** In a build with the `mods` feature this module raises four hooks, each after the test of `specs/hooks.md`,
+**The hooks.** In a build with the `mods` feature this module raises nine hooks, each after the test of `specs/hooks.md`,
 section 4.1, and as section 4.9 there defines them. With the base set, a word of 0 or a subject's bit 0, everything is as the rest of
 this section states.
 
@@ -1018,7 +1020,17 @@ this section states.
     `WeaponCanReachUnit` has answered not 0; in `Follow_Ground` and in `VTOL_Follow`'s defence, before the attack order (A, 1)
     or (X, 1). Refused, the attack order isn't made, and the rules go on as if it had answered 0;
   - for slot *i*, in the free weapons of ATTACKED, `Follow_Ground` and `VTOL_Follow`, once the reach import (where it is asked)
-    and the `commandFire` test have passed and before `targeting.GetWeaponTargetUnit`. Refused, the weapon is passed over.
+    and the `commandFire` test have passed and before `targeting.GetWeaponTargetUnit`. Refused, the weapon is passed over;
+  - for the first slot that has a weapon again, with the target of a marked order (below) as the candidate: at the start of `RunOrders`, before its
+    first pass, when the unit's first order is marked, has a target and is no `VTOL_SeekAttack`; refused, that order is deleted ("deleting an order") and the same is
+    asked of the order that is first then. A `VTOL_SeekAttack` order stays, and goes on to search for another target. And in
+    `VTOL_SeekAttack`, state 0, before the attack order (T, 0), when the `VTOL_SeekAttack` order is marked; refused, the rules go on as if the attack order had answered 0.
+- **The mark of a unit's own attack order** is `flags_42` bit 0x2000000. It raises nothing itself. "The attack order (V, forced)" sets it on the order
+  of kind K that it makes, with one exception: when the order whose run makes it has V as its own target, the new order takes that order's bit. The
+  `VTOL_SeekAttack` order that an air attack kind adds at the tail, and the `VTOL_Evade` order that `AirToAir` puts in front of itself, take the bit of the
+  order that adds them, so a unit that seeks a player's target again still obeys the player. Nothing else sets the bit, and no order that a unit makes from another unit's order (`Follow_Ground`, `VTOL_Follow`) has it: those two follow
+  only orders of a build kind (`flags_42` bit 0x100000). The bit is set only
+  while `CanTarget`'s hook-active word is not 0, whatever the weapons' own bits are, since a later slot's weapon may be the one with a handler.
 - `CanReachOutOfWater`, in `GetOrderType` mode 3, with the weapon's ID as the subject and the answer word 2: at each of the two tests that
   answer 0 to a unit whose `flags1` has 0x1000 (`canhover`), for a target that is not below the water, because of the `waterWeapon` in slot
   0 or in slot 1. Allowed, that test doesn't answer and the next is made. A slot without a weapon raises nothing.
@@ -1028,6 +1040,43 @@ this section states.
 - `WeaponSlotsForOrder`, with the unit's type as the subject and the answer word 1, in place of the CLAIM (3) of these kinds'
   states: `Capture` (state 0), `HelpBuild` (state 1), `MobileBuild` (state 1), `ReclaimUnit` (state 0), `RepairUnit` (state 1)
   and `RepairUnitNoMove` (state 0). Allowed, the CLAIM (3) is published; refused, a RELEASE (3).
+- `AllowCommand`, in `ExpandGroupCommand`, with the command as the subject: 1 for GROUP_COMMAND, 2 for GROUP_BUILD, and 4 for either. Its items are the units a
+  COMMAND would be published for, in increasing *i*, each with its kind K, and the answer words are 1. They are in two raises, each made when it has an
+  item: first 1 or 2, of the units whose COMMAND adds an order, then 4, of those whose COMMAND by the command rule removes the order O that it matches. A
+  slot that holds no unit any more (`Unit.unitDefIndex` is 0) is in neither, and gets its COMMAND.
+  - The fixed words: the `playerIndex` of the raise's last unit; the subject; `pos[0]` >> 16 and `pos[2]` >> 16, or −1 and −1 when `hasPos`
+    is 0; the unit number of X, −1 for none and for GROUP_BUILD; what: for 1 the low byte of `mode`, for 2 the low 16 bits of `params[0]`, for 4 −1; the amount: for 1
+    `params[0]`, for 2 1, for 4 0; 1 when `queue` is not 0, else 0.
+  - When a handler may hear either raise (`specs/hooks.md`, section 4.1), K is found for every member, with the imports `GetOrderType` makes, before the first raise, and is
+    not found again; the COMMANDs are published after the last. A refused unit gets none and isn't in the result's count. It still
+    counts in *count*, *sx* and *sz*, so the others go where they would have gone. After a raise that refuses, the orders dirty mark is made once, for its first refused
+    unit: the order panel, which may show the order as given, reads the units again.
+- `AllowPatrolWork`, with the unit's type as the subject and the answer word 1, in the state 1 run of `RepairPatrol` and `VTOL_RepairPatrol`. When the repair test is to be made
+  (`P.energy` at 20% or more) it is raised for work 1 and then 2. With both refused the test isn't made: no units in range, no draw, no `CanRepair`. With one refused,
+  the repairable list first loses the units of that kind, those whose `buildLeft` is 0.0 for work 1 and the others for work 2, and the test goes on with the rest. It is raised for work 3
+  just before the reclaim pick (in `RepairPatrol` only when *low*); refused, there is no pick and the rows that need it don't hold.
+- `AllowGuardMove`, with the unit's type as the subject and the answer word 1, in place of the last state 1 row of `Follow_Ground` and of the circle of `VTOL_Follow`.
+  Refused: "release the target" in `Follow_Ground`, and the move goal (`U.pos`, 0) in `VTOL_Follow`; in both a wake delay of 30, `ticks` stays, nothing is drawn and
+  the result is 2, and `flags` gains 0x18.
+  While the hook has a handler, the guard order gains `flags_42` bit 0x4000000 before it gives its unit an order in the `GetOrderType(8)`, repair test, copy and help
+  rows of those two kinds; the raise's last word is that bit.
+- `AllowSiteClearing`, with the type to be built as the subject and the answer word 2, in `MobileBuild`, state 1, and `VTOL_MobileBuild`, state 2, once
+  `map.CanPlaceUnitFootprint` has answered 0 and before the rows that wait or give up, and not in the run that gives up.
+  With word 14 of the options record (`specs/mods.md`, section 3.3) not 0 the units are gone through with no handler too, and the answer word is 1, not 2. The site is the cell that test was given, with *E*'s footprint. The units on it are the
+  different `Cell.unit` values other than 0 of its cells that are on the map, row by row, at most 64. For each in turn that `specs/hooks.md` 4.9 says is asked about, the
+  hook is raised. Its place is the cell times 16 plus the footprint times 8, along x and z. Allowed, the unit V gets the move off the site: of the two places along x and the
+  two along z, in that order, where V's middle is *Vf* × 8 + 16 world units outside the site, *Vf* its `footprint` along that axis. Of those that are on the map, taken from
+  the nearest to the farthest (equals in the order above), V gets number *tries* modulo their count, counted from 0, *tries* being the raise's last word; V's other
+  coordinates stay. With K = `GetOrderType(2, V, none, the place)` not 0: adding an order (K, queue 0, no target, the place, 0, 0) to V.
+- `AllowBuild`, with the type to be built (the low 16 bits of `ticks`) as the subject and the answer word 1, before each `units.CreateUnit`. The place
+  is `O.pos[0]` >> 16 and `O.pos[2]` >> 16 as they then are. Allowed, everything goes on as stated. Refused, there is speech (7, 0) and the result is 8, with these besides:
+
+| Kind | Asked | Refused |
+| --- | --- | --- |
+| `BuildingBuild`, state 2 | once the footprint is placed | after the speech: SET_STATE_BITS (1, 0); the build menu update |
+| `MobileBuild`, state 1 | once the footprint is placed, before the CLAIM | nothing more |
+| `VTOL_MobileBuild`, state 2 | once the footprint is placed, before the snap | nothing more |
+| `Resurrect`, state 5 | at the state's start, each time it runs | nothing more |
 
 ### `ExpandGroupCommand(command, size)`
 

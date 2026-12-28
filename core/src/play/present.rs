@@ -196,6 +196,10 @@ pub struct PresentState {
     pub end_tick: u32,
     /// the names of the game's sides in the game's own spelling (side data order); empty: `["Arm", "Core"]`
     pub sides: Vec<String>,
+    /// By the game's colour, the red, green and blue the match's host gave in its place.
+    pub player_colors: [Option<[u8; 3]>; 10],
+    /// The colours the match that ended last was shown in, for its end screens.
+    end_colors: [Option<[u8; 3]>; 10],
     /// Decides whether the core accepts a `StartMatch` whose basic checks (4.7: null names, bytes, slot count, side names, not while a
     /// match is loaded or pending) passed. The lead supplies the data checks (the map, the mission and the campaign exist, enough start
     /// positions) and, for the gate, the comparison of `MatchRecord.setup` with the scenario's. None: accept.
@@ -218,8 +222,8 @@ pub struct PresentState {
     pub(crate) sound_lines_at_start: usize,
     pub(crate) last_model: bool,
     pub(crate) drawn_units: Vec<u32>,
-    /// `TrackCount`'s answer: the player's (with none, 16) in a session that starts at the menus, 0 in one that starts in a match
-    /// (fixed by the session's first load)
+    /// `TrackCount`'s answer, fixed by the session's first load: the player's; with none, 16 in a session that starts at the menus
+    /// and 0 in one that starts in a match
     pub(crate) track_count: Option<i32>,
     /// None: the gate's host answers the music requests, and nothing plays.
     pub music: Option<Box<dyn MusicPlayer>>,
@@ -238,6 +242,7 @@ impl PresentState {
     /// The core calls it once the match of an accepted `StartMatch` is loaded (the next accepted call is judged against a loaded match).
     pub fn match_started(&mut self) {
         self.start_pending = false;
+        self.end_colors = [None; 10];
     }
     /// The core calls it once it has removed a match the player left: no frame says ENDED for a leave, so none clears `match_loaded`.
     pub fn match_left(&mut self) {
@@ -250,6 +255,32 @@ impl PresentState {
     pub fn display_list(&self) -> &str {
         self.disp.list.as_deref().unwrap_or("")
     }
+}
+
+/// The end state of the presentation module (`presentation/src/fe_end.rs`): -1 when it shows no end screen.
+const END_STATE: u32 = 0x17e9_0000;
+
+/// By the game's colour, the red, green and blue a frame shows it in: a running mod's, else the match host's. On the end screens
+/// of a match, those it was shown in.
+pub fn shown_player_colors(h: &Host) -> [Option<[u8; 3]>; 10] {
+    #[cfg(feature = "mods")]
+    let mut shown = super::client::player_colors(h);
+    #[cfg(not(feature = "mods"))]
+    let mut shown = h.present.as_ref().map_or([None; 10], |p| p.player_colors);
+    if let Some(p) = h.present.as_deref().filter(|p| p.end_colors != [None; 10] && h.mem.r32(END_STATE) as i32 >= 0) {
+        shown = std::array::from_fn(|c| shown[c].or(p.end_colors[c]));
+    }
+    shown
+}
+
+/// The match is over: its client mods and its host's colours go. Its end screens, if it was `decided` and not left, show the players
+/// in the colours it showed them in.
+pub fn end_match_colors(h: &mut Host, decided: bool) {
+    let shown = if decided { shown_player_colors(h) } else { [None; 10] };
+    #[cfg(feature = "mods")]
+    super::client::end_match(h);
+    let p = h.present.get_or_insert_with(Default::default);
+    (p.player_colors, p.end_colors) = ([None; 10], shown);
 }
 
 /// The text of the five files.
@@ -320,8 +351,8 @@ pub fn load<C: AsContextMut<Data = Host>>(c: &mut C, rec: &LoadRecord) -> Result
     st.in_frame = false;
     if st.track_count.is_none() {
         st.track_count = Some(match &mut st.music {
-            _ if !rec.map.is_empty() => 0,
             Some(m) => m.track_count(),
+            None if !rec.map.is_empty() => 0,
             None => 16,
         });
     }
@@ -532,5 +563,17 @@ pub fn frame<C: AsContextMut<Data = Host>>(c: &mut C, input: &FrameInput) -> Res
         "{} {} {} {:016x} {:016x} {} {:016x} {:016x} {} {:016x} {:016x} {} {:016x}",
         input.frame, input.tick, s[0].0, s[0].1, s[0].2, s[1].0, s[1].1, s[1].2, s[2].0, s[2].1, s[2].2, sc, fnv1a(&sh)
     ));
+    // after the counts above, which are of the presentation's own requests
+    #[cfg(feature = "mods")]
+    let st = {
+        let mut own = std::mem::take(&mut state(h).sound);
+        let from = state(h).sound_lines_at_start;
+        super::client::rules::sounds(h, &mut own, from);
+        state(h).sound = own;
+        let lines = super::client::sound_lines(h);
+        let st = state(h);
+        st.sound.extend(lines);
+        st
+    };
     Ok(FrameOutcome { ret, requests: std::mem::take(&mut st.requests), drawn_units: std::mem::take(&mut st.drawn_units) })
 }

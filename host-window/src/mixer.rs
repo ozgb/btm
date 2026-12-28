@@ -79,6 +79,9 @@ pub fn placement(x: i32, z: i32, dmin: f64, dmax: f64) -> (f64, f64) {
     )
 }
 
+/// How many sounds of the client scripts play at once.
+pub const CLIENT_VOICES: usize = 16;
+
 pub struct Mixer {
     pub rate: u32,
     table: Vec<TableEntry>,
@@ -89,6 +92,8 @@ pub struct Mixer {
     pub max_voices: usize,
     stream: Option<Voice>,
     plain: Option<Voice>,
+    /// The sounds of the client scripts, the oldest first. They count for none of the rules of the game's own.
+    client: Vec<((usize, u32), Voice)>,
     /// The effects and music master lines, each `value / 65535`.
     pub effects: f64,
     pub music_master: f64,
@@ -113,6 +118,7 @@ impl Mixer {
             max_voices: 8,
             stream: None,
             plain: None,
+            client: Vec::new(),
             effects: 1.0,
             music_master: 1.0,
             line_values: [0xFFFF_FFFF; 2],
@@ -295,6 +301,23 @@ impl Mixer {
             self.stop_what(s.what);
         }
         self.plain = None;
+        self.client.clear();
+    }
+
+    /// A sound of a client script, at an amplitude from 0 to 1 under the effects volume: past `CLIENT_VOICES` the oldest is cut. `of` is the
+    /// mod and the sound's number.
+    pub fn client_play(&mut self, of: (usize, u32), sound: Arc<Sound>, volume: f64, place: Option<(i32, i32)>) {
+        self.client.retain(|(_, v)| v.playing);
+        if self.client.len() >= CLIENT_VOICES {
+            self.client.remove(0);
+        }
+        let lr = place.map_or((1.0, 1.0), |(x, z)| placement(x, z, self.dmin, self.dmax));
+        self.client.push((of, Voice::new(sound, false, volume.clamp(0.0, 1.0), lr)));
+    }
+
+    /// Ends the sounds of the client scripts that `ends` is true of.
+    pub fn client_stop(&mut self, ends: impl Fn((usize, u32)) -> bool) {
+        self.client.retain(|(of, _)| !ends(*of));
     }
 
     pub fn stream_start(&mut self, sound: Arc<Sound>) {
@@ -396,6 +419,9 @@ impl Mixer {
         if let Some(v) = self.plain.as_mut() {
             mix(v, effects);
         }
+        for (_, v) in self.client.iter_mut() {
+            mix(v, effects);
+        }
         if self.stream.as_ref().map(|v| !v.playing).unwrap_or(false) {
             self.stream = None;
         }
@@ -442,6 +468,34 @@ mod tests {
         let mut out = vec![0i16; frames * 2];
         m.render(&mut out, frames);
         out
+    }
+
+    #[test]
+    fn client_sounds_leave_the_games_own_alone() {
+        let tone = |v: i16| Arc::new(Sound { rate: 11025, channels: 1, data: vec![v; 4] });
+        let game = |m: &mut Mixer| {
+            m.set_table(table(Sound { rate: 11025, channels: 1, data: vec![1000; 4] }));
+            m.play(0, false, 0, None);
+        };
+        let (mut m, mut alone) = (Mixer::new(11025), Mixer::new(11025));
+        game(&mut m);
+        game(&mut alone);
+        for i in 0..CLIENT_VOICES as i16 + 1 {
+            m.client_play((0, i as u32), tone(if i == 0 { 9000 } else { 10 }), 0.5, None);
+        }
+        assert_eq!((m.counted_starts(), m.voices_playing()), (1, 1));
+        assert_eq!(render(&mut m, 1), [1080, 1080], "the oldest is cut, the others are at half their amplitude");
+        assert_eq!(render(&mut alone, 1), [1000, 1000]);
+        m.effects = 0.0;
+        assert_eq!(render(&mut m, 1), [0, 0]);
+        m.effects = 1.0;
+        m.stop_all();
+        assert_eq!(render(&mut m, 1), [0, 0]);
+        m.client_play((0, 20), tone(1000), 1.0, Some((100, 0)));
+        m.client_play((1, 21), tone(300), 1.0, None);
+        m.client_stop(|of| of == (1, 21));
+        m.client_stop(|of| of.0 == 2);
+        assert_eq!(render(&mut m, 1), [0, 1000], "to the right, and the stopped one is not heard");
     }
 
     #[test]

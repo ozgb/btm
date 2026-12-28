@@ -1,13 +1,14 @@
 {
   "format": 1,
   "name": "Snap",
-  "version": "0.1",
+  "version": "0.2",
   "requires": {"client_lua": 1},
   "parts": [
-    {"kind": "lua", "digest": "61067c251dfbd34088ede29a5f542bb705a738ac24b153663cb282ea74532e71", "name": "main.lua", "synced": false}
+    {"kind": "lua", "digest": "540e0dc5d014aa2c46cb350706b64882b1159de87d92cab01b4f43f825403f00", "name": "main.lua", "synced": false}
   ],
   "settings": [
     {"name": "metal_radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10},
-    {"name": "wreck_radius", "type": "int", "scope": "client", "default": 1, "min": 0, "max": 10}
+    {"name": "wreck_radius", "type": "int", "scope": "client", "default": 1, "min": 0, "max": 10},
+    {"name": "geo_radius", "type": "int", "scope": "client", "default": 3, "min": 0, "max": 10}
   ]
 }

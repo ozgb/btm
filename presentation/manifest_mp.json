@@ -7,7 +7,9 @@
       "State": [["linear", "int"], "int"],
       "Act": [["int", "int", "int", "linear", "int"], "int"],
       "ClipboardGet": [["linear", "int"], "int"],
-      "ClipboardSet": [["linear", "int"], "int"]
+      "ClipboardSet": [["linear", "int"], "int"],
+      "MusicKeep": [["linear", "int"], "int"],
+      "MusicKept": [["linear", "int"], "int"]
     }
   }
 }

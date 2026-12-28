@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "Sparks",
+  "version": "1",
+  "parts": [
+    {"kind": "lua", "digest": "2216cd621e5327bbeed8c578d21adb85bff57e0c60420421312d36f239ec1067", "name": "main.lua", "synced": false},
+    {"kind": "shader", "digest": "076e35ef25df567f9ef754586e5d894daccc5af05510e2bfb1ed54b8085079ca", "name": "prints.wgsl", "at": "ground", "when": "prints"},
+    {"kind": "shader", "digest": "843d20a645d883fff607931f4618253ee80252c1e4c4b7b50e55400fc6130282", "name": "sparks.wgsl", "at": "world", "blend": "add", "when": "sparks"}
+  ],
+  "requires": {"client_lua": 1, "shaders": 1},
+  "settings": [
+    {"name": "prints", "type": "bool", "default": true, "scope": "client"},
+    {"name": "sparks", "type": "bool", "default": true, "scope": "client"}
+  ]
+}

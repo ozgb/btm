@@ -4,7 +4,9 @@ use super::input::{match_keys, LaunchArgs, MatchKeys, Policy};
 use super::manifest::{Manifest, PartKind, SettingKind};
 use super::resolve::{self, build_base, decode, first_difference, read_mod, resolve, Resolved, Source};
 use super::store::Store;
+use files::vfs::ModFile;
 use super::{hex, label, short, Digest};
+use crate::play::scene::{Picture, ShaderPart, Status, Took};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -22,25 +24,41 @@ pub struct Session {
     pub script_mods: Vec<ScriptMod>,
 }
 
-/// A mod with unsynced scripts, whether or not any is used.
+/// A mod with unsynced scripts or with shaders, whether or not any is used.
 #[derive(Clone, Debug, Default)]
 pub struct ScriptMod {
     pub digest: Digest,
     pub name: String,
+    /// Its index in the mod set: None for a client mod of the player's.
+    pub index: Option<u32>,
     /// The player has the mod's unsynced parts switched on.
     pub on: bool,
     /// In the manifest's order.
     pub scripts: Vec<Script>,
+    /// What the scripts can require, in the manifest's order.
+    pub libraries: Vec<Script>,
+    /// Its WGSL files, in the manifest's order.
+    pub shaders: Vec<Script>,
+    /// How long these take, and may take.
+    pub took: Took,
+    pub may_take: Took,
+    /// The pictures that these draw into and read, in the manifest's order.
+    pub pictures: Vec<Picture>,
     /// In declaration order.
     pub settings: Vec<Setting>,
 }
 
+/// A script, or a shader.
 #[derive(Clone, Debug)]
 pub struct Script {
     pub name: String,
     pub text: Arc<Vec<u8>>,
     /// The place in the mod's settings of the one that the script is used with.
     pub when: Option<usize>,
+    /// Of a shader: where it runs and what it draws.
+    pub part: ShaderPart,
+    /// What became of a shader.
+    pub shown: Status,
 }
 
 #[derive(Clone, Debug)]
@@ -64,7 +82,12 @@ pub enum Change {
 impl ScriptMod {
     /// The scripts that the switch and the settings turn on.
     pub fn used(&self) -> impl Iterator<Item = &Script> {
-        self.scripts.iter().filter(|s| self.on && s.when.is_none_or(|k| self.settings[k].word != 0))
+        self.scripts.iter().filter(|s| self.uses(s))
+    }
+
+    /// Whether the switch and the settings turn this script or shader of the mod on.
+    pub fn uses(&self, s: &Script) -> bool {
+        self.on && s.when.is_none_or(|k| self.settings[k].word != 0)
     }
 }
 
@@ -86,8 +109,13 @@ pub fn recall(m: &mut ScriptMod) {
     }
 }
 
+/// Whether the player has set the mod in the mod menu.
+pub fn is_chosen(d: &Digest) -> bool {
+    lock(&CHOSEN).contains_key(d)
+}
+
 /// Data files with their paths in the game's namespace.
-pub type Files = Vec<(Vec<u8>, Arc<Vec<u8>>)>;
+pub type Files = Vec<(Vec<u8>, ModFile)>;
 
 static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
 static LAUNCH: Mutex<Option<LaunchArgs>> = Mutex::new(None);
@@ -105,11 +133,17 @@ pub fn expect_game_data(d: Option<Digest>) {
 }
 
 /// Notes the game data digest of a mounted namespace, when the session needs one for its record (section 4.8); a replay
-/// whose record names other game data is warned of.
+/// whose record names other game data is warned of. A match between people has the digest from `note_game_data_of` before
+/// it mounts, and its record states that one, so it is not made again: the digest reads every archive.
 pub fn note_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
-    if !needs_v2() && lock(&EXPECTED_GAME_DATA).is_none() {
+    let replaying = lock(&EXPECTED_GAME_DATA).is_some();
+    if !replaying && (!needs_v2() || lock(&GAME_DATA).is_some()) {
         return Ok(());
     }
+    digest_game_data(files)
+}
+
+fn digest_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
     let d = super::gamedata::of_files(files)?;
     *lock(&GAME_DATA) = Some(d);
     if let Some(want) = *lock(&EXPECTED_GAME_DATA) {
@@ -120,14 +154,15 @@ pub fn note_game_data(files: &files::vfs::GameFiles) -> Result<(), String> {
     Ok(())
 }
 
-/// The game data digest of the namespace mounted at `game`, for a program that writes a record without mounting it.
+/// The game data digest of the namespace mounted at `game`, for a program that writes a record without mounting it. It is
+/// over the archives one `mount` adds, as a replay of the record mounts them.
 pub fn note_game_data_of(game: &std::path::Path) -> Result<(), String> {
     if !needs_v2() {
         return Ok(());
     }
     let mut files = files::vfs::GameFiles::new(game);
     files.mount();
-    note_game_data(&files)
+    digest_game_data(&files)
 }
 
 fn needs_v2() -> bool {
@@ -143,7 +178,7 @@ pub fn record_lines(slot: u8) -> Result<Option<String>, String> {
     }
     let encoding = match &s.set {
         Some(r) => r.encoding.clone(),
-        None => resolve(&[], &Store::locate(launch().store.as_deref()), &build_base(), None)?.encoding,
+        None => resolve(&[], &launch().open_store(), &build_base(), None)?.encoding,
     };
     let game_data = lock(&GAME_DATA).ok_or("mods: the record needs the game data digest, and no game data was mounted")?;
     let mut out = format!("mod_set {}\ngame_data {}\n", hex(&encoding), hex(&game_data));
@@ -157,6 +192,16 @@ pub fn record_lines(slot: u8) -> Result<Option<String>, String> {
 /// Keeps the program's mod arguments, for the matches it starts later from a match text.
 pub fn set_launch(a: LaunchArgs) {
     *LAUNCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(a);
+}
+
+/// Whether the program was given mod folders.
+pub fn has_folders() -> bool {
+    lock(&LAUNCH).as_ref().is_some_and(|a| !a.folders.is_empty())
+}
+
+/// Whether the active session plays with any mod.
+pub fn has_mods() -> bool {
+    lock(&ACTIVE).as_ref().is_some_and(|s| s.set.is_some() || !s.client_mods.is_empty())
 }
 
 pub fn launch() -> LaunchArgs {
@@ -189,16 +234,16 @@ pub fn hidden() -> Vec<Vec<u8>> {
 
 /// The files of the player's view, and its script mods. The files are its client mods' data, the last one first, then the set's
 /// mods', the latest first, each one's unsynced data before its synced data: None when no unsynced data is on.
-fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<Arc<Vec<u8>>>)]) -> Result<(Option<Files>, Vec<ScriptMod>), String> {
+fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifest, Vec<ModFile>)]) -> Result<(Option<Files>, Vec<ScriptMod>), String> {
     let loaded = |d: &Digest| set.is_some_and(|s| s.mods.iter().any(|m| m.digest == *d)) || client.iter().any(|(c, ..)| c == d);
     if let Some((d, name, _)) = args.client_settings.iter().find(|(d, ..)| !loaded(d)) {
         return Err(format!("mods: client setting {name} is given for {}, which is not a mod of this session", short(d)));
     }
     let values_of = |digest: &Digest, m: &Manifest| args.client_values(digest, m);
     let mut script_mods = Vec::new();
-    let mut add = |digest: &Digest, m: &Manifest, files: &[Arc<Vec<u8>>], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
-        let scripts = resolve::unsynced_scripts(m, files);
-        if scripts.is_empty() {
+    let mut add = |digest: &Digest, index: Option<u32>, m: &Manifest, files: &[ModFile], on: bool, synced: &[resolve::Value], own: &[resolve::Value]| {
+        let (scripts, shaders) = resolve::unsynced_scripts(m, files);
+        if scripts.is_empty() && shaders.is_empty() {
             return;
         }
         let setting = |(client, i): &(bool, usize)| {
@@ -211,13 +256,13 @@ fn view_of(args: &LaunchArgs, set: Option<&Resolved>, client: &[(Digest, Manifes
             };
             Setting { name: s.name.clone(), kind: s.kind.clone(), word: v.word(), change }
         };
-        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), on, scripts, settings: m.setting_order.iter().map(setting).collect() });
+        script_mods.push(ScriptMod { digest: *digest, name: m.name.clone(), index, on, scripts, libraries: resolve::libraries(m, files), shaders, pictures: m.pictures.clone(), took: Took::default(), may_take: Took::default(), settings: m.setting_order.iter().map(setting).collect() });
     };
     for (i, m) in set.map_or(&[][..], |s| &s.mods).iter().enumerate() {
-        add(&m.digest, &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
+        add(&m.digest, Some(i as u32), &m.manifest, &m.files, !args.unsynced_off.contains(&(i + 1)), &m.values, &values_of(&m.digest, &m.manifest)?);
     }
     for (d, m, files) in client {
-        add(d, m, files, true, &[], &values_of(d, m)?);
+        add(d, None, m, files, true, &[], &values_of(d, m)?);
     }
     let mut out = Files::new();
     for (d, m, files) in client.iter().rev() {
@@ -260,6 +305,11 @@ pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Whether the active session's set lets a building be placed where only the player's own mobile units stand.
+pub fn builds_over_own_units() -> bool {
+    active().is_some_and(|r| r.options[super::resolve::OPTION_BUILD_OVER_OWN_UNITS] != 0)
+}
+
 /// Whether the active session has script mods.
 pub fn has_script_mods() -> bool {
     lock(&ACTIVE).as_ref().is_some_and(|s| !s.script_mods.is_empty())
@@ -294,7 +344,7 @@ pub fn start(args: &LaunchArgs, text: Option<&str>, record: Option<&[u8]>) -> Re
     if !named && args.client_mods.is_empty() && args.client_settings.is_empty() {
         return Ok(Session { declared: keys.client_mods, ..Default::default() });
     }
-    let store = Store::locate(args.store.as_deref());
+    let store = args.open_store();
     let base = build_base();
     let mut sets: Vec<(&str, Resolved)> = Vec::new();
     if let Some(enc) = record {
@@ -350,7 +400,7 @@ pub fn client_mod_lines(args: &LaunchArgs, slot: u8) -> String {
 /// A guest's check of the host's match text against its own launch arguments (section 4.11), before it loads.
 pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
     let keys = match_keys(host_text)?;
-    let store = Store::locate(args.store.as_deref());
+    let store = args.open_store();
     if !keys_name_mods(&keys) && args.mod_set.is_none() {
         return check_client_mods(args, None, &keys.policy, &store).map(|_| ());
     }
@@ -369,7 +419,7 @@ pub fn guest_check(args: &LaunchArgs, host_text: &str) -> Result<(), String> {
 
 /// The player's client mods, read and checked in the order of its list (section 4.16): each in the store, a client mod,
 /// not in the set's list, and allowed by the host's policy.
-fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest, Vec<Arc<Vec<u8>>>)>, String> {
+fn check_client_mods(args: &LaunchArgs, set: Option<&Resolved>, policy: &Policy, store: &Store) -> Result<Vec<(Digest, Manifest, Vec<ModFile>)>, String> {
     let mut out = Vec::new();
     for d in &args.client_mods {
         let (m, files) = read_mod(store, d)?;
@@ -416,7 +466,7 @@ pub fn runnable(r: &Resolved) -> Result<(), String> {
         return Err(format!("mods: {}: module {} can't be run by this build of btm yet", r.label_of(i), m.name));
     }
     for m in &r.mods {
-        for (name, text) in super::lua::scripts(m) {
+        for (name, text) in super::lua::synced_lua(m, true).chain(super::lua::synced_lua(m, false)) {
             if name.len() + text.len() > super::lua::MAX_SCRIPT {
                 return Err(format!("mods: {}: script {name} is {} bytes, more than this build of btm loads ({})", m.label(), text.len(), super::lua::MAX_SCRIPT - name.len()));
             }

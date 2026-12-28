@@ -95,6 +95,55 @@ static void open_libs(lua_State *L) {
   lua_setglobal(L, "load");
 }
 
+/* require(name): the value of the mod's library, which the first call runs. Upvalues: the compiled libraries and the values, by name. */
+static int require_library(lua_State *L) {
+  static char running;
+  const char *name = luaL_checkstring(L, 1);
+  lua_settop(L, 1);
+  lua_pushvalue(L, 1);
+  int t = lua_rawget(L, lua_upvalueindex(2));
+  if (t == LUA_TLIGHTUSERDATA) return luaL_error(L, "library '%s' requires itself", name);
+  if (t != LUA_TNIL) return 1;
+  lua_pushvalue(L, 1);
+  if (lua_rawget(L, lua_upvalueindex(1)) != LUA_TFUNCTION) return luaL_error(L, "the mod has no library '%s'", name);
+  lua_pushvalue(L, 1);
+  lua_pushlightuserdata(L, &running);
+  lua_rawset(L, lua_upvalueindex(2));
+  lua_pushvalue(L, 1);
+  int failed = lua_pcall(L, 1, 1, 0) != LUA_OK;
+  if (!failed && lua_isnil(L, -1)) {
+    lua_pop(L, 1);
+    lua_pushboolean(L, 1);
+  }
+  lua_pushvalue(L, 1);
+  if (failed) lua_pushnil(L);
+  else lua_pushvalue(L, -2);
+  lua_rawset(L, lua_upvalueindex(2));
+  return failed ? lua_error(L) : 1;
+}
+
+static void open_require(lua_State *L) {
+  lua_newtable(L);
+  lua_pushvalue(L, -1);
+  book_of(L)->libraries = luaL_ref(L, LUA_REGISTRYINDEX);
+  lua_newtable(L);
+  lua_pushcclosure(L, require_library, 2);
+  lua_setglobal(L, "require");
+}
+
+/* Takes the compiled chunk on the top: a script (no name) runs, and a library is kept for require. */
+static void run_or_keep(lua_State *L, const char *library) {
+  if (!library) {
+    lua_call(L, 0, 0);
+    return;
+  }
+  lua_rawgeti(L, LUA_REGISTRYINDEX, book_of(L)->libraries);
+  lua_insert(L, -2);
+  lua_pushstring(L, library);
+  lua_insert(L, -2);
+  lua_rawset(L, -3);
+}
+
 static void seed_random(lua_State *L) {
   lua_getglobal(L, "math");
   lua_getfield(L, -1, "randomseed");

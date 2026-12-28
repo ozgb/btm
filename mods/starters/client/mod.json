@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "Ranges",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "name": "main.lua", "digest": "0f8e757a51d5c63f6147e5b9ee1d51b227c92ba61da402068912f0d435893444", "synced": false}
+  ],
+  "settings": [
+    {"name": "key", "type": "choice", "scope": "client", "default": "q", "choices": ["q", "j", "y"]},
+    {"name": "shown", "type": "bool", "scope": "client", "default": true},
+    {"name": "color", "type": "int", "scope": "client", "default": 255, "min": 0, "max": 255}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "Breeze",
+  "version": "1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "2a914a2008662bc0782500008b257f19668414a06b6aeeac01353c292a26e66f", "name": "main.lua", "synced": false}
+  ],
+  "settings": [
+    {"name": "strength", "type": "int", "scope": "client", "default": 100, "min": 0, "max": 300}
+  ]
+}

@@ -574,7 +574,7 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     }
     w32(it + 76, draw);
     w32(it + 80, cnt as u32);
-    w32(it + 84, (it + I_SIZE) as u32);
+    w32(it + 84, (it + I_SIZE) as u32); #[cfg(feature = "mods")] crate::mods::unit(crate::mods::UNIT, u);
     if let Some(mo) = model {
         let n = row_count(u, model);
         let rows = view() + V_PIECES + r32(u + U_FIRST_PIECE) as usize * PC_SIZE;

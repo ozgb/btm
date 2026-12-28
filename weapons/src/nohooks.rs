@@ -41,3 +41,42 @@ pub fn reload_level(u: u32) -> i32 {
 pub fn accuracy_level(u: u32) -> i32 {
     r16u(u + U_KILLS) / 12
 }
+
+pub const UNIT: i32 = 0;
+pub const GROUND: i32 = 1;
+pub const FEATURE: i32 = 2;
+pub const SEA: i32 = 3;
+pub const TIME: i32 = 4;
+pub const TURN: i32 = 5;
+pub const SHOT: i32 = 6;
+
+#[inline(always)]
+pub fn goes_off(_p: u32, _hit: u32, _why: i32) -> bool {
+    true
+}
+/// Empties the projectile table, for a match that is being loaded.
+#[inline(always)]
+pub fn no_projectiles() {
+    w32(game(G_PROJ_COUNT), 0);
+}
+/// The entry `p`, just allocated.
+#[inline(always)]
+pub fn numbered(p: u32) -> u32 {
+    p
+}
+#[inline(always)]
+pub fn move_down(to: u32, from: u32) {
+    copy(to, from, P_SIZE);
+}
+#[inline(always)]
+pub fn created(_p: u32) -> bool {
+    true
+}
+#[inline(always)]
+pub fn apply(_kind: i32, _event: u32, _size: u32) -> i32 {
+    0
+}
+#[inline(always)]
+pub fn end(p: u32, _why: i32) {
+    detonate(p, 0);
+}

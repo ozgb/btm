@@ -27,10 +27,10 @@ pub const R_TMP: usize = PM + 0x300_0000; // the temporary arena (grows up from 
 /// The music part's state (music.rs): the page after the globals, below the sine table at `R_G + 0x2000`.
 pub const R_MUSIC: usize = PM + 0x1000;
 
-/// Room for a record of each unit number: ten players of 3,200 units, the highest unit limit of a match (engine-play spec 4.14).
-pub const UNIT_IDS: usize = 32016;
+/// Room for a record of each unit number: ten players of 6,553 units, the highest unit limit of a match (engine-play spec 4.14).
+pub const UNIT_IDS: usize = 65536;
 /// Room for a list of one player's units.
-pub const PLAYER_UNITS: usize = 3208;
+pub const PLAYER_UNITS: usize = 6560;
 
 pub const NAME_RING: usize = 64;
 pub const NAME_SLOT: usize = 1024;

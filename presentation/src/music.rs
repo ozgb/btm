@@ -582,3 +582,43 @@ pub unsafe fn narration(value: &[u8]) {
     buf[n] = 0;
     emit(cap::MUS_NARR, buf.as_ptr() as i32, 0);
 }
+
+/// The music options, which the menus' module and that of a match between people pass on to each other through the core
+/// (specs/host-display.md, 4.8, "A match between people"). The player's order and switch are apart from the options they follow,
+/// as `UNDO` changes one without the other.
+#[cfg(feature = "mp")]
+#[repr(C)]
+struct Kept {
+    volume: i32,
+    cd: i32,
+    switch: i32,
+    play_order: i32,
+    order: i32,
+    locked: i32,
+    cat: [u8; 104],
+}
+
+#[cfg(feature = "mp")]
+const KEPT: i32 = core::mem::size_of::<Kept>() as i32;
+
+/// The end of a frame.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn keep_options() {
+    let (s, d) = (m(), dlg::d());
+    let k = Kept { volume: d.music_vol, cd: d.cd_music, switch: s.switch, play_order: d.play_order, order: s.order, locked: d.locked_track, cat: d.cat };
+    crate::netlobby::MusicKeep(&k as *const Kept as i32, KEPT);
+}
+
+/// `Load`, after the options have their first values, and the start of a frame, which can be the menus' first after a match.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn take_options() {
+    let mut k = Kept { volume: 0, cd: 0, switch: 0, play_order: 0, order: 0, locked: 0, cat: [0; 104] };
+    if crate::netlobby::MusicKept(&mut k as *mut Kept as i32, KEPT) != KEPT {
+        return;
+    }
+    let (s, d) = (m(), dlg::d());
+    (d.music_vol, d.cd_music, d.play_order, d.locked_track, d.cat) = (k.volume, k.cd, k.play_order, k.locked, k.cat);
+    (s.switch, s.order) = (k.switch, k.order);
+}

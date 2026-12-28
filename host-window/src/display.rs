@@ -2,6 +2,8 @@
 //!
 //! None of this needs a window: the slots work whether or not one is open, and the window code shows what `shown` holds.
 
+use std::sync::Arc;
+
 /// The frame's size after `mode_set`.
 pub const W: usize = 640;
 pub const H: usize = 480;
@@ -32,6 +34,103 @@ pub enum CursorAt {
     Pointer,
 }
 
+/// A picture of its own resolution that shows through the frame (specs/host-window.md, section 4.4, "A picture under the frame").
+#[derive(PartialEq, Eq, Debug)]
+pub struct Under {
+    pub size: (u32, u32),
+    pub pixels: Vec<u8>,
+    /// Where it lies in the frame: x, y, width and height.
+    pub rect: (u32, u32, u32, u32),
+    /// A byte for each frame pixel of `rect`: not 0 where the picture shows.
+    pub clear: Vec<u8>,
+}
+
+impl Under {
+    /// Whether its parts fit each other and a frame of the size.
+    pub fn fits(&self, (w, h): (u32, u32)) -> bool {
+        let (x, y, rw, rh) = self.rect;
+        let area = |w: u32, h: u32| w as usize * h as usize;
+        rw > 0
+            && rh > 0
+            && x.checked_add(rw).is_some_and(|r| r <= w)
+            && y.checked_add(rh).is_some_and(|b| b <= h)
+            && self.clear.len() == area(rw, rh)
+            && !self.pixels.is_empty()
+            && self.pixels.len() == area(self.size.0, self.size.1)
+    }
+}
+
+/// The owners of a picture's pixels: which replaced player colour each is in, from 1, or 0 for none. Few pixels have one.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct Owned {
+    /// The left, top, width and height of areas that hold all the pixels with an owner. No two overlap.
+    pub areas: Vec<[u32; 4]>,
+    /// The areas' owners, one area after the other.
+    pub cells: Vec<u8>,
+}
+
+impl Owned {
+    /// Each area with its owners.
+    pub fn parts(&self) -> impl Iterator<Item = ([u32; 4], &[u8])> {
+        let mut rest = &self.cells[..];
+        self.areas.iter().map(move |&a| {
+            let (part, after) = rest.split_at(a[2] as usize * a[3] as usize);
+            rest = after;
+            (a, part)
+        })
+    }
+
+    /// The pixels of this area have no owner.
+    pub fn free(&mut self, [x, y, w, h]: [u32; 4]) {
+        let mut at = 0;
+        for &[l, t, aw, ah] in &self.areas {
+            let (from, to) = (l.max(x), (l + aw).min(x + w));
+            for row in t.max(y)..(t + ah).min(y + h) {
+                if from < to {
+                    let i = at + ((row - t) * aw) as usize;
+                    self.cells[i + (from - l) as usize..i + (to - l) as usize].fill(0);
+                }
+            }
+            at += aw as usize * ah as usize;
+        }
+    }
+
+    fn fits(&self, (w, h): (u32, u32), palettes: usize) -> bool {
+        let inside = |&[x, y, aw, ah]: &[u32; 4]| {
+            aw > 0 && ah > 0 && aw <= w && ah <= h && x <= w - aw && y <= h - ah
+        };
+        self.areas.iter().all(inside)
+            && self.areas.iter().map(|a| a[2] as u64 * a[3] as u64).sum::<u64>()
+                == self.cells.len() as u64
+            && self.cells.len() as u64 <= w as u64 * h as u64
+            && self.cells.iter().all(|&o| o as usize <= palettes)
+    }
+}
+
+/// The pixels in a player's colour that is replaced (specs/host-window.md, section 4.4, "Replaced player colours").
+#[derive(PartialEq, Eq, Debug)]
+pub struct Players {
+    pub frame: Owned,
+    /// Those of the picture under the frame.
+    pub under: Owned,
+    /// The palettes that the owners number, one after the other.
+    pub palettes: Vec<u8>,
+}
+
+impl Players {
+    /// The most palettes there can be.
+    pub const MOST: usize = 10;
+
+    /// Whether its parts fit a frame and the picture under it.
+    pub fn fits(&self, frame: (u32, u32), under: Option<&Under>) -> bool {
+        let palettes = self.palettes.len() / 1024;
+        self.palettes.len().is_multiple_of(1024)
+            && (1..=Self::MOST).contains(&palettes)
+            && self.frame.fits(frame, palettes)
+            && self.under.fits(under.map_or((0, 0), |u| u.size), palettes)
+    }
+}
+
 pub struct Display {
     kind: Option<Kind>,
     size: (usize, usize),
@@ -40,9 +139,15 @@ pub struct Display {
     pal: [u8; 1024],
     shown: Vec<u8>,
     shown_pal: [u8; 1024],
+    /// The frame shown was drawn in true colour on the adapter: this in place of `shown`.
+    drawn: Option<crate::gpu::Frame>,
+    /// The same of the next frame presented.
+    next_drawn: Option<crate::gpu::Frame>,
     /// The cursor's pixels as `(x, y, index)` from `cursor_at`, drawn over the picture shown only.
     cursor: Vec<(i32, i32, u8)>,
     cursor_at: CursorAt,
+    under: Option<Arc<Under>>,
+    players: Option<Arc<Players>>,
     /// Changes whenever what the window shows changes: the frame, the palette, the cursor or the mode.
     serial: u64,
     /// The frame on the screen was locked since it was last shown.
@@ -61,8 +166,12 @@ impl Default for Display {
             pal: [0; 1024],
             shown: vec![0; W * H],
             shown_pal: [0; 1024],
+            drawn: None,
+            next_drawn: None,
             cursor: Vec::new(),
             cursor_at: CursorAt::Fixed(0, 0),
+            under: None,
+            players: None,
             serial: 0,
             front_touched: false,
             palette_dirty: false,
@@ -85,8 +194,12 @@ pub struct Snapshot {
 
 pub struct Frame {
     pub size: (u32, u32),
+    /// The frame as drawn on the adapter, a whole number of times its size; `pixels` is then empty.
+    pub drawn: Option<crate::gpu::Frame>,
     pub pixels: Vec<u8>,
     pub palette: [u8; 1024],
+    pub under: Option<Arc<Under>>,
+    pub players: Option<Arc<Players>>,
 }
 
 impl Display {
@@ -100,8 +213,11 @@ impl Display {
         let windowed = self.kind == Some(Kind::Windowed);
         let frame = (have != self.serial).then(|| Frame {
             size: (self.size.0 as u32, self.size.1 as u32),
-            pixels: self.shown.clone(),
+            pixels: if self.drawn.is_some() { Vec::new() } else { self.shown.clone() },
+            drawn: self.drawn.clone(),
             palette: self.shown_pal,
+            under: self.under.clone(),
+            players: self.players.clone(),
         });
         let origin = match self.cursor_at {
             CursorAt::Fixed(x, y) => (x, y),
@@ -130,10 +246,32 @@ impl Display {
         self.cursor_at == CursorAt::Pointer
     }
 
+    /// The next frame presented is shown as this, and not as its indexes in its palette.
+    pub fn set_drawn(&mut self, f: crate::gpu::Frame) {
+        self.next_drawn = Some(f);
+    }
+
     /// The cursor's pixels for the frame last presented.
     pub fn set_cursor(&mut self, pixels: Vec<(i32, i32, u8)>, at: CursorAt) {
         self.cursor = pixels;
         self.cursor_at = at;
+        self.serial += 1;
+    }
+
+    /// The picture under the frames from here on, unless it does not fit them.
+    pub fn set_under(&mut self, under: Option<Under>) {
+        let size = (self.size.0 as u32, self.size.1 as u32);
+        self.under = under.filter(|u| u.fits(size)).map(Arc::new);
+        self.serial += 1;
+    }
+
+    /// The replaced player colours of the frames from here on, unless they don't fit them and the picture under them, which is
+    /// set first.
+    pub fn set_players(&mut self, players: Option<Players>) {
+        let frame = (self.size.0 as u32, self.size.1 as u32);
+        self.players = players
+            .filter(|p| p.fits(frame, self.under.as_deref()))
+            .map(Arc::new);
         self.serial += 1;
     }
 
@@ -168,7 +306,10 @@ impl Display {
     pub fn resize(&mut self, w: usize, h: usize) {
         self.size = (w, h);
         self.serial += 1;
+        self.under = None;
+        self.players = None;
         self.cursor.clear();
+        (self.drawn, self.next_drawn) = (None, None);
         self.shown = vec![0; w * h];
         self.back = vec![0; if self.kind.is_some() { w * h } else { 0 }];
         self.front = vec![
@@ -188,7 +329,10 @@ impl Display {
         self.back = Vec::new();
         self.front = Vec::new();
         self.pal = [0; 1024];
+        self.under = None;
+        self.players = None;
         self.cursor.clear();
+        (self.drawn, self.next_drawn) = (None, None);
         self.shown.fill(0);
         self.shown_pal = [0; 1024];
         self.front_touched = false;
@@ -260,6 +404,7 @@ impl Display {
     fn remember(&mut self, from_back: bool) {
         let src = if from_back { &self.back } else { &self.front };
         self.shown.copy_from_slice(src);
+        self.drawn = self.next_drawn.take();
         self.shown_pal = self.pal;
         self.palette_dirty = false;
         self.front_touched = false;

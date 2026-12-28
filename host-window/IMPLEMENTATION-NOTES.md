@@ -152,6 +152,8 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
   drawn sharp-bilinear, not nearest-neighbour: each frame pixel is a block of the whole part of the scale and only the edges
   between blocks are blended (`sharp_bilinear` in `gpu.rs`). At a whole factor the scaling pass is nearest-neighbour as before,
   byte for byte. Section 4.4 covers only 640 by 480 at a whole factor; nearest-neighbour at other scales gave uneven pixels (btm#182).
+  A screen with a UI scale (`Fit::sharp`) is nearest-neighbour at every scale of 1 or more: below 2 the blocks are one pixel and
+  sharp-bilinear blends all of it, which blurs the text (btm#473). Its pixels are uneven instead where the scale is not whole.
 - **Not as the spec says, when a program asks for it:** `keys::set_fill(true)` shows a 640 by 480 frame as large as fits the
   window, like a frame of another size, instead of at the whole factor of section 4.4 with a border, and so filtered as above when
   that is not whole. The default is off (the spec's rule, which the smoke check uses); the play-test turns it on unless it is given

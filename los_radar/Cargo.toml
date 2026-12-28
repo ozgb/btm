@@ -1,11 +1,16 @@
 [package]
 name = "los_radar"
-version = "0.2.0"
+version = "0.5.2"
 license = "MIT"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib"]
+
+[features]
+# The rule of specs/mods.md that leaves allies' jammers out, the shared sight of specs/los_radar.md, the data word g_modRegion (manifest_mods.json),
+# and the changes LOS_RADAR_SET_FULL_SENSORS and LOS_RADAR_SET_SEE_CLOAKED of specs/hooks.md.
+mods = []
 
 [profile.release]
 panic = "abort"

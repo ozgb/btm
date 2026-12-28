@@ -107,7 +107,8 @@ Verdict of the third-review build (req22): `equal`, all 9 recordings (module 669
   each frame zeroed when popped, so the statics are unchanged after a tick. `detonate` is split into `detonate_pre`
   (up to the area damage, which it returns) and the loop runs it, keeping the depth-first order of events and
   `SendProjectileDetonated` calls. The old `DEPTH` static and the cap of 12 are gone; the stack no longer grows with depth.
-- 2 fixed: `Apply` DAMAGE/REMOTE_DAMAGE passes the attacker only if `source` is a pool unit, else null.
+- 2 fixed: `Apply` DAMAGE/REMOTE_DAMAGE passes the attacker only if `source` is a pool unit, else null. Since then it refuses the event
+  (ozgb/btm#25).
 - 3 fixed: the area sweep checks a feature index against `Game.featureCount` as the collision rule does (the spec's
   area-damage text is silent; this is the safe reading, unjudged).
 - 4 kept: `g_extTdf` is in the manifest's data list. 5 fixed: stale notes corrected here. 6 fixed: `U_PITCH`.

@@ -69,3 +69,23 @@ fn computer_players_build_a_factory_and_units() {
         }
     }
 }
+
+/// The gate's host logs a leave and does not act on it, and its answer about the graphics opens the main menu's warning.
+#[test]
+fn a_leave_under_the_gate_is_logged() {
+    let dir = Dir::new("made-leave");
+    // F2 stops the ticks, so the frames after tick 11 take the rest: the clicks are on the options menu's Exit, Exit to Menu, the
+    // question's Yes and the main menu's Exit, where `made-data/src/screens.rs` places them, and Enter closes the warning before the last
+    let mut leave = String::from("ticks 80\nplayer0.controller human\nplayer1.controller human\ninput 10 key down f2\ninput 11 key up f2\ninput 11.45 char 13\n");
+    for (frame, (x, y)) in [(10, (64, 258)), (20, (384, 192)), (30, (292, 260)), (50, (308, 300))] {
+        for (i, what) in ["move", "left down", "left up"].iter().enumerate() {
+            leave += &format!("input 11.{} mouse {what} {x} {y}\n", frame + i);
+        }
+    }
+    let list = dir.0.join("list.txt");
+    let (said, _) = dir.play("leave", &leave, &[("CORE_DISPLAYLIST", list.to_str().unwrap())]);
+    assert_eq!(said.lines().filter(|l| *l == "testpresent: LeaveMatch").count(), 1, "{said}");
+    let list = std::fs::read_to_string(list).unwrap();
+    let menu = list.find("MAINMENU.GUI").expect("the main menu");
+    assert!(list[menu..].contains("MSGBOX.GUI"), "no warning");
+}

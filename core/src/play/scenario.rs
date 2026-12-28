@@ -1,4 +1,5 @@
 //! The scenario file (docs/scenario-format.md).
+use super::host::{BLOCK_MAX, BLOCK_MIN};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default)]
@@ -46,6 +47,8 @@ pub struct Scenario {
     pub mapping: u32,
     pub line_of_sight: u32,
     pub los_type: u32,
+    /// players of one team see what each other's units see (engine-play.md 4.2, item 5)
+    pub share_sight: bool,
     pub start_random: bool,
     pub player_slots: Option<u32>,
     pub local_player: Option<u32>,
@@ -125,6 +128,7 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
         mapping: 1,
         line_of_sight: 1,
         los_type: 1,
+        share_sight: false,
         start_random: false,
         player_slots: None,
         local_player: None,
@@ -188,6 +192,9 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             "mapping" => s.mapping = num("is not a number")? as u32,
             "line_of_sight" => s.line_of_sight = num("is not a number")? as u32,
             "los_type" => s.los_type = num("is not a number")? as u32,
+            // the mods build of los_radar reads the marks it sets
+            #[cfg(feature = "mods")]
+            "share_sight" => s.share_sight = num("is not a number")? != 0,
             "start_positions" => match val {
                 "fixed" => s.start_random = false,
                 "random" => s.start_random = true,
@@ -212,7 +219,14 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
             #[cfg(feature = "mods")]
             "mod" | "mod_setting" | "mod_set" | "client_mod" | "client_mod_policy" => {}
             "debug_keys" => s.debug_keys = num("is not a number")? != 0,
-            "block_bytes" => s.block_bytes = num("is not a number")? as u32,
+            // 0 leaves the size to the core
+            "block_bytes" => {
+                let n = num("is not a number")?;
+                if n != 0 && (n % 65536 != 0 || !(BLOCK_MIN as i64..=BLOCK_MAX as i64).contains(&n)) {
+                    return Err(bad(ln, key, "is out of range"));
+                }
+                s.block_bytes = n as u32;
+            }
             "search_steps" => s.search_steps = num("is not a number")? as u32,
             "quirks_tamper" => s.quirks_tamper = Some(num("is not a number")? as u32),
             "quirks_reach" => {}
@@ -307,6 +321,15 @@ mod tests {
         assert_eq!(s.campaign.as_deref(), Some("Core Campaign - Core Contingency "));
         assert_eq!(s.map.as_deref(), Some(" Two  Spaces"));
         assert_eq!(s.slots[0].side.as_deref(), Some("Core"));
+    }
+
+    #[test]
+    fn a_block_size_is_0_or_whole_pages_of_the_manifests_range() {
+        let read = |v: &str| parse("t", &format!("ticks 10\nblock_bytes {v}\n")).map(|s| s.block_bytes);
+        assert_eq!(["0", "33554432", "67108864", "268435456"].map(|v| read(v).unwrap()), [0, 33554432, 67108864, 268435456]);
+        for v in ["-1", "65536", "33554433", "268500992", "4328521728"] {
+            assert_eq!(read(v).unwrap_err(), "testmode: scenario line 2: block_bytes is out of range");
+        }
     }
 
     #[test]

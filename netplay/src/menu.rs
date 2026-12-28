@@ -379,6 +379,19 @@ impl MenuLobby {
         a
     }
 
+    /// The mod folders are read as they are now, and stay so for the room and its match. False, with the reason shown, when one can't be.
+    #[cfg(feature = "mods")]
+    fn read_folders(&mut self, a: &mut Args) -> bool {
+        match a.mods.reread() {
+            Ok(m) => a.mods = m,
+            Err(e) => {
+                self.fail_now(&e);
+                return false;
+            }
+        }
+        true
+    }
+
     fn host(&mut self, internet: bool) -> bool {
         if self.sess.is_some() || self.playing.is_some() {
             return false;
@@ -402,6 +415,10 @@ impl MenuLobby {
             }
         };
         let mut a = self.base_args();
+        #[cfg(feature = "mods")]
+        if !self.read_folders(&mut a) {
+            return false;
+        }
         a.host = true;
         a.players = SEATS;
         let mut g = g;
@@ -479,6 +496,10 @@ impl MenuLobby {
             return false;
         }
         let mut a = self.base_args();
+        #[cfg(feature = "mods")]
+        if !self.read_folders(&mut a) {
+            return false;
+        }
         a.join = Some(code.to_string());
         self.begin(a, false);
         true
@@ -1023,7 +1044,7 @@ impl NetLobby for MenuLobby {
         let c = *c;
         let names = names_of(&c.shared);
         self.playing = Some(Playing { inner: c.hook.inner.clone(), net: Some(c.net), names });
-        Some(NetStart { scenario: format!("{}local_player {}\n", c.shared, c.slot), hash_every: c.hash_every, dump_dir: Some(self.out.clone()), hook: Box::new(c.hook) })
+        Some(NetStart { scenario: format!("{}local_player {}\n", c.shared, c.slot), player_colors: c.player_colors, hash_every: c.hash_every, dump_dir: Some(self.out.clone()), hook: Box::new(c.hook) })
     }
 
     fn match_over(&mut self, why: &str, failed: bool) {

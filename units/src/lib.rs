@@ -787,6 +787,17 @@ unsafe fn build(b: u32, u: u32, x: f32) -> i32 {
             return 0;
         }
     }
+    #[cfg(feature = "mods")]
+    let x = if x > 0.0 {
+        match work_steps(b, u, 0) {
+            None => return 0,
+            Some(0) => return (economy_request_granted(of(b) as i32, 3) != 0) as i32,
+            Some(1) => x,
+            Some(n) => x * n as f32,
+        }
+    } else {
+        x
+    };
     let d = udef(u);
     let t = r32(d + D_BUILDTIME) as i32;
     let dmax = r32(d + D_MAXHEALTH);
@@ -841,8 +852,20 @@ unsafe fn repair(b: u32, u: u32, x: f32) -> i32 {
     let n1 = if n1 > 1 { 1 } else { n1 };
     let n2 = ftol(((rf(d + D_ENERGY) as f64 * x as f64) - 1.0) / t + 1.0);
     let n2 = if n2 > 1 { 1 } else { n2 };
+    #[cfg(not(feature = "mods"))]
+    let energy = n2 as f32;
+    #[cfg(feature = "mods")]
+    let (n1, energy) = match work_steps(b, u, if b == u { 2 } else { 1 }) {
+        None => return 0,
+        Some(0) => return (economy_request_granted(of(b) as i32, 1) != 0) as i32,
+        // a step heals one point at most, and none is paid for that the unit doesn't need
+        Some(n) => {
+            let n = n.min(dm - health(u));
+            (n1 * n, (n2 * n) as f32)
+        }
+    };
     let g = economy_request_granted(of(b) as i32, 1);
-    econ_request(b, 1, n2 as f32, 0.0);
+    econ_request(b, 1, energy, 0.0);
     if g != 0 {
         damage(b, u, n1, 10);
         1
@@ -885,17 +908,27 @@ unsafe fn create(p: u32, ty: u32, pos: [u32; 3], fin: u32, mode: u32, id: u32) -
     }
     let u;
     if id == 0 {
-        let mut x = begin;
-        loop {
-            if x > end {
+        #[cfg(not(feature = "mods"))]
+        {
+            let mut x = begin;
+            loop {
+                if x > end {
+                    return 0;
+                }
+                if r16(x + U_DEFINDEX) == 0 {
+                    break;
+                }
+                x += U_SIZE;
+            }
+            u = x;
+        }
+        #[cfg(feature = "mods")]
+        {
+            u = free_record(begin, end);
+            if u == 0 {
                 return 0;
             }
-            if r16(x + U_DEFINDEX) == 0 {
-                break;
-            }
-            x += U_SIZE;
         }
-        u = x;
     } else {
         let x = ub.wrapping_add(id * U_SIZE);
         if x < begin || x > end || r16(x + U_DEFINDEX) != 0 {
@@ -1347,6 +1380,10 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
     }
     w16(u + U_DEFINDEX, 0);
     w32(u + U_DEF, of(def_at(0)));
+    #[cfg(feature = "mods")]
+    if number_delay() != 0 {
+        w32(u + U_WORKTIME, r32(g + G_TICKS).wrapping_add(number_delay()));
+    }
     clr_flags_bits(u, 0x1000_0000 | 0x30);
     let cnt = r16(p + P_UCOUNT).wrapping_sub(1) & 0xffff;
     w16(p + P_UCOUNT, cnt);
@@ -1357,6 +1394,8 @@ unsafe fn death(u: u32, k: u32, v: i32, w: i32, e: i32, c: bool) {
         if game_type() == 2 {
             event(13, 0, &[r8(p + P_INDEX)]);
         }
+        #[cfg(feature = "mods")]
+        player_defeated(p, r8(u + U_PINDEX));
     }
 }
 
@@ -1658,6 +1697,32 @@ unsafe fn tell_unit<const N: usize>(hook: u32, u: u32, rest: [u32; N]) {
     }
 }
 
+/// The `GameStart` raise of the match's first tick (specs/units.md, "The event hooks"). The hook-active word is tested before the game
+/// type is asked for: an unused hook makes no import.
+#[cfg(feature = "mods")]
+unsafe fn game_start() {
+    if tick() != 1 || r32(read_volatile(&raw const g_hookWords) + 4 * 20) == 0 {
+        return;
+    }
+    let ty = game_type();
+    if hook_wanted(20, ty, 32) {
+        let args = [ty];
+        hooks_raise(20, args.as_ptr() as u32, 1, 0);
+    }
+}
+
+/// The `PlayerDefeated` raise when the player `slot`, whose record is `p`, has lost its last unit. A slot that doesn't play (specs/players.md,
+/// "Words used here") raises nothing, nor does the removal of a match that is over, which clears the game-in-progress bit and kills all.
+#[cfg(feature = "mods")]
+unsafe fn player_defeated(p: u32, slot: u32) {
+    let in_progress = r8(game() + G_NETFLAGS) & 4 != 0;
+    let plays = r32(p + P_ACTIVE) != 0 && (1..=3).contains(&r8(p + P_TYPE)) && r8(p + P_INDEX) != 10;
+    if in_progress && plays && hook_wanted(21, slot as i32, 32) {
+        let args = [slot];
+        hooks_raise(21, args.as_ptr() as u32, 1, 0);
+    }
+}
+
 #[cfg(feature = "mods")]
 unsafe fn game_frame() {
     let phase = tick() % 30;
@@ -1675,6 +1740,24 @@ unsafe fn unit_created(u: u32) {
         let args = [unit_number(u), ty, r8(u + U_PINDEX)];
         hooks_raise(4, args.as_ptr() as u32, 1, 0);
     }
+}
+
+/// How many steps of its work the builder makes now (`WorkAmount`), None when a mod has it wait: *work* 0 to build, 1 to repair, 2 for a
+/// unit that heals itself. The answer is in thousandths of a step for each time it works, and the parts go by the tick, so none is lost.
+#[cfg(feature = "mods")]
+unsafe fn work_steps(b: u32, u: u32, work: u32) -> Option<i32> {
+    const WORK_AMOUNT: u32 = 26;
+    let ty = r16(b + U_DEFINDEX);
+    if !hook_wanted(WORK_AMOUNT, ty as i32, 65536) {
+        return Some(1);
+    }
+    let args = [unit_number(b), unit_number(u), ty, work];
+    let mut answer = [1000];
+    hooks_raise(WORK_AMOUNT as i32, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
+    let v = read_volatile(&answer[0]).clamp(0, 1_000_000) as u64;
+    // a unit heals itself in each eighth tick
+    let k = (tick() >> if work == 2 { 3 } else { 0 }) as u64;
+    (v > 0).then(|| ((k + 1) * v / 1000 - k * v / 1000) as i32)
 }
 
 /// `CanReclaim`'s `AllowReclaim` raise (specs/units.md): the answer word `Raise` wrote back, or None when nothing is raised.
@@ -1949,7 +2032,10 @@ pub unsafe extern "C" fn CreateUnit(player: u32, ty: u32, pos: u32, fin: i32, mo
 #[no_mangle]
 pub unsafe extern "C" fn UpdateAllUnits() {
     #[cfg(feature = "mods")]
-    game_frame();
+    {
+        game_start();
+        game_frame();
+    }
     let g = game();
     w32(g + G_F14353, 0);
     let mut i = 0;
@@ -2120,7 +2206,9 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             1
         }
         355 => {
-            w32(u + U_WORKTIME, r32(ev + 8));
+            if !holds_number(u) {
+                w32(u + U_WORKTIME, r32(ev + 8));
+            }
             1
         }
         356 => {
@@ -2470,4 +2558,52 @@ unsafe fn detonate(u: u32, s: u32, held: bool) {
 #[inline(always)]
 unsafe fn detonate(u: u32, s: u32, _held: bool) {
     emit(&[258, of(u), s]);
+}
+
+// ---------------------------------------------------------------- the unit number delay
+
+/// The record a new unit takes in the slice `begin` to `end` when no id is given: the first that holds no unit and whose number
+/// is not held back (specs/units.md, "The unit number delay"), or 0 when every record holds a unit. A dead unit's `workTime`
+/// is the tick its number is free from. When every free record is held, the one free from the earliest tick.
+#[cfg(feature = "mods")]
+unsafe fn free_record(begin: u32, end: u32) -> u32 {
+    let held_back = number_delay() != 0;
+    let now = r32(game() + G_TICKS);
+    let (mut oldest, mut from) = (0, u32::MAX);
+    let mut x = begin;
+    while x <= end {
+        if r16(x + U_DEFINDEX) == 0 {
+            let free_from = r32(x + U_WORKTIME);
+            if !held_back || free_from <= now {
+                return x;
+            }
+            if free_from < from {
+                (oldest, from) = (x, free_from);
+            }
+        }
+        x += U_SIZE;
+    }
+    oldest
+}
+
+/// The options record's `unitNumberDelay` (specs/mods.md, section 3.3).
+#[cfg(feature = "mods")]
+unsafe fn number_delay() -> u32 {
+    let region = read_volatile(&raw const g_modRegion);
+    if region == 0 {
+        0
+    } else {
+        r32(region + 64 + 4 * 12)
+    }
+}
+
+/// Whether `u` holds no unit and its `workTime` is its number's hold, which SET_WORK_TIME then leaves as it is.
+#[cfg(feature = "mods")]
+unsafe fn holds_number(u: u32) -> bool {
+    r16(u + U_DEFINDEX) == 0 && number_delay() != 0
+}
+#[cfg(not(feature = "mods"))]
+#[inline(always)]
+unsafe fn holds_number(_u: u32) -> bool {
+    false
 }

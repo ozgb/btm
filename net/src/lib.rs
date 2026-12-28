@@ -19,6 +19,7 @@ pub mod join;
 pub mod mac;
 pub mod msg;
 pub mod packet;
+pub mod playout;
 pub mod portmap;
 pub mod reliable;
 pub mod sequencer;

@@ -89,7 +89,12 @@ fn setup_player_of_side<C: AsContextMut<Data = Host>>(c: &mut C, i: u32, ty: i32
             _ => "Core",
         };
         put_text(h, p + L::Player::name, text);
-        put_text(h, p + L::Player::fullName, text);
+    }
+    if gt == 1 || gt == 2 {
+        // whatever the type, `fullName` takes the text of `name` over its own start (item 5, Q4)
+        let name = h.mem.field_str(p + L::Player::name, 30);
+        h.mem.write(p + L::Player::fullName, &name);
+        h.mem.w8(p + L::Player::fullName + name.len() as u32, 0);
     }
 }
 
@@ -247,6 +252,18 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     h.gw32(L::Game::playerCount, count);
     h.gw8(L::Game::localPlayer, lp as u8);
     h.gw8(L::Game::playerIndex, lp as u8);
+}
+
+/// Marks each player's sight as shared with its allies of the set-up (engine-play.md 4.2, item 5). The marks stay as they are for the
+/// match: a sight is taken off the maps it was put on.
+pub fn share_sight(h: &Host) {
+    for i in 0..10u32 {
+        for k in (0..10u32).filter(|k| *k != i) {
+            if h.mem.r8(player_addr(h, i) + L::Player::allied + k) != 0 {
+                h.mem.w8(player_addr(h, i) + L::Player::shareLos + k, 1);
+            }
+        }
+    }
 }
 
 fn init_player_resources_slot<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {

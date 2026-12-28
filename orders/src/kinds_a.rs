@@ -14,6 +14,7 @@ pub const K_SELFDESTRUCT: u32 = 38;
 /// A copy of the order's position, to pass by address.
 fn seek_attack_tail(r: &Run, t: u32, p: V3) {
     let o = new_order(kid(K_VTOL_SEEKATTACK), t, Some(p), 0, 0, 0);
+    crate::hooks::carry_mark(o, r.o);
     add_tail(r.u, o);
 }
 
@@ -232,6 +233,7 @@ pub fn k_air_to_air(r: &Run) -> u32 {
             } else {
                 release(r);
                 let e = new_order(kid(K_VTOL_EVADE), t, None, 0, 0, 0);
+                crate::hooks::carry_mark(e, o);
                 insert_front(u, e);
                 set_ticks(o, 0);
                 set_oflags(o, 0);
@@ -699,6 +701,12 @@ pub fn k_building_build(r: &Run) -> u32 {
                 gain(o, 2);
                 return 2;
             }
+            if !crate::hooks::can_build(u, o, ticks as u32 & 0xffff) {
+                speech(u, 7, 0);
+                set_state_bits(u, 1, 0);
+                menu_update(u);
+                return 8;
+            }
             let n = unsafe { create_unit(r8(u + U_PLAYER_INDEX) as i32, (ticks & 0xffff) as i32, o + O_POS, 0, 1, 0) };
             unsafe { unit_ref_set_unit(link, n) };
             let v = tgt(o);
@@ -943,6 +951,7 @@ pub fn k_follow_ground(r: &Run) -> u32 {
             if !repaired(g) && has(def_flags1(d), 0x40) {
                 let k = get_order_type(8, u, g, 0);
                 if k != 0 {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(k, g, None, 0, 0, 0);
                     insert_front(u, no);
@@ -957,6 +966,7 @@ pub fn k_follow_ground(r: &Run) -> u32 {
                 let lt = tgt(l);
                 let actionable = (has(lf, 0x200) && lt != 0) || has(lf, 0x400);
                 if lk != kid(25) && lk != kid(12) && actionable {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(lk, lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
@@ -964,12 +974,19 @@ pub fn k_follow_ground(r: &Run) -> u32 {
                     return 3;
                 }
                 if (lk == kid(25) || lk == kid(12)) && lt != 0 {
+                    crate::hooks::guard_worked(o);
                     release(r);
                     let no = new_order(kid(23), lt, Some(opos(l)), 0, 0, 0);
                     insert_front(u, no);
                     set_oflags(o, 0);
                     return 3;
                 }
+            }
+            if !crate::hooks::guard_move(u, g, o) {
+                release(r);
+                wake(o, 30);
+                gain(o, 0x18);
+                return 2;
             }
             let gp = upos_of(g);
             let op = opos(o);

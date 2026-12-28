@@ -30,7 +30,8 @@
       "FindMod": [["linear"], "int"],
       "Store": [["int"], "linear"],
       "StoreSize": [["int"], "int"],
-      "StoreWrite": [["int", "linear", "int"], "int"]
+      "StoreWrite": [["int", "linear", "int"], "int"],
+      "Log": [["linear", "int"], "void"]
     }
   }
 }

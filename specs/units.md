@@ -201,11 +201,12 @@ the inbox kinds FINISH_CONSTRUCTION (UnitFinished), REPAIR (RepairAmount), SFX_O
 `mods` feature, and with the base set, the module keeps each of these as its own call or event, and raises none.
 
 With the `mods` feature its mods build, the one that runs with a set other than the base set (`specs/mods.md`,
-section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises seven hooks, as `specs/hooks.md`, section
+section 4.5), is its hooking build (`specs/hooks.md`, section 1): it raises ten hooks, as `specs/hooks.md`, section
 4.9, defines them, and no other: `DeathWeapon` in Death and in `Apply`'s KILL (section 4, "The `DeathWeapon` hook"), `UnitCreated` in `CreateUnit` and in `Apply`'s CREATE (section 4, "The `UnitCreated` hook") and
-`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"). `GameFrame`,
-`UnitFinished`, `UnitDestroyed` and `UnitTransfer` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
-`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer"]`.
+`AllowReclaim`, which the kit's header doesn't name, in `CanReclaim` (section 4, "The `AllowReclaim` hook"), and
+`WorkAmount` in Build and Repair (section 4, "The `WorkAmount` hook"). `GameFrame`,
+`UnitFinished`, `UnitDestroyed`, `UnitTransfer`, `GameStart` and `PlayerDefeated` are section 4, "The event hooks". The hooking build's entry differs from the one above in these only:
+`majors` has `hooks` 1; `imports` has `hooks.Raise`, of the kinds `[["int", "linear", "int", "linear"], "int"]`; `data` has `g_hookWords` last, after `g_modRegion`; and `raises` is `["UnitCreated", "AllowReclaim", "DeathWeapon", "GameFrame", "UnitFinished", "UnitDestroyed", "UnitTransfer", "GameStart", "PlayerDefeated", "WorkAmount"]`.
 
 ### Events
 
@@ -606,6 +607,20 @@ min(Tr(((*D* × *x*) − 1) / *T* + 1), 1) and
 DAMAGE(b, u, *n1*, 10) and the result is 1; otherwise the result is 0. The module writes nothing. The damage
 is of kind 10 (Terms), and the recordings show its subscriber's write as an `m Unit#N.health` line after it.
 
+**The `WorkAmount` hook.** In a build with the `mods` feature, Build with *x* > 0, where it would work out *N*, and Repair, where it would ask
+`RequestGranted`, make the test of `specs/hooks.md`, section 4.1, for `WorkAmount`, with *b*'s type as the subject. When it passes they raise the hook once,
+with the unit numbers of *b* and *u*, *b*'s `unitDefIndex` and the work (0 in Build; in Repair 2 when *b* is *u*, else 1), and the answer word 1000. With *v*
+the answer word `Raise` wrote back, held to 0 to 1000000, and *k* `Game.ticks`, for work 2 `Game.ticks` div 8, the number of steps made is
+*s* = (*k* + 1) × *v* div 1000 − *k* × *v* div 1000, in 64 bits. So the parts of a step that one tick leaves out come in later ones:
+
+- *v* = 0: the result is 0, with no import and no other write.
+- otherwise, *s* = 0: the result is 1 when `RequestGranted(b, 3)` in Build, or `RequestGranted(b, 1)` in Repair, gives non-zero, else 0, with no other import or write.
+- otherwise, in Build: *x* × *s*, rounded to single, takes the place of *x*. With *s* = 1 everything is as above.
+- otherwise, in Repair: with *m* = min(*s*, *D* − `health`), *n1* × *m* and *n2* × *m* take the places of *n1* and *n2*. As *n1* is at most 1, no
+  energy is asked for a point that the unit doesn't need. With *s* = 1 everything is as above.
+
+With the base set, a word of 0 or the type's bit 0, both are exactly as above.
+
 **Create(p, ty, pos, fin, mode, id)**, *p* a player index (0 to 255), *ty* a type index (0 to 65535), *id* a
 unit id or 0, the result a unit or 0. *Pl* is `Game.players_1b63[p]` and *d* = `Game.defs[ty]`. The result is 0,
 with nothing written and no import, when:
@@ -616,7 +631,8 @@ with nothing written and no import, when:
 - *id* is 0 and every record of *Pl*'s slice holds a unit;
 - *id* is not 0 and record *id* is outside *Pl*'s slice, or holds a unit.
 
-Otherwise *u* is the record *id*, or for *id* 0 the first record of *Pl*'s slice that holds no unit. *f* is
+Otherwise *u* is the record *id*, or for *id* 0 the first record of *Pl*'s slice that holds no unit (but see "The unit
+number delay", below). *f* is
 *d*.`origin`, *S* the address *d*.`data` holds, which is the unit type's compiled script in scripts' own layout (units
 only tests it for 0; scripts reads it from the type, ABI section 18.7), and *M* the unit type's model, the
 address `Game.types[ty]` holds (both load data, addresses of the shared memory: ABI section 7.1). The stages below come in
@@ -653,6 +669,21 @@ of its stage and of the stages before it. A bit of `flags` not named keeps its v
 11. LOS_REVEAL(u); *Pl*'s `unitCount` and `unitsCreated` each add 1; CREATED(u).
 
 The result is *u*.
+
+**The unit number delay** (btm's own, reached only through a mod). In a build with the `mods` feature, when the options
+record's `unitNumberDelay` (`specs/mods.md`, section 3.3) is *D* > 0, a dead unit's number stays unused for *D* ticks
+where the slice allows it:
+
+- Death's step 14 also makes `workTime` `Game.ticks` + *D* (wrapping). Nothing reads the `workTime` of a record that holds
+  no unit otherwise, and Create's stage 1 makes it 0 again. So the hold is part of the unit table: the same on every
+  machine of a match, and kept and hashed with it. A record that never held a unit has 0.
+- For *id* 0, *u* is the first record of *Pl*'s slice that holds no unit and whose `workTime` is at most `Game.ticks`
+  (unsigned). When every record that holds no unit has a later one, *u* is the one of them with the least `workTime`, the
+  first of equals: the number that has been free longest.
+
+So Create gives 0 in the same cases as without the delay: the unit limit, a computer player's count of its units and
+a transfer's new unit are as without it. A Create with an *id* other than 0 takes that record whatever its `workTime`.
+SET_WORK_TIME for a record that holds no unit writes nothing when *D* > 0, so a late one leaves the hold as it is.
 
 **Death(u, k)**, unit *u* dies with kill type *k* (Terms), with the severity *v*, the wreck level *w* and the
 network id *e* that Kill gives it. *A* is `u.attacker`, and *C* is Commander(u). In order:
@@ -897,9 +928,11 @@ returns or writes, and with the base set, a word of 0 or a subject's bit 0 each 
 
 | Hook | Place | Subject |
 | --- | --- | --- |
+| `GameStart` | `UpdateAllUnits` when `Game.ticks` is 1, before its first write and before `GameFrame`. The subject is `mission.GetGameType()`, imported only when the hook-active word is not 0 | the game type |
 | `GameFrame` | `UpdateAllUnits`, before its first write | `Game.ticks` modulo 30 |
 | `UnitFinished` | Finish, at its end, when its first test passes: the unit finished and its builder | the finished unit's type |
 | `UnitDestroyed` | Death, before its first step, with `u.attacker` and *k* | the dying unit's type |
+| `PlayerDefeated` | Death, at the end of its step 14, when `P.unitCount` is now 0, `Game.netGameFlags` has bit 2 (the game is in progress), `P.active` is not 0, `P.type` is 1, 2 or 3 and `P.index` is not 10 | `u.playerIndex` |
 | `UnitTransfer` | `Apply`'s CAPTURE, at its end, when Create gives a unit: the new unit, then the old | the new unit's type |
 
 ### `FindUnitType(name)`, `FindUnitTypeId(name)`

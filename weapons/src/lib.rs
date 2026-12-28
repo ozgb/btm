@@ -381,9 +381,21 @@ fn gb() -> u32 {
 const CLASS_WORDS: u32 = 0x1010_0000;
 const CLASS_AIM_CB: u32 = 48;
 const MEM_LIMIT: u32 = 421_134_336 + 268_435_456;
+/// Whether `n` bytes at `a`, past the block, lie in the block's extension, which a match of a mod with a high unit limit has after the
+/// host's other memory (`specs/engine.md`, section 3, "The extension").
+#[cold]
+#[inline(never)]
+fn in_extension(a: u32, n: u32) -> bool {
+    let b = gb();
+    let more = unsafe { read_unaligned((b + 0x3c) as *const u32) };
+    if more == 0 || a < b + more + 16 {
+        return false;
+    }
+    a as u64 + n as u64 <= (b + more + 16) as u64 + unsafe { read_unaligned((b + more) as *const u32) } as u64
+}
 #[inline(always)]
 fn r32(a: u32) -> i32 {
-    if a > MEM_LIMIT - 4 {
+    if a > MEM_LIMIT - 4 && !in_extension(a, 4) {
         return 0;
     }
     unsafe { read_unaligned(a as *const i32) }
@@ -394,7 +406,7 @@ fn ru32(a: u32) -> u32 {
 }
 #[inline(always)]
 fn r16(a: u32) -> i32 {
-    if a > MEM_LIMIT - 2 {
+    if a > MEM_LIMIT - 2 && !in_extension(a, 2) {
         return 0;
     }
     unsafe { read_unaligned(a as *const i16) as i32 }
@@ -405,7 +417,7 @@ fn r16u(a: u32) -> i32 {
 }
 #[inline(always)]
 fn r8(a: u32) -> i32 {
-    if a > MEM_LIMIT - 1 {
+    if a > MEM_LIMIT - 1 && !in_extension(a, 1) {
         return 0;
     }
     unsafe { *(a as *const u8) as i32 }
@@ -415,11 +427,11 @@ fn rf32(a: u32) -> f32 {
     f32::from_bits(r32(a) as u32)
 }
 /// A write may land in the state block (up to its ceiling, where the load data starts) or in the
-/// module's own window (ABI 2.2), nowhere else.
+/// module's own window (ABI 2.2), or in the block's extension, nowhere else.
 #[inline(always)]
 fn wok(a: u32, n: u32) -> bool {
     let end = a.wrapping_add(n);
-    end >= a && ((a >= gb() && end <= CLASS_WORDS) || (a >= WIN_BASE && end <= WIN_BASE + WIN_SIZE))
+    end >= a && ((a >= gb() && end <= CLASS_WORDS) || (a >= WIN_BASE && end <= WIN_BASE + WIN_SIZE) || (a >= MEM_LIMIT && in_extension(a, n)))
 }
 const WIN_BASE: u32 = 360448;
 const WIN_SIZE: u32 = 32768;
@@ -443,7 +455,7 @@ fn w8(a: u32, v: i32) {
 }
 #[inline(always)]
 fn copy(dst: u32, src: u32, n: u32) {
-    if n < MEM_LIMIT && wok(dst, n) && src <= MEM_LIMIT - n {
+    if n < MEM_LIMIT && wok(dst, n) && (src <= MEM_LIMIT - n || in_extension(src, n)) {
         unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
     }
 }
@@ -966,7 +978,7 @@ fn damage_rule(u: u32, att: u32, amount: i32, kind: i32, dir: i32, announce: boo
 
 #[inline(always)]
 fn inmem(a: u32, n: u32) -> bool {
-    a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a
+    (a >= 0x10000 && a < MEM_LIMIT && n < MEM_LIMIT - a) || (a >= MEM_LIMIT && in_extension(a, n))
 }
 
 /// Case-insensitive comparison of two zero-terminated strings: -1, 0 or 1.
@@ -1077,7 +1089,7 @@ fn alloc_projectile() -> u32 {
     w32(game(G_PROJ_COUNT), n + 1);
     w16(p + P_FLAGS, r16u(p + P_FLAGS) & !2);
     w32(p + P_TARGET_UNIT, 0);
-    p
+    hooks::numbered(p)
 }
 
 fn compact() {
@@ -1094,7 +1106,7 @@ fn compact() {
         if !is_dead(p) {
             if i != j {
                 let q = proj_at(j);
-                copy(q, p, P_SIZE);
+                hooks::move_down(q, p);
                 if r32(game(G_TRACKED)) == boff(p) {
                     w32(game(G_TRACKED), boff(q));
                 }
@@ -1478,7 +1490,7 @@ fn collide_unit(p: u32, ua: u32, lo_check: bool) -> bool {
     let upy = r32(ua + U_POS + 4);
     let hi = r32(def + D_MAX_Y).wrapping_add(upy);
     let ok = if lo_check { y >= r32(def + D_MIN_Y).wrapping_add(upy) && y <= hi } else { y < hi };
-    if r8(ua + U_PLAYER_INDEX) != r8(p + P_OWNER) && ok {
+    if r8(ua + U_PLAYER_INDEX) != r8(p + P_OWNER) && ok && hooks::goes_off(p, ua, hooks::UNIT) {
         detonate(p, ua);
         return true;
     }
@@ -1498,7 +1510,7 @@ fn collision(p: u32) {
         let q = lin(inter) + P_POS;
         let s = sq_dist3(p + P_POS, &[r32(q), r32(q + 4), r32(q + 8)]);
         let aoe = r16u(wd + W_AOE);
-        if s < (aoe as i32).wrapping_mul(aoe as i32) {
+        if s < (aoe as i32).wrapping_mul(aoe as i32) && hooks::goes_off(p, 0, hooks::SHOT) {
             detonate(p, 0);
         }
     }
@@ -1545,7 +1557,7 @@ fn collision(p: u32) {
             feature = 0;
         }
     }
-    if feature != 0 {
+    if feature != 0 && hooks::goes_off(p, 0, hooks::FEATURE) {
         detonate(p, 0);
         return;
     }
@@ -1554,7 +1566,7 @@ fn collision(p: u32) {
             let dy = r32(p + P_DIR + 4);
             w32(p + P_DIR + 4, (dy >> 2).wrapping_neg());
         } else {
-            detonate(p, 0);
+            hooks::end(p, hooks::GROUND);
         }
         return;
     }
@@ -1562,7 +1574,7 @@ fn collision(p: u32) {
         return;
     }
     let (_, nosea) = mission_flags();
-    if nosea != 0 {
+    if nosea != 0 || !hooks::goes_off(p, 0, hooks::SEA) {
         return;
     }
     detonate(p, 0);
@@ -1701,7 +1713,7 @@ pub extern "C" fn UpdateProjectiles() {
                         let sc = cosine(pitch, r32(p + P_SPEED));
                         w32(p + P_DIR, sine(ang, sc).wrapping_neg());
                         w32(p + P_DIR + 8, cosine(ang, sc).wrapping_neg());
-                    }
+                    } hooks::created(q); // not on a line of its own: see the end of the file
                 }
                 if r16(p + P_ACTIVE) == 0 {
                     untrack(p);
@@ -1732,7 +1744,7 @@ pub extern "C" fn UpdateProjectiles() {
                     let seek = if fl & WF_TWO_PHASE != 0 { state > 0 } else { fl & WF_GUIDANCE != 0 };
                     if seek {
                         let a = aim_point(p, wd);
-                        if turn_toward(p, wd, &a) == 0 {
+                        if turn_toward(p, wd, &a) == 0 && hooks::goes_off(p, 0, hooks::TURN) {
                             detonate(p, 0);
                         } else {
                             set_direction(p, sp);
@@ -1742,7 +1754,7 @@ pub extern "C" fn UpdateProjectiles() {
                     }
                 }
             } else if fl & WF_BURN_BLOW != 0 {
-                detonate(p, 0);
+                hooks::end(p, hooks::TIME);
                 continue_step(p, wd, fl, y0, tick);
                 continue;
             } else {
@@ -1778,7 +1790,7 @@ pub extern "C" fn UpdateProjectiles() {
                 if time > tick {
                     move_ballistic(p);
                 } else if fl & WF_BURN_BLOW != 0 {
-                    detonate(p, 0);
+                    hooks::end(p, hooks::TIME);
                 } else {
                     white_smoke(p);
                     untrack(p);
@@ -2277,7 +2289,7 @@ fn make_los(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32) -> bool 
     w32(p + P_TARGET_UNIT, boff(tu));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
-    true
+    hooks::created(p)
 }
 
 /// The vertical-launch projectile.
@@ -2299,7 +2311,7 @@ fn make_vlaunch(u: u32, w: u32, wd: u32, muzzle: &V3, target: &V3, tu: u32, inte
     w32(p + P_INTERCEPT, boff(inter));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
-    true
+    hooks::created(p)
 }
 
 /// The ballistic projectile.
@@ -2330,7 +2342,7 @@ fn make_ballistic(u: u32, w: u32, wd: u32, muzzle: &V3, aim: &V3, tu: u32) -> bo
     w32(p + P_TARGET_UNIT, boff(tu));
     w16(p + P_ACTIVE, r16u(wd + W_BURST));
     rock_and_fire(u, w, wd, muzzle);
-    true
+    hooks::created(p)
 }
 
 fn pitch_of(dy: i32, dx: i32, dz: i32) -> i32 {
@@ -2475,7 +2487,7 @@ fn handler_dropped(u: u32, w: u32, wd: u32, tu: u32, pos: &V3) -> bool {
     if netgame() {
         send_fire(u, slot, tu, &muzzle, pos);
     }
-    true
+    hooks::created(p)
 }
 
 #[no_mangle]
@@ -2808,7 +2820,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
         265 => 24,
         266 => 40,
         267 => 20,
-        _ => return 0,
+        _ => return hooks::apply(kind, ev, size),
     };
     if (size as i32) < need as i32 {
         return 0;
@@ -2821,7 +2833,10 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
     match kind {
         256 | 257 => {
             let so = r32(ev + 8);
-            let att = if pool_unit(so as u32) { lin(so) } else { 0 };
+            if so != 0 && !pool_unit(so as u32) {
+                return 0;
+            }
+            let att = lin(so);
             let amount = r32(ev + 12);
             let dk = r32(ev + 16);
             let dir = r32(ev + 20);
@@ -2931,7 +2946,7 @@ pub extern "C" fn Apply(ev: u32, size: u32) -> i32 {
                 unsafe { net_weapon_fire_at(widx, core::ptr::addr_of!(a) as u32, core::ptr::addr_of!(b) as u32) };
                 core::hint::black_box((&a, &b));
             }
-            1
+            hooks::created(p) as i32
         }
         267 => {
             let mut w = 0;

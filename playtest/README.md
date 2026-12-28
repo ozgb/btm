@@ -28,8 +28,30 @@ the play-test's own, for debugging, and is not the game's `FRATE` debug text.
 
 The frame fills the window or the screen as far as its shape allows. Where that is not a whole step, the frame is scaled
 sharp-bilinear: each pixel becomes a block of the whole step and only the blocks' edges are blended, so pixels come out even and
-not blocky. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
+not blocky. A screen that a client mod scales (`mods/scale`) isn't blended where it is made larger, so that its text stays sharp. `--whole-steps` shows the menus and 640x480 matches as `specs/host-window.md` 4.4 says: the largest whole step that
 fits, unfiltered, with a border.
+
+## The GPU renderer
+
+A build with `--features gpu-renderer`, as the releases are, can draw the frames on the graphics adapter in place of the software
+rasteriser: `--gpu-renderer`, or `gpu_renderer = true` in the settings file. It is off by default. The game and its records are the
+same with either; only the picture differs.
+
+It draws in true colour at the frame's size, which the window scales up as it does the rasteriser's frame. `--sharp-units`, or
+`sharp_units = true`, draws at the least whole number of times the frame's size that covers the window instead, so models are
+sharper than the ground and the pictures around them when the window is larger than the frame. It is close to the rasteriser's picture and not equal to it: smoke, shadows
+and cloaked units mix colours and not palette entries. The game's Antialias option smooths the textures of buildings, as with the
+rasteriser, but not their edges. The rasteriser still draws what is neither the screen nor a panel that is
+copied from it, such as the minimap's picture, and every frame without a battle: the menus and the end of a game. A battle view that a client mod scales is
+drawn at its own size and shown at the window's resolution, as with the rasteriser; sharp units draw it larger, as they do the frame. A player's colour that a client mod or `--player-colors` replaces is shown with either. An adapter that cannot do it leaves the rasteriser in place, with a warning,
+and so does an error it reports later, which has the rasteriser draw that frame again. A lost adapter still ends the program, as the window needs it too.
+
+`--mod-shaders`, or `mod_shaders = true`, runs the shaders of the loaded mods on the world's picture (`specs/client-lua.md`, section 4.16;
+`mods/dusk/` is an example). It is off by default: btm checks a shader, times it and switches it off when it stays slow, but one that never ends hangs the adapter, and
+btm doesn't survive a lost one. With no such shader the renderer does the same work and draws the same picture as without the setting.
+
+With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size. Headless runs and the tests take
+wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a part of the adapter's name) too.
 
 ## Settings
 
@@ -78,8 +100,12 @@ modules on Linux and only the crate on macOS.
 
 `--headless --script FILE --shots DIR --frames N` plays a script with no window, one tick a frame, and writes the frames
 it names as PNGs. A script's lines are `<frame> mouse move X Y`, `<frame> mouse left down X Y`, `<frame> key down K`,
-`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. K is a
+`<frame> char C` and `<frame> shot`; for client scripts also `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`. `<frame> scene`
+writes what the frame's draw operations show as `scene-<frame>.txt` beside the shots, in a match with client scripts. K is a
 letter, a digit, `shift`, `ctrl`, `alt`, `esc`, `f1` to `f12`, or a virtual-key code such as `0x9` for Tab.
+In a match between people (`--host`, `--join`) each frame of a headless run without `--realtime` waits for a tick of the match, so
+that `--frames N` covers about as many ticks on every machine. A frame without a tick still counts: it comes after a second while the
+others join and load, and every 10 ms once a match that has started stands still (paused, past its last tick).
 
 The run starts at the menus. With `--scenario FILE` it starts in a match instead, which one player plays alone at a tick a frame, on the
 path of a match between people. The file is a scenario (`specs/engine-play.md`, section 4), for example:
@@ -111,7 +137,14 @@ digest of each; with `--fix` it first corrects the digests in their `mod.json`:
     python3 -I tools/mod_store.py /tmp/store mods/megamap
     playtest/target/release/btm-playtest --game DIR --mod-store /tmp/store --client-mod DIGEST
 
-`--headless` takes them the same way. What a script logs, and its errors, go to the error stream.
+`--headless` takes them the same way. What a script logs, and its errors, go to the error stream. The texts a mod keeps (`Client.save`)
+are kept in the player's own folder when it plays in the window; `--headless` keeps none, unless `BTM_CLIENT_SAVES=DIR` names a folder.
+
+`--mod-dir FOLDER` loads a mod of either kind from its folder (`specs/mods.md`, sections 4.2 and 4.20). In a match that nobody else plays, client scripts and shaders start anew
+when a file of the folder changes, and Ctrl+F12 starts the match again with the folder's files. Ctrl+F11 shows what each mod costs, as `--mod-costs` does
+from the start, and `--log-changes` writes a line for each applied change of the match.
+
+With `--headless` the program ends with 1 when a script raised an error, in place of 0.
 
 F10 in a match opens the mod menu, where each mod with client scripts and its client settings can be switched without leaving the match. What
 is set there holds until the program ends; `--client-setting DIGEST:NAME=VALUE` sets a value from the start.

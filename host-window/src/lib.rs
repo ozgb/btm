@@ -6,6 +6,7 @@ pub mod audio;
 pub mod clipboard;
 pub mod cursor;
 pub mod display;
+pub mod errorbox;
 pub mod font;
 pub mod gpu;
 pub mod input;
@@ -15,6 +16,9 @@ pub mod mixer;
 pub mod music;
 pub mod platform;
 pub mod player;
+mod recolour;
+#[cfg(feature = "gpu-renderer")]
+pub mod render;
 pub mod requests;
 pub mod settings;
 pub mod slots;

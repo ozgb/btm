@@ -120,7 +120,7 @@ fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, ev: Ev) -> Result<(), cra
     if taken {
         return Ok(());
     }
-    publish(c, Module::Engine, &ev.b)
+    super::iface_cmds::give(c, &ev.b)
 }
 
 /// Puts a NUL-terminated string in the scratch area (the caller restores the scratch top).

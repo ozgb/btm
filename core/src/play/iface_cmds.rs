@@ -2,7 +2,6 @@
 use super::host::*;
 use super::layout_gen as L;
 use super::machine::*;
-use super::routes::Module;
 use super::unit_refs_gen::UNIT_REF_FIELDS;
 use crate::wasm::AsContextMut;
 
@@ -33,5 +32,13 @@ pub fn deliver<C: AsContextMut<Data = Host>>(c: &mut C, payload: &[u8]) -> Resul
     let kind = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
     let mut b = payload.to_vec();
     translate(host(c), kind, &mut b);
-    publish(c, Module::Engine, &b)
+    give(c, &b)
+}
+
+/// Publishes a player's command, a payload with block offsets, which a mod may refuse (specs/hooks.md, `AllowCommand`).
+pub fn give<C: AsContextMut<Data = Host>>(c: &mut C, payload: &[u8]) -> Result<(), crate::wasm::Error> {
+    #[cfg(feature = "mods")]
+    return crate::mods::command::give(c, payload);
+    #[cfg(not(feature = "mods"))]
+    publish(c, super::routes::Module::Engine, payload)
 }

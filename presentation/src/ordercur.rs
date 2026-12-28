@@ -92,6 +92,31 @@ pub unsafe fn row(id: u32) -> usize {
     0
 }
 
+/// How far above the ground and the sea a contact is taken to be in the air, in world units.
+const CONTACT_AIR: i32 = 16;
+
+/// The row of a contact, made of its blip: the id, the owner, the position and whether it is in the air. It has no type, and the rest is 0.
+static mut CONTACT: [u32; U_SIZE / 4] = [0; U_SIZE / 4];
+
+/// The target T for the unit `id` (4.7, "A contact"): its row in the view, that of a contact when only a blip has it, or 0.
+#[inline(never)]
+pub unsafe fn target(id: u32) -> usize {
+    let t = row(id);
+    if t != 0 || g().view == 0 {
+        return t;
+    }
+    let Some(b) = crate::panels::find_blip(g().view, id) else { return 0 };
+    let t = &raw mut CONTACT as usize;
+    w16(t + U_ID, id);
+    w8(t + U_OWNER, r8(b + B_OWNER));
+    for (to, from) in [(U_X, B_X), (U_Y, B_Y), (U_Z, B_Z)] {
+        w32(t + to, r32(b + from));
+    }
+    let (x, y, z) = (wh(ri32(b + B_X)), wh(ri32(b + B_Y)), wh(ri32(b + B_Z)));
+    w32(t + U_FLAGS, if y > crate::e::ground_height(x, z) + CONTACT_AIR { 2 } else { 1 });
+    t
+}
+
 pub unsafe fn def_of(u: usize) -> Option<&'static mut UnitDef> {
     defs::unit(r16(u + U_UNIT_DEF_INDEX))
 }
@@ -209,7 +234,9 @@ unsafe fn reach_unit(u: usize, w: &(Tdf, u32), t: usize) -> bool {
     let r = range_of(w);
     let td = match def_of(t) {
         Some(d) => d,
-        None => return false,
+        // a contact
+        None if wi(w, b"toairweapon") != 0 && !airborne(t) => return false,
+        None => return reach_point(u, w, (ri32(t + U_X), ri32(t + U_Y), ri32(t + U_Z))),
     };
     if wi(w, b"waterweapon") != 0 {
         if ui(td, b"floater") == 0 && wh(ri32(t + U_Y)) > sea {
@@ -349,7 +376,8 @@ unsafe fn can_reclaim(du: &UnitDef, t: usize) -> bool {
     }
     match def_of(t) {
         Some(td) => ui(td, b"cancapture") == 0,
-        None => false,
+        // a contact
+        None => true,
     }
 }
 

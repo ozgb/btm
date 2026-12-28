@@ -89,3 +89,52 @@ fn cost_wasmtime() {
         T::new(jit::lua(&[ModSpec::new("a", 4 * MIB).store(1024)])),
     );
 }
+
+/// The cost of reading four fields of each of 1000 units in one call (specs/lua-read.md): by one Read.units, by Read.unit with
+/// four names, by a Read.unit for each field, and by the functions of Unit that give the same.
+fn reads<R: Runtime>(name: &str, t: T<R>) {
+    const UNITS: u32 = 1000;
+    let mut t = t.started();
+    t.l.check_statics = false;
+    let last = 0x20_0000 + UNIT_SIZE * UNITS;
+    t.l.rt.write(GAME + 82779, &last.to_le_bytes());
+    for k in 1..=UNITS {
+        t.l.set_unit(k, 1, 1);
+        t.l.write_unit(k, 106, &(k << 16).to_le_bytes());
+    }
+    println!("{name}: 1000 units, 4 fields                      us/tick   fuel/tick   Lua instructions/tick");
+    for (what, body) in [
+        ("Read.units, then a sum over the lists", "local u, x, z, o, h = Read.units(names) for i = 1, #u do sum = sum + x[i] + z[i] + o[i] + h[i] end"),
+        ("Read.unit with four names for each", "for u = 1, 1000 do local x, z, o, h = Read.unit(u, 'x', 'z', 'owner', 'health') sum = sum + x + z + o + h end"),
+        ("Read.unit four times for each", "for u = 1, 1000 do sum = sum + Read.unit(u, 'x') + Read.unit(u, 'z') + Read.unit(u, 'owner') + Read.unit(u, 'health') end"),
+        ("Unit.position and Unit.player for each", "for u = 1, 1000 do local x, y, z = Unit.position(u) sum = sum + x + z + Unit.player(u) end"),
+    ] {
+        let s = t.script(0, &format!("local names, sum, n = {{'x', 'z', 'owner', 'health'}}, 0, 0\nMod.on('GameFrame', function(tick) if tick == 0 then {body} else while true do {body} n = n + 1 assert(Store.write(0, string.pack('<I4', n))) end end end)"));
+        for _ in 0..20 {
+            assert_eq!(t.l.event(0, s, 11, &[0, 0]), 0, "{}", t.l.message(0));
+        }
+        let start = Instant::now();
+        for _ in 0..200 {
+            t.l.event(0, s, 11, &[0, 0]);
+        }
+        let us = start.elapsed().as_nanos() as f64 / 200.0 / 1000.0;
+        let burnt = t.l.burnt;
+        // the same again and again until the limit of a million instructions stops it
+        assert_eq!(t.l.event(0, s, 11, &[1, 0]), 1);
+        let n = u32::from_le_bytes(t.l.store_bytes(0)[..4].try_into().unwrap());
+        println!("{name}: {what:<42} {us:>8.0} {burnt:>11} {:>8}", 1_000_000 / n.max(1));
+    }
+}
+
+#[test]
+#[ignore]
+fn reads_wasmi() {
+    reads("wasmi", T::new(interp::lua(&[ModSpec::new("a", 4 * MIB).store(1024)])));
+}
+
+#[cfg(feature = "jit")]
+#[test]
+#[ignore]
+fn reads_wasmtime() {
+    reads("wasmtime", T::new(jit::lua(&[ModSpec::new("a", 4 * MIB).store(1024)])));
+}

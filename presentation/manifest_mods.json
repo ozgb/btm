@@ -1,6 +1,7 @@
 {
   "majors": {
-    "client": 1
+    "client": 1,
+    "scene": 1
   },
   "exports": ["ClientTest", "ClientOrders"],
   "slots": {
@@ -12,12 +13,20 @@
       "Input": [["linear", "linear", "int"], "int"],
       "Actions": [["linear", "int"], "int"],
       "Covers": [["linear"], "int"],
+      "Message": [["linear", "int"], "int"],
       "Draw": [["linear", "int"], "void"],
       "BuildSite": [["linear", "int", "linear"], "int"],
+      "SiteRule": [[], "int"],
       "OrderPoint": [["linear", "int", "linear"], "int"],
       "BuildCount": [["linear", "int", "int"], "int"],
       "Selection": [["linear"], "int"],
-      "Nano": [["int"], "int"]
+      "Nano": [["int"], "int"],
+      "View": [["int", "int"], "void"]
+    },
+    "scene": {
+      "View": [["int", "int", "int", "int", "int", "int"], "void"],
+      "Layer": [["int"], "void"],
+      "Thing": [["int", "int", "int", "int", "int", "int"], "void"]
     }
   }
 }

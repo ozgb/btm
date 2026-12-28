@@ -94,6 +94,7 @@ fn advance_inner<'a>(run: &mut Run, lines: &[&'a str], tick: Option<i32>) -> Opt
                         compressed: 0,
                         blend: 0,
                         pix,
+                        owners: Vec::new(),
                         mask: Vec::new(),
                         layers: Vec::new(),
                     };
