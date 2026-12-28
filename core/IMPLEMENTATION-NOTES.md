@@ -798,3 +798,40 @@ message is `function 0: <the instruction's own name>`, so a swapped name fails. 
 25, first half (the `Emit` note at line 76 of this file): outside this change (it concerns an earlier session's `host.rs` work).
 Finding 13 (`WasmFeatures::all()`) and 14 (`table_size` → `layout`): outside this change — `git diff f371ba5 -- src/loader.rs` is one comment line; the validation and table code are as `main` has them.
 Findings 1–12, 15–24: outside this change. Only a test and notes changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.
+
+## The parsers hosted in the engine module (branch impl/engine-parsers, round 1)
+
+**What changed.** The engine module (`/work/engine`) has the 12 parser slots after the 26 world view slots (`BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`,
+`TdfRecord_GetFieldString`, `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame`), the `files` imports `LengthByName` and `ReadAt` (made in `TdfFile_LoadFile` alone), and `files` 3 among its majors: its entry is the kit's (70 exports;
+`manifest.py compare` shows no difference of the `engine` entry). The core:
+
+- **Play mode** (`play/services.rs`): the twelve imports are calls of the engine module's slot of the same name through `invoke_raw`, after the host's own checks (pointers, strings, `BuildDataPath`'s buffer of the three lengths plus 68, the buffer and default of
+  `TdfRecord_GetFieldString`, a null table, cursor or animation and a negative `InitGafSequence` index, which are malformed arguments that call no slot). The native TDF documents, the handles that encoded file and record and the native GAF code are gone from the services
+  (`Host.tdf` stays for the native mission slots of `eslots_mission.rs`, which are not parser imports). The handle table is the importing module's (`ModInfo.handles`, 32 entries, emptied when its outermost call returns, the lowest free number first): `layout_in` turns the handles
+  in a layout's `root` and `current` into addresses before a `TdfFile_*` slot, `layout_out` the addresses it leaves into handles, `TdfFile_Destruct` (and a successful `TdfFile_LoadFile`, for the old records) releases the file's handles, a `TdfRecord_*` handle is checked (`null handle`, `unknown handle N`) and the
+  record's address replaces it. A full table ends the run with `<module>: the handle table is full`. The module's two `files` imports are answered by the play files service as for any module.
+- **Replay** (`host.rs`, `host/parsers.rs`): once a call's recorded import lines have run out (`lines_out`: the queue is empty), each parser import writes its `i` line (`file#N`, `rec#N`, `FrameTable#?`, `Handle#?`, the strings quoted, `null`, a double as `f64:0x...`) and calls the engine module's slot; with lines
+  left it answers from the recording as before. The handle table is now `Vec<Option<Handle>>` (a label, the record's address, the file): the lowest free number is reused after a release, which `tdf_destruct` needs. `rec#N` is numbered after each successful load by walking the new records (first child
+  and next sibling, words 0 and 4 of the module's record: SPEC-QUESTIONS.md). The replay's fourth argument is mounted as the module's files service (`GameFiles::new(dir)` + `mount`; `-` or none reads no file). `engine.rs` defines the `files` group for the module in `define_host`
+  (the rand/events rigs link it too) and has `call_val` for a slot with a double result.
+
+**What a call costs.** A parser call is the host's checks (a few bounds tests and the length of each string), the handle table (at most 32 entries scanned) and one `invoke_slot_raw` of the engine module: the data words are written, the call stack is pushed and the slot runs in the
+interpreter, as every world view slot does; the arguments are passed on as they came (`record_slot` copies the argument list once to replace the handle by the address; no other call allocates). The GAF calls with a null argument (the common refusals) never cross. `TdfFile_LoadFile` makes two `files`
+calls (`LengthByName`, one `ReadAt` of the whole file) and one pass over the text for the comments and one for the items; the text's buffer is freed when the parse ends. The parsers run mostly at load, so a game's load costs one crossing per TDF call plus the parse of the file it reads (wind_meteors reads one small file); no loop of the
+host's depends on a file's size.
+
+**Verdicts, in order.** The baseline (the full gate at `interfaces-v267`, `reference-traces-v128`, run on the head's own core as req2 to have its vectors one by one): 1382 equal, 98 differ, 173 failed (1653 vectors); `host` 123 vectors, 17 differing of which 13 are the parser vectors (`tdf_walk`, `tdf_values`, `tdf_string`, `tdf_select`,
+`tdf_not_read`, `tdf_flags`, `tdf_parse_error`, `tdf_destruct`, `tdf_reload`, `tdf_handles_full`, `build_data_path`, `gaf_own`, `gaf_not_load_address`); the four `gaf_*_null` vectors are equal in the baseline of this machine (and in my own runs).
+- req1 (core sha256 9507bcea..., commits e9f27866 and 3827795f): commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal; events (38: 20 equal, 18 differ), rand (37: 36 equal, 1 differs) and `host` (123: 106 equal, 17 differ) as the baseline; the 13 parser vectors are equal now and the other
+  vectors of every group have the baseline's status, the same `line` or `tick` and `value` (1653 vectors compared one by one with req2's: 13 better, none worse). files (52), raster (65) and raster-made (46) failed as the baseline (no game directory, btm#318).
+  `play` per kind: commands 165 equal; setup 11 equal; display differs; sound differs; ui differs; trace and events failed (the five `screen-*` scenarios have no trace or events, as in the baseline): 957 vectors equal, 49 differ, 10 failed, the same scenarios and kinds as the baseline, each with its baseline's tick, line and field.
+
+Own checks: `cargo test --release --target x86_64-unknown-linux-musl` gives 152 passed and 2 failed (`eslots_mission::tests::campaign_mission_load_and_queries`, `size_tier_checksum_and_translation`), which fail the same way on the head (not mine); the new tests of `engine.rs` (the TDF reading, doubles, a parse error, a data path,
+a sequence in load data) pass. The 123 `host` vectors, the 17 parser ones included, run against `/data/reference/core/host.json` with the tdf fixtures renamed as the gate gives them: the 17 equal. The executable is static (no interpreter, no dynamic section), 28 MiB.
+
+**Unclear in the specs and the kit** (each also in NONCONFORMANT.md where it is a choice):
+- `specs/engine.md` 4.10 leaves a record's layout to the module, and `docs/core-gate.md` names the records by file order: how a core numbers them (SPEC-QUESTIONS.md).
+- The cursor's frame index after a dropped animation, an address exactly at the fill mark, the text of four parse errors, doubles beyond the exact range (Unrecorded in `specs/engine.md`).
+- `docs/core-gate.md` says the four `gaf_*_null` vectors differ at line 1 today; on this machine they are equal before and after (the host short-circuits a null table, cursor or animation with no `i` line, as before).
+- `docs/module-abi.md` 8.1 says a second load's old handles are released by the host "Unrecorded": released here.
+- Whether a play-mode table or animation in the second load region (`LOAD_MORE_BASE`, btm#181) must pass the engine module's check: the module knows the first region only; no stored scenario reaches the second.
