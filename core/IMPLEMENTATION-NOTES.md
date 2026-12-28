@@ -687,4 +687,4 @@ Checks (modules built by hand under /tmp/t, run as `core loader`, one `load` of 
 - `i32x4.add` (`ae 01`) and its padded form `ae 81 00`: loads (`null`).
 - opcode 0x114 (`94 02`): `compile` (invalid); opcode 0x113 with too few operands, and a valid relaxed swizzle followed by
   extra `drop`s: `compile`.
-Verdict of the second submission: see below.
+Verdict of req2 (this branch, merged): loader equal (186 of 186, the twenty relaxed vectors included); commands, console, fuel, hash, runtime equal; events, host, rand differ and files, raster, raster-made, play fail exactly as on the baseline (not mine).
