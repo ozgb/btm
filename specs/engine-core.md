@@ -370,9 +370,12 @@ whose code, as the module's file holds it, breaks the canonical-NaN rule of `kit
   `i16x8.relaxed_dot_i8x16_i7x16_s` and `i32x4.relaxed_dot_i8x16_i7x16_add_s`.
 
 The rule says nothing of any other vector instruction, and the loader refuses none (vector `nan_refused_vector`: its
-`i32x4.add` is allowed, and only its `f32x4.add` refuses the module). A core whose engine has relaxed SIMD off still
-refuses a module that has one of the twenty, as `nan_unwrapped` and never as `compile`: a module compiles (step 5 below)
-when it validates with the relaxed SIMD operations allowed, so the refusal of step 6 is what meets them.
+`i32x4.add` is allowed, and only its `f32x4.add` refuses the module). An instruction of the twenty is known by its opcode, the value of the LEB128 after the
+prefix, so a longer encoding of the same value is the same instruction; an opcode of that prefix above 0x113 is none of
+them. A module that is valid but for its relaxed SIMD operations is refused as `nan_unwrapped`, never as `compile`, and
+one that is not valid is `compile` whether or not it also has one. A core must meet the twenty whatever its own
+engine's settings; no vector sets them, and the 20 vectors are all valid modules. The words of the refusals above are
+judged by no vector.
 
 The reason is `nan_unwrapped`, naming the module: a start-up refusal (section 4.8). Outside the core gate the error
 also names the first operation that breaks the rule: the lowest function index, the module's imported functions
@@ -391,7 +394,7 @@ At `load` the loader refuses a module for the first of these that applies, in th
 2. there is no memory (`no_memory`);
 3. a module is already loaded under its name (`loaded_twice`);
 4. the loader refuses an interface major of its entry (`manifest`, `kit:docs/module-abi.md`, section 10);
-5. it does not compile (`compile`): a module that is valid but for its relaxed SIMD operations compiles;
+5. it does not compile (`compile`): it is not a valid module, the twenty relaxed SIMD operations being valid instructions;
 6. it breaks the canonical-NaN rule (`nan_unwrapped`);
 7. it does not instantiate (`instantiate`): an import the host did not define or of another type, a memory or table
    import whose limits do not fit, or a trap in its start function;
@@ -581,7 +584,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v267` and `reference-traces-v128`. Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v267` and `reference-traces-v128` (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
 of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Every other statement was written against

@@ -330,4 +330,4 @@ Kit `interfaces-v240` and `reference-traces-v117`. Interfaces `services` 4.8, `r
 1.0, `sim_events` 1.0 and `files` 3.0.
 
 The paragraph "The engine module" of section 2, and the replay rules of section 4.4 for the world views and the parsers, are stated at `interfaces-v267`
-and `reference-traces-v128`, engine 1.2 (`specs/engine.md`); the relaxed SIMD vectors of "The module ABI" in section 2 are stated at the same pair; the pin above holds for the rest.
+and `reference-traces-v128`, engine 1.2 (`specs/engine.md`); the relaxed SIMD vectors of "The module ABI" in section 2 are stated at the pair of `specs/engine-core.md`, section 8 (they are in the kit from `reference-traces-v122`), which governs the loader group's vectors; the pin above holds for the rest.
