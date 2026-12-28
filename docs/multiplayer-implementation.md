@@ -217,15 +217,16 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command, sync hash and chat line numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
 | `Chat` | 16 | both | the number of the next chat line expected of the other side; the number of the first line here; a count (1 byte) and the unacknowledged lines: the player's slot (1), whom it is for (2, bit *n* for slot *n*), its length (1, 1 to 128) and its bytes (4.11) |
-| `Status` | 17 | host to guests | what the guest it goes to does (1 byte: 0 plays, 1 plays the match up to now), the seconds a lost seat is held (2; 0: none), a count (1, at most 10) and for each: a slot (1), what is said of it (1: it is behind; 2: its player lost the connection; 3: that player is coming back) and seconds (2) (4.5, 4.12) |
+| `Status` | 17 | host to guests | what the guest it goes to does (1 byte: 0 plays, 1 plays the match up to now, 2 watches), the seconds a lost seat is held (2; 0: none), a count (1, at most 10) and for each: a slot (1), what is said of it (1: it is behind; 2: its player lost the connection; 3: that player is coming back) and seconds (2) (4.5, 4.12) |
 | `Rejoin` | 18 | guest to host | nonce (16), join protocol (1), the slot in the match (1), build digest (32), data digest (32), the guest's new X25519 public key (32), the proof (32) (4.12) |
+| `Watch` | 19 | watcher to host | nonce (16), join protocol (1), build digest (32), data digest (32), the watcher's X25519 public key (32), name (at most 20 bytes) (4.13) |
 
-`Hello`, `Rejoin`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
+`Hello`, `Rejoin`, `Watch`, `Welcome`, `Lobby`, `Ready`, `Start` and `Punch` have link id 0 and packet number 0 and are tagged
 with the hello key; every other type is tagged with the key of its link and direction (6).
 
 Refusal codes of `Welcome`: 1 another protocol, 2 the guest was given another match, 3 the slot is not a free
 slot of a person, 4 the match has begun or is full, 5 another build (defined; the host warns instead, 7), 6 other
-game data, 7 the seat is not held (4.12). The join protocol number is 5; a `Hello` or `Rejoin` of another number is refused with code 1.
+game data, 7 the seat is not held (4.12), 8 the match cannot be watched (4.13). The join protocol number is 5; a `Hello`, `Rejoin` or `Watch` of another number is refused with code 1.
 
 A **command** on the wire is a kind byte: 0 `Send`, followed by the payload's length (1 byte, 4 to 112) and the
 payload exactly as the presentation module wrote it, unit refs included; 1 `Pause`; 2 `Speed` and the speed (1
@@ -449,6 +450,27 @@ The host's terminal takes reply codes after the start too (when it holds seats),
 gets through. A guest of a build before this ignores `Status`, writes no file and cannot come back; a host of one holds
 no seats, and drops a `Rejoin` as a packet of an unknown type, so that the returning program finds no answer.
 
+### 4.13 Watching
+
+Off unless the host allows it: `--watchers N` (0 to 8, default 0). A watcher uses the invite code's secret and a hello of
+its own kind (`Watch`), at any time once the match is fixed: it is run with `--join --watch`, takes no seat and no
+`--slot`. The host's `Welcome` names the match and, as the slot, the host's own, whose eyes a watcher may see it with
+(`Lockstep::watching`). It fetches the match text and, as a newcomer of 4.12, is sent the bundles from the history and
+plays them as fast as it can until it is within 90 ticks of the newest it may have; then it watches in step with it.
+
+- **Delay.** A watcher is sent bundles only up to those closed `--watch-delay` seconds ago (0 to 600, default 120), so
+  that it cannot tell a friend what is happening now. The host's tick it is told is that one too. It is told nothing else
+  of the present: no pause, no `Status` of the players, no desync, no chat. When the host leaves (its match is over) every
+  tick may be seen: the host sends its watchers the rest for up to 3 s before their `Bye`, and keeps its socket open for
+  that. A watcher that can't take the rest in that time ends where it is.
+- **Nothing it does touches the match.** Its commands, pause and `Leave` are thrown away and it says no chat; it is not
+  waited for, to load or to stall; its sync hashes are compared with the host's and one that differs closes its link
+  alone, as do silence, 300 s without playing a tick it has, and its `Bye`. A desync verdict never comes of it.
+- A `Watch` sent again by somebody else makes no link, as with a `Rejoin`.
+- A guest or host of a build before this: an old host drops a `Watch` as a packet of an unknown type, so that the watcher
+  finds no answer.
+- A watcher's record is `match-<date and time>-watch.btmrec`; it writes no `rejoin.txt`.
+
 ## 5. Session setup
 
 ### 5.1 Entering multiplayer
@@ -460,9 +482,11 @@ btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [
              [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
              [--name S] [--auto-start] [--rejoin-secs N]
+             [--watchers N] [--watch-delay SECS]
 btm-playtest --game DIR --host --scenario FILE ...
 btm-playtest --game DIR --join [CODE] [--port P] [--no-stun] [--slot S] [--name S]
              [--net-out DIR] [--rejoin]
+btm-playtest --game DIR --join [CODE] --watch [--port P] [--no-stun] [--name S] [--net-out DIR]
 btm-playtest --version
 
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
@@ -471,7 +495,7 @@ btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
-            [--rejoin-secs N] [--rejoin]
+            [--rejoin-secs N] [--rejoin] [--watchers N] [--watch-delay SECS] [--watch]
 btm-netplay --digest FILE
 btm-netplay --version
 ```
@@ -773,6 +797,8 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
 - **Taking a seat.** Every member has the secret, so the secret is not what gives a held seat: the ticket is (4.12),
   which comes from the link's keys and so from the X25519 exchange. A `Rejoin` sent again by somebody else changes
   nothing.
+- **Watching** needs only the secret, so a host that allows it lets anyone with the code see the whole match
+  (`--watch-delay` behind). It is off by default. A watcher's address takes one of at most 8 places.
 - **A hostile invited peer** has the secret, so it is checked as a player (`lockstep_hook::validate`):
   - the slot of a command is the link's slot, set by the host, never read from the peer;
   - the payload's kind must be one of the 13 and its size the kind's size;
@@ -965,7 +991,8 @@ built from `main` and one built from the branch and requires `trace.txt` and `ev
 - a drop at one tick on all peers; a wrong sync hash named at the next hash tick; a stranger's noise, forged and
   captured packets changing nothing; the limit of waiting commands and the stall;
 - a slow guest kept and named; a lost player's seat held, taken back twice and given up; a wrong ticket refused; a
-  returner whose state differs let go alone;
+  returner whose state differs let go alone; a watcher that sees the match late, says and does nothing, and is sent
+  the rest when the host leaves;
 - the join and lobby messages; the invite code (the forms a person types, every single-character slip, another
   version, bad addresses); the STUN codec against the sample response of RFC 5769; the discovery and
   port-mapping codecs with malformed input.

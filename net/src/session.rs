@@ -59,6 +59,10 @@ const MAX_AWAITED: usize = 1024;
 pub const REPLACED: &str = "this player came back on another connection";
 pub const DIFFERS: &str = "this machine's state differs from the host's";
 pub const STAYED_BEHIND: &str = "it stayed behind too long";
+/// The slot of a watcher's link: it has no seat.
+pub const WATCHER: u8 = 255;
+/// How long a host that leaves goes on sending a watcher the rest of the match before its `Bye`.
+pub const WATCH_REST_MS: u64 = 3_000;
 /// A guest's `ended` when the host said goodbye: the match is over, not the link lost.
 pub const HOST_ENDED: &str = "the host ended the match";
 
@@ -121,6 +125,8 @@ pub enum Event {
     Returned { slot: u8 },
     /// it has: from here it is a guest as any other
     Live { slot: u8 },
+    /// somebody watches the match, or watches it no more
+    Watched { here: bool, why: &'static str },
 }
 
 /// What a link of a player that came back has of its own.
@@ -178,7 +184,7 @@ struct Link<A> {
     /// it has sent its sync hash of tick 0: it has loaded the match
     loaded: bool,
     ticket: Key,
-    /// while it plays the match up to now
+    /// while it plays the match up to now; a watcher always, being sent it from the history
     catching: Option<Catching>,
     /// it came back: its sync hashes up to this tick, the last closed when it became live, drop it alone when they differ
     checked_to: Option<u32>,
@@ -245,6 +251,13 @@ pub struct Host<A> {
     farewells: Vec<(A, Vec<u8>)>,
     /// the time of the last call that gave one
     now: u64,
+    /// how many may watch at a time, and how far behind the match they are shown it
+    pub max_watchers: usize,
+    pub watch_delay_ms: u64,
+    /// when each bundle of the history was closed, as `poll` saw it
+    closed_at: Vec<u64>,
+    /// since when the host is leaving
+    left_at: Option<u64>,
 }
 
 impl<A: Clone + PartialEq> Host<A> {
@@ -277,6 +290,10 @@ impl<A: Clone + PartialEq> Host<A> {
             offers: Vec::new(),
             farewells: Vec::new(),
             now: 0,
+            max_watchers: 0,
+            watch_delay_ms: 0,
+            closed_at: Vec::new(),
+            left_at: None,
         }
     }
 
@@ -398,14 +415,14 @@ impl<A: Clone + PartialEq> Host<A> {
             }
         }
         let mut differ = Vec::new();
-        for l in self.links.iter_mut().filter(|l| !l.gone) {
+        for (i, l) in self.links.iter_mut().enumerate().filter(|(_, l)| !l.gone) {
             if l.awaited.iter().any(|(t, h)| *t == tick && *h != sync) {
-                differ.push(l.slot);
+                differ.push(i);
             }
             l.awaited.retain(|(t, _)| *t != tick);
         }
-        for slot in differ {
-            self.lose(slot, DIFFERS);
+        for i in differ {
+            self.lose_link(i, DIFFERS);
         }
         // the host's own hashes are all kept, for a player that comes back to be compared with. The guests' of old ticks are not
         // needed again
@@ -420,12 +437,11 @@ impl<A: Clone + PartialEq> Host<A> {
         if tick == 0 {
             l.loaded = true;
         }
-        let slot = l.slot;
         match self.own_hashes.get(&tick) {
-            Some(own) if *own != theirs => self.lose(slot, DIFFERS),
+            Some(own) if *own != theirs => self.lose_link(i, DIFFERS),
             Some(_) => {}
             None if l.awaited.len() < MAX_AWAITED => l.awaited.push((tick, theirs)),
-            None => self.lose(slot, DIFFERS),
+            None => self.lose_link(i, DIFFERS),
         }
     }
 
@@ -480,12 +496,21 @@ impl<A: Clone + PartialEq> Host<A> {
         }
     }
 
-    /// The link of `slot` is gone without its player having left: the seat is held, when the host holds seats and the match has
-    /// begun, and otherwise the player is out.
-    fn lose(&mut self, slot: u8, why: &'static str) {
+    /// A link is gone without its player having left. A watcher's is only closed. A player's seat is held, when the host holds
+    /// seats and the match has begun, and otherwise the player is out.
+    fn lose_link(&mut self, i: usize, why: &'static str) {
+        let slot = self.links[i].slot;
+        if self.links[i].gone {
+            return;
+        }
+        if slot == WATCHER {
+            self.farewell(i, why);
+            self.links[i].gone = true;
+            self.events.push(Event::Watched { here: false, why });
+            return;
+        }
         let begun = self.tick >= self.first_tick;
         let hold = self.rejoin_ms != 0 && begun && self.desync.is_none();
-        let Some(i) = self.links.iter().position(|l| l.slot == slot && !l.gone) else { return };
         if !hold || self.links[i].quit {
             return self.drop_slot(slot, why);
         }
@@ -519,6 +544,30 @@ impl<A: Clone + PartialEq> Host<A> {
     }
 
     /// Whether `hello` proves it is the player of its slot, whose seat is held or whose link is still here.
+    pub fn may_watch(&self) -> bool {
+        self.end.is_none() && self.desync.is_none() && self.watchers() < self.max_watchers
+    }
+
+    /// How many watch.
+    pub fn watchers(&self) -> usize {
+        self.links.iter().filter(|l| !l.gone && l.slot == WATCHER).count()
+    }
+
+    /// Whether a watcher has not yet been sent the whole match.
+    pub fn watchers_behind(&self) -> bool {
+        self.links.iter().any(|l| !l.gone && l.slot == WATCHER && l.acked <= self.tick)
+    }
+
+    /// The last tick a watcher may know of: the last closed `watch_delay_ms` ago, and every one once the host leaves.
+    fn visible(&self) -> u32 {
+        if self.end.is_some() || self.watch_delay_ms == 0 {
+            return self.tick;
+        }
+        let Some(before) = self.now.checked_sub(self.watch_delay_ms) else { return self.first_tick.saturating_sub(1) };
+        let n = self.closed_at.partition_point(|at| *at <= before) as u32;
+        (self.first_tick + n).saturating_sub(1)
+    }
+
     pub fn may_return(&self, hello: &join::Return) -> bool {
         if self.rejoin_ms == 0 || self.tick < self.first_tick || self.end.is_some() || self.desync.is_some() || self.seq.has_left(hello.slot) {
             return false;
@@ -542,6 +591,17 @@ impl<A: Clone + PartialEq> Host<A> {
     /// The first packet of an offered link: the player is back on it.
     fn take_back(&mut self, o: Offer<A>, now: u64) {
         let slot = o.slot;
+        if slot == WATCHER {
+            if self.may_watch() {
+                self.add_link(WATCHER, o.id, o.addr, o.key_in, o.key_out, now);
+                let first = self.first_tick;
+                let l = self.links.last_mut().unwrap();
+                l.acked = first;
+                l.catching = Some(Catching { sent: first, acked: first, moved_at: now, played: 0, played_at: now });
+                self.events.push(Event::Watched { here: true, why: "it asked to" });
+            }
+            return;
+        }
         if self.seq.has_left(slot) || self.rejoin_ms == 0 || self.end.is_some() {
             return;
         }
@@ -570,7 +630,7 @@ impl<A: Clone + PartialEq> Host<A> {
     fn go_live(&mut self, i: usize) {
         let tick = self.tick;
         let l = &mut self.links[i];
-        if l.catching.is_none() || !l.loaded || l.played + LIVE_TICKS < tick || l.acked + BEHIND_TICKS / 2 <= tick {
+        if l.slot == WATCHER || l.catching.is_none() || !l.loaded || l.played + LIVE_TICKS < tick || l.acked + BEHIND_TICKS / 2 <= tick {
             return;
         }
         l.catching = None;
@@ -633,6 +693,7 @@ impl<A: Clone + PartialEq> Host<A> {
         }
         l.last_heard = now;
         let slot = l.slot;
+        let watcher = slot == WATCHER;
         match p.ty {
             Type::Input => {
                 let Some(m) = Input::decode(p.body) else { return };
@@ -645,9 +706,13 @@ impl<A: Clone + PartialEq> Host<A> {
                 if l.acked + BEHIND_TICKS > self.tick {
                     l.behind_since = None;
                 }
-                let fresh = l.cmds.accept(m.first, m.cmds);
+                let mut fresh = l.cmds.accept(m.first, m.cmds);
                 if !fresh.is_empty() {
                     l.dirty = true;
+                }
+                // nothing a watcher says is a command
+                if watcher {
+                    fresh.clear();
                 }
                 let catching = l.catching.is_some();
                 let leaves = fresh.iter().any(|c| *c == LEAVE);
@@ -680,7 +745,8 @@ impl<A: Clone + PartialEq> Host<A> {
                     l.dirty = true;
                 }
                 // a guest plays only ticks the host has closed: a hash of a later tick would be kept for a host hash that never comes
-                let closed = self.tick;
+                let closed = if watcher { self.visible() } else { self.tick };
+                let l = &self.links[i];
                 let (catching, checked_to) = (l.catching.is_some(), l.checked_to);
                 for (tick, h) in fresh.into_iter().filter(|(t, _)| *t <= closed) {
                     if self.links[i].gone {
@@ -698,7 +764,9 @@ impl<A: Clone + PartialEq> Host<A> {
                 let fresh = l.talk.receive(p.body);
                 l.dirty |= l.talk.owes_ack;
                 for line in fresh {
-                    self.pass_on(Line { slot, ..line });
+                    if !watcher {
+                        self.pass_on(Line { slot, ..line });
+                    }
                 }
             }
             Type::Ping => {
@@ -713,14 +781,14 @@ impl<A: Clone + PartialEq> Host<A> {
                 Some(sent) if !l.has(sent) => {
                     l.bye_wait.get_or_insert((sent, now));
                 }
-                _ => self.lose(slot, "it left"),
+                _ => self.lose_link(i, "it left"),
             },
             _ => {}
         }
         let l = &self.links[i];
         if let Some((sent, _)) = l.bye_wait {
             if !l.gone && l.has(sent) {
-                self.lose(slot, "it left");
+                self.lose_link(i, "it left");
             }
         }
         if !self.links[i].gone {
@@ -731,27 +799,33 @@ impl<A: Clone + PartialEq> Host<A> {
     /// What to send now, and the timeouts. Call it every few milliseconds.
     pub fn poll(&mut self, now: u64) -> Vec<(A, Vec<u8>)> {
         self.now = self.now.max(now);
+        self.closed_at.resize(self.history.len(), self.now);
+        let visible = self.visible();
         let mut gone = Vec::new();
-        for l in self.links.iter_mut().filter(|l| !l.gone) {
+        for (i, l) in self.links.iter_mut().enumerate().filter(|(_, l)| !l.gone) {
+            let watcher = l.slot == WATCHER;
+            // a watcher is sent each tick as it may know of it
+            l.dirty |= watcher && l.catching.as_ref().is_some_and(|c| c.sent <= visible);
             if l.bye_wait.is_some_and(|(_, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
-                gone.push((l.slot, "it left"));
+                gone.push((i, "it left"));
             } else if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
-                gone.push((l.slot, "it was silent too long"));
+                gone.push((i, "it was silent too long"));
             } else if let Some(c) = l.catching.as_mut() {
-                if l.played > c.played {
+                // a watcher that has all it may know of has nothing to play
+                if l.played > c.played || (watcher && l.played >= visible) {
                     (c.played, c.played_at) = (l.played, now);
                 } else if now.saturating_sub(c.played_at) > CATCH_IDLE_MS {
-                    gone.push((l.slot, "it played no tick for too long"));
+                    gone.push((i, "it played no tick for too long"));
                 }
             } else if l.acked + BEHIND_TICKS <= self.tick {
                 let since = *l.behind_since.get_or_insert(now);
                 if self.drop_ms != 0 && now.saturating_sub(since) > BEHIND_DROP_MS {
-                    gone.push((l.slot, STAYED_BEHIND));
+                    gone.push((i, STAYED_BEHIND));
                 }
             }
         }
-        for (slot, why) in gone {
-            self.lose(slot, why);
+        for (i, why) in gone {
+            self.lose_link(i, why);
         }
         // the seats nobody came back to
         let over: Vec<u8> = self.held.iter().filter(|h| now >= h.until && !self.links.iter().any(|l| l.slot == h.slot && !l.gone)).map(|h| h.slot).collect();
@@ -777,9 +851,11 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// What link `i` is sent in one pass: its bundles, the state, the pongs and any verdict.
     fn traffic(&mut self, i: usize, now: u64, out: &mut Vec<(A, Vec<u8>)>) {
-        let (tick, paused) = (self.tick, self.paused);
-        let notes = self.notes();
-        let rejoin_secs = (self.rejoin_ms / 1000).min(u16::MAX as u64) as u16;
+        let watcher = self.links[i].slot == WATCHER;
+        // a watcher is told nothing of the match as it is now: not its tick, its pause, its players' troubles or their lines
+        let (tick, paused) = if watcher { (self.visible(), false) } else { (self.tick, self.paused) };
+        let notes = if watcher { Vec::new() } else { self.notes() };
+        let rejoin_secs = if watcher { 0 } else { (self.rejoin_ms / 1000).min(u16::MAX as u64) as u16 };
         let l = &mut self.links[i];
         l.dirty = false;
         l.last_sent = now.max(1);
@@ -790,6 +866,9 @@ impl<A: Clone + PartialEq> Host<A> {
             }
         };
         let (history, first_tick) = (&self.history, self.first_tick);
+        // nothing after `tick`, which for a watcher is not the last closed
+        let upto = (tick + 1).saturating_sub(first_tick) as usize;
+        let history = &history[..upto.min(history.len())];
         let from = |t: u32| -> Vec<&Bundle> { history[(t.saturating_sub(first_tick) as usize).min(history.len())..].iter().take(msg::MAX_BUNDLES).collect() };
         match l.catching.as_mut() {
             // a newcomer is sent the match several datagrams a pass, and again from what it acknowledged when that stands still
@@ -825,8 +904,12 @@ impl<A: Clone + PartialEq> Host<A> {
         }
         let state = State { tick, pause_rev: 0, paused, ack: l.hashes.next(), first: 0, hashes: Vec::new() };
         send(l, Type::State, &state.encode());
-        let you = if l.catching.is_some() { msg::CATCHING } else { msg::LIVE };
-        if rejoin_secs != 0 || !notes.is_empty() {
+        let you = match l.catching {
+            _ if watcher => msg::WATCHING,
+            Some(_) => msg::CATCHING,
+            None => msg::LIVE,
+        };
+        if you != msg::LIVE || rejoin_secs != 0 || !notes.is_empty() {
             send(l, Type::Status, &Status { you, rejoin_secs, notes }.encode());
         }
         if let Some(body) = l.talk.body() {
@@ -835,7 +918,7 @@ impl<A: Clone + PartialEq> Host<A> {
         for t in std::mem::take(&mut l.pongs) {
             send(l, Type::Pong, &msg::encode_time(t));
         }
-        if let Some(v) = &self.desync {
+        if let Some(v) = self.desync.as_ref().filter(|_| !watcher) {
             send(l, Type::Verdict, &v.encode());
         }
     }
@@ -850,7 +933,7 @@ impl<A: Clone + PartialEq> Host<A> {
         });
         self.links
             .iter()
-            .filter(|l| !l.gone && l.bye_wait.is_none())
+            .filter(|l| !l.gone && l.bye_wait.is_none() && l.slot != WATCHER)
             .filter_map(|l| {
                 let behind = secs(self.tick.saturating_sub(l.played));
                 if l.catching.is_some() {
@@ -880,6 +963,9 @@ impl<A: Clone + PartialEq> Host<A> {
 
     /// The host removes a guest from the match: as if it had left, and no seat is held. False when no guest has that slot.
     pub fn kick(&mut self, slot: u8) -> bool {
+        if slot == WATCHER {
+            return false;
+        }
         let there = self.links.iter().any(|l| l.slot == slot && !l.gone) || self.held.iter().any(|h| h.slot == slot);
         self.drop_slot(slot, "the host removed it");
         there
@@ -920,7 +1006,8 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn bye(&mut self, force: bool) -> Vec<(A, Vec<u8>)> {
         let mut out = Vec::new();
         let last = self.end.unwrap_or(self.tick);
-        for l in self.links.iter_mut().filter(|l| !l.gone && (force || l.told_bye || l.acked > self.tick)) {
+        let (tick, rest) = (self.tick, self.rest_over());
+        for l in self.links.iter_mut().filter(|l| !l.gone && may_bye(l, tick, force, rest)) {
             l.settled |= l.acked > self.tick;
             if let Some(d) = packet::seal(&l.key_out, Type::Bye, l.id, l.number, &msg::encode_end(last)) {
                 l.number += 1;
@@ -937,15 +1024,23 @@ impl<A: Clone + PartialEq> Host<A> {
     /// call fixes it, and every `Bye` names it.
     pub fn leave(&mut self, force: bool, now: u64, last_tick: u32) -> Vec<(A, Vec<u8>)> {
         self.end.get_or_insert(last_tick);
+        self.now = self.now.max(now);
+        self.left_at.get_or_insert(self.now);
+        let (tick, rest) = (self.tick, self.rest_over());
         let mut out = Vec::new();
         for i in 0..self.links.len() {
             let l = &self.links[i];
-            if !l.gone && !l.told_bye && (force || l.acked > self.tick) {
+            if !l.gone && !l.told_bye && may_bye(l, tick, force, rest) {
                 self.traffic(i, now, &mut out);
             }
         }
         out.extend(self.bye(force));
         out
+    }
+
+    /// Whether a host that leaves has sent its watchers the rest for long enough.
+    fn rest_over(&self) -> bool {
+        self.left_at.is_none_or(|at| self.now.saturating_sub(at) >= WATCH_REST_MS)
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {
@@ -960,6 +1055,12 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn first_tick(&self) -> u32 {
         self.first_tick
     }
+}
+
+/// Whether a link is told `Bye`: one that has every bundle, or, with `force`, any; a watcher that has not only once it was sent the
+/// rest for a while.
+fn may_bye<A>(l: &Link<A>, tick: u32, force: bool, rest_over: bool) -> bool {
+    l.told_bye || l.acked > tick || (force && (l.slot != WATCHER || rest_over))
 }
 
 pub struct Guest<A> {
@@ -980,8 +1081,10 @@ pub struct Guest<A> {
     status: (Status, u64),
     /// what proves this machine to the host if it comes back (`join::ticket`)
     pub ticket: Key,
-    /// it came back and plays the match up to now
+    /// it came back, or watches, and plays the match up to now
     pub catching: bool,
+    /// it has no seat
+    pub watching: bool,
     /// the host's reason for ending this link
     pub told: Option<String>,
     hashes: Outbox<(u32, u64)>,
@@ -1029,6 +1132,7 @@ impl<A: Clone + PartialEq> Guest<A> {
             held_bytes: 0,
             status: (Status::default(), 0),
             catching: false,
+            watching: false,
             told: None,
             hashes: Outbox::new(0, MAX_PENDING_HASHES),
             said_tick: first_tick.saturating_sub(1),

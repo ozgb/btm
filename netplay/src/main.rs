@@ -36,7 +36,7 @@ fn run(a: &Args) -> Result<i32, String> {
         Start::Connected(c) => *c,
         Start::Failed(m) if is_mods_refusal(&m) => return Ok(2),
         // a return the host refused, or that got no answer
-        Start::Failed(_) if a.rejoin => return Ok(2),
+        Start::Failed(_) if a.rejoin || a.watch => return Ok(2),
         Start::Failed(_) => return Ok(4),
     };
     std::fs::write(&scenario_out, format!("{}local_player {}\n", c.shared, c.slot)).map_err(|e| e.to_string())?;

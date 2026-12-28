@@ -130,6 +130,9 @@ These do one thing and exit. Each stands alone on the command line:
 | `--delay N` | Host: the input delay in ticks, up to 60 (default 2) |
 | `--rejoin-secs N` | Host: how long a lost player's seat is held, up to 3600 seconds (default 300; 0: not at all) |
 | `--rejoin` | With `--join` and the same `--net-out`: come back to the seat you lost |
+| `--watchers N` | Host: how many may watch, 0 to 8 (default 0) |
+| `--watch-delay SECS` | Host: how far behind the match watchers see it, 0 to 600 seconds (default 120) |
+| `--watch` | With `--join`: watch a match that runs |
 | `--net-out DIR` | Where the match's record and other files go (default `./btm-net`) |
 
 [docs/multiplayer.md](docs/multiplayer.md) explains hosting, invite codes and firewalls.
@@ -148,6 +151,14 @@ To come back, start btm-playtest as you did before, with `--rejoin` added and th
 if its version can. btm plays the match from the start as fast as your computer can, showing "Catching up: 12:30 of 46:10", and
 you give orders again once it has caught up. After a long match this takes some minutes. The `rejoin.txt` that btm writes into
 `--net-out` is what proves the seat is yours: don't share it.
+
+#### Watching a match
+
+A host who starts with `--watchers 2` (up to 8) lets that many watch the match while it runs: they run btm-playtest with the
+invite code and `--join --watch`. A watcher has no units, gives no orders, is never waited for and can't disturb the match. The
+match is shown to them 2 minutes late (`--watch-delay SECS`, 0 to 600), so that they can't tell a player what is happening
+now; when the match ends they get the rest. Watching is off unless the host turns it on, and anyone with the invite code can
+then watch.
 
 ### Mod flags
 

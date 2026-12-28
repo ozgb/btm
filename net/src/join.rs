@@ -76,6 +76,8 @@ pub enum Refusal {
     Data = 6,
     /// no seat is held for the one who asks to come back
     Seat = 7,
+    /// the host takes no watcher now
+    Watch = 8,
 }
 
 impl Refusal {
@@ -88,6 +90,7 @@ impl Refusal {
             Refusal::Build => "the host's program is of another build (its modules differ from this one's)",
             Refusal::Data => "the host's game data differs from this machine's",
             Refusal::Seat => "the seat is not held: the time to come back is over, the player left the match, or the host holds no seats",
+            Refusal::Watch => "the match cannot be watched: the host lets nobody watch or has no room for another, or the match has not begun",
         }
     }
 }
@@ -204,6 +207,7 @@ impl Welcome {
             5 => Welcome::Refused(Refusal::Build),
             6 => Welcome::Refused(Refusal::Data),
             7 => Welcome::Refused(Refusal::Seat),
+            8 => Welcome::Refused(Refusal::Watch),
             _ => return None,
         };
         r.end()?;
@@ -281,6 +285,54 @@ impl Return {
             return Err(None);
         }
         Ok(Return { nonce, slot, build, data, key, proof })
+    }
+}
+
+/// The hello of somebody who asks to watch a match that runs: as a `Hello`, tagged with the secret's key, with no slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Watch {
+    pub nonce: [u8; 16],
+    pub build: [u8; 32],
+    pub data: [u8; 32],
+    pub key: [u8; 32],
+    pub name: String,
+}
+
+impl Watch {
+    pub fn seal(&self, secret: &[u8]) -> Vec<u8> {
+        let mut w = Wr::default();
+        w.bytes(&self.nonce);
+        w.u8(PROTOCOL);
+        w.bytes(&self.build);
+        w.bytes(&self.data);
+        w.bytes(&self.key);
+        let name = clean_name(&self.name);
+        w.u8(name.len() as u8);
+        w.bytes(name.as_bytes());
+        packet::seal(&mac::hello_key(secret), Type::Watch, 0, 0, &w.0).expect("a hello fits a datagram")
+    }
+
+    /// As `Hello::open`.
+    pub fn open(secret: &[u8], d: &[u8]) -> Result<Watch, Option<([u8; 16], Refusal)>> {
+        let p = packet::open(&mac::hello_key(secret), d).map_err(|_| None)?;
+        if p.ty != Type::Watch {
+            return Err(None);
+        }
+        let mut r = Rd::new(p.body);
+        let nonce: [u8; 16] = r.bytes(16).ok_or(None)?.try_into().unwrap();
+        if r.u8().ok_or(None)? != PROTOCOL {
+            return Err(Some((nonce, Refusal::Protocol)));
+        }
+        let build: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
+        let data: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
+        let key: [u8; 32] = r.bytes(32).ok_or(None)?.try_into().unwrap();
+        let n = r.u8().ok_or(None)? as usize;
+        if n > MAX_NAME {
+            return Err(None);
+        }
+        let name = clean_name(&String::from_utf8_lossy(r.bytes(n).ok_or(None)?));
+        r.end().ok_or(None)?;
+        Ok(Watch { nonce, build, data, key, name })
     }
 }
 

@@ -361,6 +361,7 @@ pub const RETURNING: u8 = 3;
 /// What a `Status` says of the machine it goes to: it plays, or it plays the match up to now.
 pub const LIVE: u8 = 0;
 pub const CATCHING: u8 = 1;
+pub const WATCHING: u8 = 2;
 
 /// The most seats a `Status` names.
 pub const MAX_NOTES: usize = 10;
@@ -376,7 +377,7 @@ pub struct Note {
 /// Host to guest: what every player is shown of the others, and of themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
-    /// `LIVE` or `CATCHING`
+    /// `LIVE`, `CATCHING` or `WATCHING`
     pub you: u8,
     /// how long the host holds a lost player's seat; 0: it does not
     pub rejoin_secs: u16,
@@ -401,7 +402,7 @@ impl Status {
     pub fn decode(b: &[u8]) -> Option<Status> {
         let mut r = Rd::new(b);
         let (you, rejoin_secs, n) = (r.u8()?, r.u16()?, r.u8()? as usize);
-        if you > CATCHING || n > MAX_NOTES {
+        if you > WATCHING || n > MAX_NOTES {
             return None;
         }
         let mut notes = Vec::with_capacity(n);

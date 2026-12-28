@@ -31,7 +31,7 @@ fn key(n: u8) -> Key {
     [n; 32]
 }
 
-const TYPES: [Type; 18] = [
+const TYPES: [Type; 19] = [
     Type::Hello,
     Type::Welcome,
     Type::Lobby,
@@ -50,6 +50,7 @@ const TYPES: [Type; 18] = [
     Type::Chat,
     Type::Status,
     Type::Rejoin,
+    Type::Watch,
 ];
 
 // ---- mac
@@ -465,6 +466,8 @@ struct Match {
     /// a peer whose sync hash is made wrong from this tick
     wrong: Option<(usize, u32)>,
     idle: Option<usize>,
+    /// what came for the peer at address 7 in this step
+    peer: Option<Vec<Vec<u8>>>,
 }
 
 const DELAY: u32 = 2;
@@ -485,7 +488,7 @@ impl Match {
             host.add_link(i as u8, 1000 + i as u64, i, to_host, to_guest, 0);
             gs.push(Guest::new(1000 + i as u64, 0, to_guest, to_host, 1, 0));
         }
-        Match { net, host, guests: gs, alive: vec![true; guests], played: vec![Vec::new(); guests + 1], gave: vec![Vec::new(); guests + 1], now: 0, events: Vec::new(), wrong: None, idle: None }
+        Match { net, host, guests: gs, alive: vec![true; guests], played: vec![Vec::new(); guests + 1], gave: vec![Vec::new(); guests + 1], now: 0, events: Vec::new(), wrong: None, idle: None, peer: None }
     }
 
     fn sync(&self, peer: usize, tick: u32) -> u64 {
@@ -503,12 +506,25 @@ impl Match {
         self.idle = None;
     }
 
+    /// As `step` with no commands, and a peer at address 7 that is given what came for it and gives what it sends.
+    fn step_with(&mut self, ticking: bool, mut peer: impl FnMut(u64, Vec<Vec<u8>>) -> Vec<Vec<u8>>) {
+        self.peer = Some(Vec::new());
+        self.step(ticking, false);
+        for d in peer(self.now, self.peer.take().unwrap_or_default()) {
+            self.net.send(self.now, 7, 0, d);
+        }
+    }
+
     /// One millisecond. `ticking` is whether the host closes ticks; `giving` whether the players give commands.
     fn step(&mut self, ticking: bool, giving: bool) {
         self.now += 1;
         let now = self.now;
         for (to, from, d) in self.net.due(now) {
-            if to == 0 {
+            if to == 7 {
+                if let Some(p) = &mut self.peer {
+                    p.push(d);
+                }
+            } else if to == 0 {
                 self.host.receive(&from, &d, now);
             } else if self.alive[to - 1] {
                 self.guests[to - 1].receive(&from, &d, now);
@@ -551,7 +567,7 @@ impl Match {
         }
         for (to, d) in self.host.poll(now) {
             // a link that was turned towards a stranger sends there, and nobody is there
-            if to <= self.guests.len() {
+            if to <= self.guests.len() || to == 7 {
                 self.net.send(now, 0, to, d);
             }
         }
@@ -780,7 +796,7 @@ fn a_status_round_trips_and_a_bad_one_is_refused() {
     assert_eq!(Status::decode(&s.encode()), Some(s.clone()));
     let b = s.encode();
     assert!((0..b.len()).all(|n| Status::decode(&b[..n]).is_none()));
-    for bad in [[0u8, 0, 0, 1, 10, 1, 0, 0], [0, 0, 0, 1, 1, 4, 0, 0], [2, 0, 0, 0, 0, 0, 0, 0]] {
+    for bad in [[0u8, 0, 0, 1, 10, 1, 0, 0], [0, 0, 0, 1, 1, 4, 0, 0], [3, 0, 0, 0, 0, 0, 0, 0]] {
         assert_eq!(Status::decode(&bad), None, "{bad:?}");
     }
     assert_eq!(Status::decode(&[0, 0, 0, 11]), None);
@@ -1493,4 +1509,94 @@ fn a_returner_whose_state_differs_is_let_go_alone() {
     let ticks = m.played[0].len();
     m.run(2_000, true, true);
     assert!(m.played[0].len() > ticks);
+}
+
+// ---- watching
+
+/// A watcher of the match of `m`, at address 7, on keys of `n`.
+fn watcher(m: &mut Match, n: u8) -> Guest<Addr> {
+    let (to_host, to_guest) = keys(n as usize);
+    m.host.offer(crate::session::WATCHER, 3000 + n as u64, 7, to_host, to_guest, m.now);
+    let mut g = Guest::new(3000 + n as u64, 0, to_guest, to_host, 1, m.now);
+    (g.catching, g.watching) = (true, true);
+    g.hash(0, 0xabc0_0000);
+    g
+}
+
+/// As `Match::run`, with a watcher that plays what it is sent. `differs` makes its sync hashes wrong.
+fn watched(m: &mut Match, w: &mut Guest<Addr>, ms: u64, ticking: bool, differs: bool, played: &mut Vec<(u32, Bundle)>) {
+    for _ in 0..ms {
+        m.step_with(ticking, |now, d| {
+            for d in d {
+                w.receive(&0, &d, now);
+            }
+            if now % 33 == 0 {
+                for _ in 0..5 {
+                    let Some((t, b)) = w.take_bundle() else { break };
+                    played.push((t, b));
+                    if t % 30 == 0 {
+                        w.hash(t, (0xabc0_0000 + t as u64) ^ differs as u64);
+                    }
+                }
+            }
+            w.poll(now, false).into_iter().map(|(_, d)| d).collect()
+        });
+    }
+}
+
+#[test]
+fn a_watcher_sees_the_match_late_and_touches_nothing() {
+    let mut m = with_seats(31);
+    m.host.max_watchers = 1;
+    m.host.watch_delay_ms = 4_000;
+    m.run(8_000, true, true);
+    let mut w = watcher(&mut m, 40);
+    let mut seen = Vec::new();
+    watched(&mut m, &mut w, 6_000, true, false, &mut seen);
+    assert_eq!(m.count(|e| matches!(e, Event::Watched { here: true, .. })), 1, "{:?}", m.events);
+    assert!(!m.host.may_watch(), "one may watch");
+    // it has played from the first tick to 4 s behind
+    let behind = m.host.tick() - w.tick;
+    assert!((110..=135).contains(&behind), "{behind} ticks behind");
+    assert!(w.newest_closed() + 110 <= m.host.tick(), "it was not told of the tick now");
+    assert!(seen.iter().zip(&m.played[0]).all(|(a, b)| a == b) && seen.len() > 200);
+    // its orders, its pause and its leave are nothing, and no line reaches it
+    w.submit(cmd(9, 1));
+    w.submit(crate::sequencer::PAUSE.to_vec());
+    w.submit(LEAVE.to_vec());
+    w.say(0xffff, b"hello".to_vec());
+    m.host.say(0xffff, b"to all".to_vec());
+    watched(&mut m, &mut w, 1_000, true, false, &mut seen);
+    assert!(!m.host.paused && m.host.take_pause_requests() == 0);
+    assert!(m.host.take_heard().is_empty() && w.take_heard().is_empty());
+    assert!(m.host.stalled().is_none() && m.host.all_loaded() && m.host.notes().is_empty());
+    assert!(m.played[0].iter().all(|(_, b)| b.0.iter().all(|(s, _)| *s < 3)));
+    // a watcher that goes, or one whose state differs, is the watcher's own affair
+    watched(&mut m, &mut w, 8_000, true, true, &mut seen);
+    assert_eq!(m.count(|e| matches!(e, Event::Watched { here: false, .. })), 1, "{:?}", m.events);
+    assert_eq!(m.count(|e| matches!(e, Event::Desync { .. } | Event::Held { .. } | Event::Dropped { .. })), 0);
+    assert_eq!(m.host.watchers(), 0);
+}
+
+#[test]
+fn a_host_that_leaves_sends_its_watchers_the_rest() {
+    let mut m = with_seats(32);
+    m.host.max_watchers = 2;
+    m.host.watch_delay_ms = 60_000;
+    let mut w = watcher(&mut m, 41);
+    let mut seen = Vec::new();
+    watched(&mut m, &mut w, 3_000, true, false, &mut seen);
+    assert!(seen.is_empty() && m.host.watchers_behind());
+    let last = m.host.tick();
+    for _ in 0..2_000 {
+        for (to, d) in m.host.leave(false, m.now, last) {
+            if to == 7 {
+                w.receive(&0, &d, m.now);
+            }
+        }
+        watched(&mut m, &mut w, 1, false, false, &mut seen);
+    }
+    assert_eq!(seen.len() as u32, last);
+    assert!(!m.host.watchers_behind());
+    assert_eq!(w.ended, Some(crate::session::HOST_ENDED));
 }

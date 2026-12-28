@@ -34,6 +34,8 @@ pub enum Type {
     Status = 17,
     /// a player coming back to the seat it lost
     Rejoin = 18,
+    /// somebody who asks to watch the match
+    Watch = 19,
 }
 
 impl Type {
@@ -58,6 +60,7 @@ impl Type {
             16 => Chat,
             17 => Status,
             18 => Rejoin,
+            19 => Watch,
             _ => return None,
         })
     }

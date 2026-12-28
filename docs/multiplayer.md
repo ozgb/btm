@@ -161,6 +161,8 @@ built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines 
   leaves, the match ends for everyone.
 - To come back, start btm the same way as before with `--rejoin` added (the same `--net-out`). btm then plays the match
   from the start as fast as your computer can, and you take over again once it has caught up.
+- A host started with `--watchers N` lets up to N people watch: they join with the invite code and `--join --watch`. They
+  have no units and give no orders, and see the match 2 minutes late (`--watch-delay SECS`) until it is over.
 - The match ends about 5 seconds after only allies are left, as in a single-player match. A beaten player who
   leaves in that time does not change who won; a winner who leaves gives the win up. Teams are chosen in the room and stay as they are for the whole
   match: a change of allies during a match is not carried between the machines.

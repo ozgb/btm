@@ -55,9 +55,11 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
          map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
          has a person. --secret - reads the session's secret from the first line of stdin
         [--rejoin-secs N]: a player whose connection is lost keeps the seat N seconds to come back (default 300; 0: not at all)
+        [--watchers N] [--watch-delay SECS]: N may watch (0 to 8, default 0), shown the match SECS behind (default 120)
   --join [CODE] [--port P]   join the host of an invite code; with no code it is asked for, which keeps it out of the
          shell's history
   --join --rejoin     with the same --net-out: come back to the seat a lost connection left
+  --join --watch      watch a match that runs, on a host that lets people watch
   --name S, --net-out DIR (the record of the match and a desync's dump; default ./btm-net)
   --version        the program's version (from the release tag) and short commit, on one line
  each of these alone:

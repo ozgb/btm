@@ -26,12 +26,12 @@
 //! players' names.
 use btm_net::invite::{self, Invite};
 pub use btm_net::join::MAX_MATCH_TEXT;
-use btm_net::join::{self, Hello, Lobby, LobbyState, Refusal, Return, Seat, Welcome};
+use btm_net::join::{self, Hello, Lobby, LobbyState, Refusal, Return, Seat, Watch, Welcome};
 use btm_net::mac;
 use btm_net::msg::{self, Note, Verdict};
 use btm_net::packet::{self, Type};
 use btm_net::playout::Playout;
-use btm_net::session::{Event, Guest, Host};
+use btm_net::session::{Event, Guest, Host, WATCHER};
 use btm_net::stun;
 use engine_core::play::lockstep_hook::{self as ls, Cmd, Command, Gate, Lockstep, RecordWriter};
 use std::collections::VecDeque;
@@ -46,6 +46,10 @@ pub mod portmap;
 /// How long a host holds a lost player's seat unless `--rejoin-secs` says otherwise, and the most it may say.
 pub const REJOIN_SECS: u32 = 300;
 const MAX_REJOIN_SECS: u64 = 3600;
+/// How far behind a match its watchers are shown it unless `--watch-delay` says otherwise, the most it may say, and the most watchers.
+pub const WATCH_DELAY: u32 = 120;
+const MAX_WATCH_DELAY: u64 = 600;
+const MAX_WATCHERS: u64 = 8;
 
 /// The public servers asked when none is named (section 5.3).
 const DEFAULT_STUN: [&str; 2] = ["stun.l.google.com:19302", "stun.cloudflare.com:3478"];
@@ -92,6 +96,11 @@ pub struct Args {
     pub rejoin_secs: u32,
     /// a guest comes back to the seat that `rejoin.txt` of its output directory names
     pub rejoin: bool,
+    /// how many may watch a host's match, and how many seconds behind it they are shown it
+    pub watchers: u32,
+    pub watch_delay: u32,
+    /// a guest only watches
+    pub watch: bool,
     /// the game's menus (menu.rs): what the session shows them, the lines that stand for the host's terminal, and a flag that ends
     /// the session before the match. None for the command line's way
     pub panel: Option<Arc<Mutex<menu::Panel>>>,
@@ -104,7 +113,7 @@ pub struct Args {
     pub mods: engine_core::mods::input::LaunchArgs,
 }
 
-pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin\n  --rejoin-secs N: a host holds a lost player's seat this long (300; 0: not at all)\n  --rejoin: with --join and the same --out, come back to the seat a lost connection left";
+pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin\n  --rejoin-secs N: a host holds a lost player's seat this long (300; 0: not at all)\n  --rejoin: with --join and the same --out, come back to the seat a lost connection left\n  --watchers N: a host lets N watch (0 to 8, default 0), --watch-delay SECS behind the match (120)\n  --watch: with --join, watch a match that runs";
 
 /// A match made of the host's flags (`--map`), not of a file: people in the first slots, a side each. The lobby makes its text again
 /// for the people present when the match starts, so that no slot of somebody absent is left in it.
@@ -509,6 +518,9 @@ impl Args {
             auto_start: true,
             rejoin_secs: REJOIN_SECS,
             rejoin: false,
+            watchers: 0,
+            watch_delay: WATCH_DELAY,
+            watch: false,
             panel: None,
             typed: None,
             cancel: None,
@@ -634,6 +646,9 @@ pub fn take_session_flag(a: &mut Args, flag: &str, value: &mut dyn FnMut() -> Re
     match flag {
         "--rejoin-secs" => a.rejoin_secs = number(value()?, MAX_REJOIN_SECS)? as u32,
         "--rejoin" => a.rejoin = true,
+        "--watchers" => a.watchers = number(value()?, MAX_WATCHERS)? as u32,
+        "--watch-delay" => a.watch_delay = number(value()?, MAX_WATCH_DELAY)? as u32,
+        "--watch" => a.watch = true,
         _ => return Ok(false),
     }
     Ok(true)
@@ -643,6 +658,9 @@ pub fn take_session_flag(a: &mut Args, flag: &str, value: &mut dyn FnMut() -> Re
 pub fn check_session_flags(a: &Args) -> Result<(), String> {
     if a.rejoin && a.join.is_none() {
         return Err("--rejoin goes with --join".to_string());
+    }
+    if a.watch && (a.join.is_none() || a.rejoin || a.slot != join::ANY_SLOT) {
+        return Err("--watch goes with --join, with no --slot and no --rejoin".to_string());
     }
     Ok(())
 }
@@ -1270,6 +1288,40 @@ impl Inner {
                     }
                 }
                 match packet::peek(d) {
+                    Ok((Type::Watch, _)) if *deaf || self.guesses.shut(from) => {}
+                    Ok((Type::Watch, _)) => {
+                        let (nonce, hello) = match Watch::open(&self.secret, d) {
+                            Err(None) => {
+                                self.guesses.wrong(from);
+                                return;
+                            }
+                            Err(Some((nonce, why))) => (nonce, Err(why)),
+                            Ok(h) => (h.nonce, Ok(h)),
+                        };
+                        let welcome = match (newcomers.iter().find(|n| n.nonce == nonce), hello) {
+                            (Some(n), _) => n.welcome.clone(),
+                            (None, Err(why)) => Welcome::Refused(why),
+                            (None, Ok(h)) => match room.fixed.filter(|_| !self.leaving) {
+                                Some(_) if h.data != self.data && !allow_mismatch() => Welcome::Refused(Refusal::Data),
+                                Some((config, text_len)) if host.may_watch() => {
+                                    let (hn, link, hs) = (random::<16>(), u64::from_le_bytes(random::<8>()), random::<{ mac::DH }>());
+                                    let Some(shared) = mac::dh_shared(&hs, &h.key) else { return };
+                                    let (to_host, to_guest) = join::link_keys(&self.secret, &h.nonce, &hn, &shared);
+                                    host.offer(WATCHER, link, from, to_host, to_guest, now);
+                                    self.notes.push(format!("netplay: {:?} asks to watch", h.name));
+                                    // the slot it is given is the one whose eyes it may see the match with
+                                    let w = Welcome::Joined { nonce: hn, key: mac::dh_public(&hs), link, slot: self.slot, config, text_len, first_tick: host.first_tick(), delay: self.delay, hash_every: self.hash_every };
+                                    if newcomers.len() >= MAX_NEWCOMERS {
+                                        newcomers.remove(0);
+                                    }
+                                    newcomers.push(Newcomer { nonce, addr: from, welcome: w.clone() });
+                                    w
+                                }
+                                _ => Welcome::Refused(Refusal::Watch),
+                            },
+                        };
+                        let _ = sock.send_to(&welcome.seal(&self.secret, &nonce), from);
+                    }
                     Ok((Type::Rejoin, _)) if *deaf || self.guesses.shut(from) => {}
                     Ok((Type::Rejoin, _)) => {
                         let (nonce, hello) = match Return::open(&self.secret, d) {
@@ -1723,7 +1775,7 @@ impl Inner {
                 }
             }
             // after the start a reply code is for a player coming back, which a host that holds no seats has none of
-            _ if started.is_some() && host.rejoin_ms == 0 => {}
+            _ if started.is_some() && host.rejoin_ms == 0 && host.max_watchers == 0 => {}
             _ => match Invite::decode(line) {
                 Ok(inv) if inv.secret[..] == self.raw_secret[..] => {
                     let to = SocketAddr::V4(SocketAddrV4::new(inv.addr, inv.port));
@@ -1894,6 +1946,8 @@ impl Inner {
                         }
                         Event::Returned { slot } => self.notes.push(format!("netplay: slot {slot} is back and plays the match up to now")),
                         Event::Live { slot } => self.notes.push(format!("netplay: slot {slot} has caught up")),
+                        Event::Watched { here: true, .. } => self.notes.push(format!("netplay: somebody watches the match, {} of {}", host.watchers(), host.max_watchers)),
+                        Event::Watched { here: false, why } => self.notes.push(format!("netplay: a watcher is gone ({why})")),
                     }
                 }
                 for (to, d) in host.poll(now) {
@@ -1939,6 +1993,10 @@ impl Inner {
                     }
                     self.desync.get_or_insert(*tick);
                     self.over = true;
+                }
+                // a watcher has caught up once it is at the newest tick it is shown
+                if guest.watching && guest.catching && guest.tick > 0 && guest.newest_closed() < guest.tick + 90 {
+                    guest.catching = false;
                 }
                 // what lets this machine come back, kept for as long as there is something to come back to
                 if let Some(out) = &self.rejoin_out {
@@ -2022,6 +2080,8 @@ impl Inner {
                 if guest.catching {
                     // the match's own time, at the normal speed
                     Some(format!("Catching up: {} of {}", clock(guest.tick / 30), clock(guest.newest_closed() / 30)))
+                } else if guest.watching {
+                    Some("Watching".to_string())
                 } else if guest.tick == 0 && guest.waiting() == 0 && !guest.host_paused {
                     Some("waiting for the others to load".to_string())
                 } else {
@@ -2126,6 +2186,7 @@ impl Lockstep for NetHook {
         }
         match &mut g.role {
             Role::Host { host, .. } => host.submit(w),
+            Role::Guest { guest, .. } if guest.watching => {}
             // a machine that plays the match up to now gives no orders: only that its player leaves
             Role::Guest { guest, .. } if guest.catching && cmd.cmd != Cmd::Leave => {}
             Role::Guest { guest, .. } if self.max_backlog == 0 => {
@@ -2205,6 +2266,10 @@ impl Lockstep for NetHook {
         }
     }
 
+    fn watching(&self) -> bool {
+        matches!(&self.inner.lock().unwrap().role, Role::Guest { guest, .. } if guest.watching)
+    }
+
     fn frame_start(&mut self, next_tick: u32, at: Instant) -> Instant {
         let g = self.inner.lock().unwrap();
         let Role::Guest { playout, guest } = &g.role else { return at };
@@ -2265,6 +2330,7 @@ impl Lockstep for NetHook {
     fn say(&mut self, to: u16, line: &[u8]) {
         match &mut self.inner.lock().unwrap().role {
             Role::Host { host, .. } => host.say(to, line.to_vec()),
+            Role::Guest { guest, .. } if guest.watching => {}
             Role::Guest { guest, .. } => guest.say(to, line.to_vec()),
         }
     }
@@ -2369,6 +2435,16 @@ impl Drop for NetHook {
             }
         }
         std::thread::sleep(Duration::from_millis(400));
+        // a host's watchers are sent the rest of the match
+        let since = Instant::now();
+        let mut waited = false;
+        while since.elapsed() < Duration::from_millis(btm_net::session::WATCH_REST_MS + 500) && matches!(&self.inner.lock().unwrap().role, Role::Host { host, .. } if host.watchers_behind()) {
+            std::thread::sleep(Duration::from_millis(50));
+            waited = true;
+        }
+        if waited {
+            std::thread::sleep(Duration::from_millis(200));
+        }
         self.inner.lock().unwrap().done = true;
     }
 }
@@ -2461,6 +2537,8 @@ enum As {
     Player,
     /// the player of this slot, coming back to its seat with its ticket
     Returning(u8, mac::Key),
+    /// somebody who only watches
+    Watcher,
 }
 
 /// A guest's join, before it loads anything (sections 5.4, 5.7 and 7): `Hello` every 250 ms for 20 s until the host's `Welcome`, then
@@ -2476,6 +2554,7 @@ fn join_host(sock: &UdpSocket, to: SocketAddr, secret: &[u8], raw: &[u8], as_who
             h.proof = h.proof_of(ticket);
             h.seal(secret)
         }
+        As::Watcher => Watch { nonce, build: build_digest(), data: data_digest(&a.game), key: mac::dh_public(&dh), name: name.to_string() }.seal(secret),
     };
     let start = Instant::now();
     let mut last: Option<Instant> = None;
@@ -2876,6 +2955,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             host.drop_ms = d;
         }
         host.rejoin_ms = a.rejoin_secs as u64 * 1000;
+        (host.max_watchers, host.watch_delay_ms) = (a.watchers as usize, a.watch_delay as u64 * 1000);
         raw = sec.to_vec();
         // the session's keys are made of the secret, slowly, once (mac::stretch)
         secret = mac::stretch(&sec, invite::VERSION).to_vec();
@@ -2961,6 +3041,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
             forget_rejoin(&a.out);
         }
         let as_who = match (a.rejoin, kept) {
+            (false, _) if a.watch => Ok(As::Watcher),
             (false, _) => Ok(As::Player),
             (true, Some((slot, ticket))) => Ok(As::Returning(slot, ticket)),
             (true, None) => Err(format!("there is no seat to come back to: {REJOIN_FILE} of the output directory is missing or cannot be read")),
@@ -3027,10 +3108,11 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         secret = key.to_vec();
         raw = sec;
         (slot, delay, hash_every, nonce) = (j.slot, j.delay, j.hash_every, j.nonce);
-        j.guest.catching = a.rejoin;
+        j.guest.catching = a.rejoin || a.watch;
+        j.guest.watching = a.watch;
         role = Role::Guest { guest: j.guest, playout: Playout::default() };
     }
-    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, names: Vec::new(), rejoin_out: (!a.host).then(|| a.out.clone()), rejoin_written: false, over: false, panel: a.panel.clone(), _portmap: held }));
+    let inner = Arc::new(Mutex::new(Inner { role, secret, raw_secret: raw, guesses: Guesses::default(), build: build_digest(), data: data_digest(&a.game), slot, nonce, tick_ms: a.tick_ms, speed: 10, delay, hash_every, epoch, desync: None, failed: None, lost: false, notes: Vec::new(), done: false, leaving: false, end_tick: 0, byes: 0, closing: None, said_paused: false, said_waiting: false, fixed: None, names: Vec::new(), rejoin_out: (!a.host && !a.watch).then(|| a.out.clone()), rejoin_written: false, over: false, panel: a.panel.clone(), _portmap: held }));
     // the network thread owns the socket: it reads, hands each datagram to the session, and sends what the session says
     let net = {
         let inner = inner.clone();
@@ -3075,7 +3157,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     inner.lock().unwrap().names = menu::names_of(&shared);
     let replays = format!("{}/replays", a.out);
     std::fs::create_dir_all(&replays).map_err(|e| e.to_string())?;
-    let rec_path = format!("{replays}/match-{}-slot{slot}.btmrec", stamp());
+    let rec_path = format!("{replays}/match-{}-{}.btmrec", stamp(), if a.watch { "watch".to_string() } else { format!("slot{slot}") });
     #[cfg(feature = "mods")]
     {
         use engine_core::mods::session;
@@ -3503,6 +3585,13 @@ mod tests {
         assert!(args(&format!("{host} --rejoin-secs 3601")).is_err());
         assert!(args("--game G --out O --join --rejoin --port 4000").unwrap().rejoin);
         assert!(args(&format!("{host} --rejoin")).is_err());
+        let a = args(host).unwrap();
+        assert_eq!((a.watchers, a.watch_delay), (0, WATCH_DELAY));
+        let a = args(&format!("{host} --watchers 8 --watch-delay 0")).unwrap();
+        assert_eq!((a.watchers, a.watch_delay), (8, 0));
+        assert!(args(&format!("{host} --watchers 9")).is_err() && args(&format!("{host} --watch-delay 601")).is_err());
+        assert!(args("--game G --out O --join --watch").unwrap().watch);
+        assert!(args("--game G --out O --join --watch --slot 1").is_err() && args("--game G --out O --join --watch --rejoin").is_err());
     }
 
     #[test]
