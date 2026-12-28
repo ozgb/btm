@@ -531,7 +531,7 @@ pub unsafe fn chat_line(line: &[u8]) {
     let viewp = latest_view();
     if viewp == 0 {
         return;
-    } #[cfg(feature = "mp")] if crate::fe_net::say(line, viewp) { return; }
+    } #[cfg(feature = "mods")] crate::mods::chat((r8(viewp + V_CONTROLLER) as usize).min(9), line); #[cfg(feature = "mp")] if crate::fe_net::say(line, viewp) { return; }
     let ctrl = r8(viewp + V_CONTROLLER) as usize;
     let name = cstr_at(viewp + V_CHAT_NAMES + ctrl.min(9) * 32);
     let mut recipient: Option<&[u8]> = None;

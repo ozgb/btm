@@ -10,6 +10,7 @@ Everything a mod's scripts can call, each hook, and each change a match script c
 - [Match scripts: changes](#match-scripts-changes)
 - [Client scripts: callbacks](#client-scripts-callbacks)
 - [Client scripts: functions](#client-scripts-functions)
+- [Lines in the chat](#lines-in-the-chat)
 - [Looks of units and features](#looks-of-units-and-features)
 - [Shaders](#shaders)
 
@@ -909,6 +910,7 @@ The numbers are for `Mod.send`, and `sends` takes them too. Its bytes are the ch
 | `site` | A building is being placed | A table: `type`, `cx`, `cz`, `shift`, `ctrl`, `alt`, `covered`. Give back another cell to move it |
 | `point` | An order is about to be given at a place | A table: `mode`, `x`, `y`, `z`, `hover`, `hoverFeature`, `shift`, `ctrl`, `alt`, `covered`. Give back another x and z to move it |
 | `count` | A click on a build button adds units to a factory, or takes them out | A table: `type`, `count`, `shift`, `ctrl`, `alt`. Give back another count |
+| `chat` | Somebody writes a chat line for everyone, this player too | A table: `player`, the number of the player who wrote it, 0 to 9, and `text`. [An example](#lines-in-the-chat) |
 
 ## Client scripts: functions
 
@@ -931,6 +933,7 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.soundStop(sound)` | Ends a sound of the mod by its number |
 | `Client.soundRule(name[, play[, gap]])` | [Silences, replaces or thins out](#sounds-messages-and-walls-of-the-game) a sound of the game |
 | `Client.textRule(text[, replacement])` | [Writes another text](#sounds-messages-and-walls-of-the-game) in place of a message of the game |
+| `Client.message(text[, player])` | [Adds a line](#lines-in-the-chat) to the message log, where the chat is, on this player's screen. With a *player*, 0 to 9, it has that player's logo and the sound of a chat line |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `damaged`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit. `damaged` is 240 when a unit is damaged and then one less each tick, so a rise is new damage; -1 is not told |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
@@ -1015,6 +1018,29 @@ Client.on("frame", function()
     said = true
     -- a data part of the mod with "synced": false; it plays on after the match
     Client.sound("sounds/complete.wav", 1)
+  end
+end)
+```
+
+## Lines in the chat
+
+`Client.message(text, player)` adds a line to the message log, on this player's screen only. A line has room for 63 characters, and a name before it is yours to write. Without a *player* it has no logo and no sound.
+
+`Client.on("chat", fn)` is called for each chat line that is for everyone, this player's own too. Lines to allies, to enemies or to one player, and `+` commands, are told to no mod.
+
+For everyone to see the same line, write it from the client script of a match mod, which every player's computer runs, and decide by what every computer has: `Store`, the match's tick or a chat line. The same chat line can come to two computers a moment apart. Client scripts don't run in a replay, so it has none of these lines.
+
+```lua
+-- player 1 is this mod's computer player, and answers a greeting once in a minute
+local BOT, MINUTE = 1, 30 * 60
+local answered
+
+Client.on("chat", function(line)
+  local now = Client.tick()
+  if line.player == BOT or answered and now - answered < MINUTE then return end
+  if line.text:lower():find("hello", 1, true) then
+    answered = now
+    Client.message("<Bot> Hello. Nice base. Shame about it.", BOT)
   end
 end)
 ```

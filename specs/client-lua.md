@@ -70,6 +70,7 @@ to `exports` and `slots`.
 | `client.Actions` | `[linear, int] -> int` | right after `Input`, again and again until it gives 0 |
 | `client.Covers` | `[linear] -> int` | once a frame, right after the last `Actions` |
 | `client.Message` | `[linear, int] -> int` | for each text the message log is about to get (`specs/presentation-battle.md`, 4.A.7), whatever it comes from |
+| `client.Chat` | `[int, linear, int] -> void` | for each chat line for everyone that is typed on this machine or comes to it (section 4.17.5) |
 | `client.Draw` | `[linear, int] -> void` | at the four draw points (section 4.6) |
 | `client.Selection` | `[linear] -> int` | for each selection box the battle view has (section 4.6), before its lines are made |
 | `client.Nano` | `[int] -> int` | seven times a frame, before `Covers`: once for each colour of a nano particle, 161 to 167 |
@@ -80,13 +81,15 @@ to `exports` and `slots`.
 | `client.View` | `[int, int] -> void` | twice a frame while a scale is not 1: before it draws the battle, and after the battle layer (section 4.14) |
 
 - `Input(state, events, count)`: *events* is the frame's input array: *count* records of three i32, *kind*, *a*, *b*, as
-  `specs/presentation-interface.md`, section 2, gives them. The host runs the "input" and "frame" callbacks, takes the
+  `specs/presentation-interface.md`, section 2, gives them. The host runs the "input", "chat" and "frame" callbacks, takes the
   consumed events out of the array in place, keeping the order of the others, and returns how many are left. The
   presentation then uses that count wherever it used the frame's.
 - `Actions(buffer, size)`: the host writes the next queued action (below) at *buffer* and returns its length in bytes, or 0
   when none is queued. *size* is at least 32768. The presentation applies each action before it asks for the next.
 - `Message(text, len)`: *text* is the *len* bytes of a message, at most 63, in a buffer of 63. The host may write another text
   there and returns its length; 0 gives the log no message. It reads the rules of section 4.17.2 and runs no script.
+- `Chat(player, text, len)`: *text* is the *len* bytes of a chat line that the player of slot *player* wrote. The host keeps it for the "chat"
+  callbacks of the next frame, and runs no script.
 - `Covers(state)`: 1 when the battle view is covered (section 4.6), else 0. The answer holds until the next `Covers`.
 - `Draw(state, layer)`: *layer* 1 is the battle layer, 2 the screen layer, 3 the ground layer, 4 the world layer.
 - `Selection(box)`: *box* is nine i32: the unit number, then x and y on the screen of the box's four corners, in the order of
@@ -163,6 +166,7 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 6 | scale | the UI scale, in thousandths (section 4.14) |
 | 7 | zoom, or zoom, x, y | the zoom, in thousandths, and the place in view coordinates that stays where it is; without one, the battle rect's middle |
 | 8 | 1 or 0 | the selected units' panel is kept, or no longer (section 4.17.4). No script queues it: the host gives it, ahead of the queue, when what the running mods want together changes, and so never while none asks |
+| 9 | player, length, text | a line of a mod for the message log (section 4.17.5): *player* is 0 to 9, or 10 for none, *length* that of the text in bytes, 1 to 63, and the text is four bytes to a word, the first in the lowest bits, with zeros after its end |
 
 ### Input kinds 64 to 66
 
@@ -217,7 +221,8 @@ In a frame with a view, in this order:
 
 1. The host offers each input event, in order, to the mod menu (section 4.10), then to the "input" callbacks (section 4.4). The keys of
    `specs/mods.md`, section 4.20, are the host's before that.
-2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "frame" callbacks run, once each.
+2. The mods that the mod menu changed in step 1 start anew, in the running order. Then the "chat" callbacks run for each chat line since the
+   frame before (section 4.17.5), and then the "frame" callbacks, once each.
 3. The presentation applies the queued actions, in the order they were queued, then asks whether the view is covered.
 4. The presentation handles the events that are left, as it does without mods. "site", "point" and "count" callbacks run
    as it needs them.
@@ -235,7 +240,7 @@ that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for 
 
 | Name | What it is |
 | --- | --- |
-| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "drawground", "drawworld", "draw", "drawscreen", "selection", "site", "point" or "count". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
+| `Client.on(name, fn)` | registers a callback. *name* is "input", "frame", "drawground", "drawworld", "draw", "drawscreen", "selection", "site", "point", "count" or "chat". A second one for the same name in the same mod replaces the first. Any other *name* is an error |
 | `Client.startTick`, `Client.late` | the tick the scripts started at; `true` when it is more than 1 |
 | `Client.tick()` | the tick of the view |
 | `Client.time()` | milliseconds of a clock that never goes back, from 0 at the match's first frame with a view |
@@ -247,6 +252,7 @@ that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for 
 | `Client.soundStop(sound)` | ends the sound of that number at once, if the mod started it and it still plays. Any other number does nothing |
 | `Client.soundRule(name[, play[, gap]])` | sets the mod's rule for a sound of the game (section 4.17.1) |
 | `Client.textRule(text[, replacement])` | sets the mod's rule for a message of the game (section 4.17.2) |
+| `Client.message(text[, player])` | queues action 9: a line for the message log (section 4.17.5). *player* is 0 to 9; another number is an error |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
 
 **Kept texts.** Each mod has one, by its manifest's name, so a later version of the mod finds it. It is a file named from the name's letters and
@@ -600,7 +606,8 @@ Of the match, a script reads what the player's view holds and what its own mod's
 more. `View` is made from that view, which leaves out what the player doesn't see. The store holds what the mod chose, which may be something
 that the player doesn't see. `View.features` leaves out unexplored cells, and `View.contacts` gives no type. The ground, its metal and
 the definitions are the map's and the game's data, which every player has. Of what the view holds of another player's unit, a script gets only what the
-interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. As `specs/mods.md`, section 4.16, says, this is
+interface shows (section 4.5), but for its type, which the view gives as it is: a decoy commander's is its own. Of the chat it is told only the lines
+for everyone (section 4.17.5). As `specs/mods.md`, section 4.16, says, this is
 no sandbox against a player who changes btm itself.
 
 ### 4.10 Settings and the mod menu
@@ -640,9 +647,9 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.9. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.10. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8 and `if UI.keepPanel then` for 1.9, has all of that version. Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9 and `if Client.message then` for 1.10, has all of that version. Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
 the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
@@ -1252,6 +1259,30 @@ mod can bring about.
 
 A match that ends with the event is treated in the same way: the page is back until the match is dropped. The rule changes what
 is on the player's own screen and nothing else: no command, record or hash. The select speech isn't said again.
+
+#### 4.17.5 Lines in the message log, and the chat
+
+**`Client.message(text[, player])`** adds a line to the message log of this machine, as an entry of kind 4
+(`specs/presentation-battle.md`, 4.A.7) with the tick of the frame that applies the action. With a *player*, 0 to 9, the entry's player is that slot,
+so its logo is drawn before the text, and the sound `MessageArrived` is requested, as for a chat line of another player; without one there is
+neither. The text is the script's, whole: btm puts no name before it.
+
+- Of the text the first 63 bytes are used, and each control character of them, a byte below 32 or 127, becomes a space. An empty text adds nothing.
+- The entry scrolls, expires and is cleared as any other, and the rules of section 4.17.2 are applied to it.
+- With `textLines` 0, or a rule that leaves the line out, there is no entry and no sound.
+- It is this machine's log alone. Nothing is sent, and no command, record or hash has it. A line that every player is to see comes from a match mod's
+  script, which every machine runs, by what every machine has: the mod's `Store`, the match's tick, the chat for everyone.
+
+**"chat"** is called for each chat line for everyone, whether the player at this machine typed it or it came from another player: with a table of
+`player`, the slot of the player who wrote it, and `text`, the line as it was typed, without its leading spaces and with no name before it, of which
+at most 255 bytes are given. What it returns is not used, and the log's entry is the same whatever a script does.
+
+- A line that is addressed (4.A.7: a digit, `a` or `e`, then `,`, `:` or `;`) is told to no script, not even to those of the player who wrote it, and
+  neither is a `+` line. A line that a script adds is no chat, so no callback has it.
+- The callbacks run before the "frame" callbacks of the next frame with a view, in the order the lines came, each line for every mod in the running
+  order. They run while the match is paused too. Of the lines that come between two frames the first 64 are given.
+- Two machines get the same lines of one player in the same order, but not in the same tick, and lines of two players may come to them in
+  another order. A script that is to do the same everywhere allows for that. No script can change the match by them.
 
 ### 4.18 Player colours
 

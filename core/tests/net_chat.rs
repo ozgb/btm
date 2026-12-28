@@ -75,9 +75,12 @@ impl Lockstep for Hook {
     }
 }
 
-#[test]
-fn a_typed_line_goes_to_the_others_and_theirs_is_shown() {
-    let dir = std::env::temp_dir().join(format!("btm-net-chat-{}", std::process::id()));
+/// The machine's builds and the session are the process's own, so the matches are played one at a time.
+static ONE: Mutex<()> = Mutex::new(());
+
+/// Plays the match, and gives what the player said and the message log's frames.
+fn play(name: &str) -> (Vec<(u16, String)>, Vec<String>) {
+    let dir = std::env::temp_dir().join(format!("btm-net-chat-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut files = btm_made_data::files();
     files.push(("guis/TALK.GUI".into(), TALK.into()));
@@ -99,11 +102,40 @@ fn a_typed_line_goes_to_the_others_and_theirs_is_shown() {
     };
     let said = std::thread::Builder::new().stack_size(1 << 28).spawn(play).unwrap().join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    let seen = seen.lock().unwrap();
+    let seen = std::mem::take(&mut *seen.lock().unwrap());
+    (said, seen)
+}
+
+#[test]
+fn a_typed_line_goes_to_the_others_and_theirs_is_shown() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let (said, seen) = play("plain");
     let others = 0x3fe;
     let want = [(others, TYPED[0]), (1 << 1, TYPED[1]), (0, TYPED[2]), (others, TYPED[3])].map(|(to, l)| (to, l.to_string()));
     assert_eq!(said, want, "{:?}", seen.last());
     for line in ["<Bob>hired", "<Ann>helloall", "<Ann->Bob>helloblue", "<Ann->Allies>helloteam", "<Ann->Enemies>hellofoe"] {
         assert!(seen.iter().any(|t| t.contains(line)), "{line} is not in the log: {:?}", seen.last());
     }
+}
+
+/// A client script (specs/client-lua.md, section 4.17.5) is told of the lines for everyone, typed here and received, and adds its own.
+#[cfg(feature = "mods")]
+#[test]
+fn a_script_hears_the_lines_for_everyone_and_answers() {
+    use engine_core::mods::session::{activate, Script, ScriptMod, Session};
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let text = "Client.on('chat', function(c) Client.message('[' .. c.player .. ':' .. c.text .. ']', 1) end)";
+    let script = Script { name: "main.lua".into(), text: Arc::new(text.into()), when: None, part: Default::default(), shown: Default::default() };
+    let script_mods = vec![ScriptMod { name: "Echo".into(), on: true, scripts: vec![script], ..Default::default() }];
+    activate(Some(Session { script_mods, ..Default::default() }));
+    let (said, seen) = play("script");
+    activate(None);
+    // what a script adds is not sent
+    assert_eq!(said.len(), TYPED.len(), "{said:?}");
+    let log = seen.concat();
+    for line in ["<Bob>hired", "[1:hired]", "<Ann>helloall", "[0:helloall]", "<Ann->Allies>helloteam"] {
+        assert!(log.contains(line), "{line} is not in the log: {:?}", seen.last());
+    }
+    // the addressed lines are told to no script, and neither is what it added itself
+    assert_eq!(log.matches('[').count(), log.matches("[1:hired]").count() + log.matches("[0:helloall]").count());
 }

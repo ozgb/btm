@@ -179,6 +179,7 @@ In a client mod:
 | show what the mod's match script keeps | `Store.load` | [below](#showing-what-a-match-script-knows) |
 | play a sound | `Client.sound`, with the WAV file as a `data` part with `"synced": false` | [the reference](modding-reference.md#client-scripts-functions) |
 | silence or change a sound of the game, or a message | `Client.soundRule`, `Client.textRule` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
+| write a line in the chat, or answer one | `Client.message`, `Client.on("chat", ...)` | [the reference](modding-reference.md#lines-in-the-chat) |
 | play a sound when the match is won or lost | `View.result`, `Client.sound` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
 | see the map's own walls out of sight | `UI.keepMapFeatures` | [the reference](modding-reference.md#sounds-messages-and-walls-of-the-game) |
 | keep the selected units' panel open when a commander dies | `UI.keepPanel` | [Keep Panel](../mods/keep-panel/main.lua) |

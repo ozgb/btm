@@ -2344,6 +2344,89 @@ fn a_message_has_the_text_a_mod_gives_it() {
     }
 }
 
+/// The message of an action 9: its player and its text.
+fn message_of(a: &[i32]) -> (i32, String) {
+    assert_eq!((a[0], a[1] as usize), (9, a.len() - 2));
+    let text: Vec<u8> = a[4..].iter().flat_map(|w| w.to_le_bytes()).collect();
+    assert_eq!(text.len(), (a[3] as usize).next_multiple_of(4));
+    (a[2], String::from_utf8(text[..a[3] as usize].to_vec()).unwrap())
+}
+
+#[test]
+fn a_script_adds_lines_to_the_message_log() {
+    let _one = lock();
+    let mut g = Game::new(&[
+        "Client.message('hello') Client.message('<Bot> hi', 9) Client.message('') Client.message('a\\nb\\0c\\127') Client.message(string.rep('x', 70), 0)
+         for _, player in ipairs({-1, 10}) do assert(not pcall(Client.message, 'no', player)) end assert(not pcall(Client.message))",
+    ]);
+    g.input(&[]);
+    let mut lines = Vec::new();
+    loop {
+        let a = g.action();
+        if a.is_empty() {
+            break;
+        }
+        lines.push(message_of(&a));
+    }
+    let want = [(10, "hello".to_string()), (9, "<Bot> hi".to_string()), (10, "a b c ".to_string()), (0, "x".repeat(63))];
+    assert_eq!(lines, want);
+}
+
+#[test]
+fn scripts_are_told_of_the_chat_before_the_frame() {
+    let _one = lock();
+    let hears = "local seen = {} Client.on('chat', function(c) seen[#seen + 1] = c.player .. '=' .. c.text return true end)
+         Client.on('frame', function() local s = table.concat(seen, ' ') seen = {} if s ~= '' then error(s, 0) end end)";
+    let mut g = Game::new(&[hears, "", hears]);
+    let say = |g: &mut Game, player: i32, line: &[u8]| {
+        let h = g.m.store.data_mut();
+        h.mem.write(BUFFER, line);
+        super::rules::chat(h, player, BUFFER, line.len() as i32);
+    };
+    // a line of the frame in which the scripts start is theirs too
+    say(&mut g, 1, b"early");
+    g.input(&[]);
+    say(&mut g, 0, b"one");
+    say(&mut g, 7, b"two");
+    say(&mut g, 7, b"");
+    g.input(&[]);
+    // each line once
+    g.input(&[]);
+    for i in [0, 2] {
+        assert_eq!(g.said(i), ["1=early", "0=one 7=two"]);
+    }
+    // the longest line, and the most lines
+    (0..70).for_each(|_| say(&mut g, 2, &[b'y'; 300]));
+    assert_eq!((g.client().chat.len(), g.client().chat[0].1.len()), (MAX_CHAT, MAX_CHAT_LINE));
+    // a match's lines go with it
+    end_match(g.m.store.data_mut());
+    assert!(g.client().chat.is_empty());
+    say(&mut g, 1, b"late");
+    assert!(g.client().chat.is_empty());
+}
+
+/// The example of `docs/modding-reference.md`, as it is written there.
+#[test]
+fn the_examples_bot_answers_a_greeting_once_in_a_minute() {
+    let _one = lock();
+    let page = include_str!("../../../../docs/modding-reference.md").replace("\r\n", "\n");
+    let script = page.split("## Lines in the chat").nth(1).unwrap().split("```lua\n").nth(1).unwrap().split("```").next().unwrap().to_string();
+    let mut g = Game::new(&[&script]);
+    let mut answer = |tick: u32, player: i32, line: &str| {
+        let h = g.m.store.data_mut();
+        h.mem.w32(VIEW_BASE + PV::tick as u32, tick);
+        h.mem.write(BUFFER, line.as_bytes());
+        super::rules::chat(h, player, BUFFER, line.len() as i32);
+        g.input(&[]);
+        assert_eq!(g.said(0).len(), 0);
+        let a = g.action();
+        (!a.is_empty()).then(|| message_of(&a))
+    };
+    let hello = Some((1, "<Bot> Hello. Nice base. Shame about it.".to_string()));
+    let answers = [(5, 0, "gg"), (10, 1, "hello me"), (20, 0, "Hello bot"), (30, 0, "hello?"), (1819, 2, "hello"), (1820, 2, "hello")].map(|(t, p, l)| answer(t, p, l));
+    assert_eq!(answers, [None, None, hello.clone(), None, None, hello]);
+}
+
 #[test]
 fn a_script_is_told_the_result_and_its_sound_then_plays_on() {
     let _one = lock();

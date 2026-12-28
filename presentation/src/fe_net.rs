@@ -1861,6 +1861,10 @@ pub unsafe fn hear() {
             break;
         }
         let slot = r8(buf) as usize;
+        #[cfg(feature = "mods")]
+        if n > 1 && slot < 10 {
+            crate::mods::chat(slot, bytes(buf + 1, n - 1));
+        }
         if n > 1 && slot < 10 && crate::a::st().text_lines > 0 {
             log_line(view, slot, bytes(buf + 1, n - 1), slot as i32);
             crate::request_named(b"MessageArrived", -585);

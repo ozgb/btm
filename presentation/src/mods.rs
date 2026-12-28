@@ -480,6 +480,7 @@ unsafe fn act(a: usize, room: usize) {
         6 if n >= 1 => ASKED.0 = Some(w(0)),
         7 if n >= 1 => (ASKED.1, ANCHOR) = (Some(w(0)), if n >= 3 { Some((w(1), w(2))) } else { None }),
         8 if n >= 1 => (KEEP_PANEL, REOPEN) = (w(0) != 0, REOPEN && w(0) != 0),
+        9 if n >= 2 => write(w(0), bytes(a + 16, (w(1).max(0) as usize).min((n - 2) * 4))),
         _ => {}
     }
 }
@@ -842,6 +843,26 @@ pub unsafe extern "C" fn ClientOrders(order: i32, mode: i32, ty: i32, count: i32
     }
     tmp_release(m);
 }
+/// A mod's line for the message log (action 9): as a chat line of the player 0 to 9, with the logo and the sound, or of nobody.
+unsafe fn write(player: i32, text: &[u8]) {
+    let by = (0..10).contains(&player);
+    let tail = crate::a::st().tail;
+    crate::a_msg::add(text, 4, 0, if by { player } else { 10 }, g().tick);
+    // no sound for a line that a rule left out, or a log that is off
+    if by && crate::a::st().tail != tail {
+        crate::request_named(b"MessageArrived", -585);
+    }
+}
+
+/// A chat line of `player`, typed here or received. The mods are told of those for everyone: not of an addressed one (4.A.7 of
+/// specs/presentation-battle.md), and not of a `+` line.
+pub unsafe fn chat(player: usize, line: &[u8]) {
+    let addressed = matches!(line, [b'0'..=b'9' | b'a' | b'A' | b'e' | b'E', b',' | b':' | b';', ..]);
+    if !addressed && line.first() != Some(&b'+') {
+        client::Chat(player as i32, line.as_ptr() as i32, line.len() as i32);
+    }
+}
+
 /// The text the message log gets for `text`, as the client mods' rules leave it: empty for no message.
 pub unsafe fn message(text: &[u8]) -> &'static [u8] {
     static mut TEXT: [u8; 63] = [0; 63];
