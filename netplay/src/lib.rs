@@ -96,7 +96,7 @@ pub struct Args {
     pub mods: engine_core::mods::input::LaunchArgs,
 }
 
-pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
+pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin";
 
 /// A match made of the host's flags (`--map`), not of a file: people in the first slots, a side each. The lobby makes its text again
 /// for the people present when the match starts, so that no slot of somebody absent is left in it.
@@ -123,6 +123,20 @@ pub struct Generated {
     pub ai: Vec<bool>,
     /// by lobby slot, the red, green and blue every machine shows the player in, in the place of the game's colour (`--player-colors`)
     pub player_colors: SeatColors,
+    /// by lobby slot, as `sides`: the place of the mod in the match's list, from 1, and the name of its AI that plays the seat in the
+    /// place of the game's (`--computers`)
+    pub computers: Vec<Option<(usize, String)>>,
+}
+
+/// One value of `--computers`: `M:NAME`, or `-` for the game's AI. None when it is neither.
+fn seat_computer(v: &str) -> Option<Option<(usize, String)>> {
+    if v == "-" {
+        return Some(None);
+    }
+    let (m, name) = v.split_once(':')?;
+    let m = m.parse().ok().filter(|m| *m >= 1)?;
+    let named = !name.is_empty() && name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'));
+    named.then(|| Some((m, name.to_string())))
 }
 
 /// By slot, the red, green and blue a player is shown in; `None` leaves it the game's colour.
@@ -194,6 +208,7 @@ impl Generated {
             teams: vec![0; v.len()],
             ai: vec![false; v.len()],
             player_colors: Default::default(),
+            computers: vec![None; v.len()],
             sides: v,
             commander_death,
             seeds: random_seeds(),
@@ -261,6 +276,26 @@ impl Generated {
         Ok(())
     }
 
+    /// `--computers`: a value per seat in slot order. An empty one leaves every computer player to the game's AI. The names are the
+    /// mods' to know, which are read later.
+    pub fn set_computers(&mut self, values: &str) -> Result<(), String> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        if !cfg!(feature = "mods") {
+            return Err("--computers needs a build with mods".to_string());
+        }
+        let v: Vec<_> = values.split(',').map(|v| seat_computer(v.trim())).collect::<Option<_>>().ok_or_else(|| format!("--computers takes M:NAME, an AI of the M-th mod, or - for the game's, separated by commas, not {values:?}"))?;
+        if v.len() != self.sides.len() {
+            return Err(format!("--computers needs a value for each of the {} seats, in slot order", self.sides.len()));
+        }
+        if let Some(s) = (0..v.len()).find(|s| v[*s].is_some() && !self.ai[*s]) {
+            return Err(format!("--computers gives an AI to seat {s}, which --ai doesn't name"));
+        }
+        self.computers = v;
+        Ok(())
+    }
+
     /// Refuses a host's `--slot` other than slot 0, the host's seat in a match of the flags.
     pub fn check_host_slot(&self, slot: u8) -> Result<(), String> {
         if slot == 0 || slot == join::ANY_SLOT {
@@ -273,7 +308,7 @@ impl Generated {
     }
 
     /// The match's text for the players of the given lobby slots, in this order: the i-th of them is slot i of the match, with the
-    /// side, the colour, the team and the controller (a person or the computer) of its lobby slot. A colour is written only where it
+    /// side, the colour, the team, the controller (a person or the computer) and the AI of its lobby slot. A colour is written only where it
     /// is not the slot's default (the slot's number), and a team only where there is one, so that a match of the command line is as
     /// it was.
     pub fn text(&self, lobby_slots: &[u8]) -> String {
@@ -298,6 +333,9 @@ impl Generated {
             let side = self.sides.get(*s as usize).map(|x| x.as_str()).unwrap_or(if p % 2 == 0 { "ARM" } else { "CORE" });
             let who = if self.ai.get(*s as usize).copied().unwrap_or(false) { "ai" } else { "human" };
             t.push_str(&format!("player{p}.controller {who}\nplayer{p}.side {side}\n"));
+            if let Some((m, name)) = self.computers.get(*s as usize).and_then(Option::as_ref).filter(|_| who == "ai") {
+                t.push_str(&format!("player{p}.computer {m} {name}\n"));
+            }
             if let Some(c) = self.colors.get(*s as usize).filter(|c| **c as usize != p && **c < 10) {
                 t.push_str(&format!("player{p}.color {c}\n"));
             }
@@ -481,7 +519,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
     let mut a = Args::new();
     let (mut map, mut sides, mut commander_death, mut ticks): (Option<String>, Vec<String>, u32, Option<u32>) = (None, Vec::new(), 1, None);
     let (mut teams, mut colors, mut ai): (Vec<u8>, Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new(), Vec::new());
-    let mut player_colors = String::new();
+    let (mut player_colors, mut computers) = (String::new(), String::new());
     let mut it = v.iter().peekable();
     while let Some(opt) = it.next() {
         // `--join` may stand with no value
@@ -532,6 +570,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--colors" => colors = seat_numbers(opt, &val()?)?,
             "--ai" => ai = seat_numbers(opt, &val()?)?,
             "--player-colors" => player_colors = val()?,
+            "--computers" => computers = val()?,
             "--commander-death" => commander_death = num(val()?)?.min(100) as u32,
             "--ticks" => ticks = Some(num(val()?)?.clamp(1, u32::MAX as u64) as u32),
             "--lobby" => a.auto_start = false,
@@ -553,10 +592,11 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         let mut g = Generated::new(m, a.players, &sides, commander_death, ticks)?;
         g.set_seats(&teams, &colors, &ai)?;
         g.set_player_colors(&player_colors)?;
+        g.set_computers(&computers)?;
         g.check_host_slot(a.slot)?;
         a.generate = Some(g);
-    } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty() && player_colors.is_empty()) {
-        return Err("--teams, --colors, --ai and --player-colors are for a host with --map".to_string());
+    } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty() && player_colors.is_empty() && computers.is_empty()) {
+        return Err("--teams, --colors, --ai, --player-colors and --computers are for a host with --map".to_string());
     }
     if a.host == a.join.is_some() || (a.host && a.scenario.is_none() && a.generate.is_none()) {
         return Err(USAGE.to_string());
@@ -1357,6 +1397,7 @@ impl Inner {
                 g.colors = (0..n).map(|i| pick(i).map(|s| g.colors[s]).unwrap_or(i as u8)).collect();
                 g.teams = (0..n).map(|i| pick(i).map(|s| g.teams[s]).unwrap_or(0)).collect();
                 g.ai = (0..n).map(|i| pick(i).map(|s| g.ai[s]).unwrap_or(false)).collect();
+                g.computers = (0..n).map(|i| pick(i).and_then(|s| g.computers[s].clone())).collect();
             }
             Base::File(_) => {
                 for s in humans.iter().filter(|s| !room.people.contains(s)) {
@@ -2437,7 +2478,7 @@ pub fn connect(a: &Args) -> Result<Start, String> {
         check_ai_mod(&shared, a.ai_mod.as_deref()).map_err(|e| format!("netplay: {e}"))?;
         #[cfg(feature = "mods")]
         let mod_lines = {
-            let lines = engine_core::mods::session::host_lines(&a.mods, own_text.as_deref())?;
+            let lines = engine_core::mods::session::host_lines(&a.mods, Some(&shared))?;
             if shared.len() + lines.len() + engine_core::mods::session::client_mod_lines(&a.mods, 9).len() > join::MAX_MATCH_TEXT {
                 return Err(format!("netplay: the scenario and the mod set are longer than a match may be ({} bytes)", join::MAX_MATCH_TEXT));
             }
@@ -3040,6 +3081,43 @@ mod tests {
         }
         assert!(args("--game G --out O --host scenario.txt --lan --player-colors -,-").is_err());
         assert!(args("--game G --out O --join --player-colors -,-").is_err());
+    }
+
+    #[cfg(feature = "mods")]
+    #[test]
+    fn the_computers_flag_gives_seats_to_the_ais_of_mods() {
+        let of = |v: &str| args(&format!("--game G --out O --host --map M --players 4 --lan --ai 1,3 --computers {v}")).map(|a| a.generate.unwrap());
+        let g = of("-,1:hard,-,2:swarm-2_b").unwrap();
+        let lines = |t: String| t.lines().filter(|l| l.contains(".computer ") || l.ends_with(" ai")).map(String::from).collect::<Vec<_>>();
+        assert_eq!(lines(g.full_text()), ["player1.controller ai", "player1.computer 1 hard", "player3.controller ai", "player3.computer 2 swarm-2_b"]);
+        // with seat 2 open, the last seat's player is number 2; with seats 1 and 2 open, number 1
+        assert_eq!(lines(g.text(&[0, 1, 3])), ["player1.controller ai", "player1.computer 1 hard", "player2.controller ai", "player2.computer 2 swarm-2_b"]);
+        assert_eq!(lines(g.text(&[0, 3])), ["player1.controller ai", "player1.computer 2 swarm-2_b"]);
+        let plain = |v: &str| lines(of(v).unwrap().full_text());
+        assert_eq!(plain("-,-,-,-"), ["player1.controller ai", "player3.controller ai"]);
+        for (bad, why) in [
+            ("-,1:hard", "needs a value for each of the 4 seats"),
+            ("-,1:hard,-,-,-", "needs a value for each of the 4 seats"),
+            ("-,-,1:hard,-", "gives an AI to seat 2, which --ai doesn't name"),
+            ("1:hard,-,-,-", "gives an AI to seat 0, which --ai doesn't name"),
+            ("-,0:hard,-,-", "takes M:NAME"),
+            ("-,hard,-,-", "takes M:NAME"),
+            ("-,1:,-,-", "takes M:NAME"),
+            ("-,1:Hard,-,-", "takes M:NAME"),
+            ("-,,-,-", "takes M:NAME"),
+        ] {
+            let e = of(bad).err().unwrap_or_default();
+            assert!(e.starts_with("--computers ") && e.contains(why), "{bad}: {e}");
+        }
+        assert!(args("--game G --out O --host scenario.txt --lan --computers -,-").is_err());
+        assert!(args("--game G --out O --join --computers -,-").is_err());
+    }
+
+    #[cfg(not(feature = "mods"))]
+    #[test]
+    fn the_computers_flag_needs_a_build_with_mods() {
+        let e = args("--game G --out O --host --map M --players 2 --lan --ai 1 --computers -,1:hard").err().unwrap_or_default();
+        assert_eq!(e, "--computers needs a build with mods");
     }
 
     #[test]
