@@ -117,8 +117,15 @@ struct Link<A> {
     told_bye: bool,
     /// it was told `Bye` and has every bundle it was sent: nothing but `Bye` goes to it, whatever is closed after
     settled: bool,
-    /// its `Bye` arrived before what it says was sent first: the next command and hash numbers awaited, and when it arrived
-    bye_wait: Option<(u32, u32, u64)>,
+    /// its `Bye` arrived before what it says was sent first: the next command, hash and chat line numbers awaited, and when it arrived
+    bye_wait: Option<((u32, u32, u32), u64)>,
+}
+
+impl<A> Link<A> {
+    /// Whether every command, hash and chat line below these numbers has come.
+    fn has(&self, (cmd, hash, line): (u32, u32, u32)) -> bool {
+        self.cmds.next() >= cmd && self.hashes.next() >= hash && self.talk.inbox.next() >= line
+    }
 }
 
 pub struct Host<A> {
@@ -366,8 +373,8 @@ impl<A: Clone + PartialEq> Host<A> {
             return;
         };
         let Some(i) = self.links.iter().position(|l| l.id == id && !l.gone) else {
-            // a guest sends its `Bye` more than once against loss: the ones after the first find the link closed
-            let late_bye = self.links.iter().any(|l| l.id == id && packet::open(&l.key_in, d).is_ok_and(|p| p.ty == Type::Bye));
+            // a guest sends its `Bye` more than once against loss, with its last chat lines: the ones after the first find the link closed
+            let late_bye = self.links.iter().any(|l| l.id == id && packet::open(&l.key_in, d).is_ok_and(|p| matches!(p.ty, Type::Bye | Type::Chat)));
             if !late_bye {
                 self.rejected += 1;
             }
@@ -442,16 +449,16 @@ impl<A: Clone + PartialEq> Host<A> {
                 }
             }
             Type::Bye => match msg::decode_bye(p.body) {
-                Some((c, h)) if l.cmds.next() < c || l.hashes.next() < h => {
-                    l.bye_wait.get_or_insert((c, h, now));
+                Some(sent) if !l.has(sent) => {
+                    l.bye_wait.get_or_insert((sent, now));
                 }
                 _ => self.drop_slot(slot, "it left"),
             },
             _ => {}
         }
         let l = &self.links[i];
-        if let Some((c, h, _)) = l.bye_wait {
-            if !l.gone && l.cmds.next() >= c && l.hashes.next() >= h {
+        if let Some((sent, _)) = l.bye_wait {
+            if !l.gone && l.has(sent) {
                 self.drop_slot(slot, "it left");
             }
         }
@@ -461,7 +468,7 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn poll(&mut self, now: u64) -> Vec<(A, Vec<u8>)> {
         let mut gone = Vec::new();
         for l in self.links.iter_mut().filter(|l| !l.gone) {
-            if l.bye_wait.is_some_and(|(_, _, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
+            if l.bye_wait.is_some_and(|(_, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
                 gone.push((l.slot, "it left"));
             } else if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
                 gone.push((l.slot, "it was silent too long"));
@@ -829,11 +836,18 @@ impl<A: Clone + PartialEq> Guest<A> {
 
     /// This guest leaves: the `Bye` that tells the host at once. Send it a few times; one may be lost.
     pub fn bye(&mut self) -> Vec<(A, Vec<u8>)> {
-        let n = self.number;
-        self.number += 1;
+        // a line typed just before leaving goes with every `Bye`: the first one it went with may be lost
+        let line = self.talk.body().filter(|_| self.left).map(|b| (Type::Chat, b));
         self.left = true;
-        let body = msg::encode_bye(self.out.next(), self.hashes.next());
-        packet::seal(&self.key_out, Type::Bye, self.id, n, &body).map(|d| (self.host.clone(), d)).into_iter().collect()
+        let bye = (Type::Bye, msg::encode_bye(self.out.next(), self.hashes.next(), self.talk.out.next()));
+        let mut out = Vec::new();
+        for (ty, body) in line.into_iter().chain([bye]) {
+            if let Some(d) = packet::seal(&self.key_out, ty, self.id, self.number, &body) {
+                self.number += 1;
+                out.push((self.host.clone(), d));
+            }
+        }
+        out
     }
 
     /// This guest leaves a match: what `poll` would send now, whatever the time since the last send (its last acknowledgements,

@@ -205,7 +205,7 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Verdict` | 10 | host to guests | a desync (tick and each slot's hash). The codec also has a drop (slot, tick) and an end (reason), which the host does not send |
 | `Ping` / `Pong` | 11, 12 | guest / host | a timestamp, echoed. The session answers a `Ping`; `btm-netplay` sends none |
 | `Punch` | 13 | host to guest | nothing (5.4) |
-| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command and sync hash numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
+| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command, sync hash and chat line numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
 | `Chat` | 16 | both | the number of the next chat line expected of the other side; the number of the first line here; a count (1 byte) and the unacknowledged lines: the player's slot (1), whom it is for (2, bit *n* for slot *n*), its length (1, 1 to 128) and its bytes (4.11) |
 
@@ -272,12 +272,12 @@ is written as its length (4 bytes for any run); one `Bundles` packet stands for 
   it has arrived, below). The host sends a `Bye` to each
   guest that has acknowledged every bundle, and after a moment to every guest, so that a guest plays what it was
   sent before it learns the match is over; the guest's match then ends with "the host ended the match".
-- Nothing of a link follows its first `Bye` but more `Bye`s. With its first `Bye` a guest first sends what it
+- Nothing of a link follows its first `Bye` but more `Bye`s, and with a guest's the chat lines not acknowledged. With its first `Bye` a guest first sends what it
   would send in a pass, whatever the time since its last send: its `Input` (its commands not acknowledged and its
   acknowledgement of the bundles) and its `State` with every sync hash not acknowledged, the hash of its last tick
   among them.
-- A guest's `Bye` in a match carries two u32: the number of its next command and of its next sync hash (the lobby's
-  `Bye` is empty and awaits nothing). The host drops the guest at once when it has every command and hash below those
+- A guest's `Bye` in a match carries three u32: the number of its next command, of its next sync hash and of its next chat line, which a program from before chat leaves out (the lobby's
+  `Bye` is empty and awaits nothing). The host drops the guest at once when it has every command, hash and line below those
   numbers. Otherwise, as when the network delivers the `Bye` before the `Input` or `State` sent ahead of it, the
   host goes on taking the link's `Input` and `State`, sends the guest nothing and does not wait for it, and drops
   it when the last of them arrives or 500 ms after the `Bye`, whichever is first. So the last commands come before
@@ -713,7 +713,7 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
   Anyone on the local network can ask a host "on the local network" for its name, map and invite code (5.8).
 - **No encryption.** An observer on the path sees addresses, names, commands and chat in the clear.
 - **Text from peers.** Names are cut to 20 bytes and control characters are replaced before they are shown or
-  written into the match text; map names and reasons are cut and cleaned likewise. No path is made from a
+  written into the match text; map names, reasons and chat lines are cut and cleaned likewise. No path is made from a
   peer's text (3.6).
 
 ## 7. Match configuration

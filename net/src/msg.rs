@@ -120,7 +120,9 @@ impl Chat {
             if slot >= 10 || len == 0 || len > MAX_LINE {
                 return None;
             }
-            lines.push(Line { slot, to, text: r.bytes(len)?.to_vec() });
+            // it is shown to a person and given to client mods
+            let text = r.bytes(len)?.iter().map(|c| if c.is_ascii_control() { b' ' } else { *c }).collect();
+            lines.push(Line { slot, to, text });
         }
         r.end()?;
         Some(Chat { ack, first, lines })
@@ -350,17 +352,19 @@ impl Verdict {
     }
 }
 
-/// A guest's `Bye` in a match: the number of its next command and of its next sync hash, so that the host knows what it still awaits.
-/// The lobby's `Bye` is empty and awaits nothing.
-pub fn encode_bye(next_cmd: u32, next_hash: u32) -> Vec<u8> {
+/// A guest's `Bye` in a match: the number of its next command, of its next sync hash and of its next chat line, so that the host knows
+/// what it still awaits. The lobby's `Bye` is empty and awaits nothing.
+pub fn encode_bye(next_cmd: u32, next_hash: u32, next_line: u32) -> Vec<u8> {
     let mut b = next_cmd.to_le_bytes().to_vec();
     b.extend_from_slice(&next_hash.to_le_bytes());
+    b.extend_from_slice(&next_line.to_le_bytes());
     b
 }
 
-pub fn decode_bye(b: &[u8]) -> Option<(u32, u32)> {
+pub fn decode_bye(b: &[u8]) -> Option<(u32, u32, u32)> {
     let mut r = Rd::new(b);
-    let v = (r.u32()?, r.u32()?);
+    // a program from before chat names no line
+    let v = (r.u32()?, r.u32()?, if b.len() == 8 { 0 } else { r.u32()? });
     r.end()?;
     Some(v)
 }

@@ -758,7 +758,34 @@ fn a_chat_line_reaches_those_it_is_for_once_and_while_the_match_stands() {
 }
 
 #[test]
+fn a_line_typed_just_before_leaving_arrives_when_its_first_packet_is_lost() {
+    let mut m = Match::new(2, Net::new(1, 0, 0, 0, 0));
+    m.run(100, true, false);
+    let now = m.now;
+    m.guests[0].say(0x3ff, b"gg".to_vec());
+    for (_, d) in m.guests[0].leave(now) {
+        if packet::peek(&d).unwrap().0 != Type::Chat {
+            m.host.receive(&1, &d, now);
+        }
+    }
+    assert!(m.host.is_here(1), "the host waits for the line the Bye names");
+    for (_, d) in m.guests[0].bye().into_iter().chain(m.guests[0].bye()) {
+        m.host.receive(&1, &d, now + 5);
+    }
+    assert!(!m.host.is_here(1));
+    assert_eq!(m.host.rejected, 0);
+    m.alive[0] = false;
+    m.run(100, true, false);
+    let gg = [Line { slot: 1, to: 0x3ff, text: b"gg".to_vec() }];
+    assert_eq!(m.host.take_heard(), gg);
+    assert_eq!(m.guests[1].take_heard(), gg);
+}
+
+#[test]
 fn a_chat_packet_round_trips_and_a_bad_one_is_refused() {
+    let control = [Line { slot: 0, to: 1, text: b"a\0b\nc".to_vec() }];
+    let shown = Chat::decode(&Chat::encode(0, 0, control.iter(), packet::MAX_BODY)).unwrap();
+    assert_eq!(shown.lines[0].text, b"a b c");
     let lines = vec![Line { slot: 3, to: 0x3ff, text: b"hi".to_vec() }, Line { slot: 9, to: 1, text: vec![b'x'; msg::MAX_LINE] }];
     let b = Chat::encode(7, 5, lines.iter(), packet::MAX_BODY);
     assert_eq!(Chat::decode(&b), Some(Chat { ack: 7, first: 5, lines }));
