@@ -13,7 +13,7 @@
 
 - **A team sees what its players' units see, from the start of a match between people.** No spec of 3.1c's behaviour says so: it is btm's own rule. The match
   text's `share_sight 1` marks `Player.shareLos` and runs the mods build of los_radar (`specs/engine-play.md` 4.2, item 5;
-  `specs/los_radar.md`, "Shared sight"). Such a match carries no chat, so there was no way to ask. Skirmishes, campaigns, scenarios without the
+  `specs/los_radar.md`, "Shared sight"). Skirmishes, campaigns, scenarios without the
   key and matches without a team of two are as before.
 
 ## Earlier decisions

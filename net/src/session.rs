@@ -4,7 +4,7 @@
 //! A star: each guest has one link, to the host. A guest sends its commands; the host closes one bundle a tick and sends every guest
 //! every bundle. Both ways an item is resent in every packet until it is acknowledged. `A` is whatever names a peer's address.
 use crate::mac::Key;
-use crate::msg::{self, Bundle, Bundles, Command, Input, State, Verdict};
+use crate::msg::{self, Bundle, Bundles, Chat, Command, Input, Line, State, Verdict};
 use crate::packet::{self, Type, Window, MAX_BODY};
 use crate::reliable::{Inbox, Outbox};
 use crate::sequencer::Sequencer;
@@ -37,6 +37,51 @@ const MAX_PENDING_HASHES: usize = 4096;
 pub const HOST_ENDED: &str = "the host ended the match";
 
 /// What the host tells the program that runs it.
+/// The most chat lines that wait for an acknowledgement, or for this machine's match to take them; more are dropped.
+pub const MAX_LINES: usize = 64;
+
+/// The chat lines of one link, both ways.
+struct Talk {
+    out: Outbox<Line>,
+    inbox: Inbox,
+    /// lines came that this end has not acknowledged yet
+    owes_ack: bool,
+}
+
+impl Talk {
+    fn new() -> Talk {
+        Talk { out: Outbox::new(0, MAX_LINES), inbox: Inbox::new(0), owes_ack: false }
+    }
+
+    /// The lines of a packet that are new.
+    fn receive(&mut self, body: &[u8]) -> Vec<Line> {
+        let Some(m) = Chat::decode(body) else { return Vec::new() };
+        self.out.ack(m.ack);
+        self.owes_ack |= !m.lines.is_empty();
+        self.inbox.accept(m.first, m.lines)
+    }
+
+    /// The body to send now, if there is anything to say.
+    fn body(&mut self) -> Option<Vec<u8>> {
+        if self.out.is_empty() && !self.owes_ack {
+            return None;
+        }
+        self.owes_ack = false;
+        Some(Chat::encode(self.inbox.next(), self.out.first(), self.out.iter(), MAX_BODY))
+    }
+}
+
+/// Whether `text` can travel as a chat line.
+fn fits(text: &[u8]) -> bool {
+    (1..=msg::MAX_LINE).contains(&text.len())
+}
+
+fn hear(heard: &mut Vec<Line>, line: Line) {
+    if heard.len() < MAX_LINES {
+        heard.push(line);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// the first tick at which a guest's sync hash is not the host's, with each slot's hash of that tick
@@ -59,6 +104,7 @@ struct Link<A> {
     /// the bundles the guest has not acknowledged, by their tick
     out: Outbox<Bundle>,
     hashes: Inbox,
+    talk: Talk,
     last_heard: u64,
     last_sent: u64,
     dirty: bool,
@@ -71,8 +117,15 @@ struct Link<A> {
     told_bye: bool,
     /// it was told `Bye` and has every bundle it was sent: nothing but `Bye` goes to it, whatever is closed after
     settled: bool,
-    /// its `Bye` arrived before what it says was sent first: the next command and hash numbers awaited, and when it arrived
-    bye_wait: Option<(u32, u32, u64)>,
+    /// its `Bye` arrived before what it says was sent first: the next command, hash and chat line numbers awaited, and when it arrived
+    bye_wait: Option<((u32, u32, u32), u64)>,
+}
+
+impl<A> Link<A> {
+    /// Whether every command, hash and chat line below these numbers has come.
+    fn has(&self, (cmd, hash, line): (u32, u32, u32)) -> bool {
+        self.cmds.next() >= cmd && self.hashes.next() >= hash && self.talk.inbox.next() >= line
+    }
 }
 
 pub struct Host<A> {
@@ -103,6 +156,8 @@ pub struct Host<A> {
     pub max_waiting: usize,
     /// datagrams that were not a packet of a link of this match
     pub rejected: u64,
+    /// the chat lines for the host's own player
+    heard: Vec<Line>,
     /// the last tick of the host's match, fixed when it starts to leave: every `Bye` names it
     end: Option<u32>,
 }
@@ -128,6 +183,7 @@ impl<A: Clone + PartialEq> Host<A> {
             drop_ms: DROP_MS,
             max_waiting: MAX_PENDING_COMMANDS * 2,
             rejected: 0,
+            heard: Vec::new(),
             end: None,
         }
     }
@@ -145,6 +201,7 @@ impl<A: Clone + PartialEq> Host<A> {
             cmds: Inbox::new(0),
             out: Outbox::new(self.seq.next_tick(), MAX_AHEAD * 4),
             hashes: Inbox::new(0),
+            talk: Talk::new(),
             last_heard: now,
             last_sent: 0,
             dirty: true,
@@ -165,6 +222,29 @@ impl<A: Clone + PartialEq> Host<A> {
             self.turn_pause(self.host_slot);
         } else {
             self.seq.push_host(cmd);
+        }
+    }
+
+    /// A chat line of the host's own player, for the slots of the bits of `to`.
+    pub fn say(&mut self, to: u16, text: Vec<u8>) {
+        if fits(&text) {
+            self.pass_on(Line { slot: self.host_slot, to, text });
+        }
+    }
+
+    /// The chat lines that came for the host's own player since the last call.
+    pub fn take_heard(&mut self) -> Vec<Line> {
+        std::mem::take(&mut self.heard)
+    }
+
+    /// Gives a line to those it is for, and to nobody else.
+    fn pass_on(&mut self, line: Line) {
+        let is_for = |slot: u8| slot != line.slot && slot < 10 && line.to & (1 << slot) != 0;
+        for l in self.links.iter_mut().filter(|l| !l.gone && is_for(l.slot)) {
+            l.dirty |= l.talk.out.push(line.clone()).is_ok();
+        }
+        if is_for(self.host_slot) {
+            hear(&mut self.heard, line);
         }
     }
 
@@ -293,8 +373,8 @@ impl<A: Clone + PartialEq> Host<A> {
             return;
         };
         let Some(i) = self.links.iter().position(|l| l.id == id && !l.gone) else {
-            // a guest sends its `Bye` more than once against loss: the ones after the first find the link closed
-            let late_bye = self.links.iter().any(|l| l.id == id && packet::open(&l.key_in, d).is_ok_and(|p| p.ty == Type::Bye));
+            // a guest sends its `Bye` more than once against loss, with its last chat lines: the ones after the first find the link closed
+            let late_bye = self.links.iter().any(|l| l.id == id && packet::open(&l.key_in, d).is_ok_and(|p| matches!(p.ty, Type::Bye | Type::Chat)));
             if !late_bye {
                 self.rejected += 1;
             }
@@ -353,6 +433,13 @@ impl<A: Clone + PartialEq> Host<A> {
                     self.compare(slot, tick, h);
                 }
             }
+            Type::Chat => {
+                let fresh = l.talk.receive(p.body);
+                l.dirty |= l.talk.owes_ack;
+                for line in fresh {
+                    self.pass_on(Line { slot, ..line });
+                }
+            }
             Type::Ping => {
                 if let Some(t) = msg::decode_time(p.body) {
                     if l.pongs.len() < 4 {
@@ -362,16 +449,16 @@ impl<A: Clone + PartialEq> Host<A> {
                 }
             }
             Type::Bye => match msg::decode_bye(p.body) {
-                Some((c, h)) if l.cmds.next() < c || l.hashes.next() < h => {
-                    l.bye_wait.get_or_insert((c, h, now));
+                Some(sent) if !l.has(sent) => {
+                    l.bye_wait.get_or_insert((sent, now));
                 }
                 _ => self.drop_slot(slot, "it left"),
             },
             _ => {}
         }
         let l = &self.links[i];
-        if let Some((c, h, _)) = l.bye_wait {
-            if !l.gone && l.cmds.next() >= c && l.hashes.next() >= h {
+        if let Some((sent, _)) = l.bye_wait {
+            if !l.gone && l.has(sent) {
                 self.drop_slot(slot, "it left");
             }
         }
@@ -381,7 +468,7 @@ impl<A: Clone + PartialEq> Host<A> {
     pub fn poll(&mut self, now: u64) -> Vec<(A, Vec<u8>)> {
         let mut gone = Vec::new();
         for l in self.links.iter_mut().filter(|l| !l.gone) {
-            if l.bye_wait.is_some_and(|(_, _, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
+            if l.bye_wait.is_some_and(|(_, at)| now.saturating_sub(at) >= BYE_WAIT_MS) {
                 gone.push((l.slot, "it left"));
             } else if self.drop_ms != 0 && now.saturating_sub(l.last_heard) > self.drop_ms {
                 gone.push((l.slot, "it was silent too long"));
@@ -429,6 +516,9 @@ impl<A: Clone + PartialEq> Host<A> {
         send(l, Type::Bundles, &body);
         let state = State { tick, pause_rev: 0, paused, ack: l.hashes.next(), first: 0, hashes: Vec::new() };
         send(l, Type::State, &state.encode());
+        if let Some(body) = l.talk.body() {
+            send(l, Type::Chat, &body);
+        }
         for t in std::mem::take(&mut l.pongs) {
             send(l, Type::Pong, &msg::encode_time(t));
         }
@@ -548,6 +638,8 @@ pub struct Guest<A> {
     bundles: Inbox,
     ready: VecDeque<Bundle>,
     hashes: Outbox<(u32, u64)>,
+    talk: Talk,
+    heard: Vec<Line>,
     last_heard: u64,
     last_sent: u64,
     dirty: bool,
@@ -585,6 +677,8 @@ impl<A: Clone + PartialEq> Guest<A> {
             bundles: Inbox::new(first_tick),
             ready: VecDeque::new(),
             hashes: Outbox::new(0, MAX_PENDING_HASHES),
+            talk: Talk::new(),
+            heard: Vec::new(),
             last_heard: now,
             last_sent: 0,
             dirty: true,
@@ -610,6 +704,18 @@ impl<A: Clone + PartialEq> Guest<A> {
     pub fn submit(&mut self, cmd: Command) -> bool {
         self.dirty = true;
         self.out.push(cmd).is_ok()
+    }
+
+    /// A chat line of this guest's player, for the slots of the bits of `to`. The host passes it on under this guest's slot.
+    pub fn say(&mut self, to: u16, text: Vec<u8>) {
+        if fits(&text) {
+            self.dirty |= self.talk.out.push(Line { slot: 0, to, text }).is_ok();
+        }
+    }
+
+    /// The chat lines that came since the last call.
+    pub fn take_heard(&mut self) -> Vec<Line> {
+        std::mem::take(&mut self.heard)
     }
 
     /// How many more commands `submit` takes now.
@@ -698,6 +804,12 @@ impl<A: Clone + PartialEq> Guest<A> {
                     self.verdict.get_or_insert(v);
                 }
             }
+            Type::Chat => {
+                for line in self.talk.receive(p.body) {
+                    hear(&mut self.heard, line);
+                }
+                self.dirty |= self.talk.owes_ack;
+            }
             Type::Pong => {
                 if let Some(t) = msg::decode_time(p.body) {
                     self.round_trip = Some(now.saturating_sub(t));
@@ -724,11 +836,18 @@ impl<A: Clone + PartialEq> Guest<A> {
 
     /// This guest leaves: the `Bye` that tells the host at once. Send it a few times; one may be lost.
     pub fn bye(&mut self) -> Vec<(A, Vec<u8>)> {
-        let n = self.number;
-        self.number += 1;
+        // a line typed just before leaving goes with every `Bye`: the first one it went with may be lost
+        let line = self.talk.body().filter(|_| self.left).map(|b| (Type::Chat, b));
         self.left = true;
-        let body = msg::encode_bye(self.out.next(), self.hashes.next());
-        packet::seal(&self.key_out, Type::Bye, self.id, n, &body).map(|d| (self.host.clone(), d)).into_iter().collect()
+        let bye = (Type::Bye, msg::encode_bye(self.out.next(), self.hashes.next(), self.talk.out.next()));
+        let mut out = Vec::new();
+        for (ty, body) in line.into_iter().chain([bye]) {
+            if let Some(d) = packet::seal(&self.key_out, ty, self.id, self.number, &body) {
+                self.number += 1;
+                out.push((self.host.clone(), d));
+            }
+        }
+        out
     }
 
     /// This guest leaves a match: what `poll` would send now, whatever the time since the last send (its last acknowledgements,
@@ -771,6 +890,9 @@ impl<A: Clone + PartialEq> Guest<A> {
             let hashes: Vec<(u32, u64)> = self.hashes.iter().take(msg::MAX_HASHES).copied().collect();
             let state = State { tick: self.tick, pause_rev: 0, paused: false, ack: 0, first: self.hashes.first(), hashes };
             send(self, Type::State, &state.encode());
+        }
+        if let Some(body) = self.talk.body() {
+            send(self, Type::Chat, &body);
         }
         if ping {
             send(self, Type::Ping, &msg::encode_time(now));

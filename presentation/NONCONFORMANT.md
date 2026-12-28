@@ -2,6 +2,7 @@
 
 - A page's own button for another page that is `SPEEDS`, `VISUALS`, `SOUND` or `MUSIC` releases the menu's button of the page that closed; `CANCEL` and `PREV` do not. `VISUALS`, `SPEEDS` and `CANCEL` as the closing page are Unrecorded in 4.11, so I extended the recorded `SOUND` and `MUSIC` behaviour to `VISUALS`/`SPEEDS` (same radio group) and not to `CANCEL` (like `PREV`).
 - Dialogs and menus other than the unit information dialog, the score panel and the chat line, at a size other than 640 by 480, are centred with the match's W and H by the 4.3.3 formulas; no recording confirms their pixels.
+- A chat line from another player is shown with that player's logo and asks for `MessageArrived`, and in a match between people the digit `0` addresses slot 0 (battle spec 4.A.7, "Chat between people"): btm's own rules, as no recording receives a line (A-U20, A-U21).
 - The chat line, the tab menu and the share dialog at another size are placed at `ypos` plus the match's height (4.3.3); their pixels there are Unrecorded.
 - `+switchalt` outlives nothing: the option is reset at `Load` only, and a second `+switchalt` leaves it on (Unrecorded, my choice).
 - Alt+digit with the swapped-digits option opens the build menu page as the plain digit did (needs a focus unit); no recording of it.

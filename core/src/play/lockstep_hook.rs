@@ -72,6 +72,12 @@ pub trait Lockstep {
     fn notice(&mut self) -> Option<String> {
         None
     }
+    /// A chat line of the local player, for the slots of the bits of `to`. It is no command: no tick waits for it and no record has it.
+    fn say(&mut self, _to: u16, _line: &[u8]) {}
+    /// The chat lines that came from the others since the last call, each with its player's slot.
+    fn heard(&mut self) -> Vec<(u8, Vec<u8>)> {
+        Vec::new()
+    }
     /// Whether nobody else plays the match, so that this machine may start it again.
     fn alone(&self) -> bool {
         false
@@ -654,6 +660,23 @@ pub fn standing_of(plays: [bool; 10], count: [u32; 10], created: [u32; 10], alli
     s
 }
 
+/// Whom a chat line of `seat` is for, a bit for each slot: the player of a line that starts with a digit and `,`, `:` or `;`, the
+/// allies with `a` in the digit's place, the enemies with `e`, else everyone (specs/presentation-battle.md, 4.A.7).
+pub fn recipients(h: &Host, seat: u8, line: &[u8]) -> u16 {
+    let me = h.game + L::Game::players + L::Player::SIZE * seat as u32;
+    recipients_of(line, seat, std::array::from_fn(|q| h.mem.r8(me + L::Player::allied + q as u32) != 0))
+}
+
+fn recipients_of(line: &[u8], seat: u8, allied: [bool; 10]) -> u16 {
+    let those = |f: &dyn Fn(usize) -> bool| (0..10).filter(|q| *q != seat as usize && f(*q)).fold(0, |m, q| m | 1 << q);
+    match line {
+        [d @ b'0'..=b'9', b',' | b':' | b';', ..] => those(&|q| q == (d - b'0') as usize),
+        [b'a' | b'A', b',' | b':' | b';', ..] => those(&|q| allied[q]),
+        [b'e' | b'E', b',' | b':' | b';', ..] => those(&|q| !allied[q]),
+        _ => those(&|_| true),
+    }
+}
+
 pub fn standing(h: &Host) -> Standing {
     let (mut plays, mut count, mut created, mut allied) = ([false; 10], [0u32; 10], [0u32; 10], [[false; 10]; 10]);
     for p in 0..10usize {
@@ -960,6 +983,16 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chat_line_names_whom_it_is_for() {
+        // slot 1 speaks, allied with itself and slot 3
+        let to = |line: &str| recipients_of(line.as_bytes(), 1, std::array::from_fn(|q| q == 1 || q == 3));
+        let everyone = 0x3ff & !(1 << 1);
+        for (line, want) in [("hello", everyone), ("a", everyone), ("b: hi", everyone), ("a: hi", 1 << 3), ("A;hi", 1 << 3), ("e,hi", everyone & !(1 << 3)), ("0: hi", 1), ("9:hi", 1 << 9), ("1: me", 0)] {
+            assert_eq!(to(line), want, "{line}");
+        }
+    }
 
     fn seats2() -> Seats {
         let mut s = Seats { pool: 1000, ..Default::default() };

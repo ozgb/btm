@@ -103,7 +103,7 @@ pub enum Request {
     Speed(i32),
     /// `RestoreSpeed(speed)`: both speeds set to `speed`, no record.
     RestoreSpeed(i32),
-    /// `Console(line)` of a line that starts with `+` (any other chat line is dropped here: it is not sent).
+    /// `Console(line)` of a line that starts with `+` (any other chat line is dropped here; the multiplayer build gives them to `netlobby.Say`).
     Console(Vec<u8>),
     /// `Send(event, size)`: `kind` is the first word of the payload (the `PresentationCommandKind` value), `payload` the `size` bytes
     /// exactly as the module wrote them: a unit field is `3315584 + 280 * id` or 0 (see `unit_id_of_ref`).
@@ -225,6 +225,8 @@ pub struct PresentState {
     /// `TrackCount`'s answer, fixed by the session's first load: the player's; with none, 16 in a session that starts at the menus
     /// and 0 in one that starts in a match
     pub(crate) track_count: Option<i32>,
+    /// The chat of the match, when it is one between people.
+    pub chat: Option<super::netlobby::Chat>,
     /// None: the gate's host answers the music requests, and nothing plays.
     pub music: Option<Box<dyn MusicPlayer>>,
     /// the frame at which the gate's host sends the end of the fade it was asked for last (host-display.md, "The gate's host")

@@ -150,7 +150,9 @@ built from, for example `btm-playtest 0.1.3 (a7e3c43)`. Two players whose lines 
 - Exit in the options menu leaves the match, for the main menu or the desktop. The options menu pauses the match, and
   the pause of a player who leaves goes with them.
 - `+` and `-` change the game's speed for everyone.
-- Chat and the console are not carried.
+- Enter opens the chat line, and Enter again sends it to everyone, also while the match is paused. A line that starts
+  with `a:` goes to your allies only, `e:` to your enemies, and a slot's number and a colon (`0:` is the host) to that player.
+- The console (`+` commands) is not carried.
 - A player who closes the window leaves: their units are destroyed. If the host leaves, the match ends for
   everyone.
 - The match ends about 5 seconds after only allies are left, as in a single-player match. A beaten player who

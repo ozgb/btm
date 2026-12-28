@@ -9,7 +9,9 @@
       "ClipboardGet": [["linear", "int"], "int"],
       "ClipboardSet": [["linear", "int"], "int"],
       "MusicKeep": [["linear", "int"], "int"],
-      "MusicKept": [["linear", "int"], "int"]
+      "MusicKept": [["linear", "int"], "int"],
+      "Say": [["linear", "int"], "int"],
+      "Heard": [["linear", "int"], "int"]
     }
   }
 }

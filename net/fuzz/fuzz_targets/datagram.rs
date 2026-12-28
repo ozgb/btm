@@ -4,7 +4,7 @@
 #![no_main]
 use btm_net::invite::Invite;
 use btm_net::join::{Hello, Lobby, Welcome};
-use btm_net::msg::{self, Bundles, Input, State, Verdict};
+use btm_net::msg::{self, Bundles, Chat, Input, State, Verdict};
 use btm_net::session::{Guest, Host};
 use btm_net::{discover, mac, packet, stun};
 use libfuzzer_sys::fuzz_target;
@@ -21,6 +21,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = Bundles::decode(data);
     let _ = State::decode(data);
     let _ = Verdict::decode(data);
+    let _ = Chat::decode(data);
     let _ = msg::decode_time(data);
     let _ = stun::response(&[1; 12], data);
     let _ = stun::txid_of(data);
@@ -39,7 +40,7 @@ fuzz_target!(|data: &[u8]| {
     guest.receive(&9, data, 5);
     let _ = guest.poll(10, true);
     // and as the body of a packet that is tagged rightly, of each type: what a peer with the secret could send
-    for ty in 1..=14u8 {
+    for ty in 1..=16u8 {
         let Some(ty) = packet::Type::from_u8(ty) else { continue };
         let body = &data[..data.len().min(packet::MAX_BODY)];
         if let Some(d) = packet::seal(&to_host, ty, 99, 1 + ty as u64, body) {

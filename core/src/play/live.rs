@@ -757,6 +757,7 @@ impl<F: Front> Live<'_, F> {
         let mut ending = lh::Ending::new(sc.ticks);
         // what the player is told of the session (waiting, paused), given to the front when it changes
         let mut said: Option<String> = None;
+        host(c).present.get_or_insert_with(Default::default).chat = Some(Default::default());
         loop {
             let notice = ls.notice();
             if notice != said {
@@ -902,8 +903,15 @@ impl<F: Front> Live<'_, F> {
             if let Some(cl) = host(c).client.as_deref_mut() {
                 cl.room = Some(ls.room());
             }
+            if let Some(chat) = host(c).present.as_mut().and_then(|p| p.chat.as_mut()) {
+                chat.heard.extend(ls.heard());
+            }
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok("the player closed the match".to_string()) };
             self.see_leave(&out);
+            let lines = host(c).present.as_mut().and_then(|p| p.chat.as_mut()).map(|chat| std::mem::take(&mut chat.said)).unwrap_or_default();
+            for line in lines {
+                ls.say(lh::recipients(host(c), seat, &line), &line);
+            }
             // what the player asked in this frame travels to every machine
             if let Some(asked) = s.net.replace(Vec::new()) {
                 for cmd in asked {
