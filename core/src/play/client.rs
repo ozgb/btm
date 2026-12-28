@@ -47,6 +47,9 @@ const MAX_COMMANDS: u32 = 512;
 const MAX_ACTIONS: usize = 1024;
 /// The words of all queued actions: each unit of a selection costs the presentation a look through the view.
 const MAX_ACTION_WORDS: usize = 65536;
+/// The chat lines that wait for the next frame's callbacks, and the longest of one, in bytes.
+const MAX_CHAT: usize = 64;
+const MAX_CHAT_LINE: usize = 255;
 /// The site heights that are kept.
 const MAX_HEIGHTS: usize = 65536;
 
@@ -61,6 +64,7 @@ const COUNT: u32 = 6;
 const DRAWGROUND: u32 = 7;
 const DRAWWORLD: u32 = 8;
 const SELECTION: u32 = 9;
+const CHAT: u32 = 10;
 /// The first of the nano particles' own colours (`specs/presentation-battle.md`, 4.D.4.5).
 const NANO_FIRST: i32 = 161;
 /// The players' colours of the game.
@@ -96,6 +100,8 @@ const SCALE: i32 = 6;
 const ZOOM: i32 = 7;
 /// The action that only the host queues (`UI.keepPanel`).
 const KEEP_PANEL: i32 = 8;
+/// The action of a line for the message log (`Client.message`).
+const MESSAGE: i32 = 9;
 const STATE_WORDS: usize = 42;
 /// The surface of a scaled battle view, whose view is at 128, 32 as the screen's is.
 pub const VIEW_TARGET: &str = "BATTLEVIEW";
@@ -247,6 +253,8 @@ pub struct Client {
     /// By button from 1: its press was consumed.
     eaten: [bool; 4],
     actions: VecDeque<Vec<i32>>,
+    /// The chat lines for everyone since the last "chat" callbacks, each with its player.
+    chat: Vec<(i32, Vec<u8>)>,
     /// The presentation was last told to keep the panel (action 8).
     keeps_panel: bool,
     covered: bool,
@@ -298,6 +306,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "Actions": [["linear", "int"], "int"],
         "Covers": [["linear"], "int"],
         "Message": [["linear", "int"], "int"],
+        "Chat": [["int", "linear", "int"], "void"],
         "Draw": [["linear", "int"], "void"],
         "BuildSite": [["linear", "int", "linear"], "int"],
         "SiteRule": [[], "int"],
@@ -328,6 +337,10 @@ pub fn resolve(name: &str) -> Option<Native> {
         },
         "Message" => |c, p, r| {
             ret_i32(r, rules::message(host(c), au32(p, 0), ai32(p, 1)));
+            Ok(())
+        },
+        "Chat" => |c, p, _| {
+            rules::chat(host(c), ai32(p, 0), au32(p, 1), ai32(p, 2));
             Ok(())
         },
         "Covers" => |c, p, r| {
@@ -459,6 +472,7 @@ impl Client {
             eat_chars: false,
             eaten: [false; 4],
             actions: VecDeque::new(), keeps_panel: false,
+            chat: Vec::new(),
             covered: false,
             scaled_by: [None; 2],
             scaled: false,
@@ -525,6 +539,7 @@ pub fn end_match(h: &mut Host) {
     cl.scaled_by = [None; 2];
     cl.colors = [None; COLORS];
     cl.actions.clear();
+    cl.chat.clear();
     cl.keeps_panel = false;
     cl.held = [false; 256];
     cl.eaten = [false; 4];
@@ -744,7 +759,7 @@ fn count<C: AsContextMut<Data = Host>>(c: &mut C) -> usize {
     host(c).client.as_deref().map_or(0, |cl| cl.mods.len())
 }
 
-/// `client.Input`: the frame's "input" and "frame" callbacks. How many events are left in the array.
+/// `client.Input`: the frame's "input", "chat" and "frame" callbacks. How many events are left in the array.
 pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n: i32) -> Result<i32, Error> {
     let h = host(c);
     let mem = h.mem;
@@ -786,6 +801,13 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
             author::forget(Some(&client(c).mods[i].def.name));
             start_mod(c, i)?;
             client(c).mods[i].new_frame();
+        }
+    }
+    for (player, line) in std::mem::take(&mut client(c).chat) {
+        let mut t = Enc::default();
+        t.map(2).key("player").int(player).key("text").str(&line);
+        for i in 0..count(c) {
+            raise(c, i, CHAT, &t)?;
         }
     }
     let mut nothing = Enc::default();

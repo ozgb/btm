@@ -14,6 +14,7 @@
       "Actions": [["linear", "int"], "int"],
       "Covers": [["linear"], "int"],
       "Message": [["linear", "int"], "int"],
+      "Chat": [["int", "linear", "int"], "void"],
       "Draw": [["linear", "int"], "void"],
       "BuildSite": [["linear", "int", "linear"], "int"],
       "SiteRule": [[], "int"],
