@@ -25,6 +25,10 @@ impl<T> Outbox<T> {
         self.items.push_back(item);
         Ok(self.first + self.items.len() as u32 - 1)
     }
+    /// Queues an item though `cap` items already wait.
+    pub fn force(&mut self, item: T) {
+        self.items.push_back(item);
+    }
     /// The other end expects item `next`: everything before it is dropped. An acknowledgement of what was never sent is ignored.
     pub fn ack(&mut self, next: u32) {
         let n = next.wrapping_sub(self.first) as usize;

@@ -3,8 +3,8 @@
 //! are therefore also given the bytes directly, as they would get them from a peer that has the secret.
 #![no_main]
 use btm_net::invite::Invite;
-use btm_net::join::{Hello, Lobby, Welcome};
-use btm_net::msg::{self, Bundles, Chat, Input, State, Verdict};
+use btm_net::join::{Hello, Lobby, Return, Watch, Welcome};
+use btm_net::msg::{self, Bundles, Chat, Input, State, Status, Verdict};
 use btm_net::session::{Guest, Host};
 use btm_net::{discover, mac, packet, stun};
 use libfuzzer_sys::fuzz_target;
@@ -22,6 +22,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = State::decode(data);
     let _ = Verdict::decode(data);
     let _ = Chat::decode(data);
+    let _ = Status::decode(data);
+    let _ = Return::open(secret, data);
+    let _ = Watch::open(secret, data);
     let _ = msg::decode_time(data);
     let _ = stun::response(&[1; 12], data);
     let _ = stun::txid_of(data);
@@ -34,13 +37,17 @@ fuzz_target!(|data: &[u8]| {
     let (to_host, to_guest) = (mac::link_key(secret, &[1; 16], &[2; 16], &[3; 32], true), mac::link_key(secret, &[1; 16], &[2; 16], &[3; 32], false));
     let mut host: Host<u8> = Host::new(1, 2, 0);
     host.add_link(1, 99, 1, to_host, to_guest, 0);
+    host.rejoin_ms = 10_000;
+    host.offer(1, 100, 2, to_host, to_guest, 0);
+    host.max_watchers = 1;
+    host.offer(btm_net::session::WATCHER, 101, 3, to_host, to_guest, 0);
     host.receive(&9, data, 5);
     let _ = host.poll(10);
     let mut guest: Guest<u8> = Guest::new(99, 0, to_guest, to_host, 1, 0);
     guest.receive(&9, data, 5);
     let _ = guest.poll(10, true);
     // and as the body of a packet that is tagged rightly, of each type: what a peer with the secret could send
-    for ty in 1..=16u8 {
+    for ty in 1..=19u8 {
         let Some(ty) = packet::Type::from_u8(ty) else { continue };
         let body = &data[..data.len().min(packet::MAX_BODY)];
         if let Some(d) = packet::seal(&to_host, ty, 99, 1 + ty as u64, body) {

@@ -31,6 +31,14 @@ The recommended way is [btm-lobby](https://github.com/ozgb/btm-lobby/releases), 
 
 You can also play without it. On a local network, use **MULTI** in the game's main menu: games hosted on the network are listed there. The same menu and the [command line](#matches-between-people) can host and join over the internet with an invite code.
 
+### Falling behind, coming back and watching
+
+A match does not wait for a slow computer. One that has fallen behind plays the missed time faster, with fewer frames on the screen until it is caught up, and the notice says how far behind it is.
+
+A player who comes back to a match it was dropped from, or someone who joins it to watch, first plays the match up to now. This can take a few minutes for a long match. During it the battle moves fast and in silence, the notice shows how far it has come, and you can look around and select units but not give orders. The window can be closed at any time.
+
+While watching you see the whole map and every unit. You give no orders, you can't pause the match, and nothing you type in the chat is sent. The match ends for you when it ends for the players, without a victory or defeat of your own.
+
 ## Settings file
 
 btm-playtest reads your settings from `btm-config.toml` when it exists:
@@ -128,9 +136,38 @@ These do one thing and exit. Each stands alone on the command line:
 | `--secret HEX`, `--secret -` | Host: the session's secret, 10 hex digits; `-` reads it from the first line of the input |
 | `--slot N` | Asks for this seat, counted from 0 |
 | `--delay N` | Host: the input delay in ticks, up to 60 (default 2) |
+| `--rejoin-secs N` | Host: how long a lost player's seat is held, up to 3600 seconds (default 300; 0: not at all) |
+| `--rejoin` | With `--join` and the same `--net-out`: come back to the seat you lost |
+| `--watchers N` | Host: how many may watch, 0 to 8 (default 0) |
+| `--watch-delay SECS` | Host: how far behind the match watchers see it, 0 to 600 seconds (default 120) |
+| `--watch` | With `--join`: watch a match that runs |
 | `--net-out DIR` | Where the match's record and other files go (default `./btm-net`) |
 
 [docs/multiplayer.md](docs/multiplayer.md) explains hosting, invite codes and firewalls.
+
+#### A computer that can't keep up
+
+A computer that is too slow for a while, such as a laptop on a low battery, stays in the match. It falls behind, plays on and
+catches up when it can; the others don't wait for it. From 5 seconds behind, everyone is told: "CubeB is 20 seconds behind". The
+slow player is told "You are 20 seconds behind: catching up".
+
+#### Losing the connection and coming back
+
+A player whose connection is lost, whose program crashes or who closes the window keeps the seat for 5 minutes. The units stay
+and go on with their orders, nobody waits, and everyone is told how long is left. Leaving by the menu gives the seat up at once.
+To come back, start btm-playtest as you did before, with `--rejoin` added and the same `--net-out`; btm-lobby does this for you
+if its version can. btm plays the match from the start as fast as your computer can, showing "Catching up: 12:30 of 46:10", and
+you give orders again once it has caught up. After a long match this takes some minutes. The `rejoin.txt` that btm writes into
+`--net-out` is what proves the seat is yours: don't share it. A player who joined through the MULTI menu comes back with
+`btm-playtest --join CODE --rejoin`, naming the same `--net-out` as before (`btm-net` in the folder it was started in, unless given).
+
+#### Watching a match
+
+A host who starts with `--watchers 2` (up to 8) lets that many watch the match while it runs: they run btm-playtest with the
+invite code and `--join --watch`. A watcher has no units, gives no orders, is never waited for and can't disturb the match. The
+match is shown to them 2 minutes late (`--watch-delay SECS`, 0 to 600), so that they can't tell a player what is happening
+now; when the match ends they get the rest. Watching is off unless the host turns it on, and anyone with the invite code can
+then watch.
 
 ### Mod flags
 

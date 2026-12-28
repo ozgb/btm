@@ -352,6 +352,72 @@ impl Verdict {
     }
 }
 
+/// What a `Status` says of one seat: it is behind (and by how many seconds), its player lost the connection (and how many seconds are
+/// left to come back), or that player is back and plays the match up to now.
+pub const BEHIND: u8 = 1;
+pub const LOST: u8 = 2;
+pub const RETURNING: u8 = 3;
+
+/// What a `Status` says of the machine it goes to: it plays, or it plays the match up to now.
+pub const LIVE: u8 = 0;
+pub const CATCHING: u8 = 1;
+pub const WATCHING: u8 = 2;
+
+/// The most seats a `Status` names.
+pub const MAX_NOTES: usize = 10;
+
+/// Something the host says of a seat: which, what (`BEHIND`) and the seconds that go with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Note {
+    pub slot: u8,
+    pub what: u8,
+    pub secs: u16,
+}
+
+/// Host to guest: what every player is shown of the others, and of themselves.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Status {
+    /// `LIVE`, `CATCHING` or `WATCHING`
+    pub you: u8,
+    /// how long the host holds a lost player's seat; 0: it does not
+    pub rejoin_secs: u16,
+    pub notes: Vec<Note>,
+}
+
+impl Status {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Wr::default();
+        w.u8(self.you);
+        w.u16(self.rejoin_secs);
+        let n = self.notes.len().min(MAX_NOTES);
+        w.u8(n as u8);
+        for s in &self.notes[..n] {
+            w.u8(s.slot);
+            w.u8(s.what);
+            w.u16(s.secs);
+        }
+        w.0
+    }
+
+    pub fn decode(b: &[u8]) -> Option<Status> {
+        let mut r = Rd::new(b);
+        let (you, rejoin_secs, n) = (r.u8()?, r.u16()?, r.u8()? as usize);
+        if you > WATCHING || n > MAX_NOTES {
+            return None;
+        }
+        let mut notes = Vec::with_capacity(n);
+        for _ in 0..n {
+            let (slot, what, secs) = (r.u8()?, r.u8()?, r.u16()?);
+            if slot >= 10 || !(BEHIND..=RETURNING).contains(&what) {
+                return None;
+            }
+            notes.push(Note { slot, what, secs });
+        }
+        r.end()?;
+        Some(Status { you, rejoin_secs, notes })
+    }
+}
+
 /// A guest's `Bye` in a match: the number of its next command, of its next sync hash and of its next chat line, so that the host knows
 /// what it still awaits. The lobby's `Bye` is empty and awaits nothing.
 pub fn encode_bye(next_cmd: u32, next_hash: u32, next_line: u32) -> Vec<u8> {
@@ -365,8 +431,19 @@ pub fn decode_bye(b: &[u8]) -> Option<(u32, u32, u32)> {
     let mut r = Rd::new(b);
     // a program from before chat names no line
     let v = (r.u32()?, r.u32()?, if b.len() == 8 { 0 } else { r.u32()? });
+    if bye_gives_up(b) {
+        r.u8()?;
+    }
     r.end()?;
     Some(v)
+}
+
+/// The byte after a `Bye`'s three numbers when the player gave `Leave`.
+pub const GAVE_UP: u8 = 1;
+
+/// Whether the player of this `Bye` gave up the seat.
+pub fn bye_gives_up(b: &[u8]) -> bool {
+    b.len() == 13 && b[12] == GAVE_UP
 }
 
 /// The host's `Bye`: the last tick it has sent that guest, which the guest waits for before its match ends. An empty one names none.
