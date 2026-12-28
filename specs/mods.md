@@ -688,7 +688,8 @@ settings words, through its entry of the mod table: a handler module through its
 - **`--computers LIST`** of a host with `--map` (`btm-playtest` and `btm-netplay`) writes these lines. It has a value for each seat, in slot order, separated by commas: `-` for the game's AI, or
   `M:NAME`, for a seat of `--ai` alone. Another count of values than the seats, a value of another form, and an `M:NAME` for a seat that `--ai` doesn't name are argument errors, and a position or a name
   that the set doesn't have is refused before the lobby opens. When the match is made, the players are numbered in the order of the seats that are taken, so with an open seat before it a player's `P` is not its slot, and each
-  line has the number of the player that its seat has become. A seat whose computer player the host takes out before the start has no line. A match with no `M:NAME` has the text it has without the flag.
+  line has the number of the player that its seat has become. A seat whose computer player the host takes out before the start (`open SLOT`) has no line, and one
+  that it then gives to the computer again (`computer SLOT`) is the game's AI's, whatever the flag gave it. A match with no `M:NAME` has the text it has without the flag.
 - **Client mods.** The match text also holds, with any set, a `client_mod P D` line for each client mod that player
   `P` declared, in the order of that player's list, and the host's `client_mod_policy` line when it is not `any`
   (section 4.16). In this version only the host's own list is written there (section 4.16, "Declaring it").

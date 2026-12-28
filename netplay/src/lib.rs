@@ -1523,6 +1523,7 @@ impl Inner {
                     }
                     Some(s) if word == "open" && is_ai => {
                         g.ai[s as usize] = false;
+                        g.computers[s as usize] = None;
                         *expected += 1;
                         room.rev += 1;
                         self.notes.push(format!("netplay: slot {s} is open again"));
@@ -3018,9 +3019,9 @@ mod tests {
         parse_args(&s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
     }
 
-    #[test]
-    fn a_host_of_computer_players_alone_has_nobody_else_in_its_match() {
-        let dir = std::env::temp_dir().join(format!("btm-netplay-others-{}", std::process::id()));
+    /// A match that a host has started with one computer player, in seat 1, and the directory it is in.
+    fn a_host_of_a_computer_player(name: &str) -> (Box<Connected>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("btm-netplay-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (game, out) = (dir.join("game"), dir.join("out"));
         std::fs::create_dir_all(&game).unwrap();
@@ -3028,6 +3029,39 @@ mod tests {
         a.game = game.display().to_string();
         a.out = out.display().to_string();
         let Ok(Start::Connected(c)) = connect(&a) else { panic!("the match didn't start") };
+        (c, dir)
+    }
+
+    #[test]
+    fn a_seat_opened_and_given_to_the_computer_again_has_the_games_ai() {
+        let (c, dir) = a_host_of_a_computer_player("opened");
+        {
+            let mut inner = c.hook.inner.lock().unwrap();
+            let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+            // the room as it was before the start
+            let Role::Host { room, .. } = &mut inner.role else { panic!("not a host") };
+            let fixed = room.fixed.take();
+            let Base::Generated(g) = &mut room.base else { panic!("not a match of the flags") };
+            g.computers[1] = Some((1, "hard".to_string()));
+            let mut seat = |line: &str| {
+                inner.command(line, &sock);
+                let Role::Host { room: Room { base: Base::Generated(g), .. }, .. } = &inner.role else { panic!("not a match of the flags") };
+                (g.ai[1], g.computers[1].clone(), g.full_text().contains("player1.computer "))
+            };
+            assert_eq!(seat("side 1 CORE"), (true, Some((1, "hard".to_string())), true));
+            assert_eq!(seat("open 1"), (false, None, false));
+            assert_eq!(seat("computer 1"), (true, None, false));
+            let Role::Host { room, .. } = &mut inner.role else { panic!("not a host") };
+            room.fixed = fixed;
+        }
+        drop(c.hook);
+        c.net.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_host_of_computer_players_alone_has_nobody_else_in_its_match() {
+        let (c, dir) = a_host_of_a_computer_player("others");
         let hook = c.hook;
         assert!(!hook.others() && !hook.alone());
         if let Role::Host { expected, .. } = &mut hook.inner.lock().unwrap().role {

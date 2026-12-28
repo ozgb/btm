@@ -565,7 +565,7 @@ The host's commands, typed on its terminal or sent as the same lines by the menu
 | `start` | fixes the match and starts it when everyone has loaded |
 | `map NAME` | changes the map, checked against the `.ota` files of the game data's `maps` |
 | `kick SLOT` or `kick NAME` | removes a guest: it is sent a `Lobby` that says so 3 times and again whenever it asks, and its seat is free |
-| `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out |
+| `computer SLOT`, `open SLOT` | puts a computer player in an open seat, and takes it out. One that is put in is the game's AI, also in a seat that `--computers` gave to a mod's |
 | `side SLOT ARM\|CORE`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0: no team) |
 | `option commander_death 0\|1`, `option start_positions fixed\|random`, `option mapping 0\|1`, `option los 0\|1\|2` | the match's options |
 | a reply code | starts the punch of 5.4, step 5 |

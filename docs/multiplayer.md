@@ -105,7 +105,7 @@ The host's terminal is the lobby. The match does not begin until the host types 
 | `players` | shows who has joined, and each seat's side, colour and team |
 | `map NAME` | changes the map (for a match made with `--map`) |
 | `kick NAME` or `kick SLOT` | removes a player; their seat is free again |
-| `computer SLOT`, `open SLOT` | puts a computer player in a free seat, and takes it out (a match made with `--map`) |
+| `computer SLOT`, `open SLOT` | puts a computer player in a free seat, and takes it out (a match made with `--map`). One put in is the game's own AI, also in a seat that `--computers` gave to a mod's |
 | `side SLOT ARM`, `color SLOT 0-9`, `team SLOT 0-4` | a seat's side, colour and team (0 is no team) |
 | `start` | begins the match with the players who have joined |
 
