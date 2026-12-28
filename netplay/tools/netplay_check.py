@@ -425,10 +425,10 @@ def lobby_file_case(a, d, res):
     res.append(("with one record, and the guest's name in the match", r0 == r1 and len(r0) > 0 and "player1.name Gail" in scenario_of(gout), "%d lines" % len(r0)))
 
 
-def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=None, tick_ms=5, drop_ms=None, to_end=False, mods=()):
+def match(a, d, name, humans, proxied=False, kill=None, stranger=False, poke=None, tick_ms=5, drop_ms=None, to_end=False, mods=(), hosting=()):
     """Runs a host in slot 0 and a guest in each other slot of `humans`. Returns the outs and exit codes by slot, and extras."""
     port = free_port()
-    extra = ["--host", "--players", str(len(humans)), "--port", str(port), "--advertise", LOOP] + list(mods)
+    extra = ["--host", "--players", str(len(humans)), "--port", str(port), "--advertise", LOOP] + list(mods) + list(hosting)
     if drop_ms:
         extra += ["--drop-ms", str(drop_ms)]
     if to_end:
@@ -611,7 +611,7 @@ def run_case(a, case):
         refused = int(line.split(";")[-1].split()[0]) if "refused" in line else 0
         res.append(("the host refused the stranger's datagrams", s.sent > 1000 and refused >= s.sent * 0.8, "%d sent, %d refused" % (s.sent, refused)))
     elif case == "kill":
-        outs, codes, _, _ = match(a, d, "defeat3", [0, 1, 2], kill=(2, 2.0), drop_ms=1500, mods=["--rejoin-secs", "0"])
+        outs, codes, _, _ = match(a, d, "defeat3", [0, 1, 2], kill=(2, 2.0), drop_ms=1500, hosting=["--rejoin-secs", "0"])
         ticks = ticks_of("defeat3")
         for slot in (0, 1):
             res.append(("slot %d ends" % slot, codes[slot] == 0 and ("reached tick %d" % ticks) in last_line(outs[slot]), "exit %s, %s" % (codes[slot], last_line(outs[slot]))))
