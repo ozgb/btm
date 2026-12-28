@@ -867,3 +867,5 @@ Review of round 2 (`/srv/inbox/review.md`), by number:
 7. Partly: the native-file test is adapted to finding 1. Not added: tests of special characters and of `addr != 0` refusals (each refusal is judged by the `host` parser vectors, which stay equal).
 
 Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two known tests skipped: green. `sh build.sh` in /work/engine: exit 0.
+
+**Verdict, round 3.** req1 (the head bde04eb, core sha256 354eb698..., 29239696 bytes, static, built by `build_modules.sh` and `cargo build --release --target x86_64-unknown-linux-musl`): 1395 equal, 85 differ, 173 failed (1653), the round 2 counts; the 17 parser vectors equal; `play` per kind: commands 165 and setup 11 equal; display, sound and ui differ; events and trace failed only for the 10 `screen-*` vectors without files, as the baseline.
