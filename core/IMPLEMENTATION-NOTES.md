@@ -694,3 +694,11 @@ Verdict of req2 (this branch, merged): loader equal (186 of 186, the twenty rela
 Concerns this change: finding 25 — fixed: the stale comment at `src/loader.rs` now names the relaxed SIMD refusal, and `src/nan.rs` has unit tests
 (all twenty opcodes 0x100..0x113 by value, padded LEB128 forms, `i32x4.add` and its padded form not refused). Findings 1–24 and 26–32:
 outside this change. Only comments and tests changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.
+
+## Answer to the code review (fourth session, second review round; numbers are those of this report)
+
+Concerns this change: 25, second half — fixed: the `nan.rs` test now asserts, for each opcode 0x100..0x113 (and its padded LEB128 form), that the
+message is `function 0: <the instruction's own name>`, so a swapped name fails. Own check: `cargo test --release --target x86_64-unknown-linux-musl --lib nan` passes.
+25, first half (the `Emit` note at line 76 of this file): outside this change (it concerns an earlier session's `host.rs` work).
+Finding 13 (`WasmFeatures::all()`) and 14 (`table_size` → `layout`): outside this change — `git diff f371ba5 -- src/loader.rs` is one comment line; the validation and table code are as `main` has them.
+Findings 1–12, 15–24: outside this change. Only a test and notes changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.

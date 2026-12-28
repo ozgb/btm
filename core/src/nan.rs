@@ -194,10 +194,21 @@ mod tests {
 
     #[test]
     fn every_relaxed_opcode_from_0x100_to_0x113_is_refused_by_value() {
+        // the instruction named by each opcode, in opcode order
+        let names = [
+            "i8x16.relaxed_swizzle", "i32x4.relaxed_trunc_f32x4_s", "i32x4.relaxed_trunc_f32x4_u", "i32x4.relaxed_trunc_f64x2_s_zero",
+            "i32x4.relaxed_trunc_f64x2_u_zero", "f32x4.relaxed_madd", "f32x4.relaxed_nmadd", "f64x2.relaxed_madd", "f64x2.relaxed_nmadd",
+            "i8x16.relaxed_laneselect", "i16x8.relaxed_laneselect", "i32x4.relaxed_laneselect", "i64x2.relaxed_laneselect",
+            "f32x4.relaxed_min", "f32x4.relaxed_max", "f64x2.relaxed_min", "f64x2.relaxed_max", "i16x8.relaxed_q15mulr_s",
+            "i16x8.relaxed_dot_i8x16_i7x16_s", "i32x4.relaxed_dot_i8x16_i7x16_add_s",
+        ];
         for op in 0x100u32..=0x113 {
             let (lo, hi) = ((op & 0x7f) as u8 | 0x80, (op >> 7) as u8);
-            assert!(refusal(&relaxed(&[lo, hi])).is_some(), "{op:#x}");
-            assert!(refusal(&relaxed(&[lo, hi | 0x80, 0])).is_some(), "padded {op:#x}");
+            let name = names[(op - 0x100) as usize];
+            for bytes in [vec![lo, hi], vec![lo, hi | 0x80, 0]] {
+                let said = refusal(&relaxed(&bytes)).unwrap_or_default();
+                assert!(said.contains(name) && said.starts_with("function 0: "), "{op:#x}: {said}");
+            }
         }
     }
 
