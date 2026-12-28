@@ -672,7 +672,7 @@ The scenarios with a kind that is not equal in the baseline (28): allied-victory
 
 ### Speed
 
-What keeps the crossing small: no world view read goes to the host. A module's import is the engine instance's function, so the call is a wasm to wasm call with no host frame, no slot bookkeeping (stack push, data words, fuel, scratch mark) and no argument vector; each answer is one to a few loads of the block, with no allocation. The 2,660 walk calls of a tick were already module to module (the generated unit-walk module of `fastimports.rs`); the engine module is metered (rule v1: one decrement and test of its fuel counter at the entry of each slot, `docs/module-abi.md` section 11) and the generated module was not, and that prologue is what the measured loss of about 5% is. The slot bodies have no branch or loop that costs more than it. `UnitInfo`, `UnitState`, `PlayerInfo` and the others were host functions and are wasm functions now, which a compiled module calls without leaving its code.
+What keeps the crossing small: no world view read but the five that carry a linear argument (`PlayerInfo`, `UnitInfo`, `TypeInfo`, `UnitState`, `SeenSize`, through a trampoline that checks the pointer) goes through a host frame; the rest are direct. A module's import is the engine instance's function, so the call is a wasm to wasm call with no host frame, no slot bookkeeping (stack push, data words, fuel, scratch mark) and no argument vector; each answer is one to a few loads of the block, with no allocation. The 2,660 walk calls of a tick were already module to module (the generated unit-walk module of `fastimports.rs`); the engine module is metered (rule v1: one decrement and test of its fuel counter at the entry of each slot, `docs/module-abi.md` section 11) and the generated module was not, and that prologue is what the measured loss of about 5% is. The slot bodies have no branch or loop that costs more than it. `UnitInfo`, `UnitState`, `PlayerInfo` and the others were host functions and are wasm functions now, which a compiled module calls without leaving its code.
 
 ### Verdicts in order
 
@@ -731,3 +731,15 @@ Answered, not changed:
 Run here: `sh build_modules.sh`, `cargo build --release --target x86_64-unknown-linux-musl` (exit 0), `sh build.sh` in /work/engine (exit 0). Gate verdict of this round: below.
 
 Verdict of the round-3 submission (req1, v267): 1370 equal, 110 differ, 173 failed — the same counts as the head 6cd3ff5, nothing worse than the baseline (1350/130/173).
+
+
+## Round 4: the review
+
+1. `SharingEnabled` (live game, remote player, bit 0 clear): the spec calls this case Unrecorded (engine.md 4.9; engine-play.md 727) and no vector judges it; the slot follows the spec text to the letter. Setting bit 0 in the core's `netGameFlags` or adding a type 3 test would be a guess that the spec does not make, and the play traces judge the test-mode case as it is. Kept; recorded as a possible follow-up for the spec.
+2. The refusal `the world view is not set`: absent before this branch too, and no vector reaches a world view call before `start_block` writes `g_game`. Not added: the 18 direct imports have no host frame to check in, and a check would cost a crossing for each read. Outside what any run can reach; a question for the spec, not changed here.
+3. Replay and live checks differ for `PlayerInfo`, `TypeInfo`, `UnitState`, `SeenSize` out pointers: the replay's recordings and the `host` vectors take no hostile pointer; the replay runs the slot as the recording's own call. Kept; the live trampoline is the one that follows module-abi 7.2. The `UnitInfo` text for argument 0 comes from the replay's own check of the unit record, not 7.2, and is left as it is (no vector observes the text).
+4. The direct and trampolined calls are not on `h.stack` and do not count towards `CALL_CAP`: the engine slots make no nested call but `TestMode`, so the stack depth they could add is never more than one leaf frame; pushing a frame for each of 2,660 reads a tick is the cost the round-2 speed work removed (about 5%). The cap refusal at depth 16 is not reachable by any scenario or vector. Kept, as NONCONFORMANT.md says.
+5. Fixed: the replay's `Unit#N`, `UnitDef#N`, `Cell#N` past their tables, the `[len]` multiply and the `region` add are now bounds-checked and end the replay with a refusal (`host/world.rs`).
+6. Fixed: the dead `motion` guard of `begin_search` and `end_search` is gone (the double read of the class stays: one load, the same value).
+7. Fixed: the module doc of `worlds.rs`, the speed paragraph above, the NONCONFORMANT entry and the engine notes (`TypeInfo`'s loop).
+8. The `calls no import` sentence of the spec is recorded in the engine notes as unclear; the code is as the `SharingEnabled` text requires. `SearchStepLimit` reads `H_STEPS` now.

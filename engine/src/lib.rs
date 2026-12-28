@@ -35,6 +35,7 @@ const H_ARENA: u32 = 0x30;
 // btm's own (specs/engine.md, section 3): 0 for the kit's sizes
 const H_QUEUE_RECORDS: u32 = 0x34;
 const H_ARENA_BYTES: u32 = 0x38;
+const H_STEPS: u32 = 0x1c; // the search steps per tick the match sets; the module only reads it
 const H_MORE: u32 = 0x3c; // the block offset of the extension, 0 for none
 
 // The data records (kit:layout.json)
@@ -934,7 +935,7 @@ pub extern "C" fn CellMetal(x: i32, y: i32) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn SearchStepLimit() -> u32 {
-    rd(base() + 0x1c)
+    rd(base() + H_STEPS)
 }
 
 #[no_mangle]

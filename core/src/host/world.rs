@@ -322,11 +322,20 @@ impl World<'_> {
         }
     }
 
+    /// A record number past its table: the replay ends with a refusal, and the write lands on the game record.
+    fn out_of_table(&mut self, class: &str) -> u32 {
+        self.refused.get_or_insert(format!("replay: {class} number of the recording lies outside its table"));
+        self.game
+    }
+
     /// The address of the record `Class#n` names.
     fn record(&mut self, class: &str, n: u32) -> u32 {
         match class {
             "Game" => self.game,
             "Player" => self.game + L::Game::players + L::Player::SIZE * n,
+            "Unit" if n >= UNIT_SLOTS => self.out_of_table(class),
+            "UnitDef" if n >= 256 => self.out_of_table(class),
+            "Cell" if n >= 65536 => self.out_of_table(class),
             "Unit" => self.bb + self.table(L::Game::units, UNIT_SLOTS * UNIT_SIZE) + UNIT_SIZE * n,
             "MovementClass" => self.sim + L::SimGlobals::g_movementClasses + CLASS_SIZE * n,
             "PassMap" => self.sim + L::SimGlobals::g_passMaps + L::PassMap::SIZE * n,
@@ -395,7 +404,13 @@ impl World<'_> {
                 let mut runs = value.split(' ').peekable();
                 if let Some(len) = runs.peek().and_then(|t| t.strip_prefix('[')).and_then(|t| t.strip_suffix(']')).and_then(|t| t.parse::<u32>().ok()) {
                     runs.next();
-                    let t = self.alloc(len * elem);
+                    let t = match len.checked_mul(elem) {
+                        Some(n) => self.alloc(n),
+                        None => {
+                            self.refused.get_or_insert("replay: an array of the recording is too large".to_string());
+                            0
+                        }
+                    };
                     self.wr(at, t);
                 }
                 let table = self.rd(at);
@@ -461,7 +476,7 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
                 for (i, x) in map.iter().enumerate() {
                     w.put(scratch.wrapping_add(4 * i as u32), &x.to_le_bytes());
                 }
-                region = bb + num("region") as u32;
+                region = bb.wrapping_add(num("region") as u32);
                 size = num("size") as usize;
                 args.push(scratch as i32);
                 if sub == "economy" {

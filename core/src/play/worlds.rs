@@ -2,7 +2,8 @@
 //!
 //! `econworld` and `pathworld` are answered by the engine module (`specs/engine.md`, section 4.9; `docs/module-abi.md`, section 9.2,
 //! "A world view answered by a module"): `machine.rs` binds each import of the two groups to the engine module's slot of the same
-//! name, so the importing module's call runs in the engine module, with no crossing to the host. Three calls stay the host's:
+//! name, so the importing module's call runs in the engine module (five of them through a trampoline of the host that checks their
+//! linear arguments first, `machine.rs`). Three calls stay the host's:
 //! `econworld.Emit`, which publishes through the routes, and `pathworld.BeginSearch` and `pathworld.EndSearch`, which call the map
 //! module's `RefreshMovedUnits` and `RefreshUnitIfStale` for the unit's movement class.
 use super::host::*;
@@ -53,7 +54,7 @@ fn unit_class(h: &Host, unit: u32) -> Option<u32> {
 fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     match unit_class(h, unit) {
-        Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => {
+        Some(k) => {
             let u = h.blk(unit);
             call_void(c, Module::Map, "RefreshMovedUnits", &[k as i32, u as i32])
         }
@@ -65,7 +66,7 @@ fn begin_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::
 fn end_search(c: &mut Caller<'_, Host>, unit: u32) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     match unit_class(h, unit) {
-        Some(k) if h.mem.r32(h.blk(unit) + L::Unit::motion) != 0 => {
+        Some(k) => {
             let u = h.blk(unit);
             call_void(c, Module::Map, "RefreshUnitIfStale", &[k as i32, u as i32])
         }
