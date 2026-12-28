@@ -76,6 +76,25 @@ fn vector_float(op: &O) -> Option<&'static str> {
     })
 }
 
+/// The name of a relaxed SIMD operation that is not a float one (the other twelve of the twenty), or None for any other operator.
+fn relaxed_simd(op: &O) -> Option<&'static str> {
+    Some(match op {
+        O::I8x16RelaxedSwizzle => "i8x16.relaxed_swizzle",
+        O::I32x4RelaxedTruncF32x4S => "i32x4.relaxed_trunc_f32x4_s",
+        O::I32x4RelaxedTruncF32x4U => "i32x4.relaxed_trunc_f32x4_u",
+        O::I32x4RelaxedTruncF64x2SZero => "i32x4.relaxed_trunc_f64x2_s_zero",
+        O::I32x4RelaxedTruncF64x2UZero => "i32x4.relaxed_trunc_f64x2_u_zero",
+        O::I8x16RelaxedLaneselect => "i8x16.relaxed_laneselect",
+        O::I16x8RelaxedLaneselect => "i16x8.relaxed_laneselect",
+        O::I32x4RelaxedLaneselect => "i32x4.relaxed_laneselect",
+        O::I64x2RelaxedLaneselect => "i64x2.relaxed_laneselect",
+        O::I16x8RelaxedQ15mulrS => "i16x8.relaxed_q15mulr_s",
+        O::I16x8RelaxedDotI8x16I7x16S => "i16x8.relaxed_dot_i8x16_i7x16_s",
+        O::I32x4RelaxedDotI8x16I7x16AddS => "i32x4.relaxed_dot_i8x16_i7x16_add_s",
+        _ => return None,
+    })
+}
+
 /// Whether `rest` starts with the six instructions of the wrap for a result of the given width. The local's type is not compared: a
 /// module that validates cannot `local.tee` a value of the wrong type into a local (the loader validates before it scans).
 fn wrapped(rest: &[O], wide: bool) -> bool {
@@ -133,6 +152,8 @@ fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
                         }
                     } else if let Some(name) = vector_float(&op) {
                         return Ok(Some(format!("function {index}: {name} is a vector float operation")));
+                    } else if let Some(name) = relaxed_simd(&op) {
+                        return Ok(Some(format!("function {index}: {name} is a relaxed SIMD operation")));
                     }
                 }
                 index += 1;
@@ -141,4 +162,69 @@ fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusal;
+
+    /// A module of one function `() -> ()` whose body is `code` (the locals header and the final `end` are added).
+    fn module(code: &[u8]) -> Vec<u8> {
+        let mut body = vec![0u8];
+        body.extend_from_slice(code);
+        body.push(0x0b);
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        m.extend_from_slice(&[1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, body.len() as u8 + 2, 1, body.len() as u8]);
+        m.extend_from_slice(&body);
+        m
+    }
+
+    /// `v128.const 0` three times, then the relaxed operation with the given opcode bytes, then `drop`.
+    fn relaxed(op: &[u8]) -> Vec<u8> {
+        let mut c = Vec::new();
+        for _ in 0..3 {
+            c.extend_from_slice(&[0xfd, 0x0c]);
+            c.extend_from_slice(&[0; 16]);
+        }
+        c.push(0xfd);
+        c.extend_from_slice(op);
+        c.push(0x1a);
+        module(&c)
+    }
+
+    #[test]
+    fn every_relaxed_opcode_from_0x100_to_0x113_is_refused_by_value() {
+        // the instruction named by each opcode, in opcode order
+        let names = [
+            "i8x16.relaxed_swizzle", "i32x4.relaxed_trunc_f32x4_s", "i32x4.relaxed_trunc_f32x4_u", "i32x4.relaxed_trunc_f64x2_s_zero",
+            "i32x4.relaxed_trunc_f64x2_u_zero", "f32x4.relaxed_madd", "f32x4.relaxed_nmadd", "f64x2.relaxed_madd", "f64x2.relaxed_nmadd",
+            "i8x16.relaxed_laneselect", "i16x8.relaxed_laneselect", "i32x4.relaxed_laneselect", "i64x2.relaxed_laneselect",
+            "f32x4.relaxed_min", "f32x4.relaxed_max", "f64x2.relaxed_min", "f64x2.relaxed_max", "i16x8.relaxed_q15mulr_s",
+            "i16x8.relaxed_dot_i8x16_i7x16_s", "i32x4.relaxed_dot_i8x16_i7x16_add_s",
+        ];
+        for op in 0x100u32..=0x113 {
+            let (lo, hi) = ((op & 0x7f) as u8 | 0x80, (op >> 7) as u8);
+            let name = names[(op - 0x100) as usize];
+            for bytes in [vec![lo, hi], vec![lo, hi | 0x80, 0]] {
+                let said = refusal(&relaxed(&bytes)).unwrap_or_default();
+                assert!(said.contains(name) && said.starts_with("function 0: "), "{op:#x}: {said}");
+            }
+        }
+    }
+
+    #[test]
+    fn integer_vector_operations_are_not_refused() {
+        // i32x4.add (0xae) and its padded form
+        let mut c = Vec::new();
+        for _ in 0..2 {
+            c.extend_from_slice(&[0xfd, 0x0c]);
+            c.extend_from_slice(&[0; 16]);
+        }
+        let mut a = c.clone();
+        a.extend_from_slice(&[0xfd, 0xae, 0x01, 0x1a]);
+        let mut b = c;
+        b.extend_from_slice(&[0xfd, 0xae, 0x81, 0x00, 0x1a]);
+        assert_eq!(refusal(&module(&a)), None);
+        assert_eq!(refusal(&module(&b)), None);
+    }
 }
