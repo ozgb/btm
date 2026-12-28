@@ -285,6 +285,8 @@ A mod can bring AIs of its own, and a match gives each computer player to one of
 "sends": ["ORDERS_COMMAND"]
 ```
 
+An AI can also have a `player`, the name its players have in the match in the place of "Arm" or "Core", and a `color`, six hex digits, which a lobby starts its seat with: `{"name": "hard", "title": "Hard", "player": "Rex", "color": "D4FF1E"}`. btm 0.5.3 doesn't know these two and refuses a mod that has them.
+
 btm calls the function of `ComputerTurn` once a tick for each player that the match gave to one of your AIs, and never for another. It gets the player and the place of the AI in the list, from 0. This AI sends each unit that has nothing to do to a unit of another player, and the hard one looks six times as often:
 
 ```lua

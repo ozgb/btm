@@ -10,16 +10,20 @@ use std::collections::BTreeMap;
 
 const SCHEMA: u32 = 1;
 
+/// Keys inside another that a build without them refuses a mod for, though it knows the outer one.
+const LATER: [&str; 2] = ["computers.player", "computers.color"];
+
 /// What a mod may ask of this build, as JSON. `version` names the build.
 pub fn interfaces(version: &str) -> Json {
     let base = build_base();
     let hooks: Vec<&str> = HOOKS.iter().map(|h| h.0).filter(|n| ENGINE_RAISES.contains(n) || base.iter().any(|b| b.raises.iter().any(|r| r == n))).collect();
+    let keys: Vec<&str> = TOP.iter().copied().chain(LATER).collect();
     let options: Map<String, Json> = OPTIONS.iter().map(|(n, min, max)| (n.to_string(), json!({ "min": min, "max": max }))).collect();
     json!({
         "schema": SCHEMA,
         "version": version,
         "format": FORMAT,
-        "keys": TOP,
+        "keys": keys,
         "requires": SUPPORTED.iter().map(|(k, n)| (k.to_string(), json!(n))).collect::<Map<_, _>>(),
         "options": options,
         "hooks": hooks,

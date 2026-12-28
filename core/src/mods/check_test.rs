@@ -91,7 +91,9 @@ fn a_set_too_long_for_a_match_between_people_is_warned_of() {
 
 #[test]
 fn a_readme_need_not_be_in_the_store() {
-    assert!(interfaces("")["keys"].as_array().unwrap().contains(&"readme".into()));
+    for key in ["readme", "computers.player", "computers.color"] {
+        assert!(interfaces("")["keys"].as_array().unwrap().contains(&key.into()), "{key}");
+    }
     let t = TestStore::new("check-readme");
     let readme = r#", "readme": "README.md""#;
     let set = t.put(manifest("A", "", readme).as_bytes());

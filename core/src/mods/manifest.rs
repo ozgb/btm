@@ -69,6 +69,10 @@ pub struct Setting {
 pub struct Computer {
     pub name: String,
     pub title: String,
+    /// what a player that it plays is called in the match, in the place of its side's name
+    pub player: Option<String>,
+    /// the red, green and blue that a lobby starts its seat with: nothing here uses it
+    pub color: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -652,7 +656,7 @@ fn handler(at: &str, v: &Json) -> Result<Handler, String> {
 }
 
 fn computer(at: &str, v: &Json) -> Result<Computer, String> {
-    let o = Obj::new(at, v, &["name", "title"])?;
+    let o = Obj::new(at, v, &["name", "title", "player", "color"])?;
     let name = o.str_of("name", o.need("name")?)?;
     if !(1..=32).contains(&name.len()) || !name.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-')) {
         return Err(format!("key {at}.name is not 1 to 32 of a to z, 0 to 9, _ and -"));
@@ -661,7 +665,23 @@ fn computer(at: &str, v: &Json) -> Result<Computer, String> {
     if !(1..=64).contains(&title.len()) || !title.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
         return Err(format!("key {at}.title is not a text of 1 to 64 bytes from 0x20 to 0x7e"));
     }
-    Ok(Computer { name: name.to_string(), title: title.to_string() })
+    let player = o.get("player").map(|p| o.str_of("player", p)).transpose()?;
+    if player.is_some_and(|p| !(1..=20).contains(&p.len()) || !p.bytes().all(|b| (0x20..=0x7e).contains(&b)) || p.trim() != p) {
+        return Err(format!("key {at}.player is not a name of 1 to 20 bytes from 0x20 to 0x7e with no space at its ends"));
+    }
+    let color = match o.get("color").map(|c| o.str_of("color", c)).transpose()? {
+        Some(c) => Some(hex_color(c).ok_or_else(|| format!("key {at}.color is not six hex digits, such as D4FF1E"))?),
+        None => None,
+    };
+    Ok(Computer { name: name.to_string(), title: title.to_string(), player: player.map(str::to_string), color })
+}
+
+fn hex_color(t: &str) -> Option<[u8; 3]> {
+    if t.len() != 6 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(t, 16).ok()?;
+    Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
 /// A setting, and whether its scope is `client`.
@@ -888,13 +908,15 @@ mod tests {
         let list = |list: &str| of(&format!(r#"{HANDLER}, "computers": {list}"#));
         let name = "a_-0".repeat(8);
         let title = "~ ".repeat(32);
-        assert_eq!(list(&format!(r#"[{{"name": "{name}", "title": "{title}"}}]"#)), Ok(vec![Computer { name, title }]));
+        assert_eq!(list(&format!(r#"[{{"name": "{name}", "title": "{title}"}}]"#)), Ok(vec![Computer { name, title, player: None, color: None }]));
+        let named = list(r#"[{"name": "a", "title": "A", "player": "Dan", "color": "4a147F"}]"#).unwrap();
+        assert_eq!((named[0].player.as_deref(), named[0].color), (Some("Dan"), Some([0x4a, 0x14, 0x7f])));
         let many = |n: usize| format!("[{}]", (0..n).map(|i| format!(r#"{{"name": "a{i}", "title": "A"}}"#)).collect::<Vec<_>>().join(", "));
         assert_eq!(list(&many(16)).unwrap().len(), 16);
         for bad in [many(0), many(17), r#"{"name": "a", "title": "A"}"#.into(), r#"[{"name": "a", "title": "A"}, {"name": "a", "title": "B"}]"#.into(), format!(r#"[{{"name": "{}", "title": "A"}}]"#, "a".repeat(33)), format!(r#"[{{"name": "a", "title": "{}"}}]"#, "A".repeat(65))] {
             assert!(list(&bad).unwrap_err().contains("computers"), "{bad}");
         }
-        for bad in [r#""name": "", "title": "A""#, r#""name": "A", "title": "A""#, r#""name": "a b", "title": "A""#, r#""name": "a""#, r#""title": "A""#, r#""name": "a", "title": """#, r#""name": "a", "title": "é""#, r#""name": "a", "title": "A", "level": 1"#] {
+        for bad in [r#""name": "", "title": "A""#, r#""name": "A", "title": "A""#, r#""name": "a b", "title": "A""#, r#""name": "a""#, r#""title": "A""#, r#""name": "a", "title": """#, r#""name": "a", "title": "é""#, r#""name": "a", "title": "A", "level": 1"#, r#""name": "a", "title": "A", "player": """#, r#""name": "a", "title": "A", "player": " Dan""#, r#""name": "a", "title": "A", "player": "Dän""#, r#""name": "a", "title": "A", "player": "123456789012345678901""#, r#""name": "a", "title": "A", "player": 1"#, r#""name": "a", "title": "A", "color": "4a14""#, r#""name": "a", "title": "A", "color": "+4a147""#, r#""name": "a", "title": "A", "color": 5"#] {
             assert!(list(&format!("[{{{bad}}}]")).unwrap_err().contains("computers[0]"), "{bad}");
         }
         assert_eq!(of(HANDLER).unwrap_err(), "hook ComputerTurn: the manifest has no computers");
