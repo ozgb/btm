@@ -729,3 +729,5 @@ Answered, not changed:
 - 11 (`unit_info` twice): the task asks for the replay's own `UnitInfo`; the two copies are the spec's table of 4.9.
 
 Run here: `sh build_modules.sh`, `cargo build --release --target x86_64-unknown-linux-musl` (exit 0), `sh build.sh` in /work/engine (exit 0). Gate verdict of this round: below.
+
+Verdict of the round-3 submission (req1, v267): 1370 equal, 110 differ, 173 failed — the same counts as the head 6cd3ff5, nothing worse than the baseline (1350/130/173).
