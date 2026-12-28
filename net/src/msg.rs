@@ -431,8 +431,19 @@ pub fn decode_bye(b: &[u8]) -> Option<(u32, u32, u32)> {
     let mut r = Rd::new(b);
     // a program from before chat names no line
     let v = (r.u32()?, r.u32()?, if b.len() == 8 { 0 } else { r.u32()? });
+    if bye_gives_up(b) {
+        r.u8()?;
+    }
     r.end()?;
     Some(v)
+}
+
+/// The byte after a `Bye`'s three numbers when the player gave `Leave`.
+pub const GAVE_UP: u8 = 1;
+
+/// Whether the player of this `Bye` gave up the seat.
+pub fn bye_gives_up(b: &[u8]) -> bool {
+    b.len() == 13 && b[12] == GAVE_UP
 }
 
 /// The host's `Bye`: the last tick it has sent that guest, which the guest waits for before its match ends. An empty one names none.

@@ -52,6 +52,8 @@ const CATCH_BURST: usize = 8;
 const RESEND_MS: u64 = 250;
 /// Hellos of players coming back that wait for their first packet: the most, and how long.
 const MAX_OFFERS: usize = 16;
+/// How many tickets a held seat takes at most.
+const MAX_TICKETS: usize = 8;
 const OFFER_MS: u64 = 60_000;
 /// The most sync hashes of a newcomer that wait for the host's of the same tick.
 const MAX_AWAITED: usize = 1024;
@@ -143,7 +145,8 @@ struct Catching {
 /// A seat held for a player whose link is gone, or who is coming back.
 struct Held {
     slot: u8,
-    /// what proves the player: the newest link's ticket, and the one before it until the newest has caught up
+    /// what proves the player: the newest link's ticket, and those before it until a newcomer has caught up, since a newcomer that
+    /// failed may not have written its own
     tickets: Vec<Key>,
     /// when the `Leave` is made, unless the player is here
     until: u64,
@@ -619,7 +622,13 @@ impl<A: Clone + PartialEq> Host<A> {
         let ticket = l.ticket;
         let until = now + self.rejoin_ms;
         match self.held.iter_mut().find(|h| h.slot == slot) {
-            Some(h) => h.tickets = std::iter::once(ticket).chain(h.tickets.first().copied()).collect(),
+            Some(h) => {
+                h.tickets.insert(0, ticket);
+                // the first one of the seat is kept whatever is tried
+                if h.tickets.len() > MAX_TICKETS {
+                    h.tickets.remove(MAX_TICKETS - 1);
+                }
+            }
             None => self.held.push(Held { slot, tickets: std::iter::once(ticket).chain(before).collect(), until }),
         }
         self.events.push(Event::Returned { slot });
@@ -779,9 +788,13 @@ impl<A: Clone + PartialEq> Host<A> {
             }
             Type::Bye => match msg::decode_bye(p.body) {
                 Some(sent) if !l.has(sent) => {
+                    l.quit |= msg::bye_gives_up(p.body);
                     l.bye_wait.get_or_insert((sent, now));
                 }
-                _ => self.lose_link(i, "it left"),
+                _ => {
+                    l.quit |= msg::bye_gives_up(p.body);
+                    self.lose_link(i, "it left")
+                }
             },
             _ => {}
         }
@@ -1111,6 +1124,8 @@ pub struct Guest<A> {
     pub rejected: u64,
     /// it has said `Bye`: nothing but `Bye` goes to the host after that
     left: bool,
+    /// its player gave `Leave`: the `Bye` says so, and no seat is held
+    gave_up: bool,
     /// the host said `Bye`: the last tick it named, and when; the match ends once every bundle up to it is here, or after END_WAIT_MS
     ending: Option<(u32, u64)>,
 }
@@ -1150,6 +1165,7 @@ impl<A: Clone + PartialEq> Guest<A> {
             round_trip: None,
             rejected: 0,
             left: false,
+            gave_up: false,
             ending: None,
         }
     }
@@ -1164,6 +1180,7 @@ impl<A: Clone + PartialEq> Guest<A> {
         self.dirty = true;
         // the word that the player leaves is taken whatever waits: without it the seat would be held for a player who is gone
         if cmd == LEAVE {
+            self.gave_up = true;
             self.out.force(cmd);
             return true;
         }
@@ -1338,7 +1355,11 @@ impl<A: Clone + PartialEq> Guest<A> {
         // a line typed just before leaving goes with every `Bye`: the first one it went with may be lost
         let line = self.talk.body().filter(|_| self.left).map(|b| (Type::Chat, b));
         self.left = true;
-        let bye = (Type::Bye, msg::encode_bye(self.out.next(), self.hashes.next(), self.talk.out.next()));
+        let mut body = msg::encode_bye(self.out.next(), self.hashes.next(), self.talk.out.next());
+        if self.gave_up {
+            body.push(msg::GAVE_UP);
+        }
+        let bye = (Type::Bye, body);
         let mut out = Vec::new();
         for (ty, body) in line.into_iter().chain([bye]) {
             if let Some(d) = packet::seal(&self.key_out, ty, self.id, self.number, &body) {

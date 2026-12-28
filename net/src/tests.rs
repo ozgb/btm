@@ -1600,3 +1600,36 @@ fn a_host_that_leaves_sends_its_watchers_the_rest() {
     assert!(!m.host.watchers_behind());
     assert_eq!(w.ended, Some(crate::session::HOST_ENDED));
 }
+
+#[test]
+fn a_leave_that_is_lost_still_gives_the_seat_up_by_the_bye() {
+    let mut m = with_seats(33);
+    assert!(m.guests[1].submit(LEAVE.to_vec()));
+    // the datagram with the command never arrives: only the `Bye` does
+    let now = m.now;
+    for (_, d) in m.guests[1].bye() {
+        m.host.receive(&2, &d, now);
+    }
+    m.alive[1] = false;
+    m.run(3_000, true, true);
+    assert_eq!(m.count(|e| matches!(e, Event::Held { .. })), 0, "{:?}", m.events);
+    assert_eq!(m.leaves_of(2), 1);
+}
+
+#[test]
+fn the_first_ticket_still_works_after_tries_that_failed() {
+    let mut m = with_seats(34);
+    // long enough that a newcomer which plays nothing is not at once where the others are
+    m.run(10_000, true, true);
+    let first = m.guests[1].ticket;
+    for n in 40..43 {
+        assert!(m.comeback(2, n));
+        // gone before it has caught up, and before it kept its own ticket
+        for _ in 0..300 {
+            m.step_without(2, true);
+        }
+        m.alive[1] = false;
+        m.run(3_000, true, true);
+    }
+    assert!(m.host.may_return(&coming_back(&first, 2, 50)));
+}

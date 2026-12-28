@@ -214,7 +214,7 @@ section 6). At most 1200 bytes; the header is 20. All integers are little endian
 | `Verdict` | 10 | host to guests | a desync (tick and each slot's hash). The codec also has a drop (slot, tick) and an end (reason), which the host does not send |
 | `Ping` / `Pong` | 11, 12 | guest / host | a timestamp, echoed. The session answers a `Ping`; `btm-netplay` sends none |
 | `Punch` | 13 | host to guest | nothing (5.4) |
-| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command, sync hash and chat line numbers, u32 each; the host's: the last tick of its match, u32 (4.6) |
+| `Bye` | 14 | both | the sender leaves; a guest's in a match: its next command, sync hash and chat line numbers, u32 each, and a byte 1 when its player gave `Leave`; the host's: the last tick of its match, u32 (4.6) |
 | `Seat` | 15 | guest to host | what to change of the guest's own seat (1 side, 2 colour, 3 team) and the value (5.7) |
 | `Chat` | 16 | both | the number of the next chat line expected of the other side; the number of the first line here; a count (1 byte) and the unacknowledged lines: the player's slot (1), whom it is for (2, bit *n* for slot *n*), its length (1, 1 to 128) and its bytes (4.11) |
 | `Status` | 17 | host to guests | what the guest it goes to does (1 byte: 0 plays, 1 plays the match up to now, 2 watches), the seconds a lost seat is held (2; 0: none), a count (1, at most 10) and for each: a slot (1), what is said of it (1: it is behind; 2: its player lost the connection; 3: that player is coming back) and seconds (2) (4.5, 4.12) |
@@ -399,7 +399,8 @@ timeout, 30 s behind, a `Bye` without a `Leave`, which a closed window or a kill
 seat for `--rejoin-secs` seconds (300; 0: not at all, and the guest is out as in 4.5). Meanwhile no `Leave` is made, its
 units stay and go on with their orders, nobody waits for it, a pause it made ends, and every machine is told "CubeB lost
 the connection: 4:32 left to come back". When the time is over the `Leave` goes into the next bundle. Before the first
-tick nothing is held. A guest's submit of `Leave` is taken whatever waits, so that a player who leaves is not held.
+tick nothing is held. A guest's submit of `Leave` is taken whatever waits, and its `Bye`s say that it gave the seat up, so
+that a player who leaves is not held even when the command is lost. A closed window gives no `Leave` (the exit menu does).
 
 **What proves the player.** From the two keys of a link each end works out a **ticket**
 (`join::ticket`: a key derived with its own context string). It is never sent. The host's word of how long a seat is held
@@ -413,7 +414,8 @@ ticket <64 hex digits>
 ```
 
 The file is removed when there is nothing to come back to: the match was decided, the host ended it, the machines
-went out of step, the host removed the player, or the player left; a join without `--rejoin` removes an old one first.
+went out of step, the host removed the player, or the player left; a join without `--rejoin` removes an old one once it has
+joined its own match.
 It is as private as the invite code: whoever has both can take the seat.
 
 **Coming back.** The same program is started with the same arguments and `--rejoin` (`--join`, the same `--net-out`).
@@ -424,8 +426,9 @@ link (held, or still here when the old program hangs) and answers with a `Welcom
 
 Nothing changes until the host takes a first packet of the new link, which only the program that made the `Rejoin` can
 make: a captured `Rejoin` sent again gets a welcome nobody can use. With that packet the old link, if it is still here,
-is closed ("this player came back on another connection"), and the new link's ticket takes the seat; the one before it
-stays good too until the newcomer is live, for a program that dies before it has written the new one. So a second loss
+is closed ("this player came back on another connection"), and the new link's ticket takes the seat; those before it
+(at most 8, the seat's first among them) stay good until a newcomer is live, for a program that dies before it has written
+the new one. So a second loss
 and a second return work.
 
 **Catching up.** The newcomer starts at tick 1 and is sent the bundles from the host's history, up to 8 datagrams a
