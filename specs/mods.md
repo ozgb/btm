@@ -149,7 +149,12 @@ A picture that a part with the `at` `"world"` draws into can't have `keep`, and 
 | Key | Required | Value |
 | --- | --- | --- |
 | `name` | yes | 1 to 32 bytes of `a` to `z`, digits, `_` and `-`, unique among the mod's computers: what the match text calls it by (section 4.8) |
-| `title` | yes | what people see: 1 to 64 bytes from 0x20 to 0x7e |
+| `title` | yes | what people see where they choose an AI: 1 to 64 bytes from 0x20 to 0x7e |
+| `player` | no | the name of a player that it plays: 1 to 20 bytes from 0x20 to 0x7e, with no space at either end. When left out the player has its side's name |
+| `color` | no | the colour that a program which sets up matches, such as a lobby, starts the player's seat with: a string of six hex digits, red, green and blue. btm reads it and does nothing with it: a match's colours are those that its text and its host give |
+
+A computer player whose AI has a `player` is called so wherever the game shows a player's name, on the score panel and the screens after a match among them, and in what
+scripts and modules read. It is set up as the match text's `playerP.name` is, in the same two fields and for the same game types, and `playerP.name` wins over it. Several players can have one name.
 
 The mod's handlers of `ComputerTurn` are told which one it is by its place in the array, from 0.
 
@@ -911,7 +916,7 @@ changes when a key's meaning does; a reader ignores a key it doesn't know.
 | `format` | the manifest's `format` (section 2) |
 | `requires` | each key `requires` may have, with the version this btm supports |
 | `options` | each option this btm supports, an option inside another as `sizes.max_units`, with the `min` and `max` of its integers |
-| `keys` | the top-level keys a manifest may have |
+| `keys` | the top-level keys a manifest may have, and of the keys inside them those that came later than the outer one, as `computers.player` and `computers.color` |
 | `hooks` | the names of the hook points that a module of this build or its engine raises, in the order of the catalogue |
 | `imports` | the names `imports` of a handler module may list |
 | `replaces` | the base modules a `module` part may replace: none in this version, whose loader doesn't run a replacement |

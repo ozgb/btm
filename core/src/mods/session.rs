@@ -315,6 +315,14 @@ pub fn computers() -> Vec<Computer> {
     lock(&ACTIVE).as_ref().map(|s| s.computers.clone()).unwrap_or_default()
 }
 
+/// What the AIs that name their players call them, by the player's number.
+pub fn computer_names() -> Vec<(u8, String)> {
+    let active = lock(&ACTIVE);
+    let Some((s, set)) = active.as_ref().and_then(|s| Some((s, s.set.as_ref()?))) else { return Vec::new() };
+    let name = |c: &Computer| set.mods.get(c.mod_index as usize)?.manifest.computers.get(c.index as usize)?.player.clone();
+    s.computers.iter().filter_map(|c| Some((c.player, name(c)?))).collect()
+}
+
 pub fn active_session() -> Option<Session> {
     ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }

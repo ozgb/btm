@@ -163,6 +163,19 @@ end)"#;
 }
 
 #[test]
+fn an_ai_names_the_players_it_plays() {
+    let dir = three_places("computer-names");
+    let ais = r#""computers": [{"name": "first", "title": "First", "player": "Dan", "color": "4A1470"}, {"name": "second", "title": "Second"}],"#;
+    let one = dir.named_mod("One", &["ComputerTurn"], r#"Mod.on("ComputerTurn", function() end) at_end(function() for p = 0, 2 do say(p, Read.player(p, "name")) end end)"#, ais);
+    let names = |more: &str| lines_of(&dir.with_set(&format!("{THREE}{more}"), &one), "One");
+    // the game's own AI, and one with no name to give, leave a player the name of its side
+    assert_eq!(names(""), ["0 Arm", "1 Core", "2 Arm"]);
+    assert_eq!(names("player0.computer 1 first\nplayer1.computer 1 first\nplayer2.computer 1 second\n"), ["0 Dan", "1 Dan", "2 Arm"]);
+    // a name in the match text counts for more
+    assert_eq!(names("player0.computer 1 first\nplayer0.name Ann\n"), ["0 Ann", "1 Core", "2 Arm"]);
+}
+
+#[test]
 fn the_guides_example_sends_its_units_to_another_player() {
     let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/modding.md")).unwrap().replace("\r\n", "\n");
     let at = guide.find("local MOVE = 26").unwrap();
