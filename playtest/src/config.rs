@@ -13,6 +13,7 @@ pub struct Layer {
     pub whole_steps: Option<bool>,
     pub keep_running: Option<bool>,
     pub fps: Option<bool>,
+    pub graphics_card: Option<&'static str>,
     #[cfg(feature = "gpu-renderer")]
     pub gpu_renderer: Option<bool>,
     #[cfg(feature = "gpu-renderer")]
@@ -27,10 +28,12 @@ enum Kind {
     Size,
     /// Off by default.
     Switch(fn(&mut Layer) -> &mut Option<bool>),
+    /// One of these. The first is the default.
+    Choice(&'static [&'static str], fn(&mut Layer) -> &mut Option<&'static str>),
 }
 
 struct Setting {
-    /// The key in the file; with - for _, the flag of a Switch. Never reused for another meaning: one file serves every version of btm.
+    /// The key in the file; with - for _, the flag of a Switch or a Choice. Never reused for another meaning: one file serves every version of btm.
     key: &'static str,
     label: &'static str,
     help: &'static str,
@@ -44,6 +47,7 @@ const SETTINGS: &[Setting] = &[
     Setting { key: "whole_steps", label: "Whole-step scaling", help: "Show the menus and 640x480 matches only at whole steps, unfiltered.", kind: Kind::Switch(|l| &mut l.whole_steps) },
     Setting { key: "keep_running", label: "Keep running in the background", help: "Do not stop the game while the window has no focus.", kind: Kind::Switch(|l| &mut l.keep_running) },
     Setting { key: "fps", label: "Frame-rate counter", help: "Start with the frame-rate counter shown. F9 switches.", kind: Kind::Switch(|l| &mut l.fps) },
+    Setting { key: "graphics_card", label: "Graphics card", help: "On a PC with two: display runs btm on the one that shows the screen, fast on the fastest, for mods with heavy shaders.", kind: Kind::Choice(&["display", FAST_CARD], |l| &mut l.graphics_card) },
     #[cfg(feature = "gpu-renderer")]
     Setting { key: "gpu_renderer", label: "GPU renderer", help: "Draw the game on the graphics adapter.", kind: Kind::Switch(|l| &mut l.gpu_renderer) },
     #[cfg(feature = "gpu-renderer")]
@@ -52,13 +56,35 @@ const SETTINGS: &[Setting] = &[
     Setting { key: "mod_shaders", label: "Mod shaders", help: "With the GPU renderer: run the shaders of the loaded mods. A faulty one can hang the graphics adapter, which ends btm.", kind: Kind::Switch(|l| &mut l.mod_shaders) },
 ];
 
+/// The `graphics_card` that asks for the fastest one.
+pub const FAST_CARD: &str = "fast";
+
 pub const DEFAULT_SIZE: Size = Size::Pixels(MIN_SIZE.0, MIN_SIZE.1);
 
 fn size_text((w, h): (u32, u32)) -> String {
     format!("{w}x{h}")
 }
 
+/// The one of `choices` that `v` names.
+fn choice(choices: &[&'static str], v: &str) -> Result<&'static str, String> {
+    choices.iter().find(|c| **c == v).copied().ok_or_else(|| format!("{v:?} is not one of {}", choices.join(", ")))
+}
+
 impl Layer {
+    /// Takes the value of --KEY of a setting with choices; false when the flag is of none.
+    pub fn take_choice(&mut self, flag: &str, value: impl FnOnce() -> Option<String>) -> Result<bool, String> {
+        for s in SETTINGS {
+            if let Kind::Choice(choices, slot) = s.kind {
+                if flag.strip_prefix("--") == Some(s.key.replace('_', "-").as_str()) {
+                    let v = value().ok_or_else(|| format!("{flag} needs a value"))?;
+                    *slot(self) = Some(choice(choices, &v).map_err(|e| format!("{flag} {e}"))?);
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Takes --KEY or --no-KEY of an on/off setting; false when the flag is neither.
     pub fn take_switch(&mut self, flag: &str) -> bool {
         let Some(name) = flag.strip_prefix("--") else { return false };
@@ -83,6 +109,7 @@ impl Layer {
             whole_steps: self.whole_steps.or(below.whole_steps),
             keep_running: self.keep_running.or(below.keep_running),
             fps: self.fps.or(below.fps),
+            graphics_card: self.graphics_card.or(below.graphics_card),
             #[cfg(feature = "gpu-renderer")]
             gpu_renderer: self.gpu_renderer.or(below.gpu_renderer),
             #[cfg(feature = "gpu-renderer")]
@@ -117,6 +144,14 @@ fn parse(text: &str) -> (Layer, Vec<String>) {
                 None
             }
             (Kind::Switch(_), _) => Some("needs true or false".to_string()),
+            (Kind::Choice(choices, slot), DeValue::String(v)) => match choice(choices, v) {
+                Ok(v) => {
+                    *slot(&mut out) = Some(v);
+                    None
+                }
+                Err(e) => Some(e),
+            },
+            (Kind::Choice(choices, _), _) => Some(format!("needs one of {}, in quotes", choices.join(", "))),
             (Kind::Dir, DeValue::String(v)) => {
                 // kept even with a problem, so that a start that needs it names it in its error
                 out.game_dir = Some(v.to_string());
@@ -180,6 +215,7 @@ fn default_text() -> String {
             Kind::Dir => format!("# {} = '/full/path'", s.key),
             Kind::Size => format!("{} = \"{}\"", s.key, size_text(MIN_SIZE)),
             Kind::Switch(_) => format!("{} = false", s.key),
+            Kind::Choice(choices, _) => format!("{} = \"{}\"", s.key, choices[0]),
         };
         let _ = write!(t, "\n# {}\n{line}\n", s.help);
     }
@@ -195,6 +231,7 @@ fn schema_text() -> String {
                 Kind::Dir => serde_json::json!({ "type": "dir", "default": null }),
                 Kind::Size => serde_json::json!({ "type": "size", "default": size_text(MIN_SIZE), "min": size_text(MIN_SIZE), "max": size_text(MAX_SIZE), "choices": ["native"] }),
                 Kind::Switch(_) => serde_json::json!({ "type": "bool", "default": false }),
+                Kind::Choice(choices, _) => serde_json::json!({ "type": "choice", "default": choices[0], "choices": choices }),
             };
             if let (Some(v), serde_json::Value::Object(more)) = (v.as_object_mut(), more) {
                 v.extend(more);
@@ -255,7 +292,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, graphics_card: Some("display"), #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off });
     }
 
     #[test]
@@ -266,6 +303,24 @@ mod tests {
         for (p, want) in problems.iter().zip(["2: fullscreen needs", "3: \"later\" is not", "4: size "]) {
             assert!(p.starts_with(want), "{p}");
         }
+    }
+
+    #[test]
+    fn a_choice_is_one_of_its_values_in_the_file_and_as_a_flag() {
+        let fast = Layer { graphics_card: Some(FAST_CARD), ..Layer::default() };
+        assert_eq!(parse("graphics_card = \"fast\""), (fast.clone(), vec![]));
+        for bad in ["\"Fast\"", "\"\"", "true"] {
+            let (l, problems) = parse(&format!("graphics_card = {bad}"));
+            assert_eq!((l, problems.len()), (Layer::default(), 1), "{bad}");
+        }
+        let mut l = Layer::default();
+        assert_eq!(l.take_choice("--graphics-card", || Some("fast".into())), Ok(true));
+        assert_eq!(l, fast);
+        assert_eq!(l.take_choice("--fps", || unreachable!()), Ok(false));
+        assert!(l.take_choice("--graphics-card", || Some("slow".into())).is_err() && l.take_choice("--graphics-card", || None).is_err());
+        // a flag that asks for the default goes before the file
+        let display = Layer { graphics_card: Some("display"), ..Layer::default() };
+        assert_eq!(display.clone().over(fast), display);
     }
 
     #[test]
