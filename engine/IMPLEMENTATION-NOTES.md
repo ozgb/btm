@@ -108,3 +108,7 @@ The module is 70 exports; `manifest.json` is the kit's entry less its placement 
 
 `keep_field` links through `link` in all three branches and links nothing when `alloc` gives 0 (review finding 6; the answers do not change: `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line
 `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24711 -> 24161 bytes`.
+
+## Round 3
+
+`keep_field`: the dead `new != 0` guards are removed (review finding 6; `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`.

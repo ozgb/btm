@@ -854,3 +854,16 @@ a sequence in load data) pass. The 123 `host` vectors, the 17 parser ones includ
 
 **Unclear in the specs/kit.** Nothing new; the debug-profile stack use is not in any spec.
 
+
+## The parsers hosted in the engine module, round 3
+
+Review of round 2 (`/srv/inbox/review.md`), by number:
+1. Fixed without a new encoding: `SelectSchema` takes the module path only when the layout is not the mission record's own `list` words (`play/eslots_mission.rs`). A tag bit in the native word was not used: the word sits in the game's mission record in memory, and changing it would change a path the rest of the core answers as the stored traces judge. The test of the native file now holds its file in that record.
+2. Answered, not changed: the re-parse lets the core's one `pick_schema` choose over a `Document` for both kinds of file; walking the module's records directly needs a second copy of that choice, which is the larger risk. Values with `;`, braces, `=` or newlines that the module keeps verbatim can make the re-parse differ and the slot answer 0; no stored scenario holds such text (the files are the game's own maps). No cache: the slot runs once per map on a mission load.
+3. Fixed: the walk is bounded (256 levels, 2^22 steps; over either the slot answers 0), and a missing global section or record 0 is no longer read.
+4. Fixed: the `ReadAt` fatal keeps the first failure, and the replay world path takes `eng.failure` as a classified `fatal` as it takes `refusal`.
+5. Fixed the comment. The wording `unknown handle 0` (replay) versus `null handle` (play) is the two copies' own; no vector judges the play text, and the replay's follows the refusal table of core-gate.md.
+6. Fixed: the dead `new != 0` guards are removed (`alloc` ends the run first).
+7. Partly: the native-file test is adapted to finding 1. Not added: tests of special characters and of `addr != 0` refusals (each refusal is judged by the `host` parser vectors, which stay equal).
+
+Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two known tests skipped: green. `sh build.sh` in /work/engine: exit 0.

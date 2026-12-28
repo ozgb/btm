@@ -1118,7 +1118,15 @@ struct EngineTree {
     root: u32,
 }
 
-fn engine_text(h: &Host, rec: u32, top: bool, out: &mut Vec<u8>) {
+/// The most levels and records a walk over the module's memory follows (the memory is untrusted: a cycle or a very deep file ends it).
+const ENGINE_WALK_DEPTH: u32 = 256;
+const ENGINE_WALK_STEPS: u32 = 1 << 22;
+
+fn engine_text(h: &Host, rec: u32, top: bool, depth: u32, steps: &mut u32, out: &mut Vec<u8>) -> Option<()> {
+    *steps += 1;
+    if depth > ENGINE_WALK_DEPTH || *steps > ENGINE_WALK_STEPS {
+        return None;
+    }
     let (child, fields) = (h.mem.r32(rec), h.mem.r32(rec + 8));
     if !top {
         let n = h.mem.r32(rec + 20) as usize;
@@ -1128,6 +1136,10 @@ fn engine_text(h: &Host, rec: u32, top: bool, out: &mut Vec<u8>) {
     }
     let mut f = fields;
     while f != 0 {
+        *steps += 1;
+        if *steps > ENGINE_WALK_STEPS {
+            return None;
+        }
         let (nl, vl) = (h.mem.r32(f + 4) as usize, h.mem.r32(f + 8) as usize);
         out.extend(h.mem.read(f + 12, nl));
         out.push(b'=');
@@ -1137,16 +1149,20 @@ fn engine_text(h: &Host, rec: u32, top: bool, out: &mut Vec<u8>) {
     }
     let mut k = child;
     while k != 0 {
-        engine_text(h, k, false, out);
+        engine_text(h, k, false, depth + 1, steps, out)?;
         k = h.mem.r32(k + 4);
     }
     if !top {
         out.extend(b"}\n");
     }
+    Some(())
 }
 
 /// The nth child of a record of the engine module.
 fn engine_child(h: &Host, rec: u32, n: usize) -> u32 {
+    if rec == 0 {
+        return 0;
+    }
     let mut k = h.mem.r32(rec);
     for _ in 0..n {
         if k == 0 {
@@ -1159,7 +1175,7 @@ fn engine_child(h: &Host, rec: u32, n: usize) -> u32 {
 
 fn engine_tree(h: &Host, root: u32) -> Option<EngineTree> {
     let mut text = Vec::new();
-    engine_text(h, root, true, &mut text);
+    engine_text(h, root, true, 0, &mut 0, &mut text)?;
     Some(EngineTree { doc: Document::parse(&text).ok()?, root })
 }
 
@@ -1168,10 +1184,11 @@ fn s_select_schema<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [
     let h = host(c);
     let root = h.mem.r32(parser);
     // A file the caller loaded through `TdfFile_LoadFile` holds module-table handles (ABI 8.1) of records of the engine module; the
-    // core's own campaign file (`list_set`) holds `(index << 16) | 1`, which no handle number equals but 1.
+    // core's own campaign file (`list_set`) holds `(index << 16) | 1` in the mission record's `list` words, where it is told apart
+    // from a handle by the address of the layout (a module never holds the core's own record).
     let caller_root = super::services::table(c).get((root as usize).wrapping_sub(1)).copied().flatten();
     let h = host(c);
-    let engine = caller_root.filter(|_| root < 0x10000);
+    let engine = caller_root.filter(|_| root < 0x10000 && parser != mrec(h) + L::Mission::list);
     let fi = (root >> 16) as usize;
     if let Some(e) = engine {
         let Some(tree) = engine_tree(h, e.addr) else {
@@ -1190,7 +1207,7 @@ fn s_select_schema<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [
         };
         let h = host(c);
         let global = engine_child(h, tree.root, p.global_index);
-        let picked = engine_child(h, global, p.schema_index);
+        let picked = if global == 0 { 0 } else { engine_child(h, global, p.schema_index) };
         if picked == 0 {
             ret_i32(r, 0);
             return Ok(());
@@ -2285,10 +2302,8 @@ mod tests {
         assert_eq!(h.mem.field_str(rec + L::Mission::missionName, 256), b"A Map");
         // SelectSchema through a TdfFile handle
         let doc = Document::parse(MAP).unwrap();
-        h.tdf.push(super::super::host::TdfEntry { doc, records: vec![Vec::new()] });
-        let fi = (h.tdf.len() - 1) as u32;
-        let file = h.scratch_zero(12).unwrap();
-        h.mem.w32(file, (fi << 16) | 1);
+        list_set(h, rec, doc);
+        let file = rec + L::Mission::list;
         h.gw16(L::Game::numPlayers, 3);
         let buf = h.scratch_zero(32).unwrap();
         assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);

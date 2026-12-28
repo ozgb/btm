@@ -103,7 +103,10 @@ fn define_files<T: HasEngine + 'static>(linker: &mut Linker<T>) -> Result<(), wa
             // an archived chunk that cannot be unpacked ends the run, as the play mode's files service does
             Some(files::vfs::ReadAtOutcome::Fatal) => {
                 let msg = "an archived chunk could not be unpacked".to_string();
-                c.data_mut().eng().failure = Some(msg.clone());
+                let st = c.data_mut().eng();
+                if st.failure.is_none() {
+                    st.failure = Some(msg.clone());
+                }
                 return Err(wasmi::Error::new(msg));
             }
             _ => return Ok(0),

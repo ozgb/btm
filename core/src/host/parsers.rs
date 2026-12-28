@@ -47,7 +47,7 @@ fn handle_label(c: &mut Caller<'_, State>, h: i32) -> String {
     }
 }
 
-/// The record a handle stands for (the handle is known: `check_handle` came first). A handle that stands for no record (one a
+/// The record a handle stands for. A handle (0 included) that stands for no record (one a
 /// recorded line issued) is refused as an unknown one: a `TdfRecord_*` slot is only given the address of a live record.
 fn record_of(c: &mut Caller<'_, State>, name: &str, h: i32) -> Result<i32, wasmi::Error> {
     match c.data().handles.get((h as usize).wrapping_sub(1)) {
