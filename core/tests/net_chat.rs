@@ -122,14 +122,26 @@ fn a_typed_line_goes_to_the_others_and_theirs_is_shown() {
 #[cfg(feature = "mods")]
 #[test]
 fn a_script_hears_the_lines_for_everyone_and_answers() {
-    use engine_core::mods::session::{activate, Script, ScriptMod, Session};
+    use engine_core::mods::{hex, input::LaunchArgs, session, sha256};
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let text = "Client.on('chat', function(c) Client.message('[' .. c.player .. ':' .. c.text .. ']', 1) end)";
-    let script = Script { name: "main.lua".into(), text: Arc::new(text.into()), when: None, part: Default::default(), shown: Default::default() };
-    let script_mods = vec![ScriptMod { name: "Echo".into(), on: true, scripts: vec![script], ..Default::default() }];
-    activate(Some(Session { script_mods, ..Default::default() }));
+    let store = std::env::temp_dir().join(format!("btm-net-chat-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store);
+    let put = |bytes: &[u8]| {
+        let digest = hex(&sha256(bytes));
+        let at = store.join("blobs").join(&digest[..2]);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join(&digest), bytes).unwrap();
+        digest
+    };
+    let script = put(b"Client.on('chat', function(c) Client.message('[' .. c.player .. ':' .. c.text .. ']', 1) end)");
+    let echo = put(format!(r#"{{"format": 1, "name": "Echo", "version": "1", "requires": {{"client_lua": 1}}, "parts": [{{"kind": "lua", "name": "main.lua", "digest": "{script}", "synced": false}}]}}"#).as_bytes());
+    let mut args = LaunchArgs::default();
+    args.take("--mod-store", Some(store.to_str().unwrap())).unwrap();
+    args.take("--client-mod", Some(&echo)).unwrap();
+    session::set_launch(args);
     let (said, seen) = play("script");
-    activate(None);
+    session::set_launch(LaunchArgs::default());
+    let _ = std::fs::remove_dir_all(&store);
     // what a script adds is not sent
     assert_eq!(said.len(), TYPED.len(), "{said:?}");
     let log = seen.concat();

@@ -2393,7 +2393,8 @@ fn scripts_are_told_of_the_chat_before_the_frame() {
     // each line once
     g.input(&[]);
     for i in [0, 2] {
-        assert_eq!(g.said(i), ["1=early", "0=one 7=two"]);
+        // the newest first
+        assert_eq!(g.said(i), ["0=one 7=two", "1=early"]);
     }
     // the longest line, and the most lines
     (0..70).for_each(|_| say(&mut g, 2, &[b'y'; 300]));
