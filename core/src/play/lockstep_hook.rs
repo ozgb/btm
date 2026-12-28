@@ -44,6 +44,18 @@ pub trait Lockstep {
         usize::MAX
     }
     fn gate(&mut self, next_tick: u32) -> Gate;
+    /// The ticks closed by the host and held here that are not played yet.
+    fn held(&self) -> u32 {
+        0
+    }
+    /// While a newcomer plays the match up to now: the last tick played and the newest it can reach. None once it is live.
+    fn catching_up(&self) -> Option<(u32, u32)> {
+        None
+    }
+    /// This machine only watches: its player has no seat and its orders go nowhere.
+    fn watching(&self) -> bool {
+        false
+    }
     /// When the live loop starts the frame it meant to start at `at`, whose first tick is `next_tick`: a little earlier or later, for
     /// the frames to follow the ticks of another machine. Asked before each frame of a loop that runs in real time.
     fn frame_start(&mut self, _next_tick: u32, at: std::time::Instant) -> std::time::Instant {
