@@ -8,6 +8,7 @@
 //! whoever steps the camera: nothing in the state block holds the hold counter), the model-texture GAF files a face may name
 //! (`ViewCtl::set_texture_gafs`), the unit's `cacheDrawCount` that a drawn model raises (`ViewCtl::note_model_drawn`).
 pub mod layout;
+mod catchup;
 mod events;
 mod fill;
 mod poses;
@@ -95,6 +96,8 @@ pub struct ViewCtl {
     /// The cells that hold a feature, of the fill in work: kept only for its memory.
     feature_cells: Vec<u32>,
     pub follow: Follow,
+    /// This machine only watches: the view shows every unit and the whole map.
+    pub see_all: bool,
 }
 
 impl Default for ViewCtl {
@@ -138,6 +141,7 @@ impl ViewCtl {
             tex_gafs: Vec::new(),
             feature_cells: Vec::new(),
             follow: Follow::default(),
+            see_all: false,
         }
     }
 
@@ -328,7 +332,7 @@ impl ViewCtl {
         let mem = h.mem;
         let econ_region = h.mods.get(Module::Economy as usize).map_or(0, |m| m.region);
         self.tex_gafs = h.tex_gafs.clone();
-        let env = fill::Env { game: h.game, sim: h.sim, econ_region, sees_cloaked: sees_cloaked(h) };
+        let env = fill::Env { game: h.game, sim: h.sim, econ_region, sees_cloaked: sees_cloaked(h), see_all: self.see_all };
         {
             let rd = low(&mem);
             self.stash_exploded(&rd, env.game, env.sim);

@@ -769,7 +769,8 @@ machine shares, so that all of them end the match at the same tick:
   are played in full, with the players' commands.
 - A match that is decided at the scenario's last tick (`ticks`) ends at that tick, whatever is left of the countdown.
 - The match ends with the standing of its last tick: a player that plays and is not out has won, any other has lost. A player
-  who leaves loses every unit, so one who leaves before the end has not won.
+  who leaves loses every unit, so one who leaves before the end has not won. A machine that only watches has neither (4.11,
+  "Watching").
 - With a handler of `MatchResult` (`specs/hooks.md`, section 4.9), the results of a match are the handlers'. At each tick the countdown is checked at, at the scenario's last, and at one after which the engine's own results below aren't those of the last raise, the core raises it for
   each player that plays, with 2 for one that is out, else 1 when the match is decided, else 0. The results hold until the next raise; a player whom no handler hears it for has the engine's, of the tick. A player with the result 2 is then
   out, and the match is decided when every player that plays has the result 1 or 2. While it isn't, and some handler was heard, the countdown is not running.
@@ -952,7 +953,7 @@ A machine that cannot run 5 ticks a pass therefore runs slower than real time, n
 900 or more slows the rate by (3600 - lag) / 2700 (lag capped at 3600, a floor of 0.01 on the factor); a single machine has no such
 player. Network play is outside this contract.
 
-**The frames of a guest.** In a match between people whose ticks another machine (the host) closes, a frame runs every tick that has come, at most 5.
+**The frames of a guest.** In a match between people whose ticks another machine (the host) closes, a frame runs every tick that has come, at most 5, or more where the machine is behind (below).
 Ticks that come at the pace of the frames but not in step with them would now and then miss their frame, which then
 runs none and the next one two. So a guest moves its frames after the ticks:
 
@@ -969,6 +970,36 @@ runs none and the next one two. So a guest moves its frames after the ticks:
 
 The clock of "The clock unit" moves with the start of a frame, so `frameTime` stays 1 while the frames follow the ticks. None of this
 changes what a tick does or which commands it has.
+
+**A machine that is behind** (btm's own). In a match between people a machine holds the ticks that were closed and that it has not
+played: a slow one that falls behind, and a newcomer, which joins a match that is running and plays it from tick 1. With fewer
+than 60 held ticks (2 seconds at the normal speed) a frame runs at most 5, as above. From 60 a frame goes on past 5 while it has
+ticks and has spent less than 30 ms on them, from 300 held ticks less than 100 ms, and while the machine is a newcomer that has
+not reached the match less than 200 ms, whatever it holds; a frame runs at most 900 ticks. The budget is read once, at the start
+of the frame's ticks. Every frame still takes the player's input and is drawn, so the window answers and closes. A frame of more
+than 5 ticks hands the module every event of its ticks, but of their poses only each unit's last (with `dropped` set when any of
+its poses had it) and of their radar snapshots only the last of each kind. What a tick does and its sync hash do not depend on
+how many ticks a frame runs.
+
+**A newcomer's catch-up** (btm's own). A frame that starts before the newcomer has reached the match is quiet, all its ticks
+being old:
+
+- it hands the module only the events that change what the module keeps (kinds 15 to 20, 24 to 26, 32, 34 and 35), so that no
+  line, effect, shake or speech of the old ticks is shown or queued;
+- no sound starts, neither the module's nor a client script's; a request that ends one is carried out;
+- what the player asks is not given to the hook, but for leaving the match, and a client script is told that no command can be
+  sent. Chat goes and comes as ever.
+
+The first frame that starts after the newcomer is live is an ordinary one.
+
+**Watching** (btm's own). A machine that only watches has no seat: no command, pause, speed or chat line of its player or of a
+client script goes to the hook, and its exit question leaves the match without a `Leave`. It is shown the slot its session
+names, with the whole map and every unit in place of that slot's sight: every cell of the view's sight grid is in sight; every
+unit, feature and projectile is in the view, with its blips; a radar snapshot of the mapped cells has every cell in sight and one of
+the units holds every unit (its projectiles stay the slot's). The watch prompts of the slot's player (kinds 25 and 26) are not
+handed to the module. All of this changes what is shown and none of the state. The match ends for a watcher at the tick it ends
+for every player, without a result of its own: `endGameFlags` takes neither the won nor the lost bit, and the pictures that say
+victory or defeat (`anims/igtitles.gaf`, `igvictory` and `igdefeat`) are left out.
 
 **While paused** the pacer is not run at all (the pacing clock, the remainder and the streak keep their old values) and no
 tick runs; **while a dialog that stops ticks is open** the same. The first pass after either finds *d* equal to the whole time
