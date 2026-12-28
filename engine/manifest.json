@@ -1,7 +1,13 @@
 {
   "name": "engine",
   "interface": "engine",
-  "majors": {"engine": 1, "engine_host": 1, "econworld": 5, "pathworld": 4},
+  "majors": {
+    "engine": 1,
+    "engine_host": 1,
+    "files": 3,
+    "econworld": 5,
+    "pathworld": 4
+  },
   "layout": 1,
   "exports": [
     "GameRand",
@@ -61,68 +67,548 @@
     "SeenSize",
     "Seen",
     "LineOfSight",
-    "TerrainPass"
+    "TerrainPass",
+    "BuildDataPath",
+    "TdfFile_Construct",
+    "TdfFile_Destruct",
+    "TdfFile_LoadFile",
+    "TdfFile_SelectRecord",
+    "TdfRecord_GetFieldInt",
+    "TdfRecord_GetFieldDouble",
+    "TdfRecord_GetFieldString",
+    "GetGafFrame",
+    "InitGafSequence",
+    "StepGafSequence",
+    "GetGafSequenceFrame"
   ],
-  "data": ["g_game", "g_simGlobals", "g_blockBase"],
+  "data": [
+    "g_game",
+    "g_simGlobals",
+    "g_blockBase"
+  ],
   "slots": {
-    "GameRand": [["int"], "int"],
-    "RandomInt": [["int"], "int"],
-    "SimAlloc": [["int"], "linear"],
-    "SimFree": [["linear"], "void"],
-    "SimRealloc": [["linear", "int"], "linear"],
-    "LoadAlloc": [["int"], "linear"],
-    "RecordSimEvent": [["int", "int", "linear", "int"], "void"],
-    "SimCaptureAlloc": [["int", "linear"], "linear"],
-    "BroadcastPlayerInfo": [[], "void"],
-    "SendNewUnit": [["block"], "void"],
-    "SendBuilderLink": [["block", "block"], "void"],
-    "SendUnitKilled": [["block", "int", "int", "int"], "void"],
-    "SendUnitDamage": [["block", "block", "int", "int", "int"], "void"],
-    "SendAttach": [["block", "block", "int", "int"], "void"],
-    "SendOwnershipTransfer": [["block", "block"], "void"],
-    "SendActivateFlags": [["block"], "void"],
-    "SendWeaponFire": [["block", "block", "block", "linear", "linear"], "void"],
-    "SendWeaponFireAt": [["int", "linear", "linear"], "void"],
-    "SendProjectileDetonated": [["block", "block"], "void"],
-    "SendFeatureHit": [["block", "int", "int"], "void"],
-    "SendFeatureKilled": [["int", "int"], "void"],
-    "SendFeatureBurning": [["int", "int"], "void"],
-    "SendFeatureReclaimed": [["block", "int", "int"], "void"],
-    "SendScriptCall": [["block", "int", "int", "int", "int", "int", "int"], "int"],
-    "SendScriptCallByName": [["block", "linear", "int", "int", "int", "int", "int"], "int"],
-    "SendShareMetal": [["int", "int", "f32"], "void"],
-    "SendShareEnergy": [["int", "int", "f32"], "void"],
-    "SendShareMapInfo": [["int", "int"], "void"],
-    "BroadcastPlayerEconomy": [["block"], "void"],
-    "SendUnitStates": [["block"], "void"],
-    "LoadBegin": [["int"], "void"],
-    "LoadEnd": [["int"], "void"],
-    "Tick": [[], "int"],
-    "Difficulty": [[], "int"],
-    "SharingEnabled": [[], "int"],
-    "Wind": [[], "f32"],
-    "Tide": [[], "f32"],
-    "PlayerInfo": [["int", "linear"], "void"],
-    "Allied": [["int", "int"], "int"],
-    "FirstUnit": [["int"], "int"],
-    "LastUnit": [["int"], "int"],
-    "NextUnit": [["int"], "int"],
-    "UnitSlot": [["int"], "int"],
-    "UnitInfo": [["int", "linear"], "int"],
-    "TypeInfo": [["int", "linear"], "void"],
-    "CellMetal": [["int", "int"], "int"],
-    "SearchStepLimit": [[], "int"],
-    "PlayerCount": [[], "int"],
-    "IsPlaying": [["int"], "int"],
-    "UnitsPerPlayer": [[], "int"],
-    "UnitState": [["int", "linear"], "int"],
-    "MoveClass": [["int"], "int"],
-    "InBounds": [["int", "int", "int"], "int"],
-    "Pass": [["int", "int", "int"], "int"],
-    "SeenSize": [["linear", "linear"], "void"],
-    "Seen": [["int", "int", "int"], "int"],
-    "LineOfSight": [["int", "int", "int", "int", "int"], "int"],
-    "TerrainPass": [["int", "int", "int"], "int"]
+    "GameRand": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "RandomInt": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "SimAlloc": [
+      [
+        "int"
+      ],
+      "linear"
+    ],
+    "SimFree": [
+      [
+        "linear"
+      ],
+      "void"
+    ],
+    "SimRealloc": [
+      [
+        "linear",
+        "int"
+      ],
+      "linear"
+    ],
+    "LoadAlloc": [
+      [
+        "int"
+      ],
+      "linear"
+    ],
+    "RecordSimEvent": [
+      [
+        "int",
+        "int",
+        "linear",
+        "int"
+      ],
+      "void"
+    ],
+    "SimCaptureAlloc": [
+      [
+        "int",
+        "linear"
+      ],
+      "linear"
+    ],
+    "BroadcastPlayerInfo": [
+      [],
+      "void"
+    ],
+    "SendNewUnit": [
+      [
+        "block"
+      ],
+      "void"
+    ],
+    "SendBuilderLink": [
+      [
+        "block",
+        "block"
+      ],
+      "void"
+    ],
+    "SendUnitKilled": [
+      [
+        "block",
+        "int",
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendUnitDamage": [
+      [
+        "block",
+        "block",
+        "int",
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendAttach": [
+      [
+        "block",
+        "block",
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendOwnershipTransfer": [
+      [
+        "block",
+        "block"
+      ],
+      "void"
+    ],
+    "SendActivateFlags": [
+      [
+        "block"
+      ],
+      "void"
+    ],
+    "SendWeaponFire": [
+      [
+        "block",
+        "block",
+        "block",
+        "linear",
+        "linear"
+      ],
+      "void"
+    ],
+    "SendWeaponFireAt": [
+      [
+        "int",
+        "linear",
+        "linear"
+      ],
+      "void"
+    ],
+    "SendProjectileDetonated": [
+      [
+        "block",
+        "block"
+      ],
+      "void"
+    ],
+    "SendFeatureHit": [
+      [
+        "block",
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendFeatureKilled": [
+      [
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendFeatureBurning": [
+      [
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendFeatureReclaimed": [
+      [
+        "block",
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "SendScriptCall": [
+      [
+        "block",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "SendScriptCallByName": [
+      [
+        "block",
+        "linear",
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "SendShareMetal": [
+      [
+        "int",
+        "int",
+        "f32"
+      ],
+      "void"
+    ],
+    "SendShareEnergy": [
+      [
+        "int",
+        "int",
+        "f32"
+      ],
+      "void"
+    ],
+    "SendShareMapInfo": [
+      [
+        "int",
+        "int"
+      ],
+      "void"
+    ],
+    "BroadcastPlayerEconomy": [
+      [
+        "block"
+      ],
+      "void"
+    ],
+    "SendUnitStates": [
+      [
+        "block"
+      ],
+      "void"
+    ],
+    "LoadBegin": [
+      [
+        "int"
+      ],
+      "void"
+    ],
+    "LoadEnd": [
+      [
+        "int"
+      ],
+      "void"
+    ],
+    "Tick": [
+      [],
+      "int"
+    ],
+    "Difficulty": [
+      [],
+      "int"
+    ],
+    "SharingEnabled": [
+      [],
+      "int"
+    ],
+    "Wind": [
+      [],
+      "f32"
+    ],
+    "Tide": [
+      [],
+      "f32"
+    ],
+    "PlayerInfo": [
+      [
+        "int",
+        "linear"
+      ],
+      "void"
+    ],
+    "Allied": [
+      [
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "FirstUnit": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "LastUnit": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "NextUnit": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "UnitSlot": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "UnitInfo": [
+      [
+        "int",
+        "linear"
+      ],
+      "int"
+    ],
+    "TypeInfo": [
+      [
+        "int",
+        "linear"
+      ],
+      "void"
+    ],
+    "CellMetal": [
+      [
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "SearchStepLimit": [
+      [],
+      "int"
+    ],
+    "PlayerCount": [
+      [],
+      "int"
+    ],
+    "IsPlaying": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "UnitsPerPlayer": [
+      [],
+      "int"
+    ],
+    "UnitState": [
+      [
+        "int",
+        "linear"
+      ],
+      "int"
+    ],
+    "MoveClass": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "InBounds": [
+      [
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "Pass": [
+      [
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "SeenSize": [
+      [
+        "linear",
+        "linear"
+      ],
+      "void"
+    ],
+    "Seen": [
+      [
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "LineOfSight": [
+      [
+        "int",
+        "int",
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "TerrainPass": [
+      [
+        "int",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "BuildDataPath": [
+      [
+        "linear",
+        "linear",
+        "linear",
+        "linear"
+      ],
+      "linear"
+    ],
+    "TdfFile_Construct": [
+      [
+        "linear"
+      ],
+      "void"
+    ],
+    "TdfFile_Destruct": [
+      [
+        "linear"
+      ],
+      "void"
+    ],
+    "TdfFile_LoadFile": [
+      [
+        "linear",
+        "linear"
+      ],
+      "int"
+    ],
+    "TdfFile_SelectRecord": [
+      [
+        "linear",
+        "linear"
+      ],
+      "int"
+    ],
+    "TdfRecord_GetFieldInt": [
+      [
+        "linear",
+        "linear",
+        "int"
+      ],
+      "int"
+    ],
+    "TdfRecord_GetFieldDouble": [
+      [
+        "linear",
+        "linear",
+        "f64"
+      ],
+      "f64"
+    ],
+    "TdfRecord_GetFieldString": [
+      [
+        "linear",
+        "linear",
+        "linear",
+        "int",
+        "linear"
+      ],
+      "int"
+    ],
+    "GetGafFrame": [
+      [
+        "linear",
+        "int"
+      ],
+      "linear"
+    ],
+    "InitGafSequence": [
+      [
+        "linear",
+        "linear",
+        "int"
+      ],
+      "void"
+    ],
+    "StepGafSequence": [
+      [
+        "linear"
+      ],
+      "int"
+    ],
+    "GetGafSequenceFrame": [
+      [
+        "linear"
+      ],
+      "linear"
+    ]
   },
-  "imports": {"engine_host": {"Fail": [["linear", "int"], "void"], "Log": [["linear", "int"], "void"], "TestMode": [[], "int"]}}
+  "imports": {
+    "engine_host": {
+      "Fail": [
+        [
+          "linear",
+          "int"
+        ],
+        "void"
+      ],
+      "Log": [
+        [
+          "linear",
+          "int"
+        ],
+        "void"
+      ],
+      "TestMode": [
+        [],
+        "int"
+      ]
+    },
+    "files": {
+      "LengthByName": [
+        [
+          "linear"
+        ],
+        "int"
+      ],
+      "ReadAt": [
+        [
+          "linear",
+          "linear",
+          "int",
+          "int"
+        ],
+        "linear"
+      ]
+    }
+  }
 }
