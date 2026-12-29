@@ -26,13 +26,13 @@ the engine allocates at match load.
 | `Step` | once per tick, first in the players phase |
 | `Poll` | right after `Step`, in the same phase, until it returns less than the header's size |
 | `WriteState` | from the test harness, to dump the state (an engine slot, below) |
-| `SetSearchScale` | by the `search` console command, through the engine's handler of SET_SEARCH (an engine slot) |
+| `SetSearchScale` | by the `search` console command, through the engine's handler of SET_SEARCH, when its `hasScale` is nonzero (the module exports it) |
 | `DebugCell` | by the debug overlay, per cell it draws (an engine slot) |
 
-The last three are the entry's `engine` slots (below): the module does not export them, and the host calls
+`WriteState` and `DebugCell` are the entry's `engine` slots (below): the module does not export them, and the host calls
 the engine's native slot instead, with the module's state in the block as the native slot reads it (ABI
 section 6, "Engine slots"). Section 4 states what each does to the region, so that the module's region is
-the one they read and write.
+the one they read and write. `SetSearchScale` is the ninth export of the module (`kit:wasm/modules.json`; ABI section 18.9).
 
 ### The manifest entry
 
@@ -41,19 +41,20 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and th
 
 - `name` and `interface`: `pathfinding`.
 - `majors`: `pathfinding` 4 and `pathworld` 4 (the world view's major is its header's, ABI section 4.2).
+- `layout` 1 (ABI section 4.3).
 - `data_base` 327680 (0x50000) and `table_base` 176, within the window of `window` (32768) bytes and the
   table range of ABI sections 2.2 and 2.3.
 - `exports`, in this order: `RegionSize`, `Init`, `Shutdown`, `Submit`, `Cancel`, `CellsChanged`, `Step`,
-  `Poll`.
-- `engine`: `WriteState`, `SetSearchScale` and `DebugCell`, each with the entry's reason.
+  `Poll`, `SetSearchScale`.
+- `engine`: `WriteState` and `DebugCell`, each with the entry's reason.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2: the four every module
   has, then `g_region` for a module whose slots take its region). The module reads `g_blockBase` and
   `g_region` (the address of the region `Init` was given), and `g_game` for the `Game` fields of section 3.
-- `blocked`: the kit's entry is `"blocked": true`, and the kit has no pathfinding `.wasm` (ABI section 4.2). At this
-  spec's pin the entry has no `fuel_budget` and no `size_budget`; at `interfaces-v237` it has `fuel_budget` 2147483647
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no pathfinding `.wasm` (ABI section 4.2). The entry has `fuel_budget` 2147483647
   and `size_budget` 38000, which the gate does not judge for a blocked entry. The gate judges a module of it without budgets (ABI
   section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs with the
   largest fuel budget of ABI section 11.3.
+- `slots`: the nine exports' kinds, as in the table below (`signatures.pathfinding`).
 - Slot kinds (`signatures.pathfinding`):
 
 | Slot | Kinds |
@@ -66,6 +67,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and th
 | `CellsChanged` | `[int, int, int, int, int, int] -> void` |
 | `Step` | `[] -> void` |
 | `Poll` | `[linear, int, linear, int] -> int` |
+| `SetSearchScale` | `[int] -> void` |
 
 A `PathUnit`, `PathClass` or `PathHandle` is `int`: a block offset or a number that the module stores and
 hands back, never follows, and never an ABI handle (section 8.1).
@@ -105,7 +107,7 @@ hands back, never follows, and never an ABI handle (section 8.1).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
   (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
-  there. Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
+  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. The one scenario that reaches the slot is `console-units`, in the core gate (ABI section 18.9; section 4, `SetSearchScale`). The oracle's result for this entry has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
 ### Arguments outside the block
@@ -148,7 +150,7 @@ of this spec are the module's own path events (`PathEventKind`), polled through 
 
 - **`Game.pathfinder`** (`kit:layout.json`: byte 82439 of `Game`, unaligned): the block offset of the region, *R*, from `Init` until `Shutdown`, which sets it
   to 0. The module reaches the region through the data word `g_region` (its address, ABI section 8.2); the
-  engine slots reach it through `Game.pathfinder`. While `Game.pathfinder` is 0, `Submit`, `Cancel` and `Step`
+  engine slots and `SetSearchScale` reach it through `Game.pathfinder`. When it is nonzero, `Submit`, `Cancel`, `Step` and `Poll` work on the region at `g_blockBase` plus *R*, which is the address `g_region` holds from `Init` on. While `Game.pathfinder` is 0, `Submit`, `Cancel` and `Step`
   do nothing and `Poll` returns 0.
 - **The region**, every byte of it, compared byte for byte at the end of every recorded call (the pseudo-field
   `region` of `kit:docs/replay-format.md`, "A module's region and world view"). It is zero when `Init` starts.
@@ -459,7 +461,7 @@ When the node taken is in a goal cell, the search has found its route. `found_x`
 cell. The route is traced back from it: with *dir* the found cell's dir (read as signed 8-bit), the list
 starts with the found cell; at each cell *k* from the found cell, until the start cell: when *k*'s dir
 differs from *dir*, *dir* becomes *k*'s dir and *k* is added to the list; then *k* moves back one step,
-against *dir*. The start cell is added last, so a found cell that is the start gives the list [start,
+against *dir*. The walk always reaches the start cell: the dir of every cell the search has reached points along the way it was reached from, so each step goes back towards the start. The start cell is added last, so a found cell that is the start gives the list [start,
 start] and a route of two points. With *n* the list's length, the route is the list's last 64
 entries (all of them when *n* ≤ 64) in reverse order: the start first, then the corners towards the found
 cell, which is last when *n* ≤ 64.
@@ -617,10 +619,22 @@ is at least its size, or 2^31 or more, and nothing when `size` is 0), and the
 record's first min(count, `capacity`) points to `points` (none when `capacity` ≤ 0). The result is the
 payload's size, whatever `size` is. No imports.
 
+### `SetSearchScale(scale)`
+
+The argument is `scale`, a signed 32-bit int in 16.16 fixed point. When the block's `Game.pathfinder` is 0, nothing happens.
+Otherwise `baseScale` becomes `scale`, and nothing else is written. Both the test and the address use `Game.pathfinder`: the region is at `g_blockBase` plus that block offset. The slot never reads `g_region`, which the host leaves at the address of the region `Init` was given, also after `Shutdown`. It changes the weights at the next refresh
+(`Step`, step 4). No imports.
+
+The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
+step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
+nonzero, is passed to this slot. The module has no inbox. No recording has a `SetSearchScale` call:
+the slot is `unrecorded`, and no recording has it, and the scenario that reaches it is `console-units`, which calls
+it at tick 100 (ABI section 18.9). That scenario passes 0x18000 (1.5 in 16.16), which is the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. Other values, such as 0, a negative number or a large one, are in no scenario and no vector: they follow from this section and the 32-bit rules of section 5.
+
 ### The engine slots
 
-`WriteState`, `SetSearchScale` and `DebugCell` are the engine's (the entry's `engine`): the module exports
-none of them, and the engine's native slot runs on the module's region through `Game.pathfinder` (ABI section
+`WriteState` and `DebugCell` are the engine's (the entry's `engine`): the module exports
+neither of them, and the engine's native slot runs on the module's region through `Game.pathfinder` (ABI section
 6, "Engine slots"; section 9.3, "What stays in the engine": the engine writes a module's state for the dump
 from the block, so a module writes nothing for it). What each does to the region, for the module's state to
 be the one it reads:
@@ -628,13 +642,6 @@ be the one it reads:
 - **`WriteState(writer)`** reads the region and writes the lines of the kit's `kit:docs/trace-format.md`, section
   8.7 (sections 16 and 17), which no trace row hashes (the paragraph "The rows hash state, and events are only
   dumped"). It writes nothing to the region.
-- **`SetSearchScale(scale)`**: `baseScale` becomes `scale` (nothing when `Game.pathfinder` is 0). It changes
-  the weights at the next refresh (`Step`, step 4).
-
-The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
-step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is nonzero, is
-passed to this slot. The module has no inbox and takes no effect.
-
 - **`DebugCell(x, y, flags, dir)`**: `*flags` becomes cell (*x*, *y*)'s flags and `*dir` its dir, each
   zero-extended. It writes nothing to the region.
 
@@ -747,7 +754,7 @@ call ends with 666 for players 0 and 1 (`w region 364:9a0200 368:9a0200`).
 **Not in any recording:** these are stated by this spec alone, and no recording checks them. The gate's
 verdict is on the recordings alone (section 2, "The gate"); the scenarios that would reach more of them are
 judged in the final validation, once the modules are in.
-- The slots `Shutdown`, `WriteState`, `SetSearchScale` and `DebugCell`, and `CellsChanged` with the cause 1
+- The slots `Shutdown`, `WriteState`, `SetSearchScale` (reached only by `console-units` in the core gate, which cannot tell it from a call that does nothing) and `DebugCell`, and `CellsChanged` with the cause 1
   (with the cause 2 it is recorded, and does nothing).
 - An event PROGRESS, and the outcomes PARTIAL and FAILED.
 - A start in the goal area or off the grid, and a probe at or above *H*(start).
@@ -785,8 +792,5 @@ records.
 
 ## 8. Kit version
 
-Kit `interfaces-v68` and `reference-traces-v55`, the versions the gate judges against. Interface
-`pathfinding` 4.1.
-
-The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
-canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
+Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against. Interface
+`pathfinding` 4.1. The entry exports `SetSearchScale` from `interfaces-v266` (ABI section 18.9).
