@@ -192,3 +192,4 @@ the change, plain and `mods`, on 400,000 random slot calls each: the results, th
 - 7 (nit, no test of `profile.rs`): left. No recording reaches it (spec "Not in any recording"); the scenario traces judge it.
 - 8 (nit, core parser duplicate): left. The core's console `weight`/`limit` parser is the engine's own path; the differences are for lines over ~126 bytes, outside the contract.
 - `ai/build.sh`: exit status 0; last line `wrapped /tmp/tmp.kGKkhi/raw.wasm: 41384 -> 41538 bytes`. `python3 -I tools/manifest.py check` exits 0. Module 46023 bytes.
+- Verdict on req1: `equal` (6 recordings, all scenarios, budgets judged).
