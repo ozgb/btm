@@ -326,8 +326,10 @@ happens at the same tick and the same call on every machine, so the trace up to 
 recovers from one of these and plays on does not conform. A run that is playing (not in test mode) counts an
 event that does not fit instead of ending (section 5), and drops a snapshot that does not fit with its event.
 
-The limit of 65536 orders or effects of the trace dump (`kit:docs/trace-format.md`, section 5: the run fails when more
-are met) is not judged: what a core does at that limit, and what it writes after it, is free.
+The limit of 65536 orders or effects belongs to the numbering that the hash of the world row uses (`kit:docs/trace-format.md`,
+section 5: the run fails when more are met), so it applies to `trace.txt` as well as to the dump. No stored run reaches it.
+What happens after the limit, the failure, is free; that a core numbers orders and effects as the section says to hash the
+world row is not.
 
 Which modules an error names, by its class, and the class `table` of a call through an index at or past
 `table_size`, are `kit:docs/core-gate.md`, "loader and fuel".
@@ -358,12 +360,12 @@ details of how the core and its modules meet.
 
 **Details the scenario mode does not judge.** The scenario mode (`CORE play`) does not judge these:
 
-- **The setting of the fuel and the check for hidden state:** the scenario mode judges neither that the host sets a
-  module's fuel before each tick (`kit:docs/module-abi.md`, section 11.2) nor the check that a module keeps nothing
-  between ticks (section 12). While the port lasts the `fuel` group judges the setting of the fuel. No group of the core
-  gate runs a module over ticks with its statics hashed, so the check and its error text are free: a core may make the check or leave it out
-  (`kit:docs/core-gate.md`, "Known limits"). A module that keeps state is in no vector. Once the port is done the setting
-  of the fuel is free as well.
+- **The setting of the fuel and the check for hidden state:** the scenario mode does not judge that the host sets a
+  module's fuel before each tick (`kit:docs/module-abi.md`, section 11.2); while the port lasts the `fuel` group judges
+  the setting, and once the port is done it is free. No group of the core gate runs a module over ticks with its statics
+  hashed, so a core's own check that a module keeps nothing between ticks (section 12), and its error text, are judged
+  only by the scenario mode (`kit:docs/core-gate.md`, "Known limits"). No stored scenario module keeps state between
+  ticks, so no stored run reaches the check, and a core that skips it passes every stored run today.
 - **The shared memory:** the memory of a scenario mode run has at least the manifest's `memory_pages` pages
   (`kit:docs/module-abi.md`, section 2.1), and no recording reads past them. A core that gives more is not wrong for the
   modules of the kit, which declare no maximum; a module that declares one of exactly `memory_pages` is in no vector of
