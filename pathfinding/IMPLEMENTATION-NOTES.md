@@ -87,3 +87,5 @@ Q-probe-1 is resolved and removed. The module's logic is unchanged; the last ver
   There is no gate verdict on this change yet, so no hand-over bundle was made.
 - req4, req5 (same module.wasm, build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`): again `host-runtime`
   (wine or wasmtime did not start). Still no gate verdict; not handed over.
+- req6 (same module.wasm, host directory fixed): `equal` on all five recordings (orders-air, orders-factory, orders-move-attack,
+  orders-tier2-core, skirmish2). build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. Handed over.
