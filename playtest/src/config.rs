@@ -20,6 +20,8 @@ pub struct Layer {
     pub sharp_units: Option<bool>,
     #[cfg(feature = "gpu-renderer")]
     pub mod_shaders: Option<bool>,
+    #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+    pub frame_rate: Option<&'static str>,
 }
 
 enum Kind {
@@ -54,7 +56,20 @@ const SETTINGS: &[Setting] = &[
     Setting { key: "sharp_units", label: "Sharp units", help: "With the GPU renderer: draw units at the window's resolution, sharper than the ground and the pictures around them.", kind: Kind::Switch(|l| &mut l.sharp_units) },
     #[cfg(feature = "gpu-renderer")]
     Setting { key: "mod_shaders", label: "Mod shaders", help: "With the GPU renderer: run the shaders of the loaded mods. A faulty one can hang the graphics adapter, which ends btm.", kind: Kind::Switch(|l| &mut l.mod_shaders) },
+    #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+    Setting { key: "frame_rate", label: "Battle frame rate", help: "With the GPU renderer: how many pictures a second battles are shown at. 30 is the game's own, 60 is at least 60 where the screen has them, and display is the screen's rate. Above 30 the battle is shown about a thirtieth of a second later.", kind: Kind::Choice(&["30", "60", "display"], |l| &mut l.frame_rate) },
 ];
+
+/// The least pictures a second that a `frame_rate` asks for: 0 for the game's own.
+#[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+pub fn pictures(frame_rate: Option<&str>) -> u32 {
+    match frame_rate {
+        Some("60") => 60,
+        // more than any screen shows, so each stays for one of the screen's
+        Some("display") => u32::MAX,
+        _ => 0,
+    }
+}
 
 /// The `graphics_card` that asks for the fastest one.
 pub const FAST_CARD: &str = "fast";
@@ -116,6 +131,8 @@ impl Layer {
             sharp_units: self.sharp_units.or(below.sharp_units),
             #[cfg(feature = "gpu-renderer")]
             mod_shaders: self.mod_shaders.or(below.mod_shaders),
+            #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+            frame_rate: self.frame_rate.or(below.frame_rate),
         }
     }
 }
@@ -292,7 +309,7 @@ mod tests {
         let (l, problems) = parse(&default_text());
         assert_eq!(problems, Vec::<String>::new());
         let off = Some(false);
-        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, graphics_card: Some("display"), #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off });
+        assert_eq!(l, Layer { game_dir: None, size: Some(DEFAULT_SIZE), fullscreen: off, whole_steps: off, keep_running: off, fps: off, graphics_card: Some("display"), #[cfg(feature = "gpu-renderer")] gpu_renderer: off, #[cfg(feature = "gpu-renderer")] sharp_units: off, #[cfg(feature = "gpu-renderer")] mod_shaders: off, #[cfg(all(feature = "gpu-renderer", feature = "mods"))] frame_rate: Some("30") });
     }
 
     #[test]
@@ -321,6 +338,13 @@ mod tests {
         // a flag that asks for the default goes before the file
         let display = Layer { graphics_card: Some("display"), ..Layer::default() };
         assert_eq!(display.clone().over(fast), display);
+    }
+
+    #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+    #[test]
+    fn each_frame_rate_asks_for_its_pictures() {
+        let of = |text: &str| pictures(parse(text).0.frame_rate);
+        assert_eq!(["", "frame_rate = \"30\"", "frame_rate = \"60\"", "frame_rate = \"display\"", "frame_rate = 60"].map(of), [0, 0, 60, u32::MAX, 0]);
     }
 
     #[test]

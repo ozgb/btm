@@ -24,6 +24,8 @@ pub mod settings;
 pub mod slots;
 pub mod sound;
 pub mod state;
+#[cfg(feature = "gpu-renderer")]
+mod vblank;
 pub mod winsys;
 
 pub use state::{log_line, log_lines};
