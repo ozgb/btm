@@ -184,3 +184,6 @@ req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped tar
 
 ## ai: merge of origin/main
 Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` exit 0 (last line `wrapped /tmp/tmp.*/raw.wasm: 41310 -> 41464 bytes`), manifest check exit 0, new verdict req1 `equal` on all recordings and scenarios. `cargo test` cannot build the no_std crate on the host (pre-existing, no tests exist). See `ai/IMPLEMENTATION-NOTES.md`.
+
+## ai: name section dropped
+`ai/build.sh` now runs `wasm-tools strip --delete "^name$" module.wasm -o module.wasm` after the fuel pass, before the manifest embed. The producers and target_features sections stay. Build exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41384 -> 41538 bytes`. A clean build in /work/ai and one in a copy of the tree at /tmp/cp (tools, abi, ai, core) give byte-identical modules, sha256 4fa493ce...be546 (43801 bytes), so no path remap was needed. Verdict req1 `equal` on all 6 recordings and all scenarios.

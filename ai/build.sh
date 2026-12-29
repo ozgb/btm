@@ -14,6 +14,8 @@ cp target/wasm32-unknown-unknown/release/ai.wasm "$T/raw.wasm"
 python3 -I ../tools/wasm_nan.py "$T/raw.wasm" -o target/nan.wasm
 python3 -I ../tools/wasm_fuel.py target/nan.wasm -o module.wasm
 rm -r "$T"
+# The name section holds symbol hash suffixes that differ between builds: drop it (and only it) so builds are reproducible.
+"$WASM_TOOLS" strip --delete "^name$" module.wasm -o module.wasm
 # ABI 9.1 wants every manifest import and the table import to survive linking: fail the build if one was dropped.
 P=$("$WASM_TOOLS" print module.wasm)
 for need in '(import "mission" "GetNameSlot"' '(import "files" "LengthByName"' '(import "files" "ReadAt"' '(import "units" "UnitTypeSetAddTypeOrCategory"' '(import "env" "__indirect_function_table"'; do
