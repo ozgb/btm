@@ -6,38 +6,39 @@ pub type Asked = Option<(i32, i32)>;
 
 #[cfg(feature = "mods")]
 mod raise {
-    use core::ptr::read_volatile;
+    use btm_abi::{Field, Word};
 
     #[link(wasm_import_module = "hooks")]
-    extern "C" {
+    unsafe extern "C" {
         #[link_name = "Raise"]
-        fn hooks_raise(hook: i32, args: u32, count: i32, answers: u32) -> i32;
+        fn hooks_raise(hook: i32, args: *const [i32; 3], count: i32, answers: *mut i32) -> i32;
     }
 
     // Exported for the manifest; nothing reads it.
     #[no_mangle]
-    pub static mut g_modRegion: u32 = 0;
+    pub static g_modRegion: Word = Word::new(0);
     #[no_mangle]
-    pub static mut g_hookWords: u32 = 0;
+    pub static g_hookWords: Word = Word::new(0);
 
     const HOOK: u32 = 19;
 
     /// The test of specs/hooks.md, section 4.1. A player's number is always in the subject's range.
     pub fn wanted(player: i32) -> bool {
-        let words = unsafe { read_volatile(&raw const g_hookWords) };
-        if crate::rd32(words + 4 * HOOK) == 0 {
+        // SAFETY: the engine sets `g_hookWords` to the hook words, which hold a count and the addresses of the subjects' bits.
+        let word = |addr| unsafe { Field::<u32>::at(addr) }.get();
+        let words = g_hookWords.get();
+        if word(words + 4 * HOOK) == 0 {
             return false;
         }
-        let bits = crate::rd32(words + 4 * (crate::rd32(words) + HOOK));
-        crate::rd32(bits) >> (player as u32 & 31) & 1 != 0
+        let bits = word(words + 4 * (word(words) + HOOK));
+        word(bits) >> (player as u32 & 31) & 1 != 0
     }
 
     pub fn ask(args: [i32; 3], engine: i32) -> i32 {
-        let mut answer = [engine];
-        unsafe {
-            hooks_raise(HOOK as i32, args.as_ptr() as u32, 1, answer.as_mut_ptr() as u32);
-            read_volatile(&answer[0])
-        }
+        let mut answer = engine;
+        // SAFETY: the engine reads the arguments of one call and writes one answer word, within the call.
+        unsafe { hooks_raise(HOOK as i32, &args, 1, &mut answer) };
+        answer
     }
 }
 
@@ -50,7 +51,7 @@ pub fn income(_q: i32, _controller: i32, h: Option<f64>, _asked: &mut Asked) -> 
         let rate = match *_asked {
             Some((q, rate)) if q == _q => rate,
             _ => {
-                let rate = raise::ask([_q, _controller, unsafe { crate::w_difficulty() }], engine).clamp(0, 1_000_000);
+                let rate = raise::ask([_q, _controller, crate::world::difficulty()], engine).clamp(0, 1_000_000);
                 *_asked = Some((_q, rate));
                 rate
             }
