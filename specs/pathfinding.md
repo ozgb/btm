@@ -32,7 +32,7 @@ the engine allocates at match load.
 `WriteState` and `DebugCell` are the entry's `engine` slots (below): the module does not export them, and the host calls
 the engine's native slot instead, with the module's state in the block as the native slot reads it (ABI
 section 6, "Engine slots"). Section 4 states what each does to the region, so that the module's region is
-the one they read and write. `SetSearchScale` is the ninth export of the module (the kit's `wasm/modules.json`; ABI section 18.9).
+the one they read and write. `SetSearchScale` is the ninth export of the module (`kit:wasm/modules.json`; ABI section 18.9).
 
 ### The manifest entry
 
