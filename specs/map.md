@@ -133,10 +133,12 @@ At `interfaces-v268` these are gaps in the kit, not in the module:
   the scenarios. The kit leaves open whether the `services.SimAlloc` and `services.SimFree` that the module makes inside
   the slot are compared against anything, or take `alloc#N` numbers, when that load is replayed: the one recording that
   holds the call (`kit:tests/replay/los_radar/ui-share-chat.txt`) numbers no allocation between the line
-  `i map.AllocateBuckets` and `los_radar`'s next one. No recording holds a call line of the slot, so no recording of map judges what it writes. A trace hashes only *b* of each bucket, the grid's `width`,
+  `i map.AllocateBuckets` and `los_radar`'s next one. No recording holds a call line of the slot, so no recording of map judges what it writes, and no kit file shows the slot's imports or *N* (the value of the rounded count; a trace hashes the count, so the gate judges it). The outputs *a*, *b* and *flags* of a bucket are judged only through the bucket bytes that the recordings of movement show
+  (`SpatialBucket#N.bytes`, section 3): in `kit:tests/replay/movement/mission-build-unit.txt`, `orders-air-repair.txt`, `orders-air.txt` and `orders-guard-attacked.txt` the 88 bucket readings (grids of 35 × 19 and 28 × 13) equal what this section computes from the `Cell.high` the recording of map of the same name holds, for *a*, for *b* and for *flags*, and none of those buckets has *a* equal to `Game.seaLevel`. Nothing there shows the floor of *a* at `Game.seaLevel`, a corner or padding bucket, the off-map bucket's flags 0x1f or Q25 (the rounding of *N* is judged through the count a trace hashes, as said above). A trace hashes only *b* of each bucket, the grid's `width`,
   `height` and `count`, and whether the off-map bucket exists (`kit:docs/trace-format.md` section 8.5), and no scenario is
   played for a blocked entry: the *a*, *flags* and `head` of a bucket are in no hash at all (map's report, record 45,
   dumps them and never hashes them).
+- **Two kit statements that disagree with the manifest.** `kit:docs/replay-format.md`, "The calls of a load into other subsystems", says `map.AllocateBuckets` "stays in map's `engine`", and `kit:data/replay_schema.json` says of the slot that "no recording holds it" and cites ABI section 18.2. The manifest (`kit:wasm/modules.json`) lists the slot among map's exports and ABI section 18.9 makes it a setup slot of the module, and `kit:tests/replay/los_radar/ui-share-chat.txt` holds the line `i map.AllocateBuckets`. This spec follows the manifest and section 18.9.
 - **`AllocateBuckets`, fuel.** `kit:docs/module-abi.md` section 11.3 meters the calls before tick 1 as one load window
   under the entry's `fuel_budget`, and a blocked entry's replay runs with the largest budget. The slot visits every cell
   of the map, and no recording or measure gives the fuel the slot burns by itself, nor the share it may take of that
@@ -585,7 +587,8 @@ any of these holds:
 | `size` < 8 (unsigned) | 0 |
 | `size` < the payload size of `h.kind` (unsigned): 12 for `MAP_SET_YARD` (`MapSetYard`), 24 for `MAP_PASS_MAPS` (`MapPassMaps`), 12 for `MAP_LOAD_PATH_LOCK_STAMP` (`MapPathLockStamp`), 12 for `MAP_SET_SEA_LEVEL` (`MapSetSeaLevel`), 16 for `MAP_SET_EDGE` (`MapSetEdge`), 32 for kind 176 (`MapCellsChanged`), 8 for any other kind | 0 |
 | the kind is `MAP_PASS_MAPS`, `MAP_SET_SEA_LEVEL` or `MAP_SET_EDGE` | that kind's effects, below (`h.unit` isn't read) |
-| `h.unit` is not a unit: it is 0, or not `Game.units` + 280 *k* for a record *k* of the unit table, whose last record is at `Game.unitsEnd` | 0 |
+| `h.unit` is null (0) | 0 (the only case `kit:interfaces/map.h` states) |
+| `h.unit` is not 0 and is not `Game.units` + 280 *k* for a record *k* of the unit table, whose last record is at `Game.unitsEnd` (for any kind of the rows below, including an unknown one) | outside the contract: no recording holds one, and a module may behave in any way |
 | the kind is one of `MAP_ADD_UNIT`, `MAP_REMOVE_UNIT`, `MAP_CLEAR_UNIT`, `MAP_RECLAIM_FOOTPRINT`, `MAP_SET_YARD`, `MAP_BUCKET_UNLINK`, `MAP_BUCKET_PREPEND`, `MAP_LOAD_PATH_LOCK_STAMP` | that kind's effects, below, for the unit at block offset `h.unit` |
 | any other kind (167, 176, any value outside `MapEventKind`) | 0 |
 
@@ -1023,15 +1026,14 @@ The imports, in this order:
 3. The allocation service with *N* × 10 bytes, when *N* isn't 0. When *N* is 0 no allocation is made.
 
 No recording holds these three imports, so this order is stated from the behaviour of the reference and no kit file
-judges it ("Kit gaps", above). What the kit says of a setup slot's imports: map's entry lists `services.SimAlloc` and
+shows it, nor *N* ("Kit gaps", above). The bytes written to the buckets are judged only as "Kit gaps" says: through the bucket bytes of the recordings of movement, for the buckets they show. What the kit says of a setup slot's imports: map's entry lists `services.SimAlloc` and
 `services.SimFree` for this slot and adds no other import (`kit:docs/module-abi.md` section 18.9, "The imports they
 add"); the host runs the module's slot at the place where `los_radar`'s load calls it (section 18.3), and that call's
 place and arguments are judged as the line `i map.AllocateBuckets` of `kit:tests/replay/los_radar/ui-share-chat.txt`
 (section 18.8; `kit:docs/replay-format.md`, "The calls of a load into other subsystems"). In that recording the
 line is followed by `los_radar`'s own `services.SimAlloc 11424 = alloc#597`, after `alloc#596`, so the recording numbers
 no allocation of this slot. The module takes no action on a result of an allocation, and a result of 0 is outside the contract.
-The previous off-map bucket, if there was one, isn't freed (Q24: no recording or scenario of the gate sees it, and the
-module still does it).
+The previous off-map bucket, if there was one, isn't freed by the reference (Q24: nothing observes it, so a module may free it or not).
 
 What is written:
 
@@ -1061,9 +1063,8 @@ The module exports it (ABI section 18.9: called when the match ends, with no arg
 - The free service with the address of the grid, when `Game.cells_1429f` isn't 0; then the free service with the
   address of the off-map bucket, when `Game.overflowBucket` isn't 0. Those are the imports, in that order. A 0 makes
   no import.
-- `Grid2.width`, `Grid2.height`, `Grid2.count`, `Grid2.cells` and `Game.overflowBucket` become 0.
-- `Grid2.widthFixed` and `Grid2.heightFixed` keep their values (Q26: nothing in the gate reads them after this call,
-  and the module still keeps them).
+- `Grid2.width`, `Grid2.height`, `Grid2.count`, `Grid2.cells` and `Game.overflowBucket` become 0 in the reference. No trace row or recording sees them after this call (the match is over), so a module may leave them or zero them.
+- `Grid2.widthFixed` and `Grid2.heightFixed` keep their values in the reference (Q26: nothing in the gate reads them after this call, so a module may keep them or not).
 - `Unit.spatialBucket` of every unit keeps the value it had: this slot writes no unit. A call of `Apply` or
   `UnitsInRange` between this slot and the next `AllocateBuckets` is outside the contract: this slot runs when the match is
   over, and no call of either follows it; a module may behave in any way for one.
@@ -1353,21 +1354,17 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
   row term uses the footprint's x size, not its z size.
 - **Q20.** `CanPlaceFootprintAt` answers 1, without looking at any cell, when the site's visibility word lacks the
   unit's player bit.
-- **Q21.** The y of every reclaim scan point is 0, unrelated to `pos.y`, and the y of each picked output position is written as 0, so a reclaim order made from it has y 0 (`kit:docs/view.md`, "Orders"; the trace hashes it, `kit:docs/trace-format.md` section 8.9). The 135 recorded lines of the four recordings of the pick (`long-great-divide-2p`, `mission-build-unit`, `mission-kill-of-type` and `skirmish4-long`) read `pos=(x,8,z)`, while the call in `mission-kill-of-type` has `pos.y` 7995392. Those recordings predate the zeroing (reference-traces-v91), and the replay compares neither that y nor the y of the output position (`kit:docs/replay-format.md`, "Unread arguments"; the `outptr` axes are xz). So the recordings hold 8 and the gate's traces hold 0. A module passes 0.
+- **Q21.** The y of every reclaim scan point is 0, unrelated to `pos.y`, and the y of each picked output position is written as 0, so a reclaim order made from it has y 0 (`kit:docs/view.md`, "Orders"; the trace hashes it, `kit:docs/trace-format.md` section 8.9). The 135 recorded lines of the four recordings of the pick (`long-great-divide-2p`, `mission-build-unit`, `mission-kill-of-type` and `skirmish4-long`) read `pos=(x,8,z)`, while the call in `mission-kill-of-type` has `pos.y` 7995392. The recordings hold y 8 for the scan point, and the gate's traces hold 0 for the y of a reclaim order made from the pick (`kit:docs/view.md`, "Orders"; `kit:docs/trace-format.md` section 8.9). The replay compares neither the scan y nor the output y (`kit:docs/replay-format.md`, "Unread arguments"; the `outptr` axes are xz). A module passes 0.
 - **Q22.** The reclaim lists hold ⌊*w*² / 256⌋ entries, which is 0 when `range` is below 16 × 65536 (an allocation of
   0 bytes, which `services.SimAlloc` gives as a new, non-null, smallest allocation, ABI 9.3; the kit doesn't give that
-  allocation's size). A scan with
-  more qualifying features than that writes 16-byte entries past the end of its allocation. The lists still behave as
-  if they had no limit: the pick reads the entries written. What the block bytes after a list's allocation hold
-  afterwards isn't specified by this spec.
+  allocation's size). A scan with more qualifying features than that is in no recording; the lists behave as if they had no limit: the pick reads the entries written, and a module may keep them anywhere.
 - **Q23.** The pick starts from entry 0 and the value 0.0. When none of the three drawn entries has a value above
   0.0 (every drawn value negative), the pick is entry 0, which may not have been drawn.
 - **Q24.** `AllocateBuckets` allocates a new off-map bucket every call and doesn't free the previous one. It does
-  free the previous grid. No recording and no scenario of the gate shows this, and the module still must do it.
+  free the previous grid. No recording and no scenario of the gate shows this: the state isn't observable, so a module may free the previous off-map bucket or not.
 - **Q25.** When the grid is one bucket wide or one bucket tall, every bucket's *b* is 0, whatever the heights.
 - **Q26.** `FreeBuckets` leaves `Grid2.widthFixed` and `Grid2.heightFixed` as they were. No recording and no scenario of
-  the gate shows this, since nothing reads them before the next `AllocateBuckets` writes them: the module still must
-  leave them.
+  the gate shows this, since nothing reads them before the next `AllocateBuckets` writes them: the state isn't observable, so a module may leave them or not.
 - **Q27.** `RefreshMovedUnits` doesn't keep the unit's stamp at `Game.ticks`: the stamp is `Game.ticks` only while
   the call runs (the pass values of the cells the unit holds use `Game.ticks` as its stamp), and the call ends with
   the stamp it started with.
@@ -1452,7 +1449,7 @@ with `Game.baseX` 3584 and `Game.baseY` 1632: `Game.mapWidth` 3552 becomes 3574 
 cell (50, 1), size (1, 1), size 24: every `PassMap.defined` is 0, so nothing is written and nothing is published;
 outcome 1.
 
-Every one of the 639 `Apply` calls of the five map recordings is reproduced from this text (outcome, import lines and
+Every one of the 1220 `Apply` calls of the 14 recordings of map is reproduced from this text (outcome, import lines and
 the writes of section 3), one `MAP_BUCKET_PREPEND` (`orders-air.txt`, tick 1501) and the layer 2 `MAP_ADD_UNIT`
 included.
 
@@ -1620,7 +1617,7 @@ at this kit.
 
 - **Slots never called:** of the module's, `UnitsInRange`, `AllocateBuckets` (no recording of map has a call line: it
   appears only as an import of the load recording of `los_radar`, where the call's place is judged, `kit:docs/module-abi.md`
-  section 18.9; Q25, Q24 and the imports are stated from the behaviour of the reference) and `FreeBuckets` (Q26; no trace row
+  section 18.9; Q25, Q24, the imports and *N* are stated from the behaviour of the reference, and the bucket bytes are judged only as section 2, "Kit gaps", says) and `FreeBuckets` (Q26; no trace row
   sees it). The pick of reclaimable resources has call lines in four recordings (`long-great-divide-2p`,
   `mission-build-unit`, `mission-kill-of-type` and `skirmish4-long`), which record the output x and z (the scan's y of 8 in them is not compared, Q21); its draws, Q22 and Q23 rest on those four calls. The two refreshes have call lines in a few recordings
   only. Of the engine's (section 2), every one: `FreePassMaps`, the four plot map slots (every outcome of the load tables,
@@ -1629,7 +1626,8 @@ at this kit.
   check, the null unit, the unknown kinds, a negative `MAP_PASS_MAPS` size, the refusal of `MAP_BUCKET_UNLINK`,
   `MAP_LOAD_PATH_LOCK_STAMP` without motion, and the refusal of `MAP_SET_YARD` by `skipEmptyYardmap` (every recording
   runs with it 0). A re-claim by `MAP_REMOVE_UNIT` or `MAP_RECLAIM_FOOTPRINT`, a take of a cell held by another
-  unit (either player case), and `skipEmptyYardmap` on.
+  unit when the holder's player has type 3 (no recording of map has a player of type 3), and `skipEmptyYardmap` on. A take of a cell held by another unit, for a player not of type 3, is recorded: the claims of the `MAP_CLEAR_UNIT` calls at ticks 114 to 118 of `kit:tests/replay/map/edges-economy-targeting.txt` (the holders belong to a player of type 1) leave the holders with the overlapped bit set.
+- **`CanPlaceUnitFootprint` off the map, recorded:** with `flags` 1 (`kit:tests/replay/map/ui-build-place.txt`, tick 180, cell (233, 72), a 3 × 3 footprint) and with `flags` 2 (`kit:tests/replay/map/orders-guard-attacked.txt`, ticks 201 and 202, cells (222, 90) and (222, 91), a 2 × 2 footprint).
 - **What the recordings now hold of `Apply`:** `MAP_LOAD_PATH_LOCK_STAMP` (two calls, outcome 1, at tick 900 of
   `kit:tests/replay/map/load-midgame.txt`); the one outcome 0 of `MAP_SET_YARD` (`sensors-los-off`, tick 1521,
   with `skipEmptyYardmap` 0: the footprint isn't clear); `MAP_PASS_MAPS` with defined classes at a tick above 0 (544
@@ -1647,7 +1645,7 @@ at this kit.
 - **`CanBuildAt` and the build test:** a player (the visibility test, bit 1 of `Game.mapFlags`, Q7); yard bits 0x40 and 0x80
   (cell test 4 and site test 1); site tests 2, 3 and 4 failing; cell test 2 failing alone; a ground level from the draft
   in a call that returns 1, so the byte truncation is never seen in `g_lastPlaceHeight`.
-- **`CanPlaceUnitFootprint`:** off the map (both `flags` cases), `flags` other than 1 and 2, move tests 1, 3, 4 and 5
+- **`CanPlaceUnitFootprint`:** `flags` other than 1 and 2, move tests 1, 3, 4 and 5
   failing, and Q15.
 - **`SnapWorldPosToFootprint`** for a moving type, or at a site whose level is 0 from its bounds.
 - **`CanPlaceFootprintAt`** off the map, with an unseen word (Q20), and the `flags1` rule.
