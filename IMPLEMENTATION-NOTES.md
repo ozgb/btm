@@ -131,3 +131,4 @@ Second code review applied (see `features/IMPLEMENTATION-NOTES.md`); `features/b
 ## pathfinding: SetSearchScale
 The module exports `SetSearchScale` as its ninth export (see `pathfinding/IMPLEMENTATION-NOTES.md`). Local replay is equal on all five recordings; req1 to req3 returned `host-runtime` (a host fault), so there is no gate verdict yet.
 Update: req4 and req5 were `host-runtime` too; req6 returned `equal` on all five recordings (pathfinding build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`). Handed over.
+Update: req7 (same module, kit interfaces-v268) returned `equal` on all five recordings; build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. Handed over.
