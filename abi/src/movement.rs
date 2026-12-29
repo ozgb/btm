@@ -53,7 +53,11 @@ record! {
 
     /// The reference of a `PathOrder` to the unit it follows, which the units module keeps in a list of that unit.
     pub struct PathOrderAttach: 16 {
+        class: u32 = 0,
         owner: BlockRef<Unit> = 4,
+        /// The next reference to the same unit.
+        next: BlockRef<PathOrderAttach> = 8,
+        value: BlockRef<Order> = 12,
     }
 
     pub struct AirManeuverOrder: 44 {

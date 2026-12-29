@@ -868,3 +868,86 @@ fn the_computer_players_records_match_the_kits_layout() {
     same_layout!(EscortTimer { other = other });
     same_layout!(SpatialTimer { best = best, probe = probe, step = step, best_rating = bestRating });
 }
+
+#[test]
+fn the_units_match_the_kits_layout() {
+    same_layout!(Game {
+        unit_heads = f14353,
+        hot_units = list_1435f,
+        hot_radar = hotRadar,
+        focus_unit = focusUnitId,
+        auto_follow_flags = autoFollowFlags,
+        models = types,
+        unit_def_count = unitDefCount,
+        unit_def_count_bits = unitDefCountBits,
+        unit_defs_changed = unitDefEnumDirty,
+        orders_panel_flags = flags_37ebe,
+        max_units_setting = maxUnitsSetting,
+        units_load_progress = loadPctUnits,
+        build_list_count = buildListCount,
+        build_lists = buildLists,
+    });
+    same_layout!(SimGlobals { factory_index = g_factoryIndex });
+    same_layout!(Player { id = id, sync_tick = syncTick, first_index = firstIndex, last_index = lastIndex, share_vision = shareVision });
+    same_layout!(Unit {
+        bank = bank,
+        references = head,
+        hover_bob_phase = hoverBobPhase,
+        owner = owner,
+        health_percent = healthPercent,
+        previous_health_percent = prevHealthPercent,
+        unfinished_init_zero = unfinishedInitZero,
+        sfx_occupy = unknown_10a,
+        z_buffer_flag = zBufferFlag,
+    });
+    same_layout!(UnitDef {
+        name = name,
+        description = description,
+        object_name = objectname,
+        build_count = count,
+        build_ids = ids,
+        max_this_unit = maxThisUnit,
+        radius = radius,
+        max_slope_velocity = maxslopevelocity,
+        corpse = corpse,
+        economy = energymake,
+        energy_make = energymake,
+        energy_use = energyuse,
+        metal_make = metalmake,
+        extracts_metal = extractsMetal,
+        wind_generator = windgenerator,
+        tidal_generator = tidalgenerator,
+        cloak_cost = cloakcost,
+        cloak_cost_moving = cloakcostmoving,
+        energy_storage = energystorage,
+        metal_storage = metalstorage,
+        heal_time = healtime,
+        sound_category = soundcategory,
+        build_angle = buildangle,
+        sort_bias = sortbias,
+        id = id,
+        transport_capacity = transportcapacity,
+        build_menu_page_count = buildMenuPageCount,
+    });
+    same_layout!(MovementClass {
+        name = name,
+        footprint = footprintX,
+        max_water_depth = maxWaterDepth,
+        min_water_depth = minWaterDepth,
+        max_slope = maxSlope,
+        bad_slope = badSlope,
+        max_water_slope = maxWaterSlope,
+        bad_water_slope = badWaterSlope,
+    });
+    same_layout!(PathOrderAttach { owner = owner, next = next, value = value });
+    same_layout!(HotRadarSlot { unit_id = unitId, x = x, y = y });
+    same_layout!(FactoryIndexEntry { live = live, last_tick = lastTick });
+    same_layout!(BuildMenuPage { count = count });
+    same_layout!(BuildMenuEntry { type_id = typeId, page = page, slot = slot, name = name });
+    assert_eq!(FactoryIndex::SIZE, layout::FactoryIndex::SIZE);
+    // SAFETY: as in `same_layout`.
+    let (index, page) = unsafe { (FactoryIndex::at(0), BuildMenuPage::at(0)) };
+    assert_eq!(index.entry(PlayerId::SECOND).factories().addr(), layout::FactoryIndexEntry::SIZE + layout::FactoryIndexEntry::factories);
+    assert_eq!(page.entry(4).map(Record::addr), Some(layout::BuildMenuPage::entries + 4 * layout::BuildMenuEntry::SIZE));
+    assert!(page.entry(5).is_none());
+}
