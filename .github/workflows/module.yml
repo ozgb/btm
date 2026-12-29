@@ -10,10 +10,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         if: hashFiles('gate.toml') != ''
         with:
           toolchain: "1.100.1"
@@ -21,7 +21,7 @@ jobs:
       - name: Cache wasm-tools
         id: wasm-tools
         if: hashFiles('gate.toml') != ''
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cargo/bin/wasm-tools
           key: wasm-tools-1.262.0
@@ -73,7 +73,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/tools/manifest.py" embed manifest.json "$GITHUB_WORKSPACE/out/module.wasm"
           python3 -I "$GITHUB_WORKSPACE/tools/wasm_nan.py" "$GITHUB_WORKSPACE/out/module.wasm" --check
           printf '%s\n' "$SUBSYSTEM" > "$GITHUB_WORKSPACE/out/subsystem"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: hashFiles('gate.toml') != ''
         with:
           name: module
