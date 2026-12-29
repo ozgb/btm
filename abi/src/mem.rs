@@ -90,6 +90,14 @@ impl Field<f64> {
     }
 }
 
+impl<R> Field<LoadRef<R>> {
+    /// The address itself, which in a file that is being loaded is still an offset.
+    #[inline]
+    pub fn bits(self) -> Field<u32> {
+        Field { addr: self.addr, value: PhantomData }
+    }
+}
+
 /// A record of the shared memory, declared with [`record!`](crate::record).
 pub trait Record: Copy {
     const SIZE: u32;
@@ -265,6 +273,57 @@ impl<T: Pod> BlockArray<T> {
     #[inline]
     pub unsafe fn get(self, block_base: u32) -> Array<T> {
         Array::at(block_base.wrapping_add(self.offset))
+    }
+}
+
+/// The linear address of a record in the load region, as records store one. 0 is null.
+#[repr(transparent)]
+pub struct LoadRef<R> {
+    addr: u32,
+    record: PhantomData<R>,
+}
+
+impl<R> Clone for LoadRef<R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<R> Copy for LoadRef<R> {}
+
+// SAFETY: a transparent `u32`.
+unsafe impl<R> Pod for LoadRef<R> {}
+
+impl<R: Record> LoadRef<R> {
+    pub const NULL: Self = Self::new(0);
+
+    #[inline]
+    pub const fn new(addr: u32) -> Self {
+        LoadRef { addr, record: PhantomData }
+    }
+
+    #[inline]
+    pub fn to(record: R) -> Self {
+        Self::new(record.addr())
+    }
+
+    #[inline]
+    pub const fn addr(self) -> u32 {
+        self.addr
+    }
+
+    #[inline]
+    pub const fn is_null(self) -> bool {
+        self.addr == 0
+    }
+
+    /// The record referred to, or `None` for null.
+    ///
+    /// # Safety
+    /// A reference that isn't null is to an `R`.
+    #[inline]
+    pub unsafe fn get(self) -> Option<R> {
+        (!self.is_null()).then(|| R::at(self.addr))
     }
 }
 

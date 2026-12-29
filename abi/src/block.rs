@@ -1,6 +1,7 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
-use crate::{record, BlockArray, BlockRef, PathGoal, Record};
+use crate::load::{Cursor, Gaf, ModelNode, Sequence};
+use crate::{record, BlockArray, BlockRef, LoadRef, PathGoal, Record};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -10,6 +11,11 @@ const MISSION_NAMES: u32 = 260;
 const MISSION_NAME: u32 = 2580;
 const SIDES: u32 = 229181;
 const SIDE_COUNT: u32 = 5;
+const SPOT_ANIM: u32 = 4;
+const SPOT_SHADOW: u32 = 16;
+const FEATURE_ANIM: u32 = 204;
+const FEATURE_SHADOW_ANIM: u32 = 216;
+const SPOT_POOL: u32 = 82443;
 const PASS_MAPS: u32 = 48188;
 const PASS_MAP_COUNT: u32 = 32;
 const LOS_TABLES: u32 = 48152;
@@ -67,6 +73,8 @@ record! {
         width: i32 = 82483,
         height: i32 = 82487,
         feature_count: i32 = 82515,
+        /// The cell the features' scan visited last.
+        scan_index: i32 = 82519,
         wind_speed_min: i32 = 82523,
         wind_speed_max: i32 = 82527,
         gravity: i32 = 82531,
@@ -331,8 +339,11 @@ record! {
 
     pub struct WeaponDef: 277 {
         speed: i32 = 104,
+        damage: u16 = 212,
         range: i32 = 220,
         coverage: i32 = 224,
+        /// Not 0 for a weapon that sets features on fire.
+        fire_starter: u8 = 267,
         flags: u32 = 273,
     }
 
@@ -429,16 +440,72 @@ record! {
         metal: u8 = 7,
         /// The number of a feature, or one of the values from 0xfffb.
         feature: u16 = 8,
-        /// How far the cell is from the feature's first one, in rows and in columns.
+        /// Of a feature's first cell: the spot, or the damage taken by a feature without one.
+        spot: u16 = 10,
+        /// How far the cell is from the feature's first one, in rows and in columns. These are the bytes of `spot`.
         offset_y: u8 = 10,
         offset_x: u8 = 11,
         flags: u8 = 12,
     }
 
     pub struct Feature: 256 {
+        name: [u8; 128] = 0,
+        description: [u8; 20] = 128,
+        /// The columns and rows of the footprint.
+        footprint: [i16; 2] = 148,
+        /// The model of a type that has one.
+        object: LoadRef<ModelNode> = 152,
+        /// The GAF of a sprite. These are the bytes of `object` and the 12 after it.
+        filename: [u8; 16] = 152,
+        anims: LoadRef<Gaf> = 168,
+        /// `seq` to `seqreclamateshad`: a sequence and its shadow for each of standing, burning, dying and being reclaimed.
+        sequences: [LoadRef<Sequence>; 8] = 172,
+        burn_weapon: BlockRef<WeaponDef> = 228,
+        burn_time: u16 = 232,
+        damage: u16 = 234,
         energy: f32 = 236,
         metal: f32 = 240,
+        dead: u16 = 244,
+        burnt: u16 = 246,
+        reclamate: u16 = 248,
+        height: u8 = 250,
+        spread_chance: u8 = 251,
+        seed_chance: u8 = 252,
+        seed_spread: u8 = 253,
         flags: u16 = 254,
+    }
+
+    /// A `Pool`: the features' spots, each on one of three lists.
+    pub struct SpotPool: 20 {
+        spots: BlockRef<Spot> = 0,
+        feature_unit: BlockRef<FeatureUnit> = 4,
+        /// The number of the first spot in use, at rest and free, or -1.
+        heads: [i32; 3] = 8,
+    }
+
+    /// What a feature with a model, or one that burns or dies, has beside its cells.
+    pub struct Spot: 48 {
+        /// The next spot from the head of the list, or -1, and the one before it.
+        prev: i16 = 0,
+        next: i16 = 2,
+        /// The offset in the block of a model's piece state.
+        state: u32 = 4,
+        pos: [i32; 3] = 8,
+        velocity: [i32; 3] = 20,
+        rotation: [i16; 3] = 32,
+        damage: u16 = 38,
+        cell: [i16; 2] = 40,
+        feature: u16 = 44,
+        timer: u8 = 46,
+        flags: u8 = 47,
+    }
+
+    /// A `FeaturePseudoUnit`, which stands for the features where a unit is asked for.
+    pub struct FeatureUnit: 280 {
+        def: BlockRef<UnitDef> = 146,
+        def_index: u16 = 166,
+        flags: u32 = 272,
+        flags_114: u32 = 276,
     }
 
     /// A `SpatialBucket`: the units on a square of 8 by 8 cells.
@@ -530,6 +597,12 @@ impl Game {
     pub fn weapon_id(self, weapon: WeaponDef) -> Option<u32> {
         let offset = weapon.addr().wrapping_sub(self.addr().wrapping_add(WEAPONS));
         (offset < WEAPON_COUNT * WeaponDef::SIZE).then_some(offset / WeaponDef::SIZE)
+    }
+
+    #[inline]
+    pub fn spot_pool(self) -> SpotPool {
+        // SAFETY: the pool lies in the record.
+        unsafe { SpotPool::at(self.addr().wrapping_add(SPOT_POOL)) }
     }
 }
 
@@ -656,5 +729,35 @@ impl Text {
     #[inline]
     pub fn is_empty(self) -> bool {
         self.first().get() == 0
+    }
+}
+
+impl Feature {
+    #[inline]
+    pub fn anim(self) -> Cursor {
+        // SAFETY: the cursor lies in the record.
+        unsafe { Cursor::at(self.addr().wrapping_add(FEATURE_ANIM)) }
+    }
+
+    #[inline]
+    pub fn shadow_anim(self) -> Cursor {
+        // SAFETY: as in `anim`.
+        unsafe { Cursor::at(self.addr().wrapping_add(FEATURE_SHADOW_ANIM)) }
+    }
+}
+
+impl Spot {
+    /// The cursor of a sprite, in the bytes of `state` and `pos`.
+    #[inline]
+    pub fn anim(self) -> Cursor {
+        // SAFETY: the cursor lies in the record.
+        unsafe { Cursor::at(self.addr().wrapping_add(SPOT_ANIM)) }
+    }
+
+    /// The cursor of a sprite's shadow, in the bytes of `pos` and `velocity`.
+    #[inline]
+    pub fn shadow(self) -> Cursor {
+        // SAFETY: as in `anim`.
+        unsafe { Cursor::at(self.addr().wrapping_add(SPOT_SHADOW)) }
     }
 }

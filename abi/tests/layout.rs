@@ -73,6 +73,7 @@ fn the_records_match_the_kits_layout() {
         overflow_bucket = overflowBucket,
         load_progress = progress_38d73,
         gravity = gravity,
+        scan_index = scanIndex,
         pathfinder = pathfinder,
     });
     same_layout!(SimGlobals { economy_packet_tick = g_economyPacketTick });
@@ -214,7 +215,7 @@ fn the_records_match_the_kits_layout() {
         flags1 = flags1,
     });
     same_layout!(UnitTypeSet { bits = bits });
-    same_layout!(WeaponDef { speed = speed, range = range, flags = flags });
+    same_layout!(WeaponDef { speed = speed, damage = damage, fire_starter = fireStarter, range = range, flags = flags });
     same_layout!(Cell {
         unit = unit,
         unit2 = unit2,
@@ -283,6 +284,99 @@ fn the_records_match_the_kits_layout() {
     assert_eq!(mission.file_name(8).map(Record::addr), Some(layout::Mission::names + 8 * 256));
     assert_eq!(mission.mission_name().addr(), layout::Mission::missionName);
     assert_eq!(feature.name().addr(), layout::MissionFeature::name);
+}
+
+#[test]
+fn the_features_match_the_kits_layout() {
+    same_layout!(Cell {
+        unit = unit,
+        height = height,
+        metal = metal,
+        feature = feature,
+        spot = spot,
+        offset_y = offsetY,
+        offset_x = offsetX,
+        flags = flags,
+    });
+    same_layout!(Feature {
+        name = name,
+        description = description,
+        footprint = footprint,
+        object = object,
+        filename = filename,
+        anims = anims,
+        sequences = seq,
+        anim = anim,
+        shadow_anim = shadowAnim,
+        burn_weapon = burnweapon,
+        burn_time = burnTime,
+        damage = damage,
+        energy = energy,
+        metal = metal,
+        dead = dead,
+        burnt = burnt,
+        reclamate = reclamate,
+        height = height,
+        spread_chance = spreadChance,
+        seed_chance = seedChance,
+        seed_spread = seedSpread,
+        flags = flags16,
+    });
+    same_layout!(SpotPool as Pool { spots = entries, feature_unit = featureUnit, heads = usedHead });
+    same_layout!(Spot {
+        prev = prev,
+        next = next,
+        state = state,
+        anim = anim,
+        shadow = shadow,
+        pos = pos,
+        velocity = vel,
+        rotation = rot,
+        damage = damage,
+        cell = cell,
+        feature = feature,
+        timer = timer,
+        flags = flags,
+    });
+    same_layout!(FeatureUnit as FeaturePseudoUnit { def = def, def_index = unitDefIndex, flags = flags_110, flags_114 = flags_114 });
+    // SAFETY: as in `same_layout`.
+    let (game, feature, pool) = unsafe { (Game::at(0), Feature::at(0), SpotPool::at(0)) };
+    assert_eq!(game.spot_pool().addr(), layout::Game::pool);
+    assert_eq!(feature.sequences().item(7).addr(), layout::Feature::seqreclamateshad);
+    assert_eq!([pool.heads().item(1).addr(), pool.heads().item(2).addr()], [layout::Pool::restHead, layout::Pool::freeHead]);
+}
+
+#[test]
+fn the_load_data_matches_the_kits_layout() {
+    same_layout!(Frame as GafFrame {
+        width = width,
+        height = height,
+        x_offset = xOffset,
+        y_offset = yOffset,
+        layers = layers,
+        data = pixelsOrLayers,
+    });
+    same_layout!(Cursor as Handle { index = index, value = value, kind = kind, sequence = src });
+    same_layout!(ModelNode as Object3do {
+        vertex_count = vertexCount,
+        face_count = faceCount,
+        first_face = firstFace,
+        box_x = box_x,
+        box_z = box_z,
+        name = name,
+        active = active,
+        vertices = vertices,
+        faces = faces,
+        sibling = sibling,
+        child = child,
+    });
+    same_layout!(Face as PieceFrame { vertex_count = count, unknown_8 = always0, indices = indices, texture = ptr_10 });
+    same_layout!(Vertex as Vec3 { x = x, y = y, z = z });
+    // SAFETY: as in `same_layout`.
+    let sequence = unsafe { Sequence::at(0) };
+    assert_eq!(sequence.count().addr(), layout::FrameTable::count);
+    assert_eq!(sequence.loops().addr(), layout::GafSequence::kind);
+    assert_eq!(sequence.frames().nth(0).addr(), layout::FrameTable::entries);
 }
 
 #[test]
