@@ -864,6 +864,12 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `kit:docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
+  A name or string of an item line (a `text` item's string, a picture's name, a target's name) is written with the whole rule of
+  `kit:docs/display-log.md`, "Names", whichever way the module passed it: a `,` or a `#` in the string the module passes (a
+  briefing's text is the stored case: `yet, the` is passed with a bare `,`) is written `%2C` or `%23`, and every other byte by the same rule (the
+  name that the line carries is the canonical one, whatever spelling the module passed). The `set` and `ordered` forms hash the written
+  line, so a bare `,` makes every frame that holds the item differ (`frontend-endmission` and `frontend-side0-after-core`, from the first frame of a mission briefing whose text has a comma,
+  and `frontend-krogoth-glamour` up to its frame 232, are equal only with `%2C`).
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
   logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
   takes the text after the path's last `\` or `/`, and writes `-` when that text is empty: `kit:docs/sound-log.md`, "Format", the `name` row), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of
