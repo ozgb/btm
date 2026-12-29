@@ -607,3 +607,147 @@ fn an_item_is_at_its_place_in_the_array() {
     let pos = unsafe { Unit::at(0) }.pos();
     assert_eq!([0, 2].map(|i| pos.item(i).addr() - pos.addr()), [0, 8]);
 }
+
+#[test]
+fn the_records_of_weapons_match_the_kits_layout() {
+    same_layout!(Game {
+        followed_unit = value_142f3,
+        tracked = tracked,
+        tracked_pos = trackedPos,
+        tracked_hold_time = value_1434b,
+        water_splash = src1,
+        lava_splash = src2,
+        piece_explosions = sources,
+        debris_count = count_1491b,
+        flashes = lists,
+        wind = wind,
+        shade = shade,
+    });
+    same_layout!(SimGlobals { exploded_pieces = g_explodedPieces, debris_cache = g_debrisMemCache });
+    same_layout!(WeaponSlot as UnitWeaponSlot {
+        aim_callback = aimCob,
+        weapon = weapon,
+        muzzle_delta_z = muzzleAimFromDeltaZ,
+        reload = reloadTimer,
+        fire_heading = fireHeading,
+        fire_pitch = firePitch,
+        flags = flags,
+    });
+    same_layout!(UnitDef {
+        model_min = modelMinX,
+        model_max = modelMaxX,
+        model_max_y_high = modelMaxYHigh,
+        damage_modifier = damagemodifier,
+        weapons = weapons,
+        max_health = maxHealth,
+        explode_as = explodeas,
+        self_destruct_as = selfdestructas,
+    });
+    same_layout!(WeaponDef {
+        name = name,
+        description = description,
+        fire = fire,
+        table = table,
+        start_speed = startSpeed,
+        acceleration = acceleration,
+        explosion = explosionSeq,
+        splash = splash,
+        energy_per_shot = energyPerShot,
+        metal_per_shot = metalPerShot,
+        pitch = pitch,
+        shake_magnitude = shakeMagnitude,
+        shake_duration = shakeDuration,
+        area_of_effect = areaOfEffect,
+        edge_damage = edgeDamage,
+        reload_time = reloadTime,
+        lifetime = lifetime,
+        turn_rate = turnRate,
+        burst = burst,
+        burst_rate = burstRate,
+        spread = spread,
+        duration = duration,
+        life_rand = lifeRand,
+        sound = sound,
+        sound_hit = soundHit,
+        sound_water = soundWater,
+        smoke_rate = smokeRate,
+        flight_time = flightTime,
+        hold_time = holdTime,
+        accuracy = accuracy,
+        tolerance = tolerance,
+        pitch_tolerance = pitchTolerance,
+        index = index,
+        shot_kind = shotKind,
+        colors = colour,
+    });
+    same_layout!(DamageEntry as DamageTableEntry { name = name, value = value });
+    same_layout!(Projectile {
+        start = start,
+        direction = direction,
+        target = target,
+        bank = angles,
+        speed = speed,
+        range = range,
+        spawn_tick = spawnTick,
+        time = time,
+        next_smoke_tick = nextSmokeTick,
+        target_unit = targetUnit,
+        intercepted = interceptedProjectile,
+        cell = cellX,
+        ground_height = radius,
+        active = active,
+        piece = piece,
+        propeller_spin = propellerSpin,
+        compact_index = compactIndex,
+        flags = flags,
+    });
+    same_layout!(Debris {
+        piece = obj,
+        anim = ref1,
+        second_anim = ref2,
+        pos = pos,
+        drift = size,
+        velocity = vel,
+        spin = spin,
+        angles = angle_x,
+        flags = flags,
+    });
+    same_layout!(DebrisPiece {
+        state = state,
+        vertex_count = vertexCount,
+        face_count = faceCount,
+        first_face = firstFace,
+        name = name,
+        active = active,
+        vertices = verts,
+        faces = faces,
+    });
+    same_layout!(ExplodedPiece {
+        unit = unit,
+        index = index,
+        spin_z = angVelZ,
+        spin_x = angVelX,
+        spin_y = angVelY,
+        velocity = vel_x,
+        ticks = ticks,
+        scale = scale,
+        bits = bits,
+        piece = rec,
+    });
+    same_layout!(DebrisCache { capacity = cap, base = base, cursor = cur });
+    same_layout!(CacheChunk as DebrisCacheChunk { owner = owner, size = size });
+    same_layout!(Frame as GafFrame { transparent = transparency });
+    same_layout!(Face as PieceFrame { fill = fillColor, tex = ptr_10, flags = flags });
+    same_layout!(Order { kind = kind, target = target, ticks = ticks, next = next });
+    // SAFETY: as in `same_layout`.
+    let game = unsafe { Game::at(0) };
+    assert_eq!([game.debris().nth(0).addr(), game.debris_pieces().nth(0).addr()], [layout::Game::debris, layout::Game::slots]);
+    assert_eq!([game.debris_vertices().nth(0).addr(), game.debris_faces().nth(0).addr()], [layout::Game::vertices, layout::Game::frames]);
+    // SAFETY: as in `same_layout`.
+    let (table, slot, shot) = unsafe { (DamageTable::at(0), WeaponSlot::at(0), Projectile::at(0)) };
+    assert_eq!(DamageTable::SIZE, layout::DamageTable::SIZE);
+    let ends = [table.first(), table.last(), table.end()].map(|end| end.addr() - layout::DamageTable::v);
+    assert_eq!(ends, [layout::BlockVector::firstWord, layout::BlockVector::lastWord, layout::BlockVector::endWord]);
+    assert_eq!(slot.aim_done().addr(), layout::UnitWeaponSlot::aimCob + 4);
+    assert_eq!([shot.heading().addr(), shot.pitch().addr()], [layout::Projectile::angles + layout::Angles16::heading, layout::Projectile::angles + layout::Angles16::pitch]);
+}

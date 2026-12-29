@@ -1,7 +1,7 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
-use crate::load::{Cursor, Gaf, ModelNode, Sequence};
-use crate::{record, BlockArray, BlockRef, LoadRef, ModelState, PathGoal, Record, Table, UnitScript};
+use crate::load::{Cursor, Face, Gaf, ModelNode, Sequence, Vertex};
+use crate::{record, BlockArray, BlockRef, LoadRef, ModelPiece, ModelState, PathGoal, Record, Table, UnitScript};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -16,6 +16,13 @@ const SPOT_SHADOW: u32 = 16;
 const FEATURE_ANIM: u32 = 204;
 const FEATURE_SHADOW_ANIM: u32 = 216;
 const SPOT_POOL: u32 = 82443;
+const DEBRIS: u32 = 84255;
+const DEBRIS_PIECES: u32 = 109471;
+const DEBRIS_VERTICES: u32 = 125071;
+const DEBRIS_FACES: u32 = 153871;
+const DEBRIS_CACHE: u32 = 540;
+const DEBRIS_ANIM: u32 = 4;
+const DEBRIS_SECOND_ANIM: u32 = 16;
 const MOVEMENT_CLASSES: u32 = 676;
 const EVENT_RECORDS: u32 = 16;
 const PASS_MAPS: u32 = 48188;
@@ -105,6 +112,13 @@ record! {
         /// The bucket of the units off the map.
         overflow_bucket: BlockRef<Bucket> = 82615,
         view_dirty_flags: u16 = 82673,
+        /// The unit whose shots the view follows.
+        followed_unit: BlockRef<Unit> = 82675,
+        /// The projectile that the view follows, and where the last one ended.
+        tracked: BlockRef<Projectile> = 82679,
+        tracked_pos: [i32; 3] = 82751,
+        /// The weapon's `hold_time` of the last one.
+        tracked_hold_time: u16 = 82763,
         units_per_player: u16 = 82767,
         pool_count: u16 = 82769,
         /// The unit pool, `pool_count` of `Unit`.
@@ -112,11 +126,20 @@ record! {
         /// The last unit of the pool.
         units_end: BlockRef<Unit> = 82779,
         unit_defs: BlockRef<UnitDef> = 82843,
+        /// What a piece makes that falls in water, and in lava.
+        water_splash: LoadRef<Sequence> = 83947,
+        lava_splash: LoadRef<Sequence> = 83951,
+        /// The layout's `sources`: the explosions of pieces.
+        piece_explosions: [LoadRef<Sequence>; 6] = 83959,
         /// The linear address of the table of sight masks.
         sight_masks: u32 = 84059,
+        debris_count: i32 = 84251,
+        /// The layout's `lists`: the flashes of explosions.
+        flashes: [LoadRef<Sequence>; 3] = 109455,
         wind_counter: u32 = 229060,
         wind_speed_denominator: i32 = 229064,
         wind_x: i32 = 229068,
+        wind: [i32; 3] = 229068,
         wind_z: i32 = 229076,
         wind_direction: u16 = 229080,
         wind_speed: i32 = 229082,
@@ -130,6 +153,7 @@ record! {
         ticks: u32 = 232007,
         /// The progress of the load, of 100.
         load_progress: u8 = 232819,
+        shade: u8 = 232820,
         net: BlockRef<Mission> = 233961,
         conditions: BlockRef<MissionConditions> = 233965,
         end_flags: u16 = 234043,
@@ -137,6 +161,7 @@ record! {
     }
 
     pub struct SimGlobals: 49248 {
+        exploded_pieces: [BlockRef<ExplodedPiece>; 100] = 140,
         meteor_next_strike_time: u32 = 564,
         meteor_weapon_name: [u8; 32] = 572,
         meteor_spawn_magnitude: i32 = 604,
@@ -284,7 +309,14 @@ record! {
         target_x: i16 = 0,
         /// The z of a target on the ground, or -32768.
         target_z: i16 = 2,
+        /// The aim script's callback: the word of its class, and not 0 once the script has returned.
+        aim_callback: u32 = 4,
+        aim_done: i32 = 8,
         weapon: BlockRef<WeaponDef> = 12,
+        muzzle_delta_z: i32 = 16,
+        reload: u16 = 20,
+        fire_heading: i16 = 22,
+        fire_pitch: i16 = 24,
         stockpile: u8 = 26,
         flags: u8 = 27,
     }
@@ -311,8 +343,12 @@ record! {
         /// A byte for each cell of the footprint.
         yardmap: BlockArray<u8> = 334,
         model_min_x: i32 = 350,
+        /// The box of the model.
+        model_min: [i32; 3] = 350,
         model_min_z: i32 = 358,
+        model_max: [i32; 3] = 362,
         model_max_y: i32 = 366,
+        model_max_y_high: i16 = 368,
         /// `modelSizeX`, `modelSizeY` and `modelSizeZ`.
         model_size: [i32; 3] = 374,
         /// The address of what the scripts module keeps of the type's script, or 0.
@@ -322,6 +358,7 @@ record! {
         acceleration: i32 = 414,
         bank_scale: i32 = 418,
         pitch_scale: i32 = 422,
+        damage_modifier: i32 = 426,
         move_rate_1: i32 = 430,
         move_rate_2: i32 = 434,
         /// The offset of the movement class.
@@ -331,6 +368,7 @@ record! {
         min_water_depth: i16 = 448,
         /// The bits of the ten floats from `energymake` to `metalstorage`.
         economy: [u32; 10] = 450,
+        weapons: [BlockRef<WeaponDef>; 3] = 494,
         max_health: u32 = 506,
         range: i16 = 514,
         radar_distance: i16 = 516,
@@ -339,6 +377,8 @@ record! {
         radar_jam_distance: i16 = 522,
         sonar_jam_distance: i16 = 524,
         altitude: i16 = 540,
+        explode_as: BlockRef<WeaponDef> = 544,
+        self_destruct_as: BlockRef<WeaponDef> = 548,
         max_slope: u8 = 552,
         max_water_slope: u8 = 553,
         draft: u8 = 556,
@@ -355,20 +395,148 @@ record! {
     }
 
     pub struct WeaponDef: 277 {
+        name: Name = 0,
+        description: [u8; 64] = 32,
+        /// The number of the weapon's handler plus 1, or 0 for none.
+        fire: u32 = 96,
+        table: BlockRef<DamageTable> = 100,
         speed: i32 = 104,
+        start_speed: i32 = 108,
+        acceleration: i32 = 112,
+        explosion: LoadRef<Sequence> = 120,
+        splash: LoadRef<Sequence> = 124,
+        energy_per_shot: f32 = 192,
+        metal_per_shot: f32 = 196,
+        pitch: f32 = 200,
+        shake_magnitude: i32 = 204,
+        shake_duration: i32 = 208,
         damage: u16 = 212,
+        area_of_effect: u16 = 214,
+        edge_damage: f32 = 216,
         range: i32 = 220,
         coverage: i32 = 224,
+        reload_time: u16 = 228,
+        lifetime: u16 = 230,
+        turn_rate: u16 = 232,
+        burst: u16 = 234,
+        burst_rate: u16 = 236,
+        spread: u16 = 238,
+        duration: u16 = 240,
+        life_rand: u16 = 242,
+        sound: u16 = 244,
+        sound_hit: u16 = 246,
+        sound_water: u16 = 248,
+        smoke_rate: u16 = 250,
+        flight_time: u16 = 252,
+        hold_time: u16 = 254,
+        accuracy: i16 = 260,
+        tolerance: u16 = 262,
+        pitch_tolerance: u16 = 264,
+        index: u8 = 266,
         /// Not 0 for a weapon that sets features on fire.
         fire_starter: u8 = 267,
+        shot_kind: u8 = 268,
+        colors: [u8; 2] = 269,
         flags: u32 = 273,
+    }
+
+    /// The damage a weapon does to units of certain names: the entries from `first` up to `last`, in the order of their names, with room
+    /// up to `end`.
+    pub struct DamageTable: 17 {
+        first: BlockRef<DamageEntry> = 5,
+        last: BlockRef<DamageEntry> = 9,
+        end: BlockRef<DamageEntry> = 13,
+    }
+
+    pub struct DamageEntry: 8 {
+        /// The unit's name, in the load region.
+        name: LoadRef<Text> = 0,
+        value: i32 = 4,
     }
 
     pub struct Projectile: 107 {
         weapon: BlockRef<WeaponDef> = 0,
         pos: [i32; 3] = 4,
+        start: [i32; 3] = 16,
+        direction: [i32; 3] = 28,
+        target: [i32; 3] = 40,
+        bank: i16 = 52,
+        heading: u16 = 54,
+        pitch: i16 = 56,
+        speed: i32 = 58,
+        range: i32 = 62,
+        spawn_tick: i32 = 66,
+        time: i32 = 70,
+        next_smoke_tick: i32 = 74,
+        target_unit: BlockRef<Unit> = 78,
         attacker: BlockRef<Unit> = 82,
+        intercepted: BlockRef<Projectile> = 86,
+        /// The cell of the feature it met last.
+        cell: [i16; 2] = 90,
+        /// The mean height of the ground under it.
+        ground_height: i16 = 94,
+        /// The shots left of a burst that the entry fires.
+        active: i16 = 96,
+        piece: u16 = 98,
+        propeller_spin: i16 = 100,
         owner: u8 = 102,
+        compact_index: i16 = 103,
+        flags: u16 = 105,
+    }
+
+    /// An explosion, or a piece of one: a flying `DebrisPiece`.
+    pub struct Debris: 84 {
+        piece: BlockRef<DebrisPiece> = 0,
+        pos: [i32; 3] = 28,
+        /// The layout's `size`: a second velocity.
+        drift: [i32; 3] = 40,
+        velocity: [i32; 3] = 52,
+        spin: [i32; 3] = 64,
+        angles: [u16; 3] = 76,
+        flags: u16 = 82,
+    }
+
+    pub struct DebrisPiece: 52 {
+        /// -1 for a free one.
+        state: i8 = 0,
+        vertex_count: i32 = 4,
+        face_count: i32 = 8,
+        first_face: i32 = 12,
+        name: LoadRef<Text> = 28,
+        active: i32 = 32,
+        vertices: BlockRef<Vertex> = 36,
+        faces: BlockRef<Face> = 40,
+    }
+
+    /// A piece of a unit that flies off, in the debris cache.
+    pub struct ExplodedPiece: 48 {
+        unit: BlockRef<Unit> = 0,
+        /// The number of the piece in the unit's model.
+        index: i32 = 4,
+        /// What turns the angles of the piece, in the order of the record.
+        spin_z: i32 = 8,
+        spin_x: i32 = 12,
+        spin_y: i32 = 16,
+        velocity: [i32; 3] = 20,
+        ticks: i32 = 32,
+        scale: i32 = 36,
+        bits: u32 = 40,
+        piece: BlockRef<ModelPiece> = 44,
+    }
+
+    /// The arena of the exploded pieces: `capacity` bytes from `base`, in chunks that each start with a `CacheChunk`.
+    pub struct DebrisCache: 20 {
+        capacity: i32 = 0,
+        base: BlockRef<CacheChunk> = 4,
+        /// Where the next allocation starts.
+        cursor: BlockRef<CacheChunk> = 8,
+    }
+
+    pub struct CacheChunk: 8 {
+        /// The offset of the reference to the body, or 0 for a free chunk.
+        owner: u32 = 0,
+        /// The bytes of the chunk, this record among them.
+        size: i32 = 4,
     }
 
     /// An eyeball: a sight of a player that lasts until a tick.
@@ -576,8 +744,12 @@ record! {
     }
 
     pub struct Order: 86 {
+        kind: u8 = 4,
         unit: BlockRef<Unit> = 14,
+        target: BlockRef<Unit> = 22,
+        ticks: u32 = 54,
         flags_42: u32 = 66,
+        next: BlockRef<Order> = 74,
     }
 
     /// A NUL-terminated text, of which this is the first byte.
@@ -814,5 +986,57 @@ impl SimEventQueue {
     pub fn records(self) -> Table<SimEvent> {
         // SAFETY: the ring follows the queue's words.
         unsafe { Table::at(self.addr().wrapping_add(EVENT_RECORDS)) }
+    }
+}
+
+impl Game {
+    /// The debris, `debris_count` of the table's 300.
+    #[inline]
+    pub fn debris(self) -> Table<Debris> {
+        // SAFETY: the table lies in the record.
+        unsafe { Table::at(self.addr().wrapping_add(DEBRIS)) }
+    }
+
+    /// The 300 pieces that debris can be.
+    #[inline]
+    pub fn debris_pieces(self) -> Table<DebrisPiece> {
+        // SAFETY: as in `debris`.
+        unsafe { Table::at(self.addr().wrapping_add(DEBRIS_PIECES)) }
+    }
+
+    /// The vertices of the debris pieces, eight for each.
+    #[inline]
+    pub fn debris_vertices(self) -> Table<Vertex> {
+        // SAFETY: as in `debris`.
+        unsafe { Table::at(self.addr().wrapping_add(DEBRIS_VERTICES)) }
+    }
+
+    /// The faces of the debris pieces, six for each.
+    #[inline]
+    pub fn debris_faces(self) -> Table<Face> {
+        // SAFETY: as in `debris`.
+        unsafe { Table::at(self.addr().wrapping_add(DEBRIS_FACES)) }
+    }
+}
+
+impl SimGlobals {
+    #[inline]
+    pub fn debris_cache(self) -> DebrisCache {
+        // SAFETY: the cache lies in the record.
+        unsafe { DebrisCache::at(self.addr().wrapping_add(DEBRIS_CACHE)) }
+    }
+}
+
+impl Debris {
+    #[inline]
+    pub fn anim(self) -> Cursor {
+        // SAFETY: the cursor lies in the record.
+        unsafe { Cursor::at(self.addr().wrapping_add(DEBRIS_ANIM)) }
+    }
+
+    #[inline]
+    pub fn second_anim(self) -> Cursor {
+        // SAFETY: as in `anim`.
+        unsafe { Cursor::at(self.addr().wrapping_add(DEBRIS_SECOND_ANIM)) }
     }
 }
