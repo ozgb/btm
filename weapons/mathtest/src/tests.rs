@@ -46,7 +46,7 @@ fn a_distance_is_the_kits_hypot() {
 }
 
 /// The rule with both solutions worked out, whichever wins.
-fn plain_launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> i32 {
+fn plain_launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> Option<i32> {
     let g = gravity as f64;
     let horizontal = hypot(dx as f64, dz as f64);
     let square = horizontal * horizontal;
@@ -56,7 +56,7 @@ fn plain_launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, a
     let sum = hs + square;
     let disc = ((ss + 2.0 * gh) * ss + hs * (g * g)) * (square * square) - (square * square) * (g * g) * sum;
     if disc < 0.0 {
-        return 0x8000;
+        return None;
     }
     let disc = disc.sqrt();
     let sq2 = (ss + gh) * square;
@@ -68,9 +68,9 @@ fn plain_launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, a
     } else if low > angle && low <= PI / 4.0 {
         low
     } else {
-        return 0x8000;
+        return None;
     };
-    ((used * 32768.0 / PI) as i64 as i16) as i32
+    Some(((used * 32768.0 / PI) as i64 as i16) as i32)
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn a_launch_angle_is_the_plain_rules() {
         let height = if round % 7 == 0 { 0 } else { height };
         let angle = [0.0, -PI / 2.0, 0.5, PI / 4.0, f64::NAN][r.below(5) as usize];
         let want = plain_launch_angle(gravity, dx, height, dz, speed, angle);
-        solved += (want != 0x8000) as u32;
+        solved += want.is_some() as u32;
         assert_eq!(launch_angle(gravity, dx, height, dz, speed, angle), want, "round {round}: {gravity} ({dx}, {height}, {dz}) {speed} {angle}");
     }
     assert!(solved > 100_000, "only {solved} launches had an angle");
@@ -99,10 +99,7 @@ fn a_launch_angle_beside_the_weapons_pitch_is_the_plain_rules() {
     let mut r = Rng(2);
     for _ in 0..100_000 {
         let (dx, dz, height, speed, gravity) = ((r.next() as i32) >> 5, 0, (r.next() as i32) >> 9, ((r.next() as i32) >> 9).abs(), 4000 + r.below(8000) as i32);
-        let got = plain_launch_angle(gravity, dx, height, dz, speed, -1.0);
-        if got == 0x8000 {
-            continue;
-        }
+        let Some(got) = plain_launch_angle(gravity, dx, height, dz, speed, -1.0) else { continue };
         let angle = got as f64 * PI / 32768.0;
         for angle in [angle, f64::from_bits(angle.to_bits() + 1), angle as f32 as f64] {
             assert_eq!(launch_angle(gravity, dx, height, dz, speed, angle), plain_launch_angle(gravity, dx, height, dz, speed, angle), "{gravity} ({dx}, {height}) {speed} {angle}");

@@ -1,5 +1,10 @@
 //! The kit's `hypot` and `acos` rules (`runtime/vectors`, "Rules"): steps rounded to a 64-bit mantissa.
-use crate::{atan2, sqrt};
+
+// The compiler's own correctly rounded maths.
+unsafe extern "C" {
+    pub safe fn sqrt(x: f64) -> f64;
+    pub safe fn atan2(y: f64, x: f64) -> f64;
+}
 
 /// A positive value `m × 2^e` with `m` of 64 bits (top bit set), or zero.
 #[derive(Clone, Copy)]
@@ -43,7 +48,7 @@ fn round64(m: u128, e: i32, sticky: bool) -> Ext {
 }
 
 fn pow2(e: i32) -> f64 {
-    if e >= -1022 && e <= 1023 {
+    if (-1022..=1023).contains(&e) {
         f64::from_bits(((e + 1023) as u64) << 52)
     } else {
         let h = e / 2;
@@ -154,14 +159,14 @@ fn esqrt(a: Ext) -> Ext {
     Ext { m, e }
 }
 
-#[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
+pub fn hypot(x: f64, y: f64) -> f64 {
     if x.is_infinite() || y.is_infinite() {
         return f64::INFINITY;
     }
-    if x != x {
+    if x.is_nan() {
         return x;
     }
-    if y != y {
+    if y.is_nan() {
         return y;
     }
     let ax = if x < 0.0 { -x } else { x };
@@ -219,7 +224,7 @@ fn quick_distance(small: u32, big: u32) -> Option<f64> {
         return None;
     }
     // its root, from 1 to 1.42: `rest` is twice the root times what the root misses
-    let q = unsafe { sqrt(s) };
+    let q = sqrt(s);
     let (p, e) = two_prod(q, q);
     let rest = (s - p) - e;
     if abs(abs(rest) - 2.0 * q * HALF) <= 4.0 * NEAR {
@@ -424,22 +429,22 @@ fn dd_to_x87_double(v: Dd) -> f64 {
 }
 
 /// The arccosine of the kit's rule: the arctangent of s over x with s = sqrt((1 + x)(1 - x)).
-#[allow(clippy::eq_op)] pub fn acos(x: f64) -> f64 {
-    if x != x {
+pub fn acos(x: f64) -> f64 {
+    if x.is_nan() {
         return x;
     }
-    if x > 1.0 || x < -1.0 {
+    if !(-1.0..=1.0).contains(&x) {
         return f64::NAN;
     }
-    let s = unsafe { sqrt((1.0 + x) * (1.0 - x)) };
+    let s = sqrt((1.0 + x) * (1.0 - x));
     dd_to_x87_double(atan2_nonneg(s, x))
 }
 
-#[allow(clippy::approx_constant)]
-pub const PI: f64 = 3.14159265358979;
+/// The rule's 3.14159265358979, which is not the double nearest to π.
+pub const PI: f64 = f64::from_bits(0x400921fb54442d11);
 
-/// The launch angle rule: an angle in 1/65536 of a turn, or 0x8000 when there is none.
-pub fn launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> i32 {
+/// The launch angle rule: an angle in 1/65536 of a turn, or `None` when there is none.
+pub fn launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, angle: f64) -> Option<i32> {
     let g = gravity as f64;
     let horizontal = distance(dx, dz);
     let square = horizontal * horizontal;
@@ -449,15 +454,12 @@ pub fn launch_angle(gravity: i32, dx: i32, height: i32, dz: i32, speed: i32, ang
     let sum = hs + square;
     let disc = ((ss + 2.0 * gh) * ss + hs * (g * g)) * (square * square) - (square * square) * (g * g) * sum;
     if disc < 0.0 {
-        return 0x8000;
+        return None;
     }
-    let disc = unsafe { sqrt(disc) };
+    let disc = sqrt(disc);
     let sq2 = (ss + gh) * square;
     let sp = speed as f64;
-    match solution((disc + sq2) / (2.0 * sum), sp, angle) {
-        Some(a) => a,
-        None => solution((sq2 - disc) / (2.0 * sum), sp, angle).unwrap_or(0x8000),
-    }
+    solution((disc + sq2) / (2.0 * sum), sp, angle).or_else(|| solution((sq2 - disc) / (2.0 * sum), sp, angle))
 }
 
 /// The result of the launch angle rule from one of its two shares, when that solution wins: it lies above `angle` and is at
@@ -475,10 +477,10 @@ fn solution(share: f64, speed: f64, angle: f64) -> Option<i32> {
     let near = |a: f64, b: f64| a - b < MARGIN && b - a < MARGIN;
     let wins = |a: f64| angle < a && a <= PI / 4.0;
     if share > 0.0 {
-        let x = unsafe { sqrt(share) } / speed;
+        let x = sqrt(share) / speed;
         // the arccosine of 0.707 is above a quarter of `PI`
         if x > 0.707 && x <= 1.0 {
-            let a = unsafe { atan2(sqrt((1.0 + x) * (1.0 - x)), x) };
+            let a = atan2(sqrt((1.0 + x) * (1.0 - x)), x);
             let (whole, part) = whole_and_part(a);
             if !(near(a, angle) || near(a, PI / 4.0) || part < PART || part > 1.0 - PART) {
                 return if wins(a) { Some((whole as i16) as i32) } else { None };
