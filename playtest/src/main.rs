@@ -24,7 +24,7 @@ use host_window::slots::*;
 use host_window::state::{audio, lock, now_ms, shared};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -1141,7 +1141,7 @@ fn draw_smooth(artist: &mut Artist, rx: &Receiver<Sent>, came: VecDeque<Sent>, g
                             let start = pace.came(s.2.from, s.2.sent);
                             waiting.push_back((start, s));
                         }
-                        Err(TryRecvError::Disconnected) if waiting.is_empty() => return None,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) if waiting.is_empty() => return None,
                         Err(_) => break,
                     }
                 }

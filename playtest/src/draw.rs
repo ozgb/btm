@@ -515,7 +515,6 @@ impl Drawer {
             // they don't run in a scene without a layer
             self.over = world.and_then(|w| Some(Again { ops: ops.clone(), from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
             self.scroll = moves.as_ref().filter(|_| p.rate > 0).map(|m| smooth::scroll(m.scene, m.camera()));
-            drop(moves);
             self.past = past;
             self.again = p.scene.as_ref().filter(|s| self.on_gpu && s.view.margin > 0).and_then(|s| Replay::new(ops, s.clone(), p));
         }

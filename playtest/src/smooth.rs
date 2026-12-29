@@ -162,7 +162,7 @@ impl Between<'_> {
             None => (&states[0], states.get(1)?),
         };
         let now = last.things.get(&key)?;
-        let Some(to) = b.things.get(&key) else { return None };
+        let to = b.things.get(&key)?;
         let k = ((self.time - a.tick) / (b.tick - a.tick)).clamp(0.0, 1.0);
         let Some(from) = a.things.get(&key) else {
             // a shot that is new comes from where it started
