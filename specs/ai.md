@@ -145,6 +145,10 @@ At `interfaces-v268` the kit and its recordings leave these open; each is stated
   scripts" into a buffer of `services.SimAlloc` that is freed before the slot returns. The weight scripts of the unit types
   are the texts of `UnitDef.aiWeight` in the block, and only the AI script is a file, so this spec has the module read one
   file, and follows the entry.
+- **What `fix` is.** `kit:docs/commands.md` calls the `fix` of the console's `weight` and `limit` "the number of types that word
+  matched (the count the set's lookup returns)", while `kit:interfaces/units.h` says the lookup writes 1 for a type and 0 for a
+  category, and `kit:interfaces/ai.h` says `fix` is 1 or 0. This spec's decision: the lookup writes 1 to the int for a unit type and 0 for a category or a text
+  that matches nothing, and `LoadProfiles` uses that int as the line's `fix`, as the two headers say.
 - **The unit type lookup of the profile load.** `units.UnitTypeSetAddTypeOrCategory` is a slot of units' own entry, and no recording holds a call line or an import line of it. This spec states the arguments the profile
   lines pass and what `kit:interfaces/units.h` says it returns; how it matches a name is units' own.
 
@@ -336,10 +340,13 @@ to `unitDefCount` − 1 whose bit is set in `types` and whose `locked` entry is 
 when `fix` is not 0, `locked` becomes 1.
 
 **RELOAD_PROFILES.** For each player slot 0 to 9 that is active and of type 2, the unit tables of its
-`PlayerAI` are reset (the unit-table reset, below), and the outcome is 1. This `Apply` runs no profile line and reads no
-file: the profile lines are the work of `LoadProfiles`, which the core calls, and this spec states no order between the two
-(`kit:docs/module-abi.md`, section 18.6; section 2, "Kit gaps"). No recording holds this event (`kit:docs/replay-format.md`, "Not recorded"); the scenario
-`console-sight` runs it, and what its recording shows of the profile lines is under `LoadProfiles`.
+`PlayerAI` are reset (the unit-table reset, below: `vec_ad` 100, `vec_bd` 0, `values` −1, `locked` 0, `counts` 0 and `weights` as
+there, for every unit type 0 to `unitDefCount` − 1), and the outcome is 1. That is all this call does: it runs no profile line, scales no
+weight and reads no file. `LoadProfiles` is a separate call with effects of its own, which never reset a table (it runs its lines on the
+tables as they stand). Each call has the effects stated for it whatever was called
+before it, and this spec states no sequence of the two (`kit:docs/module-abi.md`, section 18.6; section 2, "Kit gaps"). A
+module must therefore not write 100 into `vec_ad` in `LoadProfiles`, nor run a profile line in this `Apply`. No recording holds this event (`kit:docs/replay-format.md`, "Not recorded"); the scenario
+`console-sight` runs it, and what its recording shows of the profile lines, and of the tables they ran on, is under `LoadProfiles`.
 
 **The type set.** `types` is a set of unit type numbers: type n is bit n mod 32 of word n divided by 32, its
 low five bits of n selecting the bit. Only types 1 to `unitDefCount` − 1 are looked at, so type 0 and the bits
@@ -370,10 +377,12 @@ profiles (section 2, "Kit gaps", quotes what the kit says of it). It resets no t
    files calls take as it is, or 0 when the slot is empty. An empty slot is outside the contract: no recording holds it,
    so no gate reaches it, and the kit's header states nothing for it.
 2. The script is read whole. `files.LengthByName(name)` with that address; when the size it gives is above 0,
-   `services.SimAlloc` of a buffer that holds the file, and `files.ReadAt(name, buffer, 0, size)` with that size, which
+   `services.SimAlloc` of a buffer of exactly *size* bytes (no byte is added: the text is cut into lines by its size and is never read
+   to a 0 byte), and `files.ReadAt(name, buffer, 0, size)` with that size, which
    gives the buffer. A size of 0 (the file is missing or empty), or a read that gives 0, counts as no file, and a buffer
-   that was allocated is freed with `services.SimFree`. With no file, the same calls are made, as far as the size allows, for the name
-   `ai\default.txt` (one backslash). With no file again, no script runs and the next step is step 5.
+   that was allocated is freed with `services.SimFree`. With no file, the calls of this step are made again, from `files.LengthByName`,
+   for the name `ai\default.txt` (one backslash); a read that gave 0 for the first name has freed its buffer by then, so the second
+   name allocates its own buffer, and a size of 0 for the first name makes no allocation at all. With no file again, no script runs and the next step is step 5.
 3. The file's `size` bytes are run as profile lines (below). The imports of the lines are the lookups of step 3 of
    "Profile lines".
 4. `services.SimFree` with the buffer, when a file was read, once its lines have run.
@@ -404,17 +413,22 @@ text of a unit type is its `UnitDef.aiWeight`, up to its first 0 byte.
      address of the line's second token (an empty text when the line has fewer than two tokens) and `out` the address
      of an int that is 0. The call fills the set with the bit of the unit type the text names, or the bits of the category
      it names, and writes 1 to `out` for a type and 0 for a category or a text that names neither
-     (`kit:interfaces/units.h`). *fix* is that int, and *scale* is the line's third token read as a decimal number as
-     far as it goes (a sign, digits, a fraction and an exponent; 0 when it has no digits or the line has fewer than three
-     tokens), as a 32-bit float. When `SimGlobals.g_aiCommandsEnabled` is not 0, the weights are scaled as a WEIGHT event
+     (`kit:interfaces/units.h`). The set, the int and the text are in the module's own memory (a `linear` argument is an address in
+     the shared memory that the object is read from in place, in the module's window or on its stack: `kit:docs/module-abi.md`
+     section 7); which addresses it uses is its own choice. *fix* is that int, 1 or 0, and *scale* is the line's third token read as the C library's decimal
+     number reader reads it (an optional sign, digits with an optional decimal point (so `.5` reads 0.5 and `5.` reads 5) and an optional exponent, up to
+     the first other character; 0 when it has no digit or the line has fewer than three tokens), as a double, and then rounded to the nearest
+     32-bit float. When `SimGlobals.g_aiCommandsEnabled` is not 0, the weights are scaled as a WEIGHT event
      with that set, *scale* and *fix* scales them (`Apply`, above); when it is 0 nothing is written, and the lookup was
      made all the same.
-   - `limit`: the same lookup, with *fix* its int, and *limit* the third token read as a decimal integer as far as it goes
-     (0 when it has no digits or is missing). When the switch is not 0, the limits are set as a LIMIT event with that set,
+   - `limit`: the same lookup, with *fix* its int, and *limit* the third token read as the C library's integer reader reads it (an
+     optional sign and digits, up to the first other character, so `42abc` reads 42 and `0x10` reads 0; 0 when it has no digits or
+     is missing; `kit:docs/module-abi.md`, `TdfRecord_GetFieldInt`, and `kit:docs/files-gate.md`, "The TDF reading"). When the switch is not 0, the limits are set as a LIMIT event with that set,
      *limit* and *fix* sets them.
    - any other first token, `//` included: nothing.
 
-A `weight` line scales by 0 when its third token is missing, and a `weight` or `limit` line whose second token names nothing
+A third token that reads as a hexadecimal number, `inf` or `nan` for a `weight` line, or an integer beyond 32 bits for a `limit` line, is
+outside the contract: no recording holds it, so no gate reaches it, and the kit's header states nothing for it. A `weight` line scales by 0 when its third token is missing, and a `weight` or `limit` line whose second token names nothing
 sets no type and does not fix. Types 1 to `unitDefCount` − 1 only are looked at, as for the events.
 
 **What the recordings show.**
@@ -422,6 +436,9 @@ sets no type and does not fix. Types 1 to `unitDefCount` − 1 only are looked a
 - No recording of ai holds a call line of the slot, and no recording of any subsystem holds a call line of it. The kit's
   schema marks it `record: false` (`kit:data/replay_schema.json`, and `kit:docs/module-abi.md` section 18.9), and the
   traces of the scenarios that reach it judge it: tick 1 of every scenario, and `console-sight` from tick 110.
+- The name the slot reads is shown by the kit's recording of the dump: `kit:tests/replay/ai/ai-react.txt`, call at tick 40 of
+  `DumpPlayerAI`, holds `i mission.GetNameSlot 7 = "ai\\default.txt"` (the recording writes the backslash twice), the same
+  file the load of `kit:tests/replay/players/skirmish2.txt` touched below.
 - The one line of the kit that names it is an import line of players' recording, `kit:tests/replay/players/skirmish2.txt`
   (call at tick 0 of `InitPlayers`, both active players of type 2): `i ai.LoadProfiles`, after the
   `i units.CreateFactoryIndex 1` line of the second player and before the call's `w` lines, and after it the file line
