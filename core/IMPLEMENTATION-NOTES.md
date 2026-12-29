@@ -823,3 +823,87 @@ Verdict req1 (this narrowed change): `frontend-endmission` and `frontend-side0-a
 ## Answer to the code review (text names, second round)
 
 1 (bytes of 0x80 or more): kept; the module spells every such byte `%XX`, so the path is not reached; stated in NONCONFORMANT.md. 2: entry reworded to the one real difference. 3, 4, 5: as answered above (no change). Only docs changed since the last verdict (req1 of the narrowed change: the three scenarios as wanted, `ui-unit-info-picture` equal), so no new submission was made.
+
+## The parsers hosted in the engine module (branch impl/engine-parsers, round 1)
+
+**What changed.** The engine module (`/work/engine`) has the 12 parser slots after the 26 world view slots (`BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`,
+`TdfRecord_GetFieldString`, `GetGafFrame`, `InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame`), the `files` imports `LengthByName` and `ReadAt` (made in `TdfFile_LoadFile` alone), and `files` 3 among its majors: its entry is the kit's (70 exports;
+`manifest.py compare` shows no difference of the `engine` entry). The core:
+
+- **Play mode** (`play/services.rs`): the twelve imports are calls of the engine module's slot of the same name through `invoke_raw`, after the host's own checks (pointers, strings, `BuildDataPath`'s buffer of the three lengths plus 68, the buffer and default of
+  `TdfRecord_GetFieldString`, a null table, cursor or animation and a negative `InitGafSequence` index, which are malformed arguments that call no slot). The native TDF documents, the handles that encoded file and record and the native GAF code are gone from the services
+  (`Host.tdf` stays for the native mission slots of `eslots_mission.rs`, which are not parser imports). The handle table is the importing module's (`ModInfo.handles`, 32 entries, emptied when its outermost call returns, the lowest free number first): `layout_in` turns the handles
+  in a layout's `root` and `current` into addresses before a `TdfFile_*` slot, `layout_out` the addresses it leaves into handles, `TdfFile_Destruct` (and a successful `TdfFile_LoadFile`, for the old records) releases the file's handles, a `TdfRecord_*` handle is checked (`null handle`, `unknown handle N`) and the
+  record's address replaces it. A full table ends the run with `<module>: the handle table is full`. The module's two `files` imports are answered by the play files service as for any module.
+- **Replay** (`host.rs`, `host/parsers.rs`): once a call's recorded import lines have run out (`lines_out`: the queue is empty), each parser import writes its `i` line (`file#N`, `rec#N`, `FrameTable#?`, `Handle#?`, the strings quoted, `null`, a double as `f64:0x...`) and calls the engine module's slot; with lines
+  left it answers from the recording as before. The handle table is now `Vec<Option<Handle>>` (a label, the record's address, the file): the lowest free number is reused after a release, which `tdf_destruct` needs. `rec#N` is numbered after each successful load by walking the new records (first child
+  and next sibling, words 0 and 4 of the module's record: SPEC-QUESTIONS.md). The replay's fourth argument is mounted as the module's files service (`GameFiles::new(dir)` + `mount`; `-` or none reads no file). `engine.rs` defines the `files` group for the module in `define_host`
+  (the rand/events rigs link it too) and has `call_val` for a slot with a double result.
+
+**What a call costs.** A parser call is the host's checks (a few bounds tests and the length of each string), the handle table (at most 32 entries scanned) and one `invoke_slot_raw` of the engine module: the data words are written, the call stack is pushed and the slot runs in the
+interpreter, as every world view slot does; the arguments are passed on as they came (`record_slot` copies the argument list once to replace the handle by the address; no other call allocates). The GAF calls with a null argument (the common refusals) never cross. `TdfFile_LoadFile` makes two `files`
+calls (`LengthByName`, one `ReadAt` of the whole file) and one pass over the text for the comments and one for the items; the text's buffer is freed when the parse ends. The parsers run mostly at load, so a game's load costs one crossing per TDF call plus the parse of the file it reads (wind_meteors reads one small file); no loop of the
+host's depends on a file's size.
+
+**Verdicts, in order.** The baseline (the full gate at `interfaces-v267`, `reference-traces-v128`, run on the head's own core as req2 to have its vectors one by one): 1382 equal, 98 differ, 173 failed (1653 vectors); `host` 123 vectors, 17 differing of which 13 are the parser vectors (`tdf_walk`, `tdf_values`, `tdf_string`, `tdf_select`,
+`tdf_not_read`, `tdf_flags`, `tdf_parse_error`, `tdf_destruct`, `tdf_reload`, `tdf_handles_full`, `build_data_path`, `gaf_own`, `gaf_not_load_address`); the four `gaf_*_null` vectors are equal in the baseline of this machine (and in my own runs).
+- req1 (core sha256 9507bcea..., commits e9f27866 and 3827795f): commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal; events (38: 20 equal, 18 differ), rand (37: 36 equal, 1 differs) and `host` (123: 106 equal, 17 differ) as the baseline; the 13 parser vectors are equal now and the other
+  vectors of every group have the baseline's status, the same `line` or `tick` and `value` (1653 vectors compared one by one with req2's: 13 better, none worse). files (52), raster (65) and raster-made (46) failed as the baseline (no game directory, btm#318).
+  `play` per kind: commands 165 equal; setup 11 equal; display differs; sound differs; ui differs; trace and events failed (the five `screen-*` scenarios have no trace or events, as in the baseline): 957 vectors equal, 49 differ, 10 failed, the same scenarios and kinds as the baseline, each with its baseline's tick, line and field.
+
+Own checks: `cargo test --release --target x86_64-unknown-linux-musl` gives 152 passed and 2 failed (`eslots_mission::tests::campaign_mission_load_and_queries`, `size_tier_checksum_and_translation`), which fail the same way on the head (not mine); the new tests of `engine.rs` (the TDF reading, doubles, a parse error, a data path,
+a sequence in load data) pass. The 123 `host` vectors, the 17 parser ones included, run against `/data/reference/core/host.json` with the tdf fixtures renamed as the gate gives them: the 17 equal. The executable is static (no interpreter, no dynamic section), 28 MiB.
+
+**Unclear in the specs and the kit** (each also in NONCONFORMANT.md where it is a choice):
+- `specs/engine.md` 4.10 leaves a record's layout to the module, and `docs/core-gate.md` names the records by file order: how a core numbers them (SPEC-QUESTIONS.md).
+- The cursor's frame index after a dropped animation, an address exactly at the fill mark, the text of four parse errors, doubles beyond the exact range (Unrecorded in `specs/engine.md`).
+- `docs/core-gate.md` says the four `gaf_*_null` vectors differ at line 1 today; on this machine they are equal before and after (the host short-circuits a null table, cursor or animation with no `i` line, as before).
+- `docs/module-abi.md` 8.1 says a second load's old handles are released by the host "Unrecorded": released here.
+- Whether a play-mode table or animation in the second load region (`LOAD_MORE_BASE`, btm#181) must pass the engine module's check: the module knows the first region only; no stored scenario reaches the second.
+
+## The parsers hosted in the engine module, round 2
+
+**What changed.** (1) The unit tests of the core run in the debug profile: the engine module's slots compile on first call on the native stack of the test thread, which the 2 MiB of a test thread does not hold in a debug build (`a_double_is_the_nearest_of_its_text` overflowed it; the other tests of `engine.rs` were close). Each test of `engine::tests` now runs its body on a 64 MiB thread (`big_stack`). No source outside the tests changed for it. Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two known tests skipped: 153 passed, 0 failed, 1 ignored (the host's default target here is musl, so `--target` is needed to keep the static flags off the proc-macros); `--release` the same, with the two known failures.
+(2) The review (`/srv/inbox/review.md`), by number:
+1. Fixed. `SelectSchema` reads a file the engine module parsed: the `root` handle is looked up in the caller's table, the records are written out as TDF text and parsed by the core's reader for the choice, and `current` is set to a handle of the chosen record (`play/services.rs` `layout_out`, now generic over the context). New test `select_schema_reads_a_file_the_engine_module_parsed`. The old `(index << 16) | 1` form stays for the core's own campaign file (NONCONFORMANT.md). The note at the round 1 text "`Host.tdf` stays" is true only of that file.
+2. Fixed. A handle whose record address is 0 is refused as `unknown handle N` in the replay (`host/parsers.rs` `record_of`) and in play (`services.rs` `record_of`).
+3. Fixed. The replay's `files.ReadAt` ends the run (`fatal`) on `ReadAtOutcome::Fatal`, through the engine state's `failure`.
+4. Answered, not changed: a frame address in the second load region of btm#181 no longer exists in the core (NONCONFORMANT.md: "No second load region any more"), so the module's single-region check matches what the core can hand it; section 9.3 of the ABI names the refusal `load_data: <hex> is not a load address` for an address outside the load data, which `gaf_not_load_address` judges. Reading past the fill mark inside a table is "not judged" in core-gate.md ("an address inside the used part ... lies in no allocation").
+5. Answered: Unrecorded in the spec (4.10), no vector; left as it is (noted in NONCONFORMANT.md since round 1, "A double beyond the exact range").
+6. Fixed in `engine/src/lib.rs` (`keep_field` uses `link` in all branches and skips a failed allocation).
+7. Answered: the two copies are over two different state types (`Caller<State>` of the replay with its recorded labels, `Caller<Host>` of play mode with the module table); the rules they share are short and each copy has its own test and vectors. Merging them would touch the replay and play paths that round 1's verdict judged equal; not done in this round.
+8. Fixed: the test directory is unique (a counter), removed on drop, the parse-error test rewrites its own file, and the assertion of the flags word compares `root` with 0 and the third word with 0.
+
+**Verdicts, in order.** Baseline: round 1's head (3827795): 1395 equal, 85 differ, 173 failed. Own check of the final tree: the 123 `host` vectors run by hand against `/data/reference/core/host.json` (fixtures as the gate gives them): 106 equal, the 17 that differ are the non-parser ones that also differ on the head (alloc, realloc, free, weapon_fire, block_word vectors), the 17 parser vectors equal. The executable is static (no dynamic section, no interpreter). 
+- req1 (the head 45c1d6a, core sha256 07835045..., 29240104 bytes, static): commands 9, console 19, fuel, hash, loader, runtime equal; events (38) and rand differ and `host` (123) differs as the baseline; files, raster and raster-made fail as the baseline (no game directory). All vectors: 1395 equal, 85 differ, 173 failed (1653), the baseline's counts; the 17 parser vectors equal. `play` per kind: commands 165 equal; setup 11 equal; display 148 equal / 17 differ; events 157 / 8 differ / 5 failed; sound 160 / 5 differ; trace 157 / 8 differ / 5 failed; ui 159 / 11 differ: 49 differ and 10 failed, the round 1 numbers, no scenario or kind worse.
+
+**Unclear in the specs/kit.** Nothing new; the debug-profile stack use is not in any spec.
+
+
+## The parsers hosted in the engine module, round 3
+
+Review of round 2 (`/srv/inbox/review.md`), by number:
+1. Fixed without a new encoding: `SelectSchema` takes the module path only when the layout is not the mission record's own `list` words (`play/eslots_mission.rs`). A tag bit in the native word was not used: the word sits in the game's mission record in memory, and changing it would change a path the rest of the core answers as the stored traces judge. The test of the native file now holds its file in that record.
+2. Answered, not changed: the re-parse lets the core's one `pick_schema` choose over a `Document` for both kinds of file; walking the module's records directly needs a second copy of that choice, which is the larger risk. Values with `;`, braces, `=` or newlines that the module keeps verbatim can make the re-parse differ and the slot answer 0; no stored scenario holds such text (the files are the game's own maps). No cache: the slot runs once per map on a mission load.
+3. Fixed: the walk is bounded (256 levels, 2^22 steps; over either the slot answers 0), and a missing global section or record 0 is no longer read.
+4. Fixed: the `ReadAt` fatal keeps the first failure, and the replay world path takes `eng.failure` as a classified `fatal` as it takes `refusal`.
+5. Fixed the comment. The wording `unknown handle 0` (replay) versus `null handle` (play) is the two copies' own; no vector judges the play text, and the replay's follows the refusal table of core-gate.md.
+6. Fixed: the dead `new != 0` guards are removed (`alloc` ends the run first).
+7. Partly: the native-file test is adapted to finding 1. Not added: tests of special characters and of `addr != 0` refusals (each refusal is judged by the `host` parser vectors, which stay equal).
+
+Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two known tests skipped: green. `sh build.sh` in /work/engine: exit 0.
+
+**Verdict, round 3.** req1 (the head bde04eb, core sha256 354eb698..., 29239696 bytes, static, built by `build_modules.sh` and `cargo build --release --target x86_64-unknown-linux-musl`): 1395 equal, 85 differ, 173 failed (1653), the round 2 counts; the 17 parser vectors equal; `play` per kind: commands 165 and setup 11 equal; display, sound and ui differ; events and trace failed only for the 10 `screen-*` vectors without files, as the baseline.
+
+## Round 4
+
+**What changed.** (1) CI: the whole test profile now gives every thread 64 MiB (`[env] RUST_MIN_STACK` in `core/.cargo/config.toml`, which cargo applies to `cargo test`; it does not touch the built executable), and `select_schema_reads_a_file_the_engine_module_parsed` also runs on its own 64 MiB thread. The module's recursion is unchanged; no answer of the gate changes. Own check, debug profile, `cargo test --target x86_64-unknown-linux-musl -- --skip ...campaign_mission_load_and_queries --skip ...size_tier_checksum_and_translation` (`--target` is needed here since the host default is musl and the static flags break the proc-macros): 0 failed.
+(2) Review of round 3:
+1. Fixed: `file_ids` is cleared with `handles` after each outermost call (`host.rs`, both call paths), so `file#N` counts per outermost call.
+2. Fixed: `engine_text` refuses (the slot answers 0) when a name or value does not lie in the module's memory, and stops when the collected text passes 64 MiB.
+3. Fixed: all address arithmetic of the walk is `checked_add`; an overflow means "not a file" (answer 0).
+4. Kept as in round 3 (documented departure: the re-parse loses values holding `;`, `{`, `}`, `=` or a newline; no spec rules on it). A test of a layout at another address or a cyclic file is not added.
+5. Nit, kept: a failure recorded in a call the module then swallows stays set to the next call (harmless today); `ReadAt` does not set `refusal` (harmless). `record_of(0)` giving `usize::MAX` is the intended result.
+The "debug profile" finding: the stack is now set for the whole test profile (above), not only by a per-test wrapper; the two skipped tests are the known ones failing on the stored game data absent here, not stack related.
+
+**Verdict of round 4 (req1, the head before this note).** 1395 equal, 85 differ, 173 failed, the same as round 3 (play 957 equal, 49 differ, 10 failed; host 123 with the parser vectors equal; no group or scenario worse). Baseline of this round: round 3's 1395 / 85 / 173.

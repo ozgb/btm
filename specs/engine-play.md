@@ -864,15 +864,14 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `kit:docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
-  The string of a `text` item is written with every `,` and every `#` of it as `%2C` and `%23`: the module passes them bare, and passes
-  every other byte of the string already spelled by the rule of `kit:docs/display-log.md`, "Names" (a space as `%20`), which the line
-  carries as it is, so the string `yet, the` of a mission briefing's text is `yet%2C%20the` on the line. An empty string is written `-`, and the string `-` is written `%2D`. Every other name of the
-  `display.txt` lines (the names of pictures, targets, fonts, maps, model types, models and pieces, and the fields of a line form with
-  them: the offsets of a picture's name, the `#<n>` of a second target, the `:` of a piece) is written as the module passes it (an empty one as `-`), which is
-  the spelling of "Names" (`SAVE%20UNDER#3`, `anims/commongui.gaf:BackTile:0:0,0`): the core spells no byte of such a name a second time.
-  Measured on the reference: the digests of
-  `kit:reference/display/frontend-endmission.txt` (frames 98 to 159) and `frontend-side0-after-core.txt` (frames 174 to 235) are
-  those of the lines with `%2C`, and so are the digests of `frontend-krogoth-glamour.txt` up to its frame 232.
+  The string of a `text` item has every `,` and every `#` written `%2C` and `%23`, so the string `yet, the` of a mission briefing's text is
+  `yet%2C%20the` on the line; an empty string is written `-`, and the string `-` is written `%2D`. Every other byte of the string, and every
+  other name and field of the lines, is written as the lists of the kit show it (`FRATE:%2018%0A`, `SAVE%20UNDER#3`,
+  `anims/commongui.gaf:BackTile:0:0,0`): the comma of the offsets of a picture's name and the `#<n>` of a second target stay as they are,
+  and a name that holds no `,` or `#` of its own is spelled as `kit:docs/display-log.md`, "Names", spells it. No stored list holds a
+  `text` string with a `,` or a `#`: the vectors of this rule are the digests, measured on the reference, of
+  `kit:reference/display/frontend-endmission.txt` (frames 98 to 159) and `frontend-side0-after-core.txt` (frames 174 to 235), which are
+  those of the lines with `%2C`, and of `frontend-krogoth-glamour.txt` up to its frame 232.
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
   logical name the module gave, or for a file played from disk or a narration the file name without its directory; the core
   takes the text after the path's last `\` or `/`, and writes `-` when that text is empty: `kit:docs/sound-log.md`, "Format", the `name` row), stamped with the `tick` of the frame in which the module made the call (a module's call has no tick of

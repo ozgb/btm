@@ -6,6 +6,7 @@ use crate::engine::{self as eng, EngineState, HasEngine};
 use std::collections::{HashMap, VecDeque};
 use wasmi::{Caller, Linker, Memory};
 
+mod parsers;
 pub(crate) mod world;
 
 const MANIFEST: &str = include_str!("play/manifest.json");
@@ -112,8 +113,13 @@ pub struct State {
     entries: VecDeque<Entry>,
     mismatch: Option<String>,
     block_base: u64,
-    /// the labels of the handles issued in this outermost call, handle n being entry n - 1 (docs/module-abi.md, 8.1)
-    handles: Vec<String>,
+    /// the handles issued in this outermost call, handle n being entry n - 1, a released one `None` (docs/module-abi.md, 8.1)
+    handles: Vec<Option<Handle>>,
+    /// the number of each record of the engine module's parses (`rec#N`, from 1 over the replay), by the record's address
+    recs: HashMap<u32, u32>,
+    rec_count: u32,
+    /// the addresses of the layouts of the files a call named, `file#N` being entry N - 1
+    file_ids: Vec<u32>,
     /// the refusal that ended the call: its class (`import` or `fatal` or `glue`) and text
     refusal: Option<(&'static str, String)>,
     /// from the manifest: the block's size, the scratch base, the kinds the entry publishes and their payload sizes
@@ -462,19 +468,48 @@ fn read_cstr(mem: &[u8], a: usize) -> Vec<u8> {
     v
 }
 
-/// The handle of a recorded object (`rec#2`), issued by first use in the outermost call; 0 for null.
-fn issue(st: &mut State, label: &str) -> Result<u32, wasmi::Error> {
-    if label == "null" {
-        return Ok(0);
-    }
-    if let Some(i) = st.handles.iter().position(|h| h == label) {
+/// A handle of the table: what the recording or the replay names it by, the address of the engine module's record it stands for (0
+/// for a recorded object) and the layout of the file it was issued for.
+struct Handle {
+    label: String,
+    addr: u32,
+    file: u32,
+}
+
+/// The lowest free number of the table for a new handle; a full table of 32 is a glue error.
+fn new_handle(st: &mut State, h: Handle) -> Result<u32, wasmi::Error> {
+    if let Some(i) = st.handles.iter().position(|e| e.is_none()) {
+        st.handles[i] = Some(h);
         return Ok(i as u32 + 1);
     }
     if st.handles.len() >= 32 {
         return Result::Err(refuse(st, "glue", format!("{}: the handle table is full", MODULE)));
     }
-    st.handles.push(label.to_string());
+    st.handles.push(Some(h));
     Ok(st.handles.len() as u32)
+}
+
+/// The handle of a recorded object (`rec#2`), issued by first use in the outermost call; 0 for null.
+fn issue(st: &mut State, label: &str) -> Result<u32, wasmi::Error> {
+    if label == "null" {
+        return Ok(0);
+    }
+    if let Some(i) = st.handles.iter().position(|h| h.as_ref().is_some_and(|h| h.label == label)) {
+        return Ok(i as u32 + 1);
+    }
+    new_handle(st, Handle { label: label.to_string(), addr: 0, file: 0 })
+}
+
+/// The handle of a record of the engine module, issued for a file by first use; 0 for no record.
+fn issue_record(st: &mut State, addr: u32, file: u32) -> Result<u32, wasmi::Error> {
+    if addr == 0 {
+        return Ok(0);
+    }
+    if let Some(i) = st.handles.iter().position(|h| h.as_ref().is_some_and(|h| h.addr == addr)) {
+        return Ok(i as u32 + 1);
+    }
+    let label = format!("rec#{}", st.recs.get(&addr).copied().unwrap_or(0));
+    new_handle(st, Handle { label, addr, file })
 }
 
 /// Records the refusal that ends the replay and makes the trap that unwinds the call.
@@ -524,7 +559,7 @@ fn check_handle(c: &mut Caller<'_, State>, name: &str, h: i32) -> Result<(), was
     if h == 0 {
         return Result::Err(refuse(st, "import", format!("import {}: null handle", name)));
     }
-    if h < 0 || h as usize > st.handles.len() {
+    if h < 0 || h as usize > st.handles.len() || st.handles[h as usize - 1].is_none() {
         return Result::Err(refuse(st, "import", format!("import {}: unknown handle {}", name, h as u32)));
     }
     Ok(())
@@ -626,6 +661,23 @@ fn engine_result(c: &mut Caller<'_, State>, call: impl FnOnce(&mut Caller<'_, St
     }
 }
 
+/// `engine_result` for a call whose result is not an `i32`.
+fn engine_result_val(c: &mut Caller<'_, State>, call: impl FnOnce(&mut Caller<'_, State>) -> Result<wasmi::Val, wasmi::Error>) -> Result<wasmi::Val, wasmi::Error> {
+    match call(c) {
+        Ok(v) => Ok(v),
+        Result::Err(e) => {
+            let st = c.data_mut();
+            match st.eng.failure.take() {
+                Some(msg) => {
+                    let class = eng::failure_class(&msg);
+                    Result::Err(refuse(st, class, msg))
+                }
+                None => Result::Err(e),
+            }
+        }
+    }
+}
+
 fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     linker.func_wrap("services", "GameRand", |mut c: Caller<'_, State>, stream: i32| -> Result<i32, wasmi::Error> {
         let e = next_entry(&mut c, "services.GameRand");
@@ -658,6 +710,9 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if buf as u32 as usize + need > mlen {
             return Result::Err(refuse(c.data_mut(), "import", "import BuildDataPath: the path runs past the module memory".to_string()));
         }
+        if parsers::lines_out(&c) {
+            return parsers::build_data_path(&mut c, buf, d, n, x);
+        }
         let e = next_entry(&mut c, "services.BuildDataPath");
         let mem = c.data().mem.unwrap();
         let m = mem.data_mut(&mut c);
@@ -673,6 +728,9 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "TdfFile_Construct", |mut c: Caller<'_, State>, file: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_Construct", &[(0, file)])?;
+        if parsers::lines_out(&c) {
+            return parsers::construct(&mut c, file);
+        }
         let _ = next_entry(&mut c, "services.TdfFile_Construct");
         let mem = c.data().mem.unwrap();
         let m = mem.data_mut(&mut c);
@@ -683,12 +741,18 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "TdfFile_Destruct", |mut c: Caller<'_, State>, file: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_Destruct", &[(0, file)])?;
+        if parsers::lines_out(&c) {
+            return parsers::destruct(&mut c, file);
+        }
         let _ = next_entry(&mut c, "services.TdfFile_Destruct");
         Ok(())
     })?;
     linker.func_wrap("services", "TdfFile_LoadFile", |mut c: Caller<'_, State>, file: i32, p: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_LoadFile", &[(0, file), (1, p)])?;
         check_str(&mut c, "TdfFile_LoadFile", p)?;
+        if parsers::lines_out(&c) {
+            return parsers::load_file(&mut c, file, p);
+        }
         let e = next_entry(&mut c, "services.TdfFile_LoadFile");
         if let Some(en) = &e {
             apply_outs(&mut c, en, &[file as u32], None)?;
@@ -698,23 +762,32 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     linker.func_wrap("services", "TdfFile_SelectRecord", |mut c: Caller<'_, State>, file: i32, n: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfFile_SelectRecord", &[(0, file), (1, n)])?;
         check_str(&mut c, "TdfFile_SelectRecord", n)?;
+        if parsers::lines_out(&c) {
+            return parsers::select_record(&mut c, file, n);
+        }
         let e = next_entry(&mut c, "services.TdfFile_SelectRecord");
         if let Some(en) = &e {
             apply_outs(&mut c, en, &[file as u32], None)?;
         }
         Ok(result_i32(&e, 0))
     })?;
-    linker.func_wrap("services", "TdfRecord_GetFieldInt", |mut c: Caller<'_, State>, r: i32, k: i32, _d: i32| -> Result<i32, wasmi::Error> {
+    linker.func_wrap("services", "TdfRecord_GetFieldInt", |mut c: Caller<'_, State>, r: i32, k: i32, d: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfRecord_GetFieldInt", &[(1, k)])?;
         check_handle(&mut c, "TdfRecord_GetFieldInt", r)?;
         check_str(&mut c, "TdfRecord_GetFieldInt", k)?;
+        if parsers::lines_out(&c) {
+            return parsers::get_int(&mut c, r, k, d);
+        }
         let e = next_entry(&mut c, "services.TdfRecord_GetFieldInt");
         Ok(result_i32(&e, 0))
     })?;
-    linker.func_wrap("services", "TdfRecord_GetFieldDouble", |mut c: Caller<'_, State>, r: i32, k: i32, _d: f64| -> Result<f64, wasmi::Error> {
+    linker.func_wrap("services", "TdfRecord_GetFieldDouble", |mut c: Caller<'_, State>, r: i32, k: i32, d: f64| -> Result<f64, wasmi::Error> {
         check_ptrs(&mut c, "TdfRecord_GetFieldDouble", &[(1, k)])?;
         check_handle(&mut c, "TdfRecord_GetFieldDouble", r)?;
         check_str(&mut c, "TdfRecord_GetFieldDouble", k)?;
+        if parsers::lines_out(&c) {
+            return parsers::get_double(&mut c, r, k, d);
+        }
         let e = next_entry(&mut c, "services.TdfRecord_GetFieldDouble");
         Ok(match e.and_then(|e| e.result) {
             Some(r) => f64::from_bits(parse_f64(&r)),
@@ -739,6 +812,9 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
             let dlen = check_str(&mut c, name, d)?;
             if dst as u32 as usize + dlen + 1 > mlen {
                 return Result::Err(refuse(c.data_mut(), "import", format!("import {}: the default runs past the module memory", name)));
+            }
+            if parsers::lines_out(&c) {
+                return parsers::get_string(&mut c, r, dst, k, size, d);
             }
             let e = next_entry(&mut c, "services.TdfRecord_GetFieldString");
             if let Some(en) = &e {
@@ -1016,6 +1092,7 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
         l.tick();
         let res = l.call(sub, &c.slot, &args);
         l.store.data_mut().handles.clear();
+        l.store.data_mut().file_ids.clear();
         let r = match res {
             Ok(r) => r,
             Result::Err(e) => {
@@ -1057,7 +1134,7 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
     Ok(out)
 }
 
-fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
+fn replay(recording: &str, module_path: &str, files_dir: Option<&str>) -> Result<Vec<Vec<String>>, Err> {
     let mut rp = Replayer {
         l: Loader::new(State::default()),
         game: 0,
@@ -1085,6 +1162,12 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
     let mem = rp.l.memory.unwrap();
     rp.l.store.data_mut().mem = Some(mem);
     init_engine(&mut rp.l)?;
+    // the files service of the module's `files` imports: the directory the call names, as loose files (docs/core-gate.md, "The files directory")
+    if let Some(dir) = files_dir.filter(|d| *d != "-") {
+        let mut files = files::vfs::GameFiles::new(dir);
+        files.mount();
+        rp.l.store.data_mut().eng.files = Some(files);
+    }
     rp.game = rp.l.store.data().eng.game as u64;
     rp.sim = rp.l.store.data().eng.sim as u64;
     let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", MODULE))?;
@@ -1180,6 +1263,7 @@ fn replay(recording: &str, module_path: &str) -> Result<Vec<Vec<String>>, Err> {
         rp.l.store.data_mut().extra.clear();
         let res = rp.l.call(MODULE, &c.slot, &args);
         rp.l.store.data_mut().handles.clear();
+        rp.l.store.data_mut().file_ids.clear();
         if let Result::Err(e) = res {
             if let Some((class, text)) = rp.l.store.data_mut().refusal.take() {
                 return Result::Err(Err { class, modules: vec![MODULE.to_string()], message: Some(text) });
@@ -1316,7 +1400,7 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
         let module = c.args.get(1).cloned().unwrap_or_else(|| "module.wasm".to_string());
         let sub = text.lines().find_map(|l| l.strip_prefix("subsystem ")).and_then(|l| l.split(' ').next()).unwrap_or(MODULE).to_string();
         let result = match sub.as_str() {
-            MODULE => replay(&text, &module),
+            MODULE => replay(&text, &module, c.args.get(3).map(|a| a.as_str())),
             "economy" | "pathfinding" => world::replay_world(&text, &module, &sub, c.args.get(4).map(|a| parse_num(a) as u32).unwrap_or(0)),
             _ => replay_other(&text, &module, &sub),
         };
@@ -1352,17 +1436,6 @@ fn load_hash(m: &[u8], base: u64, top: u64) -> u64 {
 fn rd32(m: &[u8], a: u64) -> Option<u32> {
     let a = a as usize;
     m.get(a..a + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-}
-
-fn wr(m: &mut [u8], a: u64, v: &[u8]) -> bool {
-    let a = a as usize;
-    match m.get_mut(a..a.saturating_add(v.len())) {
-        Some(d) => {
-            d.copy_from_slice(v);
-            true
-        }
-        None => false,
-    }
 }
 
 /// The network id of a slot of the game record (the player's `id`), or -1 for none: slot 10 or a player of type 0.
@@ -1405,18 +1478,14 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "SimCaptureAlloc", &[(1, off)])?;
         engine_slot(&mut c, "SimCaptureAlloc", &[bytes, off])
     })?;
+    // the GAF services are the engine module's slots, after the host's checks: a null table, cursor or animation and a negative index
+    // of `InitGafSequence` are malformed arguments, which change nothing and leave no import line (`docs/module-abi.md`, section 9.3)
     linker.func_wrap("services", "GetGafFrame", |mut c: Caller<'_, State>, table: i32, index: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "GetGafFrame", &[(0, table)])?;
-        if table == 0 || index < 0 {
+        if table == 0 {
             return Ok(0);
         }
-        let m = c.data().mem.unwrap().data(&c);
-        let t = table as u32 as u64;
-        let count = m.get(t as usize..t as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as i32);
-        match count {
-            Some(n) if index < n => Ok(rd32(m, t + 40 + 8 * index as u64).unwrap_or(0) as i32),
-            _ => Ok(0),
-        }
+        parsers::gaf_frame(&mut c, table, index)
     })?;
     linker.func_wrap("services", "InitGafSequence", |mut c: Caller<'_, State>, cur: i32, anim: i32, index: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "InitGafSequence", &[(0, cur), (1, anim)])?;
@@ -1424,20 +1493,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if cur == 0 || anim == 0 || index < 0 {
             return Ok(());
         }
-        let mem = c.data().mem.unwrap();
-        let m = mem.data_mut(&mut c);
-        let t = anim as u32 as u64;
-        let (Some(h), Some(&lp)) = (m.get(t as usize..t as usize + 2), m.get(t as usize + 2)) else { return Ok(()) };
-        let count = u16::from_le_bytes([h[0], h[1]]) as i32;
-        let idx = if index < count { index } else { 0 };
-        let dur = rd32(m, t + 40 + 8 * idx as u64 + 4).unwrap_or(0) as u16;
-        let mut rec = [0u8; 12];
-        rec[0..2].copy_from_slice(&(idx as u16).to_le_bytes());
-        rec[2..4].copy_from_slice(&dur.to_le_bytes());
-        rec[4] = lp;
-        rec[8..12].copy_from_slice(&(anim as u32).to_le_bytes());
-        wr(m, cur as u32 as u64, &rec);
-        Ok(())
+        parsers::gaf_init(&mut c, cur, anim, index)
     })?;
     linker.func_wrap("services", "StepGafSequence", |mut c: Caller<'_, State>, cur: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "StepGafSequence", &[(0, cur)])?;
@@ -1445,39 +1501,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if cur == 0 {
             return Ok(0);
         }
-        let mem = c.data().mem.unwrap();
-        let m = mem.data_mut(&mut c);
-        let a = cur as u32 as u64;
-        let (Some(idx), Some(ticks), Some(anim)) = (
-            m.get(a as usize..a as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]])),
-            m.get(a as usize + 2..a as usize + 4).map(|b| u16::from_le_bytes([b[0], b[1]])),
-            rd32(m, a + 8),
-        ) else {
-            return Ok(0);
-        };
-        if anim == 0 {
-            return Ok(0);
-        }
-        if ticks >= 2 {
-            wr(m, a + 2, &(ticks - 1).to_le_bytes());
-            return Ok(0);
-        }
-        let t = anim as u64;
-        let (Some(cb), Some(&lp)) = (m.get(t as usize..t as usize + 2), m.get(t as usize + 2)) else { return Ok(0) };
-        let count = u16::from_le_bytes([cb[0], cb[1]]) as u64;
-        let next = idx as u64 + 1;
-        if next < count {
-            let dur = rd32(m, t + 40 + 8 * next + 4).unwrap_or(0) as u16;
-            wr(m, a, &(next as u16).to_le_bytes());
-            wr(m, a + 2, &dur.to_le_bytes());
-        } else if lp != 0 && count > 0 {
-            let dur = rd32(m, t + 40 + 4).unwrap_or(0) as u16;
-            wr(m, a, &0u16.to_le_bytes());
-            wr(m, a + 2, &dur.to_le_bytes());
-        } else {
-            wr(m, a + 8, &0u32.to_le_bytes());
-        }
-        Ok(1)
+        parsers::gaf_step(&mut c, cur)
     })?;
     linker.func_wrap("services", "LoadAlloc", |mut c: Caller<'_, State>, size: i32| -> Result<i32, wasmi::Error> { engine_slot(&mut c, "LoadAlloc", &[size]) })?;
     linker.func_wrap("services", "GetGafSequenceFrame", |mut c: Caller<'_, State>, cur: i32| -> Result<i32, wasmi::Error> {
@@ -1486,20 +1510,7 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         if cur == 0 {
             return Ok(0);
         }
-        let m = c.data().mem.unwrap().data(&c);
-        let a = cur as u32 as u64;
-        let (Some(idx), Some(anim)) = (m.get(a as usize..a as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64), rd32(m, a + 8)) else {
-            return Ok(0);
-        };
-        if anim == 0 {
-            return Ok(0);
-        }
-        let t = anim as u64;
-        let count = m.get(t as usize..t as usize + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64).unwrap_or(0);
-        if idx >= count {
-            return Ok(0);
-        }
-        Ok(rd32(m, t + 40 + 8 * idx).unwrap_or(0) as i32)
+        parsers::gaf_sequence_frame(&mut c, cur)
     })?;
     linker.func_wrap("services", "GetSlotDpid", |c: Caller<'_, State>, slot: i32| -> i32 { slot_dpid(&c, slot as u32) })?;
     linker.func_wrap("services", "FindSlotByDpid", |mut c: Caller<'_, State>, id: i32| -> i32 {

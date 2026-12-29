@@ -12,6 +12,14 @@ extern "C" {
     fn host_test_mode() -> i32;
 }
 
+#[link(wasm_import_module = "files")]
+extern "C" {
+    #[link_name = "LengthByName"]
+    fn files_length_by_name(path: u32) -> u32;
+    #[link_name = "ReadAt"]
+    fn files_read_at(path: u32, buffer: u32, pos: u32, size: u32) -> u32;
+}
+
 #[no_mangle]
 pub static mut g_game: u32 = 0;
 #[no_mangle]
@@ -1189,6 +1197,678 @@ pub extern "C" fn TerrainPass(class: u32, x: u32, y: u32) -> u32 {
     } else {
         1
     }
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The parsers (section 4.10)
+
+// A record is an allocation of the block: the first child and the next sibling (the host reads these two words to number the records
+// of a replay's value, `rec#N`, and nothing else of the layout), the first field, the parent and the last child while the file is read,
+// the length of the name and the name with a 0 byte. A field is an allocation of its own: the next field, the lengths of its name and
+// value, and the two texts, each with a 0 byte.
+const R_CHILD: u32 = 0;
+const R_NEXT: u32 = 4;
+const R_FIELDS: u32 = 8;
+const R_PARENT: u32 = 12;
+const R_LAST: u32 = 16;
+const R_NAMELEN: u32 = 20;
+const R_NAME: u32 = 24;
+const F_NEXT: u32 = 0;
+const F_NLEN: u32 = 4;
+const F_VLEN: u32 = 8;
+const F_TEXT: u32 = 12;
+
+fn strlen(a: u32) -> u32 {
+    let mut n = 0;
+    while rd8(a + n) != 0 {
+        n += 1;
+    }
+    n
+}
+
+fn copy(dst: u32, src: u32, n: u32) {
+    if n != 0 {
+        unsafe { core::ptr::copy(src as *const u8, dst as *mut u8, n as usize) }
+    }
+}
+
+fn lower(c: u8) -> u8 {
+    if c.is_ascii_uppercase() {
+        c + 32
+    } else {
+        c
+    }
+}
+
+/// Whether two texts are equal with the ASCII letters folded.
+fn eq_fold(a: u32, alen: u32, b: u32, blen: u32) -> bool {
+    if alen != blen {
+        return false;
+    }
+    let mut i = 0;
+    while i < alen {
+        if lower(rd8(a + i)) != lower(rd8(b + i)) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn eq_exact(a: u32, b: u32, n: u32) -> bool {
+    let mut i = 0;
+    while i < n {
+        if rd8(a + i) != rd8(b + i) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn is_blank(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\r' || c == b'\n'
+}
+
+/// The text from `s` to `e` without the blanks at either end.
+fn trim(mut s: u32, mut e: u32) -> (u32, u32) {
+    while s < e && is_blank(rd8(s)) {
+        s += 1;
+    }
+    while e > s && is_blank(rd8(e - 1)) {
+        e -= 1;
+    }
+    (s, e)
+}
+
+fn find(from: u32, end: u32, c: u8) -> u32 {
+    let mut i = from;
+    while i < end {
+        if rd8(i) == c {
+            return i;
+        }
+        i += 1;
+    }
+    end
+}
+
+/// Every comment becomes spaces, in one pass from the start.
+fn blank_comments(s: u32, e: u32) {
+    let mut i = s;
+    while i + 1 < e {
+        let (a, b) = (rd8(i), rd8(i + 1));
+        if a == b'/' && b == b'/' {
+            while i < e && rd8(i) != b'\n' {
+                wr8(i, b' ');
+                i += 1;
+            }
+        } else if a == b'/' && b == b'*' {
+            let mut j = i + 2;
+            while j + 1 < e && !(rd8(j) == b'*' && rd8(j + 1) == b'/') {
+                j += 1;
+            }
+            let stop = if j + 1 < e { j + 2 } else { e };
+            while i < stop {
+                wr8(i, b' ');
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn new_record(name: u32, name_len: u32, parent: u32) -> u32 {
+    let r = alloc(R_NAME + name_len + 1);
+    if r == 0 {
+        return 0;
+    }
+    wr(r + R_PARENT, parent);
+    wr(r + R_NAMELEN, name_len);
+    copy(r + R_NAME, name, name_len);
+    if parent != 0 {
+        let last = rd(parent + R_LAST);
+        if last == 0 {
+            wr(parent + R_CHILD, r);
+        } else {
+            wr(last + R_NEXT, r);
+        }
+        wr(parent + R_LAST, r);
+    }
+    r
+}
+
+fn field_name(f: u32) -> u32 {
+    f + F_TEXT
+}
+
+fn field_value(f: u32) -> u32 {
+    f + F_TEXT + rd(f + F_NLEN) + 1
+}
+
+fn new_field(next: u32, name: u32, nlen: u32, value: u32, vlen: u32) -> u32 {
+    let f = alloc(F_TEXT + nlen + 1 + vlen + 1);
+    if f == 0 {
+        return 0;
+    }
+    wr(f + F_NEXT, next);
+    wr(f + F_NLEN, nlen);
+    wr(f + F_VLEN, vlen);
+    copy(f + F_TEXT, name, nlen);
+    copy(f + F_TEXT + nlen + 1, value, vlen);
+    f
+}
+
+/// Keeps a field in a record by the rule of "What a record keeps".
+fn keep_field(rec: u32, name: u32, nlen: u32, value: u32, vlen: u32) {
+    // the first of the fields whose name is this one without case, and the field before it
+    let mut prev = 0;
+    let mut f = rd(rec + R_FIELDS);
+    while f != 0 && !eq_fold(field_name(f), rd(f + F_NLEN), name, nlen) {
+        prev = f;
+        f = rd(f + F_NEXT);
+    }
+    let link = |new: u32| {
+        if prev == 0 {
+            wr(rec + R_FIELDS, new);
+        } else {
+            wr(prev + F_NEXT, new);
+        }
+    };
+    if f == 0 {
+        // no field of the name: kept, after the others
+        let new = new_field(0, name, nlen, value, vlen);
+        link(new);
+    } else if rd(f + F_NLEN) == nlen && eq_exact(field_name(f), name, nlen) {
+        // the same spelling: the value is replaced
+        let new = new_field(rd(f + F_NEXT), name, nlen, value, vlen);
+        link(new);
+        free_chunk_of(f);
+    } else {
+        // another spelling of the name: a new field before the first of them
+        let new = new_field(f, name, nlen, value, vlen);
+        link(new);
+    }
+}
+
+fn free_chunk_of(p: u32) {
+    let b = base();
+    let c = live_chunk(b, p);
+    if c != 0 {
+        release(b, c);
+    }
+}
+
+/// Frees a record, the records inside it and the fields of all.
+fn free_tree(root: u32) {
+    let mut cur = root;
+    while cur != 0 {
+        let child = rd(cur + R_CHILD);
+        if child != 0 {
+            cur = child;
+            continue;
+        }
+        let (next, parent) = (rd(cur + R_NEXT), rd(cur + R_PARENT));
+        let mut f = rd(cur + R_FIELDS);
+        while f != 0 {
+            let n = rd(f + F_NEXT);
+            free_chunk_of(f);
+            f = n;
+        }
+        free_chunk_of(cur);
+        if cur == root {
+            return;
+        }
+        if next != 0 {
+            cur = next;
+        } else {
+            // the parent has no child left to free
+            wr(parent + R_CHILD, 0);
+            cur = parent;
+        }
+    }
+}
+
+/// The run ends with the parse error of a text: the cause, the name of the record being read and the path.
+fn parse_fail(cause: &[u8], rec: u32, path: u32) {
+    let head: &[u8] = b"Parse error in .TDF File! ";
+    let mid: &[u8] = b" - name = '";
+    let tail: &[u8] = b"' from file ";
+    let (name, nlen) = if rec == 0 { (0, 0) } else { (rec + R_NAME, rd(rec + R_NAMELEN)) };
+    let plen = strlen(path);
+    let total = head.len() as u32 + cause.len() as u32 + mid.len() as u32 + nlen + tail.len() as u32 + plen;
+    let m = alloc(total);
+    if m == 0 {
+        return;
+    }
+    let mut at = m;
+    for part in [head, cause, mid] {
+        copy(at, part.as_ptr() as u32, part.len() as u32);
+        at += part.len() as u32;
+    }
+    copy(at, name, nlen);
+    at += nlen;
+    copy(at, tail.as_ptr() as u32, tail.len() as u32);
+    at += tail.len() as u32;
+    copy(at, path, plen);
+    fail(unsafe { core::slice::from_raw_parts(m as *const u8, total as usize) });
+}
+
+/// Reads the text at `s` (`e` its end) as a TDF text: the root record, or 0 after the run was ended.
+fn parse_tdf(s: u32, e: u32, path: u32) -> u32 {
+    blank_comments(s, e);
+    let root_name = b"root";
+    let root = new_record(root_name.as_ptr() as u32, 4, 0);
+    if root == 0 {
+        return 0;
+    }
+    let mut cur = root;
+    let mut at = s;
+    loop {
+        while at < e && is_blank(rd8(at)) {
+            at += 1;
+        }
+        if at >= e {
+            if cur == root {
+                return root;
+            }
+            parse_fail(b"Unexpected end of file", cur, path);
+            return 0;
+        }
+        match rd8(at) {
+            b'}' => {
+                if cur == root {
+                    return root;
+                }
+                cur = rd(cur + R_PARENT);
+                at += 1;
+            }
+            b'[' => {
+                let close = find(at + 1, e, b']');
+                if close >= e {
+                    parse_fail(b"Record name - ']' not found", cur, path);
+                    return 0;
+                }
+                let (ns, ne) = trim(at + 1, close);
+                at = close + 1;
+                while at < e && is_blank(rd8(at)) {
+                    at += 1;
+                }
+                if at >= e || rd8(at) != b'{' {
+                    parse_fail(b"Record - '{' not found", cur, path);
+                    return 0;
+                }
+                at += 1;
+                let r = new_record(ns, ne - ns, cur);
+                if r == 0 {
+                    return 0;
+                }
+                cur = r;
+            }
+            _ => {
+                let eq = find(at, e, b'=');
+                if eq >= e {
+                    parse_fail(b"Data field - '=' not found", cur, path);
+                    return 0;
+                }
+                let semi = find(eq + 1, e, b';');
+                if semi >= e {
+                    parse_fail(b"Data field - ';' not found", cur, path);
+                    return 0;
+                }
+                let (ns, ne) = trim(at, eq);
+                let (vs, ve) = trim(eq + 1, semi);
+                keep_field(cur, ns, ne - ns, vs, ve - vs);
+                at = semi + 1;
+            }
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn BuildDataPath(buffer: u32, dir: u32, name: u32, ext: u32) -> u32 {
+    let (dl, nl) = (strlen(dir), strlen(name));
+    let mut at = buffer;
+    copy(at, dir, dl);
+    at += dl;
+    wr8(at, b'\\');
+    at += 1;
+    copy(at, name, nl);
+    at += nl;
+    if ext != 0 && rd8(ext) != 0 {
+        let mut i = at;
+        while i > buffer {
+            i -= 1;
+            if rd8(i) == b'.' {
+                at = i;
+                break;
+            }
+        }
+        wr8(at, b'.');
+        at += 1;
+        let el = strlen(ext);
+        copy(at, ext, el);
+        at += el;
+    }
+    wr8(at, 0);
+    buffer
+}
+
+#[no_mangle]
+pub extern "C" fn TdfFile_Construct(file: u32) {
+    zero(file, 12);
+}
+
+#[no_mangle]
+pub extern "C" fn TdfFile_Destruct(file: u32) {
+    let root = rd(file);
+    if root != 0 {
+        free_tree(root);
+    }
+    zero(file, 12);
+}
+
+#[no_mangle]
+pub extern "C" fn TdfFile_LoadFile(file: u32, path: u32) -> u32 {
+    let size = unsafe { files_length_by_name(path) };
+    if size == 0 {
+        return 0;
+    }
+    let buf = alloc(size.saturating_add(1));
+    if buf == 0 {
+        return 0;
+    }
+    if unsafe { files_read_at(path, buf, 0, size) } == 0 {
+        free_chunk_of(buf);
+        return 0;
+    }
+    // the text ends at the first 0 byte
+    let mut end = buf;
+    while end < buf + size && rd8(end) != 0 {
+        end += 1;
+    }
+    let root = parse_tdf(buf, end, path);
+    free_chunk_of(buf);
+    if root == 0 {
+        return 0;
+    }
+    let old = rd(file);
+    if old != 0 {
+        free_tree(old);
+    }
+    wr(file, root);
+    wr(file + 4, 0);
+    wr(file + 8, 0);
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn TdfFile_SelectRecord(file: u32, name: u32) -> u32 {
+    let cur = rd(file + 4);
+    let from = if cur != 0 { cur } else { rd(file) };
+    let nl = strlen(name);
+    let mut r = if from == 0 { 0 } else { rd(from + R_CHILD) };
+    while r != 0 && !eq_fold(r + R_NAME, rd(r + R_NAMELEN), name, nl) {
+        r = rd(r + R_NEXT);
+    }
+    wr(file + 4, r);
+    (r != 0) as u32
+}
+
+/// The field a lookup of `key` finds in a record: the first whose name equals it without case, or 0.
+fn lookup(rec: u32, key: u32) -> u32 {
+    let kl = strlen(key);
+    let mut f = rd(rec + R_FIELDS);
+    while f != 0 && !eq_fold(field_name(f), rd(f + F_NLEN), key, kl) {
+        f = rd(f + F_NEXT);
+    }
+    f
+}
+
+fn is_space(c: u8) -> bool {
+    c == b' ' || (9..=13).contains(&c)
+}
+
+#[no_mangle]
+pub extern "C" fn TdfRecord_GetFieldInt(record: u32, key: u32, default: i32) -> i32 {
+    let f = lookup(record, key);
+    if f == 0 {
+        return default;
+    }
+    let mut at = field_value(f);
+    while is_space(rd8(at)) {
+        at += 1;
+    }
+    let mut neg = false;
+    if rd8(at) == b'-' || rd8(at) == b'+' {
+        neg = rd8(at) == b'-';
+        at += 1;
+    }
+    let mut v: u32 = 0;
+    while rd8(at).is_ascii_digit() {
+        v = v.wrapping_mul(10).wrapping_add((rd8(at) - b'0') as u32);
+        at += 1;
+    }
+    (if neg { v.wrapping_neg() } else { v }) as i32
+}
+
+const POW10: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+#[no_mangle]
+pub extern "C" fn TdfRecord_GetFieldDouble(record: u32, key: u32, default: f64) -> f64 {
+    let f = lookup(record, key);
+    if f == 0 {
+        return default;
+    }
+    let mut at = field_value(f);
+    while is_space(rd8(at)) {
+        at += 1;
+    }
+    let mut neg = false;
+    if rd8(at) == b'-' || rd8(at) == b'+' {
+        neg = rd8(at) == b'-';
+        at += 1;
+    }
+    // the digits as an integer of up to 19 of them, the rest counted in the exponent
+    let mut mant: u64 = 0;
+    let mut kept = 0u32;
+    let mut exp10: i32 = 0;
+    let mut any = false;
+    while rd8(at).is_ascii_digit() {
+        any = true;
+        if kept < 19 {
+            mant = mant * 10 + (rd8(at) - b'0') as u64;
+            if mant != 0 {
+                kept += 1;
+            }
+        } else {
+            exp10 += 1;
+        }
+        at += 1;
+    }
+    if rd8(at) == b'.' && (any || rd8(at + 1).is_ascii_digit()) {
+        at += 1;
+        while rd8(at).is_ascii_digit() {
+            any = true;
+            if kept < 19 {
+                mant = mant * 10 + (rd8(at) - b'0') as u64;
+                if mant != 0 {
+                    kept += 1;
+                }
+                exp10 -= 1;
+            }
+            at += 1;
+        }
+    }
+    if !any {
+        return 0.0;
+    }
+    if rd8(at) == b'e' || rd8(at) == b'E' {
+        let mut p = at + 1;
+        let mut eneg = false;
+        if rd8(p) == b'-' || rd8(p) == b'+' {
+            eneg = rd8(p) == b'-';
+            p += 1;
+        }
+        if rd8(p).is_ascii_digit() {
+            let mut e: i32 = 0;
+            while rd8(p).is_ascii_digit() {
+                if e < 10000 {
+                    e = e * 10 + (rd8(p) - b'0') as i32;
+                }
+                p += 1;
+            }
+            exp10 += if eneg { -e } else { e };
+        }
+    }
+    let mut v = mant as f64;
+    if mant < (1 << 53) && (-22..=22).contains(&exp10) {
+        // both factors are exact: one rounding, the nearest double
+        if exp10 < 0 {
+            v /= POW10[(-exp10) as usize];
+        } else {
+            v *= POW10[exp10 as usize];
+        }
+    } else {
+        // not exact (Unrecorded): the powers are applied one step at a time
+        let mut e = exp10;
+        while e > 0 && v < 1e300 {
+            v *= 10.0;
+            e -= 1;
+        }
+        while e < 0 && v > 1e-300 {
+            v /= 10.0;
+            e += 1;
+        }
+    }
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn TdfRecord_GetFieldString(record: u32, dst: u32, key: u32, size: u32, default: u32) -> u32 {
+    let f = lookup(record, key);
+    if f == 0 {
+        if default != 0 {
+            copy(dst, default, strlen(default) + 1);
+        }
+        return 0;
+    }
+    let n = rd(f + F_VLEN).min(size - 1);
+    copy(dst, field_value(f), n);
+    wr8(dst + n, 0);
+    1
+}
+
+/// Ends the run for an address that is not in the used part of the load region (null is never refused).
+fn load_check(a: u32) {
+    if a == 0 {
+        return;
+    }
+    let fill = rd(base() + H_FILL) as u64;
+    if a < LOAD_BASE || a as u64 >= LOAD_BASE as u64 + fill {
+        let mut m = Msg::new();
+        m.text(b"load_data: ");
+        let mut d = [0u8; 8];
+        let mut n = 0;
+        let mut v = a;
+        loop {
+            let x = (v & 15) as u8;
+            d[n] = if x < 10 { b'0' + x } else { b'a' + x - 10 };
+            n += 1;
+            v >>= 4;
+            if v == 0 {
+                break;
+            }
+        }
+        while n > 0 {
+            n -= 1;
+            let c = [d[n]];
+            m.text(&c);
+        }
+        m.text(b" is not a load address");
+        m.fail();
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn GetGafFrame(table: u32, index: i32) -> u32 {
+    if table == 0 {
+        return 0;
+    }
+    load_check(table);
+    if index < 0 || index as u32 >= rd16(table) {
+        return 0;
+    }
+    let frame = rd(table + 40 + 8 * index as u32);
+    load_check(frame);
+    frame
+}
+
+#[no_mangle]
+pub extern "C" fn InitGafSequence(cursor: u32, animation: u32, index: i32) {
+    if cursor == 0 || animation == 0 || index < 0 {
+        return;
+    }
+    load_check(animation);
+    let at = if (index as u32) < rd16(animation) { index as u32 } else { 0 };
+    wr16(cursor, at as u16);
+    wr16(cursor + 2, rd16(animation + 40 + 8 * at + 4) as u16);
+    wr8(cursor + 4, rd8(animation + 2));
+    wr(cursor + 8, animation);
+}
+
+#[no_mangle]
+pub extern "C" fn StepGafSequence(cursor: u32) -> u32 {
+    if cursor == 0 {
+        return 0;
+    }
+    let anim = rd(cursor + 8);
+    if anim == 0 {
+        return 0;
+    }
+    load_check(anim);
+    let ticks = rd16(cursor + 2);
+    if ticks >= 2 {
+        wr16(cursor + 2, (ticks - 1) as u16);
+        return 0;
+    }
+    let next = rd16(cursor) + 1;
+    if next < rd16(anim) {
+        wr16(cursor, next as u16);
+        wr16(cursor + 2, rd16(anim + 40 + 8 * next + 4) as u16);
+    } else if rd8(cursor + 4) != 0 {
+        wr16(cursor, 0);
+        wr16(cursor + 2, rd16(anim + 40 + 4) as u16);
+    } else {
+        wr(cursor + 8, 0);
+    }
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn GetGafSequenceFrame(cursor: u32) -> u32 {
+    if cursor == 0 {
+        return 0;
+    }
+    let anim = rd(cursor + 8);
+    if anim == 0 {
+        return 0;
+    }
+    load_check(anim);
+    let at = rd16(cursor);
+    if at >= rd16(anim) {
+        return 0;
+    }
+    let frame = rd(anim + 40 + 8 * at);
+    load_check(frame);
+    frame
 }
 
 // Not observable: keeps the table import and element segment ABI 9.1 requires; the one entry is the first slot's.

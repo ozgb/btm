@@ -155,3 +155,10 @@ the ten-archives-a-mount limit leaves it unmounted when the campaign menu reads 
 engine-play.md (display.txt) says a `%` in a name other than a `text` string is written `%25`. With that, req1 differed at line 4 of `display` in all 165 scenarios (baseline: 148 equal): the module passes names with `%20` already spelled (the surface `SAVE UNDER`). The core now keeps a `%` followed by two hex digits in such names and escapes only the other bytes. Is the module meant to spell its names, or should the spec's `%25` hold with another reading?
 
 **Settled (engine-play.md, display.txt).** The module passes every name already spelled; the core spells no byte of a name twice, and writes only the `,` and `#` of a `text` string as `%2C` and `%23` (empty `-`, `-` as `%2D`). The `%25` reading is withdrawn.
+
+## How the replay names a record the engine module made (`rec#N`)
+
+`docs/core-gate.md`, "The parser vectors", names a record `rec#N`, numbered from 1 over the replay in the order the parses make the records (the root first, then each record before the records inside it). The records are the
+engine module's allocations (`specs/engine.md`, 4.10: "a record is known by its address"), so the core cannot number them without reading their layout. The core reads two words of the module's own records, the first child
+and the next sibling (words 0 and 4), and walks them after each successful `TdfFile_LoadFile`. Is there a way a core that treats a record as an opaque address should number the records (for instance a number the module is
+handed, or an order of allocation the spec fixes)? Until then the module and the core agree on those two words (`engine/IMPLEMENTATION-NOTES.md`, "The parsers"); no answer of a slot depends on them.

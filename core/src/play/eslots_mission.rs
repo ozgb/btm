@@ -1111,11 +1111,126 @@ fn match_players(h: &Host, ty: i32) -> i32 {
     p
 }
 
+/// The engine module's parse of a file, as a document (the records and fields written out as text and read again), and the address
+/// of the root record, whose children are the file's sections in order.
+struct EngineTree {
+    doc: Document,
+    root: u32,
+}
+
+/// The most levels and records a walk over the module's memory follows (the memory is untrusted: a cycle or a very deep file ends it).
+const ENGINE_WALK_DEPTH: u32 = 256;
+const ENGINE_WALK_STEPS: u32 = 1 << 22;
+
+/// The most text a walk over the module's memory collects (the memory is untrusted).
+const ENGINE_WALK_BYTES: usize = 1 << 26;
+
+/// `n` bytes at `a + off` of the module's memory, or `None` when the address overflows or leaves the memory.
+fn engine_bytes(h: &Host, a: u32, off: u32, n: u32) -> Option<Vec<u8>> {
+    let at = a.checked_add(off)?;
+    h.mem.ok(at, n as usize).then(|| h.mem.read(at, n as usize))
+}
+
+fn engine_text(h: &Host, rec: u32, top: bool, depth: u32, steps: &mut u32, out: &mut Vec<u8>) -> Option<()> {
+    *steps += 1;
+    if depth > ENGINE_WALK_DEPTH || *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
+        return None;
+    }
+    let (child, fields) = (h.mem.r32(rec), h.mem.r32(rec.checked_add(8)?));
+    if !top {
+        out.push(b'[');
+        out.extend(engine_bytes(h, rec, 24, h.mem.r32(rec.checked_add(20)?))?);
+        out.extend(b"]\n{\n");
+    }
+    let mut f = fields;
+    while f != 0 {
+        *steps += 1;
+        if *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
+            return None;
+        }
+        let (nl, vl) = (h.mem.r32(f.checked_add(4)?), h.mem.r32(f.checked_add(8)?));
+        out.extend(engine_bytes(h, f, 12, nl)?);
+        out.push(b'=');
+        out.extend(engine_bytes(h, f, nl.checked_add(13)?, vl)?);
+        out.extend(b";\n");
+        f = h.mem.r32(f);
+    }
+    let mut k = child;
+    while k != 0 {
+        engine_text(h, k, false, depth + 1, steps, out)?;
+        k = h.mem.r32(k.checked_add(4)?);
+    }
+    if !top {
+        out.extend(b"}\n");
+    }
+    Some(())
+}
+
+/// The nth child of a record of the engine module.
+fn engine_child(h: &Host, rec: u32, n: usize) -> u32 {
+    if rec == 0 {
+        return 0;
+    }
+    let mut k = h.mem.r32(rec);
+    for _ in 0..n {
+        if k == 0 {
+            break;
+        }
+        k = h.mem.r32(k + 4);
+    }
+    k
+}
+
+fn engine_tree(h: &Host, root: u32) -> Option<EngineTree> {
+    let mut text = Vec::new();
+    engine_text(h, root, true, 0, &mut 0, &mut text)?;
+    Some(EngineTree { doc: Document::parse(&text).ok()?, root })
+}
+
 fn s_select_schema<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (ty, parser, schema) = (ai32(a, 0), au32(a, 1), au32(a, 2));
     let h = host(c);
     let root = h.mem.r32(parser);
+    // A file the caller loaded through `TdfFile_LoadFile` holds module-table handles (ABI 8.1) of records of the engine module; the
+    // core's own campaign file (`list_set`) holds `(index << 16) | 1` in the mission record's `list` words, where it is told apart
+    // from a handle by the address of the layout (a module never holds the core's own record).
+    let caller_root = super::services::table(c).get((root as usize).wrapping_sub(1)).copied().flatten();
+    let h = host(c);
+    let engine = caller_root.filter(|_| root < 0x10000 && parser != mrec(h) + L::Mission::list);
     let fi = (root >> 16) as usize;
+    if let Some(e) = engine {
+        let Some(tree) = engine_tree(h, e.addr) else {
+            ret_i32(r, 0);
+            return Ok(());
+        };
+        let players = match_players(h, ty);
+        let diff = h.g32(L::Game::difficulty) as i32;
+        let pick = match pick_schema(&tree.doc, ty, diff, players, schema != 0) {
+            Ok(p) => p,
+            Err(e) => return fatal(c, e),
+        };
+        let Some(p) = pick else {
+            ret_i32(r, 0);
+            return Ok(());
+        };
+        let h = host(c);
+        let global = engine_child(h, tree.root, p.global_index);
+        let picked = if global == 0 { 0 } else { engine_child(h, global, p.schema_index) };
+        if picked == 0 {
+            ret_i32(r, 0);
+            return Ok(());
+        }
+        if schema != 0 {
+            h.mem.write(schema, &p.name);
+            h.mem.w8(schema + p.name.len() as u32, 0);
+        }
+        // the layout holds addresses for `layout_out`, which turns them into handles again
+        h.mem.w32(parser, tree.root);
+        h.mem.w32(parser + 4, picked);
+        super::services::layout_out(c, parser)?;
+        ret_i32(r, 1);
+        return Ok(());
+    }
     if root == 0 || fi >= h.tdf.len() {
         ret_i32(r, 0);
         return Ok(());
@@ -2158,6 +2273,30 @@ mod tests {
     }
 
     #[test]
+    fn select_schema_reads_a_file_the_engine_module_parsed() {
+        // the module's slots compile on the native stack of the test thread in a debug build: give it room
+        std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+            let mut r = rig("engschema");
+            write(&r.dir, "maps/m.ota", MAP);
+            let h = host(&mut r.store);
+            h.gw16(L::Game::numPlayers, 3);
+            let file = h.scratch_zero(12).unwrap();
+            let path = h.scratch_put(b"maps\\m.ota\0").unwrap();
+            let buf = h.scratch_zero(32).unwrap();
+            let mut res = [Val::I32(0)];
+            invoke_raw(&mut r.store, Module::Engine, "TdfFile_LoadFile", &[Val::I32(file as i32), Val::I32(path as i32)], &mut res).unwrap();
+            assert!(matches!(res[0], Val::I32(1)));
+            // the module's table holds handles, as `TdfFile_LoadFile`'s import leaves them
+            crate::play::services::layout_out(&mut r.store, file).unwrap();
+            assert!(host(&mut r.store).mem.r32(file) <= 32);
+            assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);
+            let h = host(&mut r.store);
+            assert_eq!(h.mem.cstr(buf, 31).unwrap(), b"Schema 1");
+            assert!(h.mem.r32(file + 4) != 0 && h.mem.r32(file + 4) <= 32);
+        }).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+    }
+
+    #[test]
     fn map_list_and_select_schema_slot() {
         let mut r = rig("list");
         write(&r.dir, "maps/b map.ota", MAP);
@@ -2174,10 +2313,8 @@ mod tests {
         assert_eq!(h.mem.field_str(rec + L::Mission::missionName, 256), b"A Map");
         // SelectSchema through a TdfFile handle
         let doc = Document::parse(MAP).unwrap();
-        h.tdf.push(super::super::host::TdfEntry { doc, records: vec![Vec::new()] });
-        let fi = (h.tdf.len() - 1) as u32;
-        let file = h.scratch_zero(12).unwrap();
-        h.mem.w32(file, (fi << 16) | 1);
+        list_set(h, rec, doc);
+        let file = rec + L::Mission::list;
         h.gw16(L::Game::numPlayers, 3);
         let buf = h.scratch_zero(32).unwrap();
         assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);
