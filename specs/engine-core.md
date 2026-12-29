@@ -327,8 +327,7 @@ recovers from one of these and plays on does not conform. A run that is playing 
 event that does not fit instead of ending (section 5), and drops a snapshot that does not fit with its event.
 
 The limit of 65536 orders or effects of the trace dump (`kit:docs/trace-format.md`, section 5: the run fails when more
-are met) is not judged: no stored trace reaches it, so a core may fail the run there or carry on, and what it writes after the
-65536th is free.
+are met) is not judged: what a core does at that limit, and what it writes after it, is free.
 
 Which modules an error names, by its class, and the class `table` of a call through an index at or past
 `table_size`, are `kit:docs/core-gate.md`, "loader and fuel".
@@ -362,14 +361,15 @@ details of how the core and its modules meet.
 - **The setting of the fuel and the check for hidden state:** the scenario mode judges neither that the host sets a
   module's fuel before each tick (`kit:docs/module-abi.md`, section 11.2) nor the check that a module keeps nothing
   between ticks (section 12). While the port lasts the `fuel` group judges the setting of the fuel. No group of the core
-  gate runs a module over ticks with its statics hashed, so the check and its error text are the core's own
-  (`kit:docs/core-gate.md`, "Known limits": the kit says only the scenario mode could judge them, and it compares the
-  trace and event files alone). A module that keeps state is in no vector.
+  gate runs a module over ticks with its statics hashed, so the check and its error text are free: a core may make the check or leave it out
+  (`kit:docs/core-gate.md`, "Known limits"). A module that keeps state is in no vector. Once the port is done the setting
+  of the fuel is free as well.
 - **The shared memory:** the memory of a scenario mode run has at least the manifest's `memory_pages` pages
-  (`kit:docs/module-abi.md`, section 2.1, for a module that declares no maximum, as the kit's modules do), and no recording
-  reads past them, so a core that gives more is not wrong. The `loader` group judges the memory its own vectors create, at
-  exactly the size they ask for.
-- **The extremes of the runtime:** a `sprintf` width or precision above 4096 and a `shuffle` of more than 2^24 elements
+  (`kit:docs/module-abi.md`, section 2.1), and no recording reads past them. A core that gives more is not wrong for the
+  modules of the kit, which declare no maximum; a module that declares one of exactly `memory_pages` is in no vector of
+  the scenario mode. The `loader` group judges the memory its own vectors create, at exactly the size they ask for, and
+  the import-limit check of the refusals below with it.
+- **The extremes of the runtime:** the order in which a `qsort` ends equal elements (the logic has no `qsort` call), a `sprintf` width or precision above 4096 and a `shuffle` of more than 2^24 elements
   may be refused or written as the core likes (section 4.7). No vector reaches either
   (`kit:runtime/vectors/README.md`, "Left out").
 - **The manifest a module carries:** no vector gives a module whose own manifest differs from the one the core carries
@@ -608,7 +608,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v267` and `reference-traces-v128` (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v267` and `reference-traces-v128` for most of this spec, and `interfaces-v268` for the two passages named below (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
 of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Two more are stated at `interfaces-v268` and
