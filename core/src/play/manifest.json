@@ -105,6 +105,18 @@
     ],
     "void"
    ],
+   "ParseDownloadableAiWeightScripts": [
+    [
+     "int"
+    ],
+    "void"
+   ],
+   "ReparseAiWeightScriptsIfLimitNotSticky": [
+    [
+     "int"
+    ],
+    "void"
+   ],
    "CreateSquads": [
     [
      "block"
@@ -3112,6 +3124,14 @@
      "int"
     ],
     "int"
+   ],
+   "UnitTypeSetAddTypeOrCategory": [
+    [
+     "linear",
+     "linear",
+     "linear"
+    ],
+    "void"
    ]
   },
   "weapons": {
@@ -4662,6 +4682,8 @@
     "ai": 6,
     "orders": 6,
     "mission": 2,
+    "files": 3,
+    "units": 7,
     "los_radar": 5,
     "weapons": 4,
     "economy": 5,
@@ -4678,11 +4700,14 @@
     "DestroyPlayerAI",
     "UpdatePlayerAI",
     "RebuildFeatureCells",
+    "ParseDownloadableAiWeightScripts",
+    "ReparseAiWeightScriptsIfLimitNotSticky",
     "CreateSquads",
     "FreeSquads",
     "UpdateSquads",
     "CreateSquadManager",
-    "FreeSquadManager"
+    "FreeSquadManager",
+    "LoadProfiles"
    ],
    "data": [
     "g_game",
@@ -4722,6 +4747,18 @@
      ],
      "void"
     ],
+    "ParseDownloadableAiWeightScripts": [
+     [
+      "int"
+     ],
+     "void"
+    ],
+    "ReparseAiWeightScriptsIfLimitNotSticky": [
+     [
+      "int"
+     ],
+     "void"
+    ],
     "CreateSquads": [
      [
       "block"
@@ -4750,6 +4787,10 @@
      [
       "block"
      ],
+     "void"
+    ],
+    "LoadProfiles": [
+     [],
      "void"
     ]
    },
@@ -4833,6 +4874,33 @@
        "int"
       ],
       "f64"
+     ]
+    },
+    "files": {
+     "LengthByName": [
+      [
+       "linear"
+      ],
+      "int"
+     ],
+     "ReadAt": [
+      [
+       "linear",
+       "linear",
+       "int",
+       "int"
+      ],
+      "linear"
+     ]
+    },
+    "units": {
+     "UnitTypeSetAddTypeOrCategory": [
+      [
+       "linear",
+       "linear",
+       "linear"
+      ],
+      "void"
      ]
     },
     "targeting": {
@@ -4930,11 +4998,8 @@
    "table_base": 144,
    "engine": {
     "DumpPlayerAI": "a dump query: writes its report to a file, which no import gives a module",
-    "ResetAIPlayers": "reload: resets the computer players' unit tables as AI_RELOAD_PROFILES does (docs/module-abi.md 18.6), outside the load",
-    "ParseDownloadableAiWeightScripts": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
-    "ReparseAiWeightScriptsIfLimitNotSticky": "reload: parses the weight scripts of a player again, inside the profile reload (ai.LoadProfiles)",
-    "WriteState": "a dump query, called from the harness only",
-    "LoadProfiles": "reload: runs after AI_RELOAD_PROFILES (docs/module-abi.md 18.6); players.InitPlayers (step 25) calls it too, as its own import"
+    "ResetAIPlayers": "reload: no caller: Apply(AI_RELOAD_PROFILES) and then ai.LoadProfiles do the same",
+    "WriteState": "a dump query, called from the harness only"
    }
   },
   {

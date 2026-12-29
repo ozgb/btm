@@ -194,6 +194,7 @@ fn the_records_match_the_kits_layout() {
         flags = flags,
     });
     same_layout!(UnitDef {
+        ai_weight = aiWeight,
         unit_name = unitname,
         footprint = footprintx,
         yardmap = yardmap,
