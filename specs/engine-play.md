@@ -870,9 +870,10 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   the string of a `text` item. Every `,` and every `#` of a name is `%2C` and `%23` (so no name ends as a second target's `#<n>`
   does), every `%` is `%25`, and every byte below 0x21 or above 0x7e (a byte of 0x80 or more included, one `%` and two digits for each)
   is `%` and two uppercase hexadecimal digits, so the string `yet, the` of a mission briefing's text is `yet%2C%20the` on the line. A
-  name or string that the module passes is read to its first byte 0, and a `%` of it that is followed by two hexadecimal digits stands for
-  the byte they give, which the line then carries as this rule spells it; any other byte, a `%` with no two digits after it included, stands
-  for itself. An empty name of any kind (a `text` string and a piece's name included) is `-`, and the name `-` is `%2D`. A `text`
+  name or string that the module passes is read to its first byte 0. In the string of a `text` item a `%` followed by two hexadecimal
+  digits stands for the byte they give, which the line then carries as this rule spells it (the module spells a space as `%20`); a module
+  passes no `%` there that is not followed by two hexadecimal digits, and what the line holds for one is not defined. In every other name
+  nothing is decoded: a `%` is a byte like any other and is written `%25`. An empty name of any kind (a `text` string and a piece's name included) is `-`, and the name `-` is `%2D`. A `text`
   string that holds a line feed is written whole, the line feed as `%0A` (`FRATE:%2018%0A`). A field that is not a name is written as
   its form shows, with its commas and its `#`: the two offsets of a picture's name (`<xoffset>,<yoffset>`, the form "Names" shows, which
   its own rule on `,` does not reach), the corners `x,y` of a `quad` and a `polygon`, the `light` of a `model` and the commas between the
