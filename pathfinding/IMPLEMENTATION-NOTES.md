@@ -96,3 +96,22 @@ Q-probe-1 is resolved and removed. The module's logic is unchanged; the last ver
 - Finding 4: no vector or test exercises non-0x18000 values; the module is unchanged and I added none (no_std crate without a harness here). Open.
 - build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`.
 - Verdict: req8 `equal` on all five recordings (same module as req7).
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `pathfinding/` needs `abi/` beside it. No behaviour changed, and no spec.
+- `src/lib.rs` has the slots and the region's layout, `region.rs` the region's record, `import.rs` the world view, `goal.rs` the goal area,
+  `grid.rs` the cells and directions, `open_list.rs`, `probe.rs` and `requests.rs` what their names say, `events.rs` the path events, and
+  `search.rs` the turns, the start of a search, the expansion and the route.
+- The items are found by the settings' offset, where the module computed it from the *node limit*: the two are equal in every region
+  that `Init` made.
+- The three imports no slot calls are held by function pointers, as in economy, instead of a call behind a test that never holds. So
+  the element segment has these three, and the table import comes with them.
+- Outside the contract: a head's `player` above 9 counts modulo 10 at a turn with no search, or traps after a turn, where the module
+  read past the ten banks before.
+- After a push into a full pool (Q6), lowering node 0 while it is free reads item -1, which the spec doesn't describe. The module does there
+  what it did before.
+- Fuel: the search is at 0.98 of what it was. `Probe::advance` and `Walker::face_open` are `inline(always)` for it.
+- Not judged by the gate yet, and not replayed on the recordings, which aren't in this repository. It was compared with the module
+  before the change on 360,000 random matches of a few calls each: the results, the imports with their arguments, the head and the settings at
+  every import, the whole region at `BeginSearch` and `EndSearch`, and the region and the buffers at the end are the same.
