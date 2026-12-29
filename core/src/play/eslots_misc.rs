@@ -7,7 +7,6 @@ use super::layout_gen as L;
 
 engine_slots! {
     (Map, "AllocateBuckets", allocate_buckets),
-    (Units, "FindMissionUnit", find_mission_unit),
     (Pathfinding, "DebugCell", debug_cell),
     (LosRadar, "SightCache", sight_cache),
 }
@@ -96,53 +95,6 @@ fn allocate_buckets<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mu
         h.mem.w8(b + 1, bb);
         h.mem.w8(b + 2, flags);
     }
-    Ok(())
-}
-
-/// `units.FindMissionUnit(name, units, count, after)`: the unit of the table (`count` entries of block offsets, indexed by mission
-/// unit, clamped to the mission's unit count) whose mission unit's `ident`, or else its `name`, equals `name` (ignoring case), starting after the entry
-/// that holds `after` when it is not null. Returns the unit's address, or 0.
-fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let h = host(c);
-    let (name, table, count, after) = (au32(a, 0), au32(a, 1), ai32(a, 2), au32(a, 3));
-    let net = h.g32(L::Game::net);
-    let mut out = 0u32;
-    if net != 0 {
-        let m = h.blk(net);
-        let n = (h.mem.r32(m + L::Mission::unitCount) as i32).min(count).max(0);
-        let mus = h.blk(h.mem.r32(m + L::Mission::units));
-        let want = h.mem.field_str(name, 256);
-        let mut start = 0;
-        let mut found_after = after == 0;
-        if after != 0 {
-            let ao = h.off(after);
-            for i in 0..n {
-                if h.mem.r32(table + 4 * i as u32) == ao {
-                    start = i + 1;
-                    found_after = true;
-                    break;
-                }
-            }
-        }
-        if found_after {
-            for i in start..n {
-                let u = h.mem.r32(table + 4 * i as u32);
-                if u == 0 {
-                    continue;
-                }
-                let mu = mus + L::MissionUnit::SIZE * i as u32;
-                let hit = [L::MissionUnit::ident, L::MissionUnit::name].iter().any(|f| {
-                    let p = h.mem.r32(mu + f);
-                    p != 0 && h.mem.field_str(h.blk(p), 256).eq_ignore_ascii_case(&want)
-                });
-                if hit {
-                    out = h.blk(u);
-                    break;
-                }
-            }
-        }
-    }
-    ret_i32(r, out as i32);
     Ok(())
 }
 
@@ -256,53 +208,6 @@ mod tests {
         assert_eq!(b.len(), 8);
         assert_eq!(&b[..3], &[(100, 0, 13), (100, 0, 12), (100, 0, 14)]);
         assert_eq!(b[3], (0, 0, 0));
-    }
-
-    #[test]
-    fn find_mission_unit_by_ident() {
-        let mut mem = vec![0u8; 0x1800_0000];
-        let mut st = fixture(&mut mem);
-        let m = sim_alloc(&mut st, L::Mission::SIZE).unwrap();
-        let h = host(&mut st);
-        h.gw32(L::Game::net, h.off(m));
-        let mus = sim_alloc(&mut st, 36 * 3).unwrap();
-        let h = host(&mut st);
-        h.mem.w32(m + L::Mission::units, h.off(mus));
-        h.mem.w32(m + L::Mission::unitCount, 3);
-        let table = sim_alloc(&mut st, 12).unwrap();
-        for (i, id) in ["Alpha", "beta", "BETA"].iter().enumerate() {
-            let s = sim_alloc(&mut st, 16).unwrap();
-            let h = host(&mut st);
-            h.mem.write(s, id.as_bytes());
-            h.mem.w32(mus + 36 * i as u32 + L::MissionUnit::ident, h.off(s));
-            let u = sim_alloc(&mut st, 280).unwrap();
-            let h = host(&mut st);
-            h.mem.w32(table + 4 * i as u32, h.off(u));
-        }
-        let h = host(&mut st);
-        let name = h.scratch_put(b"Beta\0").unwrap();
-        let mut r = [Val::I32(0)];
-        let args = |after: u32| [Val::I32(name as i32), Val::I32(table as i32), Val::I32(3), Val::I32(after as i32)];
-        find_mission_unit(&mut st, &args(0), &mut r).unwrap();
-        let h = host(&mut st);
-        let u1 = h.blk(h.mem.r32(table + 4));
-        assert_eq!(au32(&r, 0), u1);
-        find_mission_unit(&mut st, &args(u1), &mut r).unwrap();
-        let h = host(&mut st);
-        assert_eq!(au32(&r, 0), h.blk(h.mem.r32(table + 8)));
-        let u2 = au32(&r, 0);
-        find_mission_unit(&mut st, &args(u2), &mut r).unwrap();
-        assert_eq!(au32(&r, 0), 0);
-        // a mission unit's name matches as its identifier does
-        let s = sim_alloc(&mut st, 16).unwrap();
-        let h = host(&mut st);
-        h.mem.write(s, b"CORPLAT");
-        h.mem.w32(mus + L::MissionUnit::name, h.off(s));
-        let name = h.scratch_put(b"corplat\0").unwrap();
-        let a = [Val::I32(name as i32), Val::I32(table as i32), Val::I32(3), Val::I32(0)];
-        find_mission_unit(&mut st, &a, &mut r).unwrap();
-        let h = host(&mut st);
-        assert_eq!(au32(&r, 0), h.blk(h.mem.r32(table)));
     }
 
     #[test]

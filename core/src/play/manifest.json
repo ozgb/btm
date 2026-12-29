@@ -2938,6 +2938,14 @@
     [],
     "void"
    ],
+   "UnitTypeSetAddTypeOrCategory": [
+    [
+     "linear",
+     "linear",
+     "linear"
+    ],
+    "void"
+   ],
    "AllocateUnitMemory": [
     [],
     "void"
@@ -2952,6 +2960,22 @@
    ],
    "InitUnitCategories": [
     [],
+    "void"
+   ],
+   "KillAllUnits": [
+    [],
+    "void"
+   ],
+   "KillUnitsOfType": [
+    [
+     "int"
+    ],
+    "void"
+   ],
+   "ReloadUnitType": [
+    [
+     "int"
+    ],
     "void"
    ],
    "KillUnit": [
@@ -2983,6 +3007,15 @@
      "linear"
     ],
     "int"
+   ],
+   "FindMissionUnit": [
+    [
+     "linear",
+     "linear",
+     "int",
+     "linear"
+    ],
+    "linear"
    ],
    "AddBuildProgress": [
     [
@@ -6695,14 +6728,19 @@
    "exports": [
     "Apply",
     "UpdateAllUnits",
+    "UnitTypeSetAddTypeOrCategory",
     "AllocateUnitMemory",
     "LoadUnitTypes",
     "LoadDownloadMenus",
     "InitUnitCategories",
+    "KillAllUnits",
+    "KillUnitsOfType",
+    "ReloadUnitType",
     "KillUnit",
     "CreateUnit",
     "FindUnitType",
     "FindUnitTypeId",
+    "FindMissionUnit",
     "AddBuildProgress",
     "AddRepairProgress",
     "CanLoad",
@@ -6740,6 +6778,14 @@
      [],
      "void"
     ],
+    "UnitTypeSetAddTypeOrCategory": [
+     [
+      "linear",
+      "linear",
+      "linear"
+     ],
+     "void"
+    ],
     "AllocateUnitMemory": [
      [],
      "void"
@@ -6754,6 +6800,22 @@
     ],
     "InitUnitCategories": [
      [],
+     "void"
+    ],
+    "KillAllUnits": [
+     [],
+     "void"
+    ],
+    "KillUnitsOfType": [
+     [
+      "int"
+     ],
+     "void"
+    ],
+    "ReloadUnitType": [
+     [
+      "int"
+     ],
      "void"
     ],
     "KillUnit": [
@@ -6785,6 +6847,15 @@
       "linear"
      ],
      "int"
+    ],
+    "FindMissionUnit": [
+     [
+      "linear",
+      "linear",
+      "int",
+      "linear"
+     ],
+     "linear"
     ],
     "AddBuildProgress": [
      [
@@ -6940,6 +7011,17 @@
        "linear"
       ],
       "void"
+     ],
+     "CountMissionUnits": [
+      [],
+      "int"
+     ],
+     "GetMissionUnit": [
+      [
+       "int",
+       "linear"
+      ],
+      "int"
      ]
     },
     "network": {
@@ -7298,21 +7380,16 @@
    "table_base": 336,
    "blocked": true,
    "engine": {
-    "UnitTypeSetAddTypeOrCategory": "engine load: a name lookup that ai.LoadProfiles and the console call, and no step of docs/schedule.md is its own",
     "FreeUnitMemory": "engine free: frees the unit table at the end of a match, which the engine keeps",
     "FreeUnitInfo": "engine free: frees the unit type information at the end of a match, which the engine keeps",
-    "RefreshUnitInfo": "reload: reads the unit type information again from the unit files, between menu frames",
+    "RefreshUnitInfo": "engine load: a match reaches it: the menu frame builds the unit type table that units.LoadUnitTypes starts from; it moves with the setup",
     "FreeUnitTypes": "engine free: frees every unit type at the end of a match, which the engine keeps",
     "FreeDownloadMenus": "engine free: frees the build menus at the end of a match, which the engine keeps",
     "FreeMovementClasses": "engine free: frees the movement classes at the end of a match, which the engine keeps",
     "FreeUnitCategories": "engine free: frees the table of unit categories at the end of a match, which the engine keeps",
-    "KillAllUnits": "engine free: kills every unit (the UNITS_KILL_ALL event), which the engine keeps",
-    "KillUnitsOfType": "reload: kills the units of a type inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
-    "ReloadUnitType": "reload: loads a unit type again from its file inside UNITS_RELOAD_TYPE (docs/module-abi.md 18.6)",
     "LoadUnits": "saved game: reads the units of a saved game from a bank",
     "SaveUnits": "a query of a saved game, outside the tick",
     "LoadUnit": "saved game: reads one unit of a saved game from a bank",
-    "FindMissionUnit": "only units itself calls it, through the seam, while it places the units of a mission at the mission's load, which no recording holds",
     "WriteState": "a dump query, called from the harness only"
    }
   },

@@ -925,6 +925,23 @@ pub unsafe extern "C" fn InitUnitCategories() {
     CAT_N = 0;
 }
 
+/// The sound category names of `gamedata\sound.TDF`, in `SC`.
+unsafe fn read_sound_categories() {
+    SC_N = 0;
+    let f = read_tdf(b"gamedata\\sound.TDF\0".as_ptr() as u32);
+    let mut p = f.a();
+    loop {
+        let k = item(&mut p, f.b());
+        if k == 0 || SC_N >= 128 {
+            break;
+        }
+        if k == 2 {
+            *SC.as_mut_ptr().add(SC_N as usize) = (INAME.a(), INAME.n().min(63));
+            SC_N += 1;
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn LoadUnitTypes() {
     let g = game();
@@ -972,19 +989,7 @@ pub unsafe extern "C" fn LoadUnitTypes() {
     #[cfg(feature = "mods")]
     let ck = crate::ckeys::area().map(|a| (a, a.table(UNIT_CUSTOM_KEYS, cnt)));
     // 3. the sound categories
-    SC_N = 0;
-    let f = read_tdf(b"gamedata\\sound.TDF\0".as_ptr() as u32);
-    let mut p = f.a();
-    loop {
-        let k = item(&mut p, f.b());
-        if k == 0 || SC_N >= 128 {
-            break;
-        }
-        if k == 2 {
-            *SC.as_mut_ptr().add(SC_N as usize) = (INAME.a(), INAME.n().min(63));
-            SC_N += 1;
-        }
-    }
+    read_sound_categories();
     // 4. the model table
     let mt = svc_sim_alloc_tagged(b"MODEL PTRS\0".as_ptr() as u32, 4 * cnt as i32);
     w32(g + G_TYPES, of(mt));
@@ -1230,3 +1235,108 @@ pub unsafe extern "C" fn GetMovementLimits(out: u32, cap: i32) -> i32 {
 #[cfg(all(test, feature = "mods"))]
 #[path = "load_tests.rs"]
 mod tests;
+
+// ---------------------------------------------------------------- the setup slots
+
+#[no_mangle]
+pub unsafe extern "C" fn UnitTypeSetAddTypeOrCategory(set: u32, text: u32, out: u32) {
+    if set == 0 || text == 0 || out == 0 {
+        return;
+    }
+    let v = FindUnitTypeId(text);
+    if v != 0 {
+        if v < 512 {
+            let w = set + 4 * (v >> 5);
+            w32(w, r32(w) | (1 << (v & 31)));
+            w32(out, 1);
+        }
+        return;
+    }
+    w32(out, 0);
+    let t = cs(text, 0x10000);
+    let mut i = 0;
+    while i < CAT_N as usize {
+        let e = *CAT.as_ptr().add(i);
+        if eqi(sl(e.0, e.1), t) {
+            let m = ad(e.2);
+            let mut k = 0;
+            while k < 64 {
+                w32(set + k, r32(set + k) | r32(m + k));
+                k += 4;
+            }
+            return;
+        }
+        i += 1;
+    }
+}
+
+/// Reads the type's FBI file again (specs/units.md, "`ReloadUnitType(id)`").
+#[no_mangle]
+pub unsafe extern "C" fn ReloadUnitType(id: i32) {
+    let t = id as u32 & 0xffff;
+    let g = game();
+    if t == 0 || t >= r32(g + G_DEFCOUNT) {
+        return;
+    }
+    let d = def_at(t);
+    if r32(d + D_FLAGS1) & 0x800000 == 0 {
+        return;
+    }
+    let p = bp(b"units\\", cs(d + D_NAME, 32), !0, b".FBI");
+    if files_length_by_name(p) == 0 {
+        return;
+    }
+    read_sound_categories();
+    let f = read_tdf(p);
+    let s = sec(f, b"UNITINFO");
+    if s.a() != 0 {
+        index(s);
+        fbi(d, t, s);
+        IDX_OF = NOR;
+    }
+    scripts_load_script(d, bp(b"scripts\\", cs(d + D_NAME, 32), !0, b".COB"));
+}
+
+static mut MU: [u8; 36] = [0; 36];
+
+#[no_mangle]
+pub unsafe extern "C" fn FindMissionUnit(name: u32, units: u32, count: i32, after: u32) -> u32 {
+    let n = mission_count_mission_units();
+    let c = if count > n { n } else { count };
+    if c <= 0 {
+        return 0;
+    }
+    let mut s = 0;
+    if after != 0 {
+        let mut i = 0;
+        loop {
+            if i >= c {
+                return 0;
+            }
+            let w = r32(units + 4 * i as u32);
+            if w != 0 && ad(w) == after {
+                s = i + 1;
+                break;
+            }
+            i += 1;
+        }
+    }
+    if name == 0 {
+        return 0;
+    }
+    let want = cs(name, 0x10000);
+    let info = MU.as_mut_ptr() as u32;
+    let mut i = s;
+    while i < c {
+        mission_get_mission_unit(i, info);
+        let w = r32(units + 4 * i as u32);
+        if w != 0 {
+            let (nm, ident) = (r32(info), r32(info + 4));
+            if (ident != 0 && eqi(cs(ident, 0x10000), want)) || (nm != 0 && eqi(cs(nm, 0x10000), want)) {
+                return ad(w);
+            }
+        }
+        i += 1;
+    }
+    0
+}

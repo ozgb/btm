@@ -2,7 +2,7 @@
 
 ## What was built
 `units/` is a `no_std` Rust cdylib written from `specs/units.md` and the data kit.
-- `src/lib.rs`: all 23 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
+- `src/lib.rs`: all 33 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
 - `src/math.rs`: the kit runtime's `rotate_point`, `angle_of_vector` and `scaled_cosine` (Align and Bob need them). `rotate_point` computes sin and cos to a correctly rounded 64-bit mantissa with 120-bit fixed-point (i128) Taylor series, then rounds each product to a double as the runtime rule says; there is no 65536-entry table because the window is 32 KiB. `angle_of_vector` is an f64 atan (table of atan(k/16) plus a short series). Both were checked off-line against `runtime/vectors/rotate_point.bin` and `angle_of_vector.bin` (0 mismatches of 5152 and 22795), and `scaled_cosine` against its vector.
 - Speed: a turn works in doubles, and `turn_exact`, the 120-bit way above, is only for a point too near the middle of two ints for them to settle it
   (`turns_are_the_kit_s` in `src/math.rs` compares the two).
@@ -163,3 +163,12 @@ Verdict req11 (module 45,332 bytes): `equal`. `build.sh`: exit 0, last line `met
 ## Kit move to interfaces-v212 / reference-traces-v108
 Merged `spec-load-units` (pin moved to the new kit; K14 and K15 settled, size budget 48000). No module change.
 Verdict req1 (kit interfaces-v212 / reference-traces-v108, module 45,332 bytes): `equal` on all 9 `units` recordings. `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 50392 -> 51055 bytes`.
+
+## Update to the spec with five setup slots (interfaces-v268)
+- `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` are now exports (`src/load.rs`, `src/lib.rs`); the manifest lists them in the kit's order and the two mission imports `CountMissionUnits` and `GetMissionUnit`.
+- `Apply` KILL_ALL and RELOAD_TYPE call the exports. `ReloadUnitType` runs the load's `fbi` rules on one record, with `read_sound_categories` factored out of `LoadUnitTypes`.
+- Core: the engine registrations of `UnitTypeSetAddTypeOrCategory` and `FindMissionUnit` are gone (the core's table of categories too: `unit_type_set_for_word` calls the module); `core/manifest.json` and `core/src/play/manifest.json` carry the kit's `engine` list for units. `python3 -I tools/manifest.py check` passes.
+- The core's `cargo` build and tests could not be run in this sandbox (no host target); the core edit is read-checked only.
+- Verdict: req1 `equal` (scope recordings; budgets, scenarios not judged).
+- `units/build.sh` exit status 0, last line: `wasm_nan.py module.wasm --check` printed nothing (the pass is silent).
+- Unclear in the spec/kit: K16 (category table is a static a reload changes), K18 (null pointers of the setup slots), K19 (where the host puts `GetMissionUnit`'s strings; read as plain linear addresses). The `FindMissionUnit` and reload paths are untested by any recording.

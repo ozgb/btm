@@ -1,7 +1,7 @@
 //! The engine's slots of `ai` (`LoadProfiles`, `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
 //! `ReparseAiWeightScriptsIfLimitNotSticky`), the engine's side of the AI command parser (the lines of the AI profile
-//! files and of a unit type's `aiWeight` text, and the console's `plan`, `weight` and `limit`), and `units`'
-//! engine slot `UnitTypeSetAddTypeOrCategory`.
+//! files and of a unit type's `aiWeight` text, and the console's `plan`, `weight` and `limit`); the name lookup they make is
+//! the units module's export `UnitTypeSetAddTypeOrCategory`.
 //!
 //! Public API (besides the registered slots):
 //! * `parse_ai_command_line(c, line, harness) -> Result<(), crate::wasm::Error>`: one command line of class `ai`; does nothing
@@ -12,6 +12,7 @@
 //! * `load_profiles_named(c, name)`: `LoadProfiles` with the name slot 7 already read (None for empty).
 //! * `reset_unit_tables(c, slot)`: the unit-table reset of one player's `PlayerAI`.
 use super::engine_slots::engine_slots;
+use super::cmds::scratch_str;
 use super::host::Host;
 use super::layout_gen as L;
 use super::machine::*;
@@ -23,18 +24,15 @@ engine_slots! {
     (Ai, "ResetAIPlayers", reset_ai_players),
     (Ai, "ParseDownloadableAiWeightScripts", parse_downloadable),
     (Ai, "ReparseAiWeightScriptsIfLimitNotSticky", reparse_if_not_sticky),
-    (Units, "UnitTypeSetAddTypeOrCategory", unit_type_set_add),
 }
 
 /// Words of a profile line kept, and the longest token.
 const MAX_TOKENS: usize = 20;
 const MAX_TOKEN: usize = 126;
 
-/// The names of the categories of the unit types and the sets of types that name them, built lazily from the unit files.
+/// Kept for the callers' signatures: the table of category names is the units module's own.
 #[derive(Default)]
-pub struct Cats {
-    table: Option<Vec<(Vec<u8>, [u32; 16])>>,
-}
+pub struct Cats;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // the text
@@ -154,12 +152,6 @@ fn eq_ci(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| lower(*x) == lower(*y))
 }
 
-fn cmp_ci(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
-    let la: Vec<u8> = a.iter().map(|x| lower(*x)).collect();
-    let lb: Vec<u8> = b.iter().map(|x| lower(*x)).collect();
-    la.cmp(&lb)
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // the unit types
 
@@ -168,40 +160,6 @@ fn defs_addr(h: &Host) -> u32 {
 }
 fn def_count(h: &Host) -> i32 {
     h.g32(L::Game::unitDefCount) as i32
-}
-fn def_name(h: &Host, defs: u32, i: i32) -> Vec<u8> {
-    h.mem.field_str(defs + L::UnitDef::SIZE * i as u32 + L::UnitDef::unitname, L::UnitDef::unitname_SZ as usize)
-}
-
-/// `FindUnitTypeId`'s bisection over the types 1 to `unitDefCount` - 1 by `unitname`, `_strcmpi`.
-fn find_type(h: &Host, text: &[u8]) -> Option<u32> {
-    let defs = defs_addr(h);
-    let count = def_count(h);
-    if defs == 0 || count < 2 {
-        return None;
-    }
-    let mut lo: i32 = 1;
-    let mut n: i32 = count - 1;
-    while n > 0 {
-        let half = n / 2;
-        if cmp_ci(&def_name(h, defs, lo + half), text) == std::cmp::Ordering::Less {
-            lo += half + 1;
-            n -= half + 1;
-        } else {
-            n = half;
-        }
-    }
-    if lo < count && cmp_ci(text, &def_name(h, defs, lo)) == std::cmp::Ordering::Equal {
-        Some(lo as u32)
-    } else {
-        None
-    }
-}
-
-fn set_bit(set: &mut [u32; 16], id: u32) {
-    if id < 512 {
-        set[(id >> 5) as usize] |= 1 << (id & 31);
-    }
 }
 
 /// The words of a `Category` text, with 3.1c's extra words (units.md "The categories").
@@ -234,89 +192,33 @@ pub(crate) fn category_words(text: &[u8]) -> Vec<Vec<u8>> {
     words
 }
 
-fn build_cats<C: AsContextMut<Data = Host>>(c: &mut C) -> Vec<(Vec<u8>, [u32; 16])> {
-    let h = host(c);
-    let defs = defs_addr(h);
-    let count = def_count(h);
-    let mut table: Vec<(Vec<u8>, [u32; 16])> = Vec::new();
-    if defs == 0 || h.files.is_none() {
-        return table;
-    }
-    for i in 1..count.max(0) {
-        let name = def_name(h, defs, i);
-        if name.is_empty() {
-            continue;
-        }
-        let mut path = b"units\\".to_vec();
-        path.extend_from_slice(&name);
-        path.extend_from_slice(b".FBI");
-        let data = match h.files.as_ref().map(|f| f.load(&path)) {
-            Some(files::vfs::LoadOutcome::Data(d)) => d,
-            _ => continue,
-        };
-        let doc = match files::tdf::Document::parse(&data) {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
-        let text: Vec<u8> = match doc.root().section(b"UNITINFO") {
-            Some(s) => s.string_value(b"category", b"").0.to_vec(),
-            None => Vec::new(),
-        };
-        let mut words = category_words(&text);
-        words.push(b"ALL".to_vec());
-        for w in words {
-            let up: Vec<u8> = w.iter().map(|b| b.to_ascii_uppercase()).collect();
-            let idx = match table.iter().position(|(n, _)| *n == up) {
-                Some(x) => x,
-                None => {
-                    table.push((up, [0; 16]));
-                    table.len() - 1
-                }
-            };
-            set_bit(&mut table[idx].1, i as u32);
-        }
-    }
-    table
-}
-
 /// The set of unit types a word names and the lookup's `out`: a unit type's name (any case) gives that one type and 1;
-/// else a category name (any case) gives its types and 0; else the empty set and 0.
+/// else a category name (any case) gives its types and 0; else the empty set and 0. The lookup is the units module's export
+/// `UnitTypeSetAddTypeOrCategory`, called on an empty set.
 pub fn unit_type_set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<([u32; 16], i32), crate::wasm::Error> {
-    let mut cats = Cats::default();
-    set_for_word(c, text, &mut cats)
+    let h = host(c);
+    let mark = h.scratch_top;
+    let text = &text[..text.iter().position(|b| *b == 0).unwrap_or(text.len())];
+    let t = scratch_str(h, text);
+    let set = h.scratch_put(&[0u8; 68]).unwrap_or(0);
+    if t == 0 || set == 0 {
+        host(c).scratch_top = mark;
+        return Ok(([0; 16], 0));
+    }
+    let r = call_void(c, Module::Units, "UnitTypeSetAddTypeOrCategory", &[set as i32, t as i32, (set + 64) as i32]);
+    let h = host(c);
+    let mut out = [0u32; 16];
+    for (i, w) in out.iter_mut().enumerate() {
+        *w = h.mem.r32(set + 4 * i as u32);
+    }
+    let o = h.mem.r32(set + 64) as i32;
+    h.scratch_top = mark;
+    r?;
+    Ok((out, o))
 }
 
-fn set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cats) -> Result<([u32; 16], i32), crate::wasm::Error> {
-    let mut set = [0u32; 16];
-    if let Some(id) = find_type(host(c), text) {
-        set_bit(&mut set, id);
-        return Ok((set, 1));
-    }
-    if cats.table.is_none() {
-        cats.table = Some(build_cats(c));
-    }
-    if let Some(t) = &cats.table {
-        if let Some((_, s)) = t.iter().find(|(n, _)| eq_ci(n, text)) {
-            return Ok((*s, 0));
-        }
-    }
-    Ok((set, 0))
-}
-
-/// `UnitTypeSetAddTypeOrCategory(UnitTypeSet* self, const char* text, int* out)`: the types of the word are added (OR) to the set.
-fn unit_type_set_add<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (selfp, text, out) = (au32(a, 0), au32(a, 1), au32(a, 2));
-    let t = host(c).mem.cstr(text, 4096).unwrap_or_default();
-    let (set, o) = unit_type_set_for_word(c, &t)?;
-    let m = host(c).mem;
-    for (i, w) in set.iter().enumerate() {
-        let at = selfp + 4 * i as u32;
-        m.w32(at, m.r32(at) | *w);
-    }
-    if out != 0 {
-        m.w32(out, o as u32);
-    }
-    Ok(())
+fn set_for_word<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], _cats: &mut Cats) -> Result<([u32; 16], i32), crate::wasm::Error> {
+    unit_type_set_for_word(c, text)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -629,6 +531,13 @@ mod tests {
     fn plan_weight_limit_lines() {
         let mut fx = fixture("lines", &[("units/ARMCOM.FBI", "[UNITINFO]\n{\nCategory=ARM COMMANDER KBOT WEAPON;\n}\n"),
             ("units/CORLLT.FBI", "[UNITINFO]\n{\nCategory=CORE KBOT WEAPON;\n}\n")]);
+        // the units module's table of category names is made by its load; a reload of the two types makes it here
+        let defs = defs_addr(host(&mut fx.store));
+        for t in [1u32, 3] {
+            let h = host(&mut fx.store);
+            h.mem.w32(defs + L::UnitDef::SIZE * t + L::UnitDef::flags1, 0x80_0000);
+            call_void(&mut fx.store, Module::Units, "ReloadUnitType", &[t as i32]).unwrap();
+        }
         let c = &mut fx.store;
         run_profile_text(c, b"plan any hard\nplan hard any\nweight armcom 2.5\nlimit weapon 7 # x\nweight nothing\n// foo\nlimit\n").unwrap();
         let l = log(&mut fx);
@@ -715,19 +624,4 @@ mod tests {
         assert_eq!(w.last().unwrap(), b"E");
         assert_eq!(w.len(), 8);
     }
-
-    #[test]
-    fn slot_adds_to_set() {
-        let mut fx = fixture("slot", &[]);
-        let h = host(&mut fx.store);
-        let set = SCRATCH_BASE_T;
-        h.mem.write(set + 100, b"corLLT\0");
-        let mut r = [];
-        unit_type_set_add(&mut fx.store, &[Val::I32(set as i32), Val::I32(set as i32 + 100), Val::I32(set as i32 + 200)], &mut r).unwrap();
-        let h = host(&mut fx.store);
-        assert_eq!(h.mem.r32(set), 1 << 3);
-        assert_eq!(h.mem.r32(set + 200), 1);
-        let _ = std::fs::remove_dir_all(&fx.dir);
-    }
-    const SCRATCH_BASE_T: u32 = crate::play::host::SCRATCH_BASE;
 }

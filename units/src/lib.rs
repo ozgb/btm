@@ -35,6 +35,10 @@ extern "C" {
     fn mission_get_game_type() -> i32;
     #[link_name = "GetMissionParams"]
     fn mission_get_mission_params(p: u32);
+    #[link_name = "CountMissionUnits"]
+    fn mission_count_mission_units() -> i32;
+    #[link_name = "GetMissionUnit"]
+    fn mission_get_mission_unit(i: i32, info: u32) -> i32;
 }
 #[link(wasm_import_module = "network")]
 extern "C" {
@@ -2007,6 +2011,32 @@ pub unsafe extern "C" fn UpdateUnitTail(u: u32, moved: i32) {
     }
 }
 
+/// Kills the records `x` of the table that `want` accepts, in table order, each tested as the kills before it left it.
+unsafe fn kill_where(want: impl Fn(u32) -> bool) {
+    if r32(game() + G_UNITS) == 0 {
+        return;
+    }
+    let mut x = units_base();
+    let end = units_end();
+    while x <= end {
+        if want(x) {
+            kill(x, 8);
+        }
+        x += U_SIZE;
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn KillAllUnits() {
+    kill_where(|x| r16(x + U_DEFINDEX) != 0);
+}
+#[no_mangle]
+pub unsafe extern "C" fn KillUnitsOfType(id: i32) {
+    let ty = id as i16;
+    if ty != 0 {
+        kill_where(|x| r16(x + U_DEFINDEX) as u16 as i16 == ty);
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn KillUnit(u: u32, cause: i32) {
     kill(u, cause as u32);
@@ -2422,14 +2452,7 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             (u != 0) as i32
         }
         396 => {
-            let mut x = units_base();
-            let end = units_end();
-            while x <= end {
-                if r16(x + U_DEFINDEX) != 0 {
-                    kill(x, 8);
-                }
-                x += U_SIZE;
-            }
+            KillAllUnits();
             1
         }
         397 => {
@@ -2437,17 +2460,8 @@ pub unsafe extern "C" fn Apply(ev: u32, size: u32) -> i32 {
             if ty >= r32(game() + G_DEFCOUNT) {
                 return 0;
             }
-            let tys = ty as u16 as i16;
-            if tys != 0 {
-                let mut x = units_base();
-                let end = units_end();
-                while x <= end {
-                    if (r16(x + U_DEFINDEX) as u16 as i16) == tys {
-                        kill(x, 8);
-                    }
-                    x += U_SIZE;
-                }
-            }
+            KillUnitsOfType(ty as i32);
+            load::ReloadUnitType(ty as i32);
             1
         }
         398 => {
