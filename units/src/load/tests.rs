@@ -2,7 +2,15 @@
 //! The module's 32-bit addresses must reach what it reads, so the tests map its memory at fixed low addresses and
 //! the crate's host builds are not position-independent (.cargo/config.toml).
 extern crate std;
-use super::*;
+use super::ckeys::{Area, KNOWN};
+use super::fbi::{FLAG_KEYS, FLAG_KEYS_2};
+use super::tdf::{Fields, Section, Tdf};
+use super::text::Bytes;
+use crate::block::{g_blockBase, g_game, g_simGlobals};
+use crate::hooks::g_modRegion;
+use crate::{InitUnitCategories, LoadUnitTypes};
+use btm_abi::{BlockRef, Game, Record, UnitDef};
+use core::ffi::{c_char, CStr};
 use std::string::String;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, Once};
@@ -23,6 +31,19 @@ extern "C" {
     fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
 }
 
+unsafe fn r8(a: u32) -> u8 {
+    core::ptr::read(a as *const u8)
+}
+unsafe fn r32(a: u32) -> u32 {
+    core::ptr::read_unaligned(a as *const u32)
+}
+unsafe fn w32(a: u32, v: u32) {
+    core::ptr::write_unaligned(a as *mut u32, v)
+}
+unsafe fn copy_to(at: u32, bytes: &[u8]) {
+    core::ptr::copy(bytes.as_ptr(), at as *mut u8, bytes.len());
+}
+
 static LOCK: Mutex<()> = Mutex::new(());
 static MAP: Once = Once::new();
 
@@ -39,7 +60,7 @@ fn setup() -> MutexGuard<'static, ()> {
         for at in [BLOCK, LOAD, REGION] {
             core::ptr::write_bytes(at as *mut u8, 0, 0x0080_0000);
         }
-        g_modRegion = 0;
+        g_modRegion.set(0);
     }
     g
 }
@@ -56,23 +77,23 @@ unsafe fn region(len: u32) {
     if len != 0 {
         w32(REGION + AREA_AT, 64);
     }
-    g_modRegion = REGION;
+    g_modRegion.set(REGION);
 }
 
 fn free() -> u32 {
     unsafe { r32(REGION + AREA_AT) }
 }
 
-/// The \`UNITINFO\` section of an FBI text, read as the load reads it.
-unsafe fn unitinfo(text: &str) -> R {
+/// The `UNITINFO` section of an FBI text, read as the load reads it.
+unsafe fn unitinfo(text: &str) -> Bytes {
     let at = LOAD + 0x0070_0000;
-    cpy(at as *mut u8, text.as_ptr(), text.len());
-    blank_comments(at, text.len() as u32);
-    sec(mk(at, at + text.len() as u32), b"UNITINFO")
+    copy_to(at, text.as_bytes());
+    let file = core::slice::from_raw_parts_mut(at as *mut u8, text.len());
+    Tdf::new(file).find_section(b"UNITINFO").unwrap_or(b"")
 }
 
 unsafe fn bytes(a: u32, n: u32) -> Vec<u8> {
-    sl(a, n).to_vec()
+    core::slice::from_raw_parts(a as *const u8, n as usize).to_vec()
 }
 
 /// A list as its pairs, checking its encoding: the NULs, the order and that it lies in the area.
@@ -100,8 +121,8 @@ unsafe fn pairs(l: u32) -> Vec<(String, String)> {
 }
 
 unsafe fn keys_of(text: &str) -> Vec<(String, String)> {
-    let a = crate::ckeys::area().unwrap();
-    let l = custom_keys(a, unitinfo(text));
+    let a = Area::of_mods().unwrap();
+    let l = a.keep_custom_keys(unitinfo(text));
     if l == 0 {
         Vec::new()
     } else {
@@ -172,8 +193,8 @@ fn a_section_with_no_custom_key_has_no_list_and_allocates_nothing() {
     let _g = setup();
     unsafe {
         region(AREA_LEN);
-        let a = crate::ckeys::area().unwrap();
-        assert_eq!(custom_keys(a, unitinfo("[UNITINFO]{ name=Tank; [X]{ y=1; } }")), 0);
+        let a = Area::of_mods().unwrap();
+        assert_eq!(a.keep_custom_keys(unitinfo("[UNITINFO]{ name=Tank; [X]{ y=1; } }")), 0);
         assert_eq!(free(), 64);
     }
 }
@@ -194,8 +215,8 @@ fn the_list_is_one_allocation_then_a_copy_of_each_text() {
     let _g = setup();
     unsafe {
         region(AREA_LEN);
-        let a = crate::ckeys::area().unwrap();
-        let l = custom_keys(a, unitinfo("[UNITINFO]{ zz=12345; AA=x; }"));
+        let a = Area::of_mods().unwrap();
+        let l = a.keep_custom_keys(unitinfo("[UNITINFO]{ zz=12345; AA=x; }"));
         let base = REGION + AREA_AT;
         assert_eq!(l, base + 64);
         assert_eq!(r32(l), 2);
@@ -214,14 +235,15 @@ fn the_table_has_a_count_and_a_word_per_type_and_its_address_is_in_the_header() 
     let _g = setup();
     unsafe {
         region(AREA_LEN);
-        let a = crate::ckeys::area().unwrap();
-        let t = a.table(UNIT_CUSTOM_KEYS, 279);
+        let a = Area::of_mods().unwrap();
+        let lists = a.type_lists(279);
+        let t = lists.addr();
         assert_eq!(r32(REGION + 48), t);
         assert_eq!(r32(REGION + 52), 0);
         assert_eq!(r32(t), 279);
         assert!((1..=279).all(|k| r32(t + 4 * k) == 0));
         assert_eq!(free(), 64 + 4 + 4 * 279);
-        a.set(t, 7, 0x1234);
+        lists.set(7, 0x1234);
         assert_eq!(r32(t + 4 * 8), 0x1234);
     }
 }
@@ -230,9 +252,9 @@ fn the_table_has_a_count_and_a_word_per_type_and_its_address_is_in_the_header() 
 fn no_area_without_a_region_or_without_its_directory_entry() {
     let _g = setup();
     unsafe {
-        assert!(crate::ckeys::area().is_none());
+        assert!(Area::of_mods().is_none());
         region(0);
-        assert!(crate::ckeys::area().is_none());
+        assert!(Area::of_mods().is_none());
     }
 }
 
@@ -242,9 +264,9 @@ fn an_allocation_that_does_not_fit_is_fatal() {
     let _g = setup();
     unsafe {
         region(128);
-        let a = crate::ckeys::area().unwrap();
-        a.alloc(64);
-        a.alloc(1);
+        let a = Area::of_mods().unwrap();
+        a.allocate(64);
+        a.allocate(1);
     }
 }
 
@@ -276,12 +298,7 @@ fn the_known_keys_are_the_spec_s() {
     spec.sort();
     spec.dedup();
     let mut ours: Vec<String> = KNOWN.iter().map(|k| String::from_utf8_lossy(k).to_ascii_lowercase()).collect();
-    let mut p = 0;
-    while FBI_T[p] != 0 {
-        let end = p + 3 + FBI_T[p + 3..].iter().position(|&c| c == 0).unwrap();
-        ours.push(String::from_utf8_lossy(&FBI_T[p + 3..end]).to_ascii_lowercase());
-        p = end + 1;
-    }
+    ours.extend(FLAG_KEYS.iter().chain(&FLAG_KEYS_2).map(|(key, _)| String::from_utf8_lossy(key).to_ascii_lowercase()));
     ours.sort();
     ours.dedup();
     assert!(spec.len() > 100);
@@ -299,23 +316,20 @@ fn bump(next: &AtomicU32, n: i32) -> u32 {
     next.fetch_add((n as u32 + 7) & !7, Relaxed)
 }
 
-unsafe fn path(p: u32) -> String {
-    String::from_utf8_lossy(cs(p, 300)).to_ascii_lowercase()
-}
-unsafe fn file(p: u32) -> Option<Vec<u8>> {
-    let p = path(p);
-    FILES.lock().unwrap().iter().find(|(n, _)| *n == p).map(|(_, b)| b.clone())
+unsafe fn file(path: *const c_char) -> Option<Vec<u8>> {
+    let path = CStr::from_ptr(path).to_string_lossy().to_ascii_lowercase();
+    FILES.lock().unwrap().iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.clone())
 }
 
 #[no_mangle]
-extern "C" fn LengthByName(p: u32) -> i32 {
-    unsafe { file(p).map_or(0, |b| b.len() as i32) }
+extern "C" fn LengthByName(path: *const c_char) -> i32 {
+    unsafe { file(path).map_or(0, |bytes| bytes.len() as i32) }
 }
 #[no_mangle]
-extern "C" fn ReadAt(p: u32, buf: u32, from: i32, size: i32) -> u32 {
+extern "C" fn ReadAt(path: *const c_char, buffer: *mut u8, from: i32, size: i32) -> u32 {
     unsafe {
-        let b = file(p).unwrap();
-        cpy(buf as *mut u8, b.as_ptr().add(from as usize), size as usize);
+        let bytes = file(path).unwrap();
+        core::ptr::copy(bytes.as_ptr().add(from as usize), buffer, size as usize);
         size as u32
     }
 }
@@ -326,23 +340,23 @@ extern "C" fn LoadAlloc(n: i32) -> u32 {
     a
 }
 #[no_mangle]
-extern "C" fn SimAllocTagged(_tag: u32, n: i32) -> u32 {
+extern "C" fn SimAllocTagged(_tag: *const c_char, n: i32) -> u32 {
     bump(&HEAP_NEXT, n)
 }
 #[no_mangle]
-extern "C" fn MissionTypeFromName(_t: u32) -> i32 {
+extern "C" fn MissionTypeFromName(_name: *const c_char) -> i32 {
     0
 }
 #[no_mangle]
-extern "C" fn FindOrLoadFeatureType(_t: u32) -> i32 {
+extern "C" fn FindOrLoadFeatureType(_name: *const c_char) -> i32 {
     0
 }
 #[no_mangle]
-extern "C" fn FindWeaponByName(_t: u32) -> u32 {
+extern "C" fn FindWeaponByName(_name: *const c_char) -> u32 {
     0
 }
 #[no_mangle]
-extern "C" fn LoadScript(_ty: u32, _p: u32) -> i32 {
+extern "C" fn LoadScript(_unit_type: UnitDef, _path: *const c_char) -> i32 {
     0
 }
 
@@ -362,15 +376,16 @@ unsafe fn game_state() {
     LOADS.lock().unwrap().clear();
     LOAD_NEXT.store(LOAD + 0x100, Relaxed);
     HEAP_NEXT.store(HEAP, Relaxed);
-    g_blockBase = BLOCK;
-    g_game = GAME;
-    g_simGlobals = SIMG;
-    w32(GAME + G_DEFS, DEFS - BLOCK);
-    w32(GAME + G_DEFCOUNT, 1 + NAMES.len() as u32);
-    for (i, n) in NAMES.iter().enumerate() {
-        let d = DEFS + D_SIZE * (i as u32 + 1);
-        cpy((d + D_NAME) as *mut u8, n.as_ptr(), n.len());
-        w32(d + D_FLAGS1, 0x0080_0000);
+    g_blockBase.set(BLOCK);
+    g_game.set(GAME);
+    g_simGlobals.set(SIMG);
+    let game = Game::at(GAME);
+    game.unit_defs().set(BlockRef::new(DEFS - BLOCK));
+    game.unit_def_count().set(1 + NAMES.len() as i32);
+    for (i, name) in NAMES.iter().enumerate() {
+        let unit_type = UnitDef::at(DEFS + UnitDef::SIZE * (i as u32 + 1));
+        copy_to(unit_type.unit_name().addr(), name.as_bytes());
+        unit_type.flags1().set(0x0080_0000);
     }
 }
 
@@ -379,7 +394,7 @@ unsafe fn load(mods: u32) -> (Vec<(i32, u32)>, Vec<u8>, Vec<u8>) {
     for at in [BLOCK, LOAD, REGION] {
         core::ptr::write_bytes(at as *mut u8, 0, 0x0080_0000);
     }
-    g_modRegion = 0;
+    g_modRegion.set(0);
     if mods != !0 {
         region(mods);
     }
@@ -415,22 +430,18 @@ fn a_load_keeps_every_load_region_address_with_or_without_the_area() {
     }
 }
 
-/// The value of a field as `find` reads it from the text and as `fld` does with the section's list, for every key.
-unsafe fn same_fields(text: &str, keys: &[&str]) -> usize {
-    let s = unitinfo(text);
-    index(s);
-    let listed = IDX_OF.0 == s.0 && s.a() != 0;
-    let mut found = 0;
+/// Compares the fields that a list of the section gives with those that its text gives, for every key. Counts those that are found, or gives
+/// `None` for a section that has too many for a list.
+unsafe fn same_fields(text: &str, keys: &[&str]) -> Option<usize> {
+    let section = unitinfo(text);
+    let mut fields = Fields::new();
+    let listed = fields.list(section);
+    let read = Section::of(section);
+    let place = |value: Option<Bytes>| value.map(|value| (value.as_ptr(), value.len()));
     for key in keys {
-        let want = find(s, 1, key.as_bytes());
-        assert!(fld(s, key.as_bytes()).0 == want.0, "{key} in {text}");
-        found += (want.0 != 0) as usize;
+        assert_eq!(place(listed.find(key.as_bytes())), place(read.find(key.as_bytes())), "{key} in {text}");
     }
-    // another section of the same text is read as it is
-    let other = mk(s.a(), s.a().max(s.b().wrapping_sub(1)));
-    assert!(fld(other, b"a").0 == find(other, 1, b"a").0);
-    IDX_OF = NOR;
-    if listed { found } else { usize::MAX }
+    listed.is_listed().then(|| keys.iter().filter(|key| read.find(key.as_bytes()).is_some()).count())
 }
 
 #[test]
@@ -438,13 +449,13 @@ fn a_listed_section_answers_as_its_text_does() {
     let _g = setup();
     unsafe {
         let keys = ["a", "A", "b", "", "a b", "name", "NAME", "x", "sub", "]", "none"];
-        assert_eq!(same_fields("[UNITINFO]{a=1;b=2;A = 3 ;name=;}", &keys), 5);
-        assert_eq!(same_fields("[UNITINFO]{a=1;[sub]{a=2;x=9;}b=4;}", &keys), 3);
+        assert_eq!(same_fields("[UNITINFO]{a=1;b=2;A = 3 ;name=;}", &keys), Some(5));
+        assert_eq!(same_fields("[UNITINFO]{a=1;[sub]{a=2;x=9;}b=4;}", &keys), Some(3));
         // a body that ends early: no value's end, a section with no body, a stray brace
-        assert_eq!(same_fields("[UNITINFO]{a=1;b=2", &keys), 2);
-        assert_eq!(same_fields("[UNITINFO]{a=1;[sub] b=2;x=3;}", &keys), 2);
-        assert_eq!(same_fields("[UNITINFO]{a=1;}x=3;}", &keys), 2);
-        assert_eq!(same_fields("[UNITINFO]{=5; a b =6;}", &keys), 2);
+        assert_eq!(same_fields("[UNITINFO]{a=1;b=2", &keys), Some(2));
+        assert_eq!(same_fields("[UNITINFO]{a=1;[sub] b=2;x=3;}", &keys), Some(2));
+        assert_eq!(same_fields("[UNITINFO]{a=1;}x=3;}", &keys), Some(2));
+        assert_eq!(same_fields("[UNITINFO]{=5; a b =6;}", &keys), Some(2));
         // any texts of these pieces
         let parts = ["a", "b", "x", "name", "=", "=", ";", ";", "{", "}", "[", "]", "[sub]{", " ", "\n", "1", "// a=7;\n", "/* b=8; */"];
         let mut seed = 1u64;
@@ -462,7 +473,7 @@ fn a_listed_section_answers_as_its_text_does() {
         for i in 0..256 {
             long.push_str(&std::format!("k{i}={i};"));
         }
-        assert_eq!(same_fields(&std::format!("{long}}}"), &["k0", "k255"]), 2);
-        assert_eq!(same_fields(&std::format!("{long}a=1;}}"), &["k0", "k255", "a"]), usize::MAX);
+        assert_eq!(same_fields(&std::format!("{long}}}"), &["k0", "k255"]), Some(2));
+        assert_eq!(same_fields(&std::format!("{long}a=1;}}"), &["k0", "k255", "a"]), None);
     }
 }

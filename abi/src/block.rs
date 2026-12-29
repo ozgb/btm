@@ -1,4 +1,5 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
+use crate::ai::{PlayerAi, Squad, SquadManager};
 use crate::conditions::MissionConditions;
 use crate::load::{Cursor, Face, Gaf, ModelNode, Sequence, Vertex};
 use crate::{record, BlockArray, BlockRef, LoadRef, ModelPiece, ModelState, OrderFx, PathGoal, PathOrderAttach, Record, Table, UnitScript};
@@ -25,6 +26,9 @@ const DEBRIS_ANIM: u32 = 4;
 const DEBRIS_SECOND_ANIM: u32 = 16;
 const ORDER_TABLE: u32 = 652;
 const ORDER_LINK: u32 = 18;
+const INDEX_FACTORIES: u32 = 8;
+const MENU_ENTRIES: u32 = 4;
+const MENU_ENTRY_COUNT: u32 = 5;
 const MOVEMENT_CLASSES: u32 = 676;
 const EVENT_RECORDS: u32 = 16;
 const PASS_MAPS: u32 = 48188;
@@ -123,10 +127,23 @@ record! {
         tracked_hold_time: u16 = 82763,
         units_per_player: u16 = 82767,
         pool_count: u16 = 82769,
+        /// The units that the pass has reached in this tick.
+        unit_heads: u32 = 82771,
         /// The unit pool, `pool_count` of `Unit`.
         units: BlockRef<Unit> = 82775,
         /// The last unit of the pool.
         units_end: BlockRef<Unit> = 82779,
+        /// The hot units, which are 16-bit ids.
+        hot_units: BlockArray<u16> = 82783,
+        hot_radar: BlockRef<HotRadarSlot> = 82787,
+        focus_unit: u16 = 82799,
+        auto_follow_flags: u32 = 82803,
+        /// The models of the unit types.
+        models: BlockArray<LoadRef<ModelNode>> = 82807,
+        /// The unit types, the first of which is none.
+        unit_def_count: i32 = 82831,
+        unit_def_count_bits: u32 = 82835,
+        unit_defs_changed: i32 = 82839,
         unit_defs: BlockRef<UnitDef> = 82843,
         /// What a piece makes that falls in water, and in lava.
         water_splash: LoadRef<Sequence> = 83947,
@@ -138,6 +155,7 @@ record! {
         debris_count: i32 = 84251,
         /// The layout's `lists`: the flashes of explosions.
         flashes: [LoadRef<Sequence>; 3] = 109455,
+        orders_panel_flags: u16 = 229054,
         wind_counter: u32 = 229060,
         wind_speed_denominator: i32 = 229064,
         wind_x: i32 = 229068,
@@ -147,6 +165,7 @@ record! {
         wind_speed: i32 = 229082,
         wind_strength: f32 = 229086,
         wind_enabled: i32 = 229090,
+        max_units_setting: u16 = 229094,
         difficulty: i32 = 229102,
         commander_death: i32 = 229110,
         /// The setting of the mouse, 0 or 1.
@@ -155,9 +174,12 @@ record! {
         /// The high byte of `ui_option_flags`.
         match_flags: u8 = 229168,
         ticks: u32 = 232007,
+        units_load_progress: u8 = 232817,
         /// The progress of the load, of 100.
         load_progress: u8 = 232819,
         shade: u8 = 232820,
+        build_list_count: u32 = 233927,
+        build_lists: BlockRef<BuildMenuPage> = 233931,
         net: BlockRef<Mission> = 233961,
         conditions: BlockRef<MissionConditions> = 233965,
         end_flags: u16 = 234043,
@@ -165,6 +187,9 @@ record! {
     }
 
     pub struct SimGlobals: 49248 {
+        ai_commands_enabled: i32 = 0,
+        /// By player.
+        player_ai: [BlockRef<PlayerAi>; 10] = 12,
         exploded_pieces: [BlockRef<ExplodedPiece>; 100] = 140,
         meteor_next_strike_time: u32 = 564,
         meteor_weapon_name: [u8; 32] = 572,
@@ -186,6 +211,7 @@ record! {
         last_place_metal_sum: i32 = 48148,
         /// The word of the generator of `RandomInt`.
         random_seed: u32 = 48172,
+        factory_index: BlockRef<FactoryIndex> = 48180,
         unit_index: BlockRef<UnitIndex> = 48184,
         /// The quirk `skipEmptyYardmap`.
         skip_empty_yardmap: i32 = 49220,
@@ -199,12 +225,19 @@ record! {
 
     pub struct Player: 331 {
         active: i32 = 0,
+        id: u32 = 4,
+        sync_tick: u32 = 24,
         reject_reason: u8 = 34,
         info: BlockRef<PlayerInfo> = 39,
         units_begin: BlockRef<Unit> = 103,
         /// The last unit of the player's slice of the pool.
         units_end: BlockRef<Unit> = 107,
+        first_index: u16 = 111,
+        last_index: u16 = 113,
         controller: u8 = 115,
+        ai: BlockRef<SquadManager> = 116,
+        /// The layout's `groups`: the ten squads.
+        squads: BlockRef<Squad> = 120,
         /// `explored_size` bytes.
         explored: BlockArray<u8> = 124,
         explored_width: i32 = 128,
@@ -242,6 +275,7 @@ record! {
         allied_by: [u8; 11] = 275,
         /// By player: whether this one shares its sight with it.
         share_los: [u8; 11] = 286,
+        share_vision: [u8; 11] = 297,
         units_created: i32 = 320,
         unit_count: u16 = 324,
         index: u8 = 326,
@@ -277,6 +311,7 @@ record! {
         second_list: BlockRef<Order> = 96,
         /// The bank, the heading and the pitch.
         angles: [u16; 3] = 100,
+        bank: i16 = 100,
         heading: i16 = 102,
         pitch: i16 = 104,
         pos: [i32; 3] = 106,
@@ -293,26 +328,36 @@ record! {
         player: BlockRef<Player> = 150,
         script: BlockRef<UnitScript> = 154,
         state: BlockRef<ModelState> = 158,
+        /// The first of the references to the unit.
+        references: BlockRef<PathOrderAttach> = 162,
         def_index: u16 = 166,
         id: u16 = 168,
+        hover_bob_phase: u16 = 170,
         /// The number of the control group.
         group: u32 = 172,
         work_time: u32 = 176,
         kill_count: u16 = 184,
         net_dirty_flags: u16 = 186,
+        owner: BlockRef<Player> = 236,
         attacker: BlockRef<Unit> = 240,
         /// The number of the player that hit the unit last, and the kind of that damage.
         last_attacker_player: u8 = 244,
         last_damage_kind: u8 = 245,
+        health_percent: u8 = 246,
+        previous_health_percent: u8 = 247,
         transport_piece: i8 = 249,
         recently_damaged: u8 = 250,
         post_transfer_holdoff: i32 = 251,
         player_index: u8 = 255,
+        unfinished_init_zero: u32 = 256,
         build_left: f32 = 260,
         health: i16 = 264,
+        /// The layout's `unknown_10a`: how the unit stands to the water, as its script last heard.
+        sfx_occupy: u32 = 266,
         activate_flags: u8 = 270,
         cob_state_flags: u8 = 271,
         flags: u32 = 272,
+        z_buffer_flag: u32 = 276,
     }
 
     /// A `UnitWeaponSlot`.
@@ -349,13 +394,21 @@ record! {
     }
 
     pub struct UnitDef: 585 {
+        name: Name = 0,
         unit_name: Name = 32,
+        description: [u8; 64] = 64,
+        object_name: Name = 128,
+        side: [u8; 30] = 160,
         /// The columns and rows of the footprint.
         footprint: [i16; 2] = 330,
         /// A byte for each cell of the footprint.
         yardmap: BlockArray<u8> = 334,
+        /// The number of unit types that the type builds.
+        build_count: i32 = 338,
         /// The offset of the list of what the type builds, 0 for none.
         build_ids: u32 = 342,
+        /// The most units of the type that a player has, or -1.
+        max_this_unit: i32 = 346,
         model_min_x: i32 = 350,
         /// The box of the model.
         model_min: [i32; 3] = 350,
@@ -366,12 +419,14 @@ record! {
         /// `modelSizeX`, `modelSizeY` and `modelSizeZ`.
         model_size: [i32; 3] = 374,
         model_height: i16 = 384,
+        radius: i32 = 386,
         model_radius: i16 = 388,
         energy_cost: f32 = 390,
         metal_cost: f32 = 394,
         /// The address of what the scripts module keeps of the type's script, or 0.
         script_data: u32 = 398,
         max_velocity: i32 = 402,
+        max_slope_velocity: i32 = 406,
         brake_rate: i32 = 410,
         acceleration: i32 = 414,
         bank_scale: i32 = 418,
@@ -382,33 +437,51 @@ record! {
         /// The offset of the movement class.
         movement_class: u32 = 438,
         turn_rate: u16 = 442,
+        corpse: u16 = 444,
         max_water_depth: i16 = 446,
         min_water_depth: i16 = 448,
         /// The bits of the ten floats from `energymake` to `metalstorage`.
         economy: [u32; 10] = 450,
+        energy_make: f32 = 450,
+        energy_use: f32 = 454,
+        metal_make: f32 = 458,
+        extracts_metal: f32 = 462,
+        wind_generator: f32 = 466,
+        tidal_generator: f32 = 470,
+        cloak_cost: f32 = 474,
+        cloak_cost_moving: f32 = 478,
+        energy_storage: f32 = 482,
+        metal_storage: f32 = 486,
         build_time: i32 = 490,
         weapons: [BlockRef<WeaponDef>; 3] = 494,
         max_health: u32 = 506,
         build_rate: u16 = 510,
+        heal_time: u16 = 512,
         range: i16 = 514,
         radar_distance: i16 = 516,
         sonar_distance: i16 = 518,
         min_cloak_distance: i16 = 520,
         radar_jam_distance: i16 = 522,
         sonar_jam_distance: i16 = 524,
+        sound_category: u16 = 526,
+        build_angle: u16 = 528,
         build_range: u16 = 530,
         leash_length: u16 = 532,
         attack_run_length: u16 = 534,
         kamikaze_distance: u16 = 536,
+        sort_bias: u16 = 538,
         altitude: i16 = 540,
+        id: u16 = 542,
         explode_as: BlockRef<WeaponDef> = 544,
         self_destruct_as: BlockRef<WeaponDef> = 548,
         max_slope: u8 = 552,
         max_water_slope: u8 = 553,
         /// The widest unit that this one carries, in cells.
         capacity: u8 = 554,
+        transport_capacity: u8 = 555,
         draft: u8 = 556,
         makes_metal: u8 = 557,
+        build_menu_page_count: u8 = 558,
         mobile: u8 = 559,
         /// The kind of the order a unit with no other has.
         default_order: u8 = 560,
@@ -754,6 +827,38 @@ record! {
         name: u32 = 0,
         /// The columns and rows of the footprint.
         footprint: [i16; 2] = 4,
+        max_water_depth: i16 = 8,
+        min_water_depth: i16 = 10,
+        max_slope: u8 = 12,
+        bad_slope: u8 = 13,
+        max_water_slope: u8 = 14,
+        bad_water_slope: u8 = 15,
+    }
+
+    pub struct HotRadarSlot: 10 {
+        unit_id: u16 = 0,
+        x: i32 = 2,
+        y: i32 = 6,
+    }
+
+    /// The factories of each of the 10 players, for the search by radius.
+    pub struct FactoryIndex: 240 {}
+
+    pub struct FactoryIndexEntry: 24 {
+        live: i32 = 0,
+        last_tick: u32 = 4,
+    }
+
+    /// A list of a file of the download menus.
+    pub struct BuildMenuPage: 189 {
+        count: u32 = 0,
+    }
+
+    pub struct BuildMenuEntry: 37 {
+        type_id: u16 = 0,
+        page: u8 = 2,
+        slot: u8 = 3,
+        name: [u8; 33] = 4,
     }
 
     /// The queue of the sim events (`specs/engine.md`, section 3), with a ring of the kit's size. A match may have a larger ring.
@@ -1113,5 +1218,32 @@ impl Order {
     pub fn link(self) -> PathOrderAttach {
         // SAFETY: the reference lies in the record.
         unsafe { PathOrderAttach::at(self.addr().wrapping_add(ORDER_LINK)) }
+    }
+}
+
+impl FactoryIndex {
+    #[inline]
+    pub fn entry(self, player: PlayerId) -> FactoryIndexEntry {
+        // SAFETY: the ten entries lie in the record.
+        unsafe { FactoryIndexEntry::at(self.addr().wrapping_add(FactoryIndexEntry::SIZE * player.index() as u32)) }
+    }
+}
+
+impl FactoryIndexEntry {
+    /// The factories: a vector of `BlockRef<Unit>`.
+    #[inline]
+    pub fn factories(self) -> BlockVector {
+        // SAFETY: the vector lies in the record.
+        unsafe { BlockVector::at(self.addr().wrapping_add(INDEX_FACTORIES)) }
+    }
+}
+
+impl BuildMenuPage {
+    /// The entry `index`, or `None` past the five that the page has.
+    #[inline]
+    pub fn entry(self, index: u32) -> Option<BuildMenuEntry> {
+        let offset = MENU_ENTRIES + BuildMenuEntry::SIZE.wrapping_mul(index);
+        // SAFETY: the five entries lie in the record.
+        (index < MENU_ENTRY_COUNT).then(|| unsafe { BuildMenuEntry::at(self.addr().wrapping_add(offset)) })
     }
 }
