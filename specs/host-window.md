@@ -138,7 +138,7 @@ The host paces the loop as `specs/engine-play.md`, 4.11, says. Each pass sees *d
 section decides how many ticks it runs, 0 to 5; at 30 passes a second *d* is 1. Between passes the core waits with `host_sleep_ms` or `host_pump_events`. It does not repeat a pass it missed: a late pass
 runs the ticks the pacing rule owes it, up to 5. With no window focus and no network game it makes no pass at all
 (`specs/engine-play.md`, 4.11, step 2). The window presents one frame for each pass that draws one (`host_frame_present`); a faster
-display presents the last frame again and calls nothing, or shows pictures between two frames, for which it calls nothing either, where a client mod asks for them (`specs/client-lua.md`, section 4.20). Game logic reads time as ticks only.
+display presents the last frame again and calls nothing, or shows pictures between two frames, for which it calls nothing either, where the player's setting `frame_rate` asks for them (`specs/client-lua.md`, section 4.20). Game logic reads time as ticks only.
 
 **The camera in live play.** The module scrolls the camera on edge and arrow input, in the module, and not the host: at the pace
 above a pass is one clock unit, so the frame call's `frameTime` is 1 and the module scrolls `scrollSpeed` pixels in a pass (at most 128; `frameTime` is the clock units since the previous `Frame`, more after a late one) while the pointer is on an edge

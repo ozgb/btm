@@ -31,8 +31,8 @@ pub struct Packet {
     pub new_files: bool,
     /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
     pub client_sounds: Vec<SoundOrder>,
-    /// The least pictures a second that a client script has the battle shown with, and the time in ticks that this frame has it at: 0
-    /// when none asks.
+    /// The least pictures a second that the player wants the battle shown with, or 0 for the frames alone, and the time in ticks that this
+    /// frame has it at.
     pub rate: u32,
     pub time: f64,
 }

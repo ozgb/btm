@@ -962,7 +962,6 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `UI.scale(s)`, `UI.zoom(z[, x, y])` | The size of the panels, and of the battle view |
 | `UI.keepMapFeatures(on)` | Keeps the map's own [dragon's teeth and walls](#sounds-messages-and-walls-of-the-game) on the screen out of sight |
 | `UI.keepPanel(on)` | Has the selected units' orders or build page open again after the game closed it, as it does when a commander dies and the match goes on. Without it the units stay selected with no page until one is clicked, as in 3.1c. A dialog or the chat line opened since is left open, and the page follows when it closes. A btm before client_lua 1.9 has no such function |
-| `UI.frameRate(n)` | Shows the battle at *n* or more pictures a second in place of the game's 30, with units, shots and the scrolling part of the way from one frame to the next. The match and the callbacks stay at 30. It needs the GPU renderer, and shows the battle about a thirtieth of a second later. 0 gives it up. A btm before client_lua 1.11 has no such function |
 | `UI.cover(on[, x, y, w, h])`, `UI.pointAt(x, y, z[, unit])` | Puts a picture of the mod's own in place of the battle view, and says what place is under the pointer there. Megamap is the example |
 | `Order.give(units, mode, x, y, z, target, queue)` | Gives an order. *units* is a list, or `nil` for the selection; *mode* as for `UI.mode`; *target* is a unit or `nil`; *queue* is `true` to add it after the others |
 | `Order.stop(units)` | Tells units to stop |

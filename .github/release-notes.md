@@ -50,6 +50,7 @@ xattr -d com.apple.quarantine btm-playtest 2>/dev/null
 | `--keep-running` | Keeps the game going while its window has no focus; otherwise it pauses. |
 | `--gpu-renderer` | Draws the game on the graphics card, in true colour. Off by default. |
 | `--graphics-card fast` | On a PC with two graphics cards, runs btm on the faster one, for mods with heavy shaders. Without it btm runs on the one that shows the screen. |
+| `--frame-rate 60`, `--frame-rate display` | With `--gpu-renderer`: shows battles at 60 or more pictures a second, or at as many as your screen shows, in place of 30. The match itself stays the same. |
 | `--mod-shaders` | With `--gpu-renderer`: lets your mods run their own shaders, which change how the world looks. Off by default. |
 
 The menus are always 640x480, scaled up by whole steps. Matches are scaled to fill the window without changing shape.

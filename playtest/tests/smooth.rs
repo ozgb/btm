@@ -1,16 +1,8 @@
-//! `UI.frameRate` (`specs/client-lua.md`, section 4.20), which the mod `mods/smooth` switches on: the pictures between two frames change
-//! nothing of the match, on made game data. The GPU renderer draws them, so a machine without an adapter has nothing to test.
+//! The setting `frame_rate` (`specs/client-lua.md`, section 4.20): the pictures between two frames change nothing of the match, on made
+//! game data. The GPU renderer draws them, so most of this tests nothing on a machine without an adapter.
 #![cfg(all(feature = "mods", feature = "jit", feature = "gpu-renderer"))]
 mod script_match;
 use script_match::Dir;
-
-/// Puts `mods/smooth` in the store as `tools/mod_store.py` does without `--fix`: its digest must be right.
-fn smooth(dir: &Dir) -> String {
-    let read = |file: &str| std::fs::read_to_string(format!("{}/../mods/smooth/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap().replace("\r\n", "\n");
-    let (script, manifest) = (dir.put(read("main.lua").as_bytes()), read("mod.json"));
-    assert!(manifest.contains(&script), "run tools/mod_store.py --fix on mods/smooth");
-    dir.put(manifest.as_bytes())
-}
 
 /// Tells the ticks, and what the units of both players come to: their places and health.
 const SUM: &str = r#"
@@ -32,11 +24,10 @@ const DREW: &str = "pictures between them, sent and finished: finished";
 #[test]
 fn a_match_is_the_same_with_the_pictures_between_its_frames() {
     let dir = Dir::new("smooth-one");
-    let mods = smooth(&dir);
-    let with = |more: &[&str]| dir.input_with(UNITS, SUM, INPUT, |c| {
+    let with = |more: &[&str]| dir.bare(UNITS, SUM, INPUT, &dir.at("shots"), |c| {
         c.args(more).env("BTM_SMOOTH", "3");
     });
-    let on = with(&["--gpu-renderer", "--client-mod", &mods]);
+    let on = with(&["--gpu-renderer", "--frame-rate", "60"]);
     if !on.contains(DREW) {
         assert!(on.contains("warning: no GPU renderer"), "{on}");
         // CI sets it, where a skipped test would look like one that passed
@@ -55,10 +46,9 @@ fn a_match_is_the_same_with_the_pictures_between_its_frames() {
 #[test]
 fn two_machines_agree_when_one_has_the_pictures_between_frames() {
     let dir = Dir::new("smooth-two");
-    let mods = smooth(&dir);
     let ends = dir.pair_with(UNITS, SUM, INPUT, [900, 900], |c, host| {
         if host {
-            c.args(["--gpu-renderer", "--client-mod", &mods]).env("BTM_SMOOTH", "2");
+            c.args(["--gpu-renderer", "--frame-rate", "60"]).env("BTM_SMOOTH", "2");
         }
     });
     let sums = ends.each_ref().map(|(text, _)| script_match::lines(text));
@@ -67,4 +57,28 @@ fn two_machines_agree_when_one_has_the_pictures_between_frames() {
     assert!(n >= 8, "{ends:?}");
     assert_eq!(sums[0][..n], sums[1][..n]);
     println!("compared {n} on two machines");
+}
+
+/// The setting alone has the mods build of the presentation loaded. Where no adapter can draw more pictures, that is all it does.
+#[test]
+fn without_mods_the_mods_build_draws_what_the_plain_one_does() {
+    let dir = Dir::new("smooth-builds");
+    let input = INPUT.to_string() + "30 shot\n63 shot\n72 shot\n130 shot\n200 shot\n300 shot\n560 shot\n";
+    let play = |name: &str, more: &[&str]| {
+        let shots = dir.at(name);
+        std::fs::create_dir_all(&shots).unwrap();
+        let said = dir.bare(UNITS, SUM, &input, &shots, |c| {
+            c.args(more).env("WGPU_ADAPTER_NAME", "no such adapter");
+        });
+        let mut files: Vec<_> = std::fs::read_dir(&shots).unwrap().map(|f| f.unwrap().path()).collect();
+        files.sort();
+        let files: Vec<_> = files.iter().map(|f| (f.file_name().unwrap().to_owned(), std::fs::read(f).unwrap())).collect();
+        (said, files)
+    };
+    let (plain, mods) = (play("plain", &[]), play("mods", &["--gpu-renderer", "--frame-rate", "60"]));
+    assert!(mods.0.contains("warning: no GPU renderer") && !mods.0.contains(DREW), "{}", mods.0);
+    assert_eq!(script_match::lines(&plain.0), script_match::lines(&mods.0));
+    assert_eq!(plain.1.len(), 7);
+    let other: Vec<_> = plain.1.iter().zip(&mods.1).filter(|(a, b)| a != b).map(|(a, _)| &a.0).collect();
+    assert!(plain.1.len() == mods.1.len() && other.is_empty(), "{other:?}");
 }

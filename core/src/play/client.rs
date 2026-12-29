@@ -17,6 +17,7 @@ use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
 use files::gaf::{GafLimits, GafSource};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -200,8 +201,6 @@ struct RunMod {
     map_features: bool,
     /// Its scripts have the selected units' panel open again after the game closed it.
     keep_panel: bool,
-    /// How many pictures a second its scripts have the battle shown with at least, or 0.
-    frame_rate: u32,
     /// The screen's rectangle (x, y, w, h) that the mod shows the whole map in.
     map_rect: Option<[i32; 4]>,
     images: Vec<Option<draw::Image>>,
@@ -219,7 +218,7 @@ struct RunMod {
 
 impl RunMod {
     fn new(def: ScriptMod, start_tick: i32) -> RunMod {
-        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, keep_panel: false, frame_rate: 0, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), looks: Default::default(), banks: HashMap::new() }
+        RunMod { def, inst: None, start_tick, stale: false, errors: 0, said: HashSet::new(), tally: 0, commands: 0, spent: [0; CAPS.len()], selection_failed: false, cover: false, rules: Default::default(), map_features: false, keep_panel: false, map_rect: None, images: Vec::new(), nano: None, player_colors: [None; COLORS], sent: Vec::new(), looks: Default::default(), banks: HashMap::new() }
     }
     fn new_frame(&mut self) {
         (self.tally, self.commands, self.spent, self.selection_failed) = (0, 0, [0; CAPS.len()], false);
@@ -263,6 +262,8 @@ pub struct Client {
     chat: Vec<(i32, Vec<u8>)>,
     /// The presentation was last told to keep the panel (action 8).
     keeps_panel: bool,
+    /// The least pictures a second that the player wants the battle shown with, or 0 for the game's own frames.
+    frame_rate: u32,
     /// The room round the view that the presentation was last told to draw.
     margin: i32,
     covered: bool,
@@ -303,6 +304,19 @@ pub struct Client {
 /// Whether the live session's machines have the client side: it has script mods, or mod folders, which may get scripts.
 pub fn wanted() -> bool {
     session::has_script_mods() || session::has_folders()
+}
+
+static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
+
+/// The machines made from here on show the battle with at least so many pictures a second, or with 0 at the game's own frames
+/// (`specs/client-lua.md`, section 4.20).
+pub fn set_frame_rate(n: u32) {
+    FRAME_RATE.store(n, Ordering::Relaxed);
+}
+
+/// Whether the player wants more pictures than the game's frames, which only the mods build of the presentation has the room for.
+pub fn wants_pictures() -> bool {
+    FRAME_RATE.load(Ordering::Relaxed) > 0
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -479,7 +493,7 @@ impl Client {
             screen: [0; 2],
             eat_chars: false,
             eaten: [false; 4],
-            actions: VecDeque::new(), keeps_panel: false, margin: 0,
+            actions: VecDeque::new(), keeps_panel: false, frame_rate: FRAME_RATE.load(Ordering::Relaxed), margin: 0,
             chat: Vec::new(),
             covered: false,
             scaled_by: [None; 2],
@@ -644,7 +658,7 @@ fn drop_mod(h: &mut Host, i: usize, why: &str, trapped: bool) {
     m.cover = false;
     m.rules = Default::default();
     m.map_features = false;
-    (m.keep_panel, m.frame_rate) = (false, 0);
+    m.keep_panel = false;
     m.looks = Default::default();
     tell(m, &format!("dropped until it is set anew in the mod menu, or the match ends: {why}"));
 }
@@ -911,9 +925,9 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     Ok(taken || super::client_kind::is(kind))
 }
 
-/// How many pictures a second the scripts have the battle shown with at least: 0 while none asks, or while the renderer can't.
+/// The least pictures a second that the battle is shown with: 0 for the game's own frames, also while the renderer can't show more.
 fn rate(cl: &Client) -> u32 {
-    if cl.looked.get() == ShaderState::On { cl.mods.iter().map(|m| m.frame_rate).max().unwrap_or(0) } else { 0 }
+    if cl.looked.get() == ShaderState::On { cl.frame_rate } else { 0 }
 }
 
 /// The same for the frame that is over, which has the room that the pictures in between need.
