@@ -45,5 +45,5 @@ should list it too. The spec also never says the call comes after the publish; I
 - ScoutTimer pass 1, the length limit and the base y apply to `capture` units only (the sentence reads "for a
   `capture` unit, base's y becomes ..., and the position is rejected when ...").
 - AssaultTimer, small squad branch: when none of timers 5, 1 and 4 has a position, the timer ends without attacking.
-- `weight`/`limit` profile lines, `LoadProfiles` and `ResetAIPlayers` are engine slots, so the module has no profile parser.
+- (Superseded by the spec-ai-slots spec: the module now exports `LoadProfiles` and the two weight-script slots and has its own profile parser; only `ResetAIPlayers` stays an engine slot.)
 - The squad scout's "0 or `(base - 1) << 16` by `RandomInt(2)`": a non-zero draw picks the far edge.

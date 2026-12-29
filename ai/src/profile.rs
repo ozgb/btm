@@ -389,8 +389,11 @@ fn read_script(name: &CStr) -> Option<(u32, u32)> {
 fn weight_scripts(player: i32, table: fn(PlayerAi) -> Vector<i32>) {
     sim().ai_commands_enabled().set(1);
     let Some(ai) = PlayerId::new(player).and_then(ai_of) else { return };
-    let entries = table(ai).values();
-    for number in 1..game().unit_def_count().get().max(0) as u32 {
+    let vector = table(ai);
+    let entries = vector.values();
+    // A table shorter than the type count (or not yet allocated) has no entry to read: stop at its length.
+    let types = (game().unit_def_count().get().max(0) as u32).min(vector.count());
+    for number in 1..types {
         let def = unit_type(number);
         if def.flags1().get() & trait1::DOWNLOADABLE != 0 && entries.nth(number).get() != 1 {
             let text = def.ai_weight().get();

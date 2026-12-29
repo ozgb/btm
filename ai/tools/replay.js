@@ -613,7 +613,7 @@ function parseCall(call) {
   return items;
 }
 
-const ENGINE_SLOTS = new Set(['DumpPlayerAI', 'ResetAIPlayers', 'ParseDownloadableAiWeightScripts', 'ReparseAiWeightScriptsIfLimitNotSticky', 'WriteState', 'LoadProfiles']);
+const ENGINE_SLOTS = new Set(['DumpPlayerAI', 'ResetAIPlayers', 'WriteState']);
 
 function runCall(call) {
   if (typeof ex[call.slot] !== "function") {

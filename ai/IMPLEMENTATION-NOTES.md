@@ -129,7 +129,7 @@
 - Verdict: req1 `equal` (all five recordings, every scenario, budgets judged; 26108 bytes, kit interfaces-v124).
 
 ### Session on the profile slots (spec-ai-slots, kit interfaces-v268)
-- Added three exports: `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and `LoadProfiles`, and the three imports `files.LengthByName`, `files.ReadAt` and `units.UnitTypeSetAddTypeOrCategory`. The profile-line runner (`run_lines`/`run_line`) is the module's own: tokens, `plan`/`weight`/`limit`, the C-library-style number readers. `Apply` WEIGHT and LIMIT and the `weight`/`limit` lines share `weight_scale` and `limit_set`.
+- Added three exports: `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and `LoadProfiles`, and the three imports `files.LengthByName`, `files.ReadAt` and `units.UnitTypeSetAddTypeOrCategory`. The profile-line runner (`run_lines`/`run_line`) is the module's own: tokens, `plan`/`weight`/`limit`, the C-library-style number readers. `Apply` WEIGHT and LIMIT and the `weight`/`limit` lines share `scale_all` and `limit_all`.
 - `LoadProfiles`: `GetNameSlot(7)`, the file by `LengthByName`/`SimAlloc`/`ReadAt` (then `ai\default.txt`), the lines, `SimFree`, then the two weight slots for each active computer player.
 - `names()`/`KEEP` is now an empty function (the `GetNameSlot` import is used by `LoadProfiles`; the table import still needs a table entry).
 - `tools/replay.js` stubs the three new imports (no recording calls them).
@@ -181,3 +181,14 @@ the change, plain and `mods`, on 400,000 random slot calls each: the results, th
 - `build.sh`: exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41310 -> 41464 bytes`. `python3 -I tools/manifest.py check`: exit 0.
 - Unit tests: the crate has no `#[test]`s, and `cargo test --offline` fails to build on the host (`#![no_std]` panic handler duplicates std's `panic_impl`; `core::arch::wasm32` missing). This is pre-existing; no test ran.
 - New verdict: req1 `equal` on all 6 ai recordings and all scenarios (kit interfaces-v268, module 45949 bytes).
+
+### Session on the sixth review (review.md, 2 risk, 6 nit)
+- 1 (risk, unchecked `nth`): fixed. `weight_scripts` stops at `min(unitDefCount, Vector::count())`, so a short or null table reads nothing.
+- 2 (risk, hand-written number reader): left. A token of ~770 digits is outside the contract (spec "Profile lines" step 2, about 126 bytes). The statics are zeroed on every path; replacing the reader would change code the scenario traces already judge `equal`.
+- 3 (nit, `ENGINE_SLOTS`): fixed; it lists only `DumpPlayerAI`, `ResetAIPlayers`, `WriteState`.
+- 4 (nit, `names()` comment): fixed; it says only the table import needs the entry.
+- 5 (nit, stale docs): fixed (`scale_all`/`limit_all`; the old SPEC-QUESTIONS line is marked superseded).
+- 6 (nit, `build.sh`): fixed; the survival check now also names `files.LengthByName`, `files.ReadAt` and `units.UnitTypeSetAddTypeOrCategory`.
+- 7 (nit, no test of `profile.rs`): left. No recording reaches it (spec "Not in any recording"); the scenario traces judge it.
+- 8 (nit, core parser duplicate): left. The core's console `weight`/`limit` parser is the engine's own path; the differences are for lines over ~126 bytes, outside the contract.
+- `ai/build.sh`: exit status 0; last line `wrapped /tmp/tmp.kGKkhi/raw.wasm: 41384 -> 41538 bytes`. `python3 -I tools/manifest.py check` exits 0. Module 46023 bytes.

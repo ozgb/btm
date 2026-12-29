@@ -50,7 +50,7 @@ pub fn surface_metal() -> i32 {
     params.surface_metal
 }
 
-// ABI 9.1 wants the table import present: a function in a static table entry that `CreatePlayerAI` reads keeps it.
+// ABI 9.1 wants the `env.__indirect_function_table` import present: a function in a static table entry keeps it.
 fn names() {}
 
 #[link(wasm_import_module = "files")]
