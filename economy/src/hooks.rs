@@ -6,7 +6,7 @@ pub type Asked = Option<(i32, i32)>;
 
 #[cfg(feature = "mods")]
 mod raise {
-    use btm_abi::{Field, Word};
+    use btm_abi::{hook_wanted, Word};
 
     #[link(wasm_import_module = "hooks")]
     unsafe extern "C" {
@@ -22,16 +22,9 @@ mod raise {
 
     const HOOK: u32 = 19;
 
-    /// The test of specs/hooks.md, section 4.1. A player's number is always in the subject's range.
     pub fn wanted(player: i32) -> bool {
-        // SAFETY: the engine sets `g_hookWords` to the hook words, which hold a count and the addresses of the subjects' bits.
-        let word = |addr| unsafe { Field::<u32>::at(addr) }.get();
-        let words = g_hookWords.get();
-        if word(words + 4 * HOOK) == 0 {
-            return false;
-        }
-        let bits = word(words + 4 * (word(words) + HOOK));
-        word(bits) >> (player as u32 & 31) & 1 != 0
+        // SAFETY: the engine sets `g_hookWords` to the hook words.
+        unsafe { hook_wanted(&g_hookWords, HOOK, player & 31, 32) }
     }
 
     pub fn ask(args: [i32; 3], engine: i32) -> i32 {

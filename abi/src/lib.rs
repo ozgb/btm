@@ -9,9 +9,11 @@
 #![no_std]
 
 mod block;
+mod hooks;
 mod mem;
 mod word;
 
-pub use block::{Game, Player, PlayerId, Unit, UnitResources};
-pub use mem::{BlockRef, Field, Pod, Record};
-pub use word::Word;
+pub use block::{Game, Player, PlayerId, Unit, UnitDef, UnitMotion, UnitResources, UnitTypeSet, WeaponDef, WeaponSlot};
+pub use hooks::hook_wanted;
+pub use mem::{address_or_null, BlockRef, Field, Pod, Record};
+pub use word::{Static, Word};

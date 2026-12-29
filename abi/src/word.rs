@@ -25,3 +25,25 @@ impl Word {
         unsafe { self.0.get().write_volatile(value) }
     }
 }
+
+/// A module's own memory that lasts between its calls. In place of a `static mut`.
+#[repr(transparent)]
+pub struct Static<T>(UnsafeCell<T>);
+
+// SAFETY: the modules run on one thread.
+unsafe impl<T> Sync for Static<T> {}
+
+impl<T> Static<T> {
+    pub const fn new(value: T) -> Self {
+        Static(UnsafeCell::new(value))
+    }
+
+    /// # Safety
+    /// No other reference from `borrow` to this static is live while this one is. An import never re-enters its module, so the
+    /// callers in the module are all there is to look at.
+    #[inline]
+    #[allow(clippy::mut_from_ref)]
+    pub unsafe fn borrow(&self) -> &mut T {
+        &mut *self.0.get()
+    }
+}
