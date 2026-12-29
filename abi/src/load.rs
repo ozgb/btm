@@ -58,7 +58,10 @@ record! {
         /// The face of the selection box, or -1.
         first_face: i32 = 12,
         box_x: i32 = 16,
+        /// Where the node stands from its parent: `box_x`, `box_y` and `box_z`.
+        origin: [i32; 3] = 16,
         box_z: i32 = 24,
+        /// The address of the NUL-terminated name.
         name: u32 = 28,
         active: u32 = 32,
         vertices: LoadRef<Vertex> = 36,

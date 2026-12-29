@@ -14,6 +14,7 @@ mod hooks;
 mod load;
 mod mem;
 mod movement;
+mod script;
 mod word;
 
 pub use block::*;
@@ -22,4 +23,5 @@ pub use hooks::hook_wanted;
 pub use load::*;
 pub use mem::{address_or_null, fits, Array, BlockArray, BlockRef, Field, LoadRef, Pod, Record, Table};
 pub use movement::*;
+pub use script::*;
 pub use word::{Static, Word};

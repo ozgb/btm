@@ -1,7 +1,7 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
 use crate::load::{Cursor, Gaf, ModelNode, Sequence};
-use crate::{record, BlockArray, BlockRef, LoadRef, PathGoal, Record};
+use crate::{record, BlockArray, BlockRef, LoadRef, ModelState, PathGoal, Record, UnitScript};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -103,6 +103,7 @@ record! {
         /// The bucket of the units off the map.
         overflow_bucket: BlockRef<Bucket> = 82615,
         view_dirty_flags: u16 = 82673,
+        units_per_player: u16 = 82767,
         pool_count: u16 = 82769,
         /// The unit pool, `pool_count` of `Unit`.
         units: BlockRef<Unit> = 82775,
@@ -238,6 +239,8 @@ record! {
         extraction: f32 = 88,
         /// The first of the unit's orders.
         list: BlockRef<Order> = 92,
+        /// The bank, the heading and the pitch.
+        angles: [u16; 3] = 100,
         heading: i16 = 102,
         pitch: i16 = 104,
         pos: [i32; 3] = 106,
@@ -252,6 +255,8 @@ record! {
         cargo_next: BlockRef<Unit> = 142,
         def: BlockRef<UnitDef> = 146,
         player: BlockRef<Player> = 150,
+        script: BlockRef<UnitScript> = 154,
+        state: BlockRef<ModelState> = 158,
         def_index: u16 = 166,
         id: u16 = 168,
         work_time: u32 = 176,
@@ -262,6 +267,7 @@ record! {
         post_transfer_holdoff: i32 = 251,
         player_index: u8 = 255,
         build_left: f32 = 260,
+        health: i16 = 264,
         activate_flags: u8 = 270,
         cob_state_flags: u8 = 271,
         flags: u32 = 272,
@@ -304,6 +310,8 @@ record! {
         model_max_y: i32 = 366,
         /// `modelSizeX`, `modelSizeY` and `modelSizeZ`.
         model_size: [i32; 3] = 374,
+        /// The address of what the scripts module keeps of the type's script, or 0.
+        script_data: u32 = 398,
         max_velocity: i32 = 402,
         brake_rate: i32 = 410,
         acceleration: i32 = 414,
@@ -316,6 +324,7 @@ record! {
         turn_rate: u16 = 442,
         max_water_depth: i16 = 446,
         min_water_depth: i16 = 448,
+        max_health: u32 = 506,
         range: i16 = 514,
         radar_distance: i16 = 516,
         sonar_distance: i16 = 518,

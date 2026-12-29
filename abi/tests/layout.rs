@@ -155,6 +155,7 @@ fn the_records_match_the_kits_layout() {
         motion = motion,
         extraction = extraction,
         list = list,
+        angles = angles,
         heading = heading,
         pitch = pitch,
         pos = pos,
@@ -166,6 +167,8 @@ fn the_records_match_the_kits_layout() {
         cargo_next = cargoNext,
         def = def,
         player = player,
+        script = script,
+        state = state,
         def_index = unitDefIndex,
         id = id,
         kill_count = killCount,
@@ -174,6 +177,7 @@ fn the_records_match_the_kits_layout() {
         transport_piece = transportPiece,
         player_index = playerIndex,
         build_left = buildLeft,
+        health = health,
         activate_flags = activateFlags,
         cob_state_flags = cobStateFlags,
         flags = flags,
@@ -193,6 +197,8 @@ fn the_records_match_the_kits_layout() {
         unit_name = unitname,
         footprint = footprintx,
         yardmap = yardmap,
+        script_data = data,
+        max_health = maxHealth,
         max_water_depth = maxwaterdepth,
         min_water_depth = minwaterdepth,
         range = range,
@@ -444,6 +450,7 @@ fn the_records_of_los_radar_match_the_kits_layout() {
         eye_count = count_14277,
         eyes = eyes,
         view_dirty_flags = viewDirtyFlags,
+        units_per_player = unitsPerPlayer,
         sight_masks = losTable,
         match_flags = matchFlags,
     });
@@ -498,6 +505,78 @@ fn the_records_of_los_radar_match_the_kits_layout() {
     let entry = unsafe { UnitIndexEntry::at(0) };
     assert_eq!(entry.visible().addr(), layout::LosUnitIndexEntry::visible);
     assert_eq!(entry.known().addr(), layout::LosUnitIndexEntry::known);
+}
+
+#[test]
+fn the_records_of_scripts_match_the_kits_layout() {
+    // The layout has the unit's script as a `CobScript`, which `UnitScript` extends with one field.
+    assert_eq!(UnitScript::SIZE, layout::UnitScript::SIZE);
+    // SAFETY: as in `same_layout`.
+    let (script, state) = unsafe { (UnitScript::at(0), ModelState::at(0)) };
+    assert_eq!(script.scale().addr(), layout::CobScript::scale);
+    assert_eq!(script.data().addr(), layout::CobScript::table);
+    assert_eq!(script.checksum().addr(), layout::CobScript::checksum);
+    assert_eq!(script.statics().addr(), layout::CobScript::statics);
+    assert_eq!(script.pieces().addr(), layout::CobScript::pieces);
+    assert_eq!(script.changed().addr(), layout::CobScript::changed);
+    assert_eq!(script.active_count().addr(), layout::CobScript::activeCount);
+    assert_eq!(script.state().addr(), layout::UnitScript::state);
+    assert_eq!(script.channel(7).addr(), layout::CobScript::channels + 7 * Channel::SIZE);
+    assert_eq!(UnitScript::CHANNELS * Channel::SIZE, layout::CobScript::channels_SZ);
+    assert_eq!(state.piece(3).addr(), layout::ModelState::pieces + 3 * ModelPiece::SIZE);
+    assert_eq!(ModelState::size_of(3), state.piece(3).addr());
+    same_layout!(Channel {
+        state = state,
+        pc = pc,
+        sp = sp,
+        delay = delay,
+        piece = piece,
+        axis = axis,
+        waiting = waiting,
+        signal = signal,
+        callback = callback,
+        stack = stack,
+    });
+    same_layout!(PieceMotion as Piece {
+        active = active,
+        move_to = move_,
+        move_speed = moveSpeed,
+        turn_to = turn,
+        turn_speed = turnSpeed,
+        spin = spin,
+        acceleration = acceleration,
+    });
+    same_layout!(ModelState {
+        count = count,
+        cache_draw_count = cacheDrawCount,
+        anim_dirty = animDirty,
+        owner = owner,
+        bitmap = bitmap,
+        angles = pos,
+        root = root,
+    });
+    same_layout!(ModelPiece {
+        whole = object,
+        node = object,
+        translation = rot_x,
+        rotation = short_10,
+        offset = offset,
+        points = points,
+        modified = modified,
+        flags = flags,
+        sibling = sibling,
+        child = child,
+        parent = parent,
+    });
+    same_layout!(ModelNode as Object3do {
+        vertex_count = vertexCount,
+        origin = box_x,
+        name = name,
+        vertices = vertices,
+        sibling = sibling,
+        child = child,
+    });
+    same_layout!(Vertex as Vec3 { x = x, y = y, z = z });
 }
 
 #[test]
