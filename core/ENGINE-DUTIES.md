@@ -16,6 +16,12 @@ engine, economy, units, orders, players, features, weapons, map, wind_meteors, t
 ---------------------------------------------------------------------------------------------------------------------------------
 ## 0. Who owns what (one screen)
 
+* **Since `interfaces-v266` (`specs/players.md`) the player setup is the players module's:** `SetupPlayerSlot`, `NewConditions`,
+  `RegisterConditions`, `DeleteConditions`, `FreeConditions`, `InitPlayerResources` and `RebuildAIFeatureCells` are exports of the
+  module, and the core calls them (`eslots_players.rs`, `eslots_mission.rs`, `load.rs`) where it called its own. Mentions of them below
+  as the engine's slots describe what the module does. A mission load hands `RegisterConditions` the header record through a `TdfFile`
+  whose record handle the host answers itself (`Host::reg_section`, `services.rs`); the options table `Game.options` points at has
+  the entries of the spec (24 bytes, six ints).
 * The engine owns: the state block and its allocator, the load region, the three random words (main, load streams; `rng.seed` of
   `RandomInt` is `SimGlobals.g_randomSeed` (48172)), `Game.ticks`, the sim event queue + radar arena, the route table and inboxes,
   the whole **mission loader** (22 engine slots of `mission`), the **player setup** (`SetupPlayerSlot`, `NewConditions`,

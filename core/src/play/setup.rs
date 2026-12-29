@@ -50,7 +50,7 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
         h.mem.w32(h.game + L::Game::players + L::Player::SIZE * i + L::Player::info, h.off(a));
     }
     let _ = first;
-    let o = sim_alloc(c, 32 * 10)?;
+    let o = sim_alloc(c, 24 * 10)?;
     let h = host(c);
     h.gw32(L::Game::options, h.off(o));
     Ok(())
@@ -148,8 +148,8 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     // the options table
     let opt = h.blk(h.g32(L::Game::options));
     for i in 0..10u32 {
-        let o = opt + 32 * i;
-        h.mem.fill(o, 32, 0);
+        let o = opt + 24 * i;
+        h.mem.fill(o, 24, 0);
         if i < count {
             let ctrl = match st.types[i as usize] {
                 0 => 0,
@@ -158,10 +158,10 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
             };
             h.mem.w32(o, ctrl);
             h.mem.w32(o + 4, st.slot_side[i as usize]);
-            h.mem.w32(o + 8, st.slot_color[i as usize]);
-            h.mem.w32(o + 12, st.slot_team[i as usize]);
-            h.mem.wf32(o + 16, st.slot_metal[i as usize]);
-            h.mem.wf32(o + 20, st.slot_energy[i as usize]);
+            h.mem.w32(o + 8, st.slot_team[i as usize]);
+            h.mem.w32(o + 12, st.slot_metal[i as usize] as i32 as u32);
+            h.mem.w32(o + 16, st.slot_energy[i as usize] as i32 as u32);
+            h.mem.w32(o + 20, st.slot_color[i as usize]);
         }
     }
     // the player records: cleared but for the info link, named, with only themselves for allies

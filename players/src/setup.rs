@@ -119,7 +119,7 @@ pub fn setup_slot(slot: i32, kind: i32) {
             _ => {}
         }
         let name = player.name().get();
-        let length = name.iter().position(|&byte| byte == 0).map_or(name.len() - 1, |end| end) + 1;
+        let length = name.iter().position(|&byte| byte == 0).unwrap_or(name.len() - 1) + 1;
         let mut full = player.full_name().get();
         full[..length].copy_from_slice(&name[..length]);
         player.full_name().set(full);

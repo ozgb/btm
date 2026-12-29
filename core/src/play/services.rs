@@ -235,10 +235,36 @@ fn record_of(c: &mut Caller<'_, Host>, name: &str, handle: u32) -> Result<u32, c
 
 /// A `TdfRecord_*` slot: the handle is checked, and the record's address takes its place.
 fn record_slot(c: &mut Caller<'_, Host>, name: &str, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    if host(c).reg_section.is_some() {
+        return mission_record(c, name, p, r);
+    }
     let addr = record_of(c, name, au32(p, 0))?;
     let mut args = p.to_vec();
     args[0] = Val::I32(addr as i32);
     engine_slot(c, name, &args, r)
+}
+
+/// A `TdfRecord_*` slot on the record that a mission load hands to `players.RegisterConditions`: answered from the parsed section, as the
+/// engine module answers it for a record of its own (the key read without regard to case, the first field of the name).
+fn mission_record(c: &mut Caller<'_, Host>, name: &str, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    let Some(section) = host(c).reg_section.clone() else { return refuse(c, name, "no mission record is open") };
+    let key = string(c, name, 1 + (name == "TdfRecord_GetFieldString") as usize, au32(p, 1 + (name == "TdfRecord_GetFieldString") as usize))?;
+    match name {
+        "TdfRecord_GetFieldInt" => ret_i32(r, section.int_value(&key, ai32(p, 2))),
+        "TdfRecord_GetFieldString" => {
+            let (dst, size, def) = (au32(p, 1), ai32(p, 3), au32(p, 4));
+            let defv = string(c, name, 4, def)?;
+            let (value, found) = section.string_value(&key, &defv);
+            let value = value.to_vec();
+            let n = value.len().min(size as usize - 1);
+            let m = host(c).mem;
+            m.write(dst, &value[..n]);
+            m.w8(dst + n as u32, 0);
+            ret_i32(r, found as i32);
+        }
+        _ => return refuse(c, name, "not read for a mission record"),
+    }
+    Ok(())
 }
 
 /// Before a `TdfFile_*` slot: the handles in the layout's `root` and `current` words become the records' addresses.

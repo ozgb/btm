@@ -7,21 +7,19 @@ use crate::wasm::{AsContextMut, Val};
 use super::layout_gen as L;
 
 engine_slots! {
-    (Players, "SetupPlayerSlot", setup_player_slot),
-    (Players, "InitPlayerResources", init_player_resources_slot),
     (Players, "UpdateBlink", update_blink),
-    (Players, "RebuildAIFeatureCells", rebuild_ai_feature_cells),
 }
 
-/// The record of `SkirmishOption` (the table `Game.options` points at, a block offset): ten records of 32 bytes.
+/// The table `Game.options` points at (a block offset): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
+/// them, of which the module reads the metal and the energy.
 pub mod opt {
-    pub const SIZE: u32 = 32;
-    pub const CONTROLLER: u32 = 0; // u32: 0 open, 1 human, 2 computer
-    pub const SIDE: u32 = 4; // i32
-    pub const COLOR: u32 = 8; // i32
-    pub const TEAM: u32 = 12; // i32, 5 none
-    pub const METAL: u32 = 16; // f32
-    pub const ENERGY: u32 = 20; // f32
+    pub const SIZE: u32 = 24;
+    pub const CONTROLLER: u32 = 0; // 0 open, 1 human, 2 computer
+    pub const SIDE: u32 = 4;
+    pub const TEAM: u32 = 8; // 5 none
+    pub const METAL: u32 = 12;
+    pub const ENERGY: u32 = 16;
+    pub const COLOR: u32 = 20;
 }
 
 fn player_addr(h: &Host, i: u32) -> u32 {
@@ -54,67 +52,10 @@ fn put_text(h: &Host, field: u32, text: &str) {
     h.mem.w8(field + text.len() as u32, 0);
 }
 
-/// `players.SetupPlayerSlot(player, type)` (engine-play.md 4.2, item 5).
+/// `players.SetupPlayerSlot(player, type)`: the module fills the slot, from the `info` record's side and the game type.
 pub fn setup_player<C: AsContextMut<Data = Host>>(c: &mut C, player: i32, ty: i32) {
-    if !(0..=10).contains(&player) {
-        return;
-    }
-    let side = side_of(host(c), player as u32);
-    setup_player_of_side(c, player as u32, ty, side);
-}
-
-fn setup_player_of_side<C: AsContextMut<Data = Host>>(c: &mut C, i: u32, ty: i32, side: i32) {
-    let h = host(c);
-    let p = player_addr(h, i);
-    for f in [L::Player::allied, L::Player::alliedBy, L::Player::shareLos, L::Player::shareVision, L::Player::shareMapping] {
-        h.mem.fill(p + f, 11, 0);
-    }
-    h.mem.w8(p + L::Player::type_, ty as u8);
-    h.mem.w8(p + L::Player::allied + i, 1);
-    h.mem.w8(p + L::Player::alliedBy + i, 1);
-    h.mem.w32(p + L::Player::ai, 0);
-    h.mem.w8(p + L::Player::index, i as u8);
-    h.mem.w8(p + L::Player::rank, i as u8);
-    h.mem.w8(p + L::Player::startPos, i as u8);
-    h.mem.w32(p + L::Player::active, 1);
-    h.mem.w8(p + L::Player::alliance, 5);
-    h.mem.w32(p + L::Player::id, i);
-    h.mem.w32(p + L::Player::lobbyDataSynced, 0);
-    h.mem.w8(p + L::Player::rejectReason, 0);
-    let gt = game_type(h);
-    if (ty == 1 || ty == 2) && (gt == 1 || gt == 2) {
-        let text = match (ty, side) {
-            (1, _) => "Player",
-            (_, 0) => "Arm",
-            _ => "Core",
-        };
-        put_text(h, p + L::Player::name, text);
-    }
-    if gt == 1 || gt == 2 {
-        // whatever the type, `fullName` takes the text of `name` over its own start (item 5, Q4)
-        let name = h.mem.field_str(p + L::Player::name, 30);
-        h.mem.write(p + L::Player::fullName, &name);
-        h.mem.w8(p + L::Player::fullName + name.len() as u32, 0);
-    }
-}
-
-/// The slot's side: the options' entry, else the side of its `info` record.
-fn side_of(h: &Host, i: u32) -> i32 {
-    let o = opt_addr(h, i);
-    if o != 0 {
-        return h.mem.r32(o + opt::SIDE) as i32;
-    }
-    let info = h.mem.r32(player_addr(h, i) + L::Player::info);
-    if info == 0 {
-        0
-    } else {
-        h.mem.r8(h.blk(info) + L::PlayerInfo::side) as i32
-    }
-}
-
-fn setup_player_slot<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    setup_player(c, ai32(a, 0), ai32(a, 1) as i8 as i32);
-    Ok(())
+    // a trap is the machine's fatal error, which the caller's next step reads
+    let _ = call_void(c, Module::Players, "SetupPlayerSlot", &[player, ty]);
 }
 
 /// Clears the eleven records except the `info` link and gives them their set-up texts (item 5, first sentence).
@@ -221,7 +162,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         for (i, (side, color)) in (0u32..).zip(mission) {
             let ty = i + 1;
             put_info(host(c), i, ty, side, color);
-            setup_player_of_side(c, i, ty as i32, side as i32);
+            setup_player(c, i as i32, ty as i32);
         }
     }
     let h = host(c);
@@ -266,76 +207,15 @@ pub fn share_sight(h: &Host) {
     }
 }
 
-fn init_player_resources_slot<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    init_player_resources(c);
-    Ok(())
-}
-
-/// `players.InitPlayerResources()`: every slot 0 to 9 gets its resources by the game type (engine-play.md 4.3, Q2, Q3).
-/// The match load runs it twice in game type 2 (after the commanders and after the seal) and once in the others.
-pub fn init_player_resources<C: AsContextMut<Data = Host>>(c: &mut C) {
-    let h = host(c);
-    let gt = game_type(h);
-    let mission = h.blk(h.g32(L::Game::net));
-    // the host slot's info for game type 3
-    let mut host_info = 0u32;
-    if gt == 3 {
-        for i in 0..10u32 {
-            let info = h.mem.r32(player_addr(h, i) + L::Player::info);
-            if info != 0 && h.mem.r16(h.blk(info) + L::PlayerInfo::host) & 1 != 0 {
-                host_info = h.blk(info);
-                break;
-            }
-        }
-    }
-    for i in 0..10u32 {
-        let p = player_addr(h, i);
-        match gt {
-            1 => {
-                let metal = h.mem.rf32(mission + L::Mission::startMetal + 4 * i);
-                let energy = h.mem.rf32(mission + L::Mission::startEnergy + 4 * i);
-                h.mem.wf32(p + L::Player::metal, metal);
-                h.mem.wf32(p + L::Player::energy, energy);
-                h.mem.wf32(p + L::Player::metalStorageBonus, if metal < 200.0 { 200.0 } else { metal });
-                h.mem.wf32(p + L::Player::energyStorageBonus, if energy < 200.0 { 200.0 } else { energy });
-                let f = h.mem.r16(p + L::Player::flags);
-                h.mem.w16(p + L::Player::flags, f | 1);
-            }
-            2 => {
-                let o = opt_addr(h, i);
-                if o != 0 {
-                    h.mem.wf32(p + L::Player::metal, h.mem.rf32(o + opt::METAL));
-                    h.mem.wf32(p + L::Player::energy, h.mem.rf32(o + opt::ENERGY));
-                }
-            }
-            3 => {
-                let (m, e) = if host_info == 0 {
-                    (0, 0)
-                } else {
-                    (h.mem.r16(host_info + L::PlayerInfo::metal) as u32, h.mem.r16(host_info + L::PlayerInfo::energy) as u32)
-                };
-                h.mem.wf32(p + L::Player::metal, (m * 100) as f32);
-                h.mem.wf32(p + L::Player::energy, (e * 100) as f32);
-            }
-            _ => {}
-        }
-    }
+/// `players.InitPlayerResources()`: the module gives every slot 0 to 9 its resources by the game type. The match load runs it twice in
+/// game type 2 (after the commanders and after the seal) and once in the others.
+pub fn init_player_resources<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
+    call_void(c, Module::Players, "InitPlayerResources", &[])
 }
 
 /// `players.UpdateBlink()`: steps the blink of the player markers, which only the display reads. The module's own blink fields are
 /// presentation state outside the judged state, so there is nothing to write (docs/replay-format.md: "UpdateBlink is not recorded").
 fn update_blink<C: AsContextMut<Data = Host>>(_c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    Ok(())
-}
-
-/// `players.RebuildAIFeatureCells()`: for each slot 0 to 9 whose `ai` is not 0, in slot order, `ai.RebuildFeatureCells(slot)`.
-fn rebuild_ai_feature_cells<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    for i in 0..10u32 {
-        let h = host(c);
-        if h.mem.r32(player_addr(h, i) + L::Player::ai) != 0 {
-            call_void(c, Module::Ai, "RebuildFeatureCells", &[i as i32])?;
-        }
-    }
     Ok(())
 }
 
@@ -361,8 +241,8 @@ mod tests {
         h.mem.w32(o + opt::SIDE, side as u32);
         h.mem.w32(o + opt::COLOR, color as u32);
         h.mem.w32(o + opt::TEAM, team as u32);
-        h.mem.wf32(o + opt::METAL, metal);
-        h.mem.wf32(o + opt::ENERGY, energy);
+        h.mem.w32(o + opt::METAL, metal as i32 as u32);
+        h.mem.w32(o + opt::ENERGY, energy as i32 as u32);
     }
 
     fn text(h: &Host, i: u32, f: u32) -> Vec<u8> {
@@ -418,7 +298,7 @@ mod tests {
         assert_eq!(h.mem.r8(h.blk(info1) + L::PlayerInfo::side), 1);
         assert_eq!(h.mem.r8(h.blk(info1) + L::PlayerInfo::color), 1);
         // resources: the options' values for all ten slots (Q3: open slot below the count too)
-        init_player_resources(&mut st);
+        init_player_resources(&mut st).unwrap();
         let h = host(&mut st);
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::metal), 500.0);
         assert_eq!(h.mem.rf32(player_addr(h, 1) + L::Player::energy), 600.0);
@@ -456,7 +336,7 @@ mod tests {
         h.mem.wf32(m + L::Mission::startMetal, 150.0);
         h.mem.wf32(m + L::Mission::startEnergy, 4000.0);
         h.mem.wf32(m + L::Mission::startMetal + 4, 700.0);
-        init_player_resources(&mut st);
+        init_player_resources(&mut st).unwrap();
         let h = host(&mut st);
         let p0 = player_addr(h, 0);
         assert_eq!(h.mem.rf32(p0 + L::Player::metal), 150.0);
@@ -472,7 +352,8 @@ mod tests {
         h.mem.w16(info + L::PlayerInfo::metal, 12);
         h.mem.w16(info + L::PlayerInfo::energy, 34);
         h.mem.w32(player_addr(h, 4) + L::Player::info, h.off(info));
-        init_player_resources(&mut st);
+        h.mem.w8(player_addr(h, 4) + L::Player::type_, 1);
+        init_player_resources(&mut st).unwrap();
         let h = host(&mut st);
         assert_eq!(h.mem.rf32(player_addr(h, 9) + L::Player::metal), 1200.0);
         assert_eq!(h.mem.rf32(player_addr(h, 0) + L::Player::energy), 3400.0);
