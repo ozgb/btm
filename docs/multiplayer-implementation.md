@@ -1130,7 +1130,7 @@ stands first and joins the parts with "; ". The module's own pause request draws
 The module cannot open a socket. `core/src/play/netlobby.rs` resolves the group to a backend the host program
 installs (`netlobby::install`, the trait `NetLobby`). With none installed `State` gives no record, `Act`
 refuses and the clipboard is empty. A match with no menus (`--host`, `--join`) has `MatchNotice` of `menu.rs`, which
-gives a record of phase 4 with the session's notice alone and refuses the rest; Select Connection takes that phase for no
+gives a record of phase 4 with the session's notice and the flag for no menus, takes only `Act` 12 and refuses the rest; Select Connection takes that phase for no
 backend. The calls are pull style, so that text of any length passes:
 
 | Call | What |
@@ -1151,7 +1151,7 @@ player's name in `player-name.txt` and at most 24 message lines of at most 48 ch
 
 The record of `State` is version 3, little endian, and the module reads it with bounds checks. Its layout is in
 the header of `menu.rs`: the phase (idle, being set up, the battle room, starting, in the match, failed, over),
-the role, this machine's lobby slot, a revision, flags (Start may be pressed, the player has a name), the four
+the role, this machine's lobby slot, a revision, flags (Start may be pressed, the player has a name, the match has no menus), the four
 options, seven strings (the player's name, the invite code, the reply code, the map, the match's notice, the
 failure, the notice before hosting over the internet), the seats (slot, whose it is, side, colour, team, name),
 the room's message lines, and the games found on the local network.
@@ -1174,7 +1174,8 @@ after.
 When the match is decided the end screens run; the player leaving the score screen (`NetLobby::left_score`)
 ends the loop. The hook is dropped, which says goodbye and ends the network thread, and the backend is told
 with `NetLobby::match_over(why, failed)`; `failed` is set for a lost connection or a desync, which the menus show
-as a message box. The menus then run again. When `btm-playtest` ends while a room is open it asks the backend
+as a message box. The menus then run again. In a match with no menus the button says "Exit Game", and the end of the loop
+ends the program, with the exit status of the match (5.1). When `btm-playtest` ends while a room is open it asks the backend
 to leave and waits 300 ms for the goodbyes.
 
 ### 10.5 The screens in the module

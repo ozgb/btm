@@ -16,7 +16,7 @@
 //! | 1 | the role: 0 none, 1 host, 2 guest |
 //! | 1 | this machine's lobby slot (255 none) |
 //! | 4 | the revision: it changes when anything else does |
-//! | 1 | flags: 1 Start may be pressed, 2 the host may be sent a reply code, 4 the player has a name |
+//! | 1 | flags: 1 Start may be pressed, 2 the host may be sent a reply code, 4 the player has a name, 8 the match has no menus to go back to |
 //! | 4 | the options: commander death (0, 1), fixed start positions (0, 1), the scenario's mapping (1 unmapped), the line of sight (0 true, 1 circular, 2 permanent) |
 //! | 1, 1, 1 | the number of seats, the number of message lines, 0 |
 //! | strings | the player's name, the invite code, the reply code, the map, the match's notice, the failure, the notice before hosting over the internet: each a length byte and the bytes |
@@ -203,25 +203,29 @@ fn put_text(w: &mut Vec<u8>, t: &str) {
     w.extend_from_slice(&t.as_bytes()[..n]);
 }
 
-/// The backend of a match with no menus (`--host`, `--join`). It only gives the match its notice, so that the module draws it as
-/// in a match the menus started. It refuses everything the module asks.
+/// The backend of a match with no menus (`--host`, `--join`). It gives the match its notice, so that the module draws it as in a
+/// match the menus started, and hears that the score screen was left, which ends the program. It refuses everything else the module asks.
 pub struct MatchNotice {
     notice: Arc<Mutex<String>>,
     names: Vec<(u8, String)>,
+    score_left: bool,
 }
 
 impl MatchNotice {
     /// `shared` is the match's text, and `notice` what the match's loop last told its front (`Front::status`), empty for none. It is not
     /// read from the session, which goes on after the match's end.
     pub fn new(shared: &str, notice: Arc<Mutex<String>>) -> MatchNotice {
-        MatchNotice { notice, names: names_of(shared) }
+        MatchNotice { notice, names: names_of(shared), score_left: false }
     }
 }
 
+/// The flag of a match with no menus: its score screen's button says that it ends the program.
+const FLAG_NO_MENUS: u8 = 8;
+
 /// The record of a match that shows `notice` (empty for none) and has no room.
 fn notice_record(notice: &str) -> Vec<u8> {
-    // no role, no slot, revision 1, no flags, options, seats or lines
-    let mut w = vec![VERSION, PH_MATCH, 0, 255, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // no role, no slot, revision 1, no options, seats or lines
+    let mut w = vec![VERSION, PH_MATCH, 0, 255, 1, 0, 0, 0, FLAG_NO_MENUS, 0, 0, 0, 0, 0, 0, 0];
     for t in ["", "", "", "", notice, "", ""] {
         put_text(&mut w, t);
     }
@@ -235,8 +239,9 @@ impl NetLobby for MatchNotice {
         let n = self.notice.lock().unwrap().clone();
         notice_record(&named_notice(n, &self.names))
     }
-    fn act(&mut self, _kind: i32, _a: i32, _b: i32, _text: &[u8]) -> bool {
-        false
+    fn act(&mut self, kind: i32, _a: i32, _b: i32, _text: &[u8]) -> bool {
+        self.score_left |= kind == ACT_SCORE_DONE;
+        kind == ACT_SCORE_DONE
     }
     fn clipboard_get(&mut self) -> Option<String> {
         None
@@ -249,7 +254,7 @@ impl NetLobby for MatchNotice {
     }
     fn match_over(&mut self, _why: &str, _failed: bool) {}
     fn left_score(&mut self) -> bool {
-        false
+        self.score_left
     }
 }
 
@@ -1079,6 +1084,7 @@ mod tests {
         let t = named_notice("paused by a player".into(), &names);
         let r = notice_record(&t);
         assert_eq!(r[..2], [VERSION, PH_MATCH]);
+        assert_eq!(r[8], FLAG_NO_MENUS);
         // the fifth string is the notice, the others are empty, and there are no seats, lines or games
         assert_eq!(r[16..], [&[0, 0, 0, 0, t.len() as u8], t.as_bytes(), &[0, 0, 0]].concat());
         assert_eq!((taken_seats(&r), found_games(&r)), (0, 0));
@@ -1088,6 +1094,15 @@ mod tests {
         assert_eq!(m.state(), notice_record("waiting for Alice"));
         n.lock().unwrap().clear();
         assert_eq!(m.state()[16..], [0; 8]);
+    }
+
+    #[test]
+    fn a_match_with_no_menus_ends_when_its_score_screen_is_left() {
+        let mut m = MatchNotice::new("", Default::default());
+        assert!(!m.act(ACT_HOST_LAN, 0, 0, &[]));
+        assert!(!m.left_score());
+        assert!(m.act(ACT_SCORE_DONE, 0, 0, &[]));
+        assert!(m.left_score());
     }
 
     #[test]

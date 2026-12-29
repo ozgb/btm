@@ -321,7 +321,7 @@ unsafe fn open_screen() {
     } else if let Some(i) = gui::find_exact(l, b"MainMenu") {
         let g = gad(l, i);
         g.y = 416;
-        gui::set_active(l, i, true);
+        gui::set_active(l, i, true); #[cfg(feature = "mp")] crate::fe_net::score_button(l, i); // on this line, so that the plain build's line numbers stay
         l.cur = i as i32;
     }
     l.dirty = 1;

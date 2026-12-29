@@ -41,6 +41,8 @@ const F_CAN_START: i32 = 1;
 /// The host's room says a player who cannot get through may send a reply code.
 const F_REPLY_HINT: i32 = 2;
 const F_HAS_NAME: i32 = 4;
+/// The match was started with `--host` or `--join`.
+const F_NO_MENUS: i32 = 8;
 
 /// Whose a seat is.
 const SEAT_OPEN: i32 = 0;
@@ -1827,7 +1829,16 @@ pub unsafe fn paste(g: &mut Gadget, mut len: usize, mut caret: usize) -> (usize,
     (len, caret)
 }
 
-/// The score screen's button after a match between people: the host program is told, and the menus of the session open again.
+/// The text of the score screen's button, gadget `i`, in a match with no menus: leaving the screen ends the program.
+#[inline(never)]
+pub unsafe fn score_button(l: &Layer, i: usize) {
+    if poll() && st().flags & F_NO_MENUS != 0 {
+        gui::set_text(l, i, text!("Exit Game"), true);
+    }
+}
+
+/// The score screen's button after a match between people: the host program is told, and the menus of the session open again, or the
+/// program ends when it has none.
 pub unsafe fn score_left() {
     act(ACT_SCORE_DONE, 0, 0, &[]);
 }

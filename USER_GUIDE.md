@@ -112,7 +112,7 @@ These do one thing and exit. Each stands alone on the command line:
 
 ### Matches between people
 
-[btm-lobby](#playing-with-other-people) gives these flags for you, and the game's **MULTI** menu needs none of them. Use them to start a match by hand.
+[btm-lobby](#playing-with-other-people) gives these flags for you, and the game's **MULTI** menu needs none of them. Use them to start a match by hand. **Exit Game** on the statistics screen after such a match closes the game.
 
 | Flag | What it does |
 | --- | --- |

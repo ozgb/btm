@@ -2,7 +2,7 @@
 #![allow(dead_code)] // each test file uses a part of it
 use engine_core::mods::{hex, sha256};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 
 /// A folder of its own with the made game and a mod store.
 pub struct Dir(PathBuf);
@@ -148,7 +148,7 @@ impl Dir {
     }
 
     /// The set of one match mod with this script, which has handlers on `hooks` and `GameFrame`.
-    fn match_mod(&self, hooks: &[&str], script: &str) -> String {
+    pub fn match_mod(&self, hooks: &[&str], script: &str) -> String {
         self.match_mod_with(hooks, script, "")
     }
 
@@ -189,12 +189,19 @@ impl Dir {
 
     /// As `pair`, with the mods of `set`: all that each copy wrote.
     pub fn pair_of(&self, scenario: &str, orders: &str, set: &str, frames: [u32; 2]) -> [(String, String); 2] {
+        self.pair_input(scenario, orders, set, "", frames).map(|p| (p.said, p.end))
+    }
+
+    /// As `pair_of`, with the input of a headless script for each copy.
+    pub fn pair_input(&self, scenario: &str, orders: &str, set: &str, input: &str, frames: [u32; 2]) -> [Played; 2] {
         let client = self.client_mod(orders);
         self.scenario(&(PEOPLE.to_string() + scenario));
+        std::fs::write(self.at("script.txt"), input).unwrap();
         let start = |frames: u32, out: &str, args: &[&str]| {
             let mut c = self.command("8", frames);
             c.args(["--mod-set", set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
-            Running(Some(c.stdout(Stdio::null()).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
+            let shown = std::fs::File::create(self.at(&format!("{out}-shown.txt"))).unwrap();
+            Running(Some(c.stdout(shown).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
         };
         // no seat is held: a copy that has played its frames is a player who left
         let args = ["--host", "--scenario", &self.at("scenario.txt"), "--advertise", "127.0.0.1", "--auto-start", "--rejoin-secs", "0"];
@@ -206,18 +213,32 @@ impl Dir {
         });
         let code = code.unwrap_or_else(|| panic!("no invite: {}", read("host.txt")));
         let guest = start(frames[1], "guest", &["--join", code.trim()]);
-        guest.wait();
-        host.wait();
-        ["host", "guest"].map(|who| (read(&format!("{who}.txt")), read(&format!("{who}/lockstep.txt"))))
+        let guest = guest.wait();
+        let host = host.wait();
+        [("host", host), ("guest", guest)].map(|(who, code)| {
+            let shown = read(&format!("{who}-shown.txt"));
+            let frames = shown.lines().find_map(|l| l.split_once(" frames in ")?.0.parse().ok());
+            Played { said: read(&format!("{who}.txt")), end: read(&format!("{who}/lockstep.txt")), code, frames }
+        })
     }
+}
+
+/// How one copy of a pair played.
+#[derive(Debug)]
+pub struct Played {
+    pub said: String,
+    /// Its `lockstep.txt`: how the match ended there.
+    pub end: String,
+    pub code: Option<i32>,
+    pub frames: Option<u32>,
 }
 
 /// A copy of btm, which doesn't outlive a test that fails.
 struct Running(Option<Child>);
 
 impl Running {
-    fn wait(mut self) {
-        self.0.take().unwrap().wait().unwrap();
+    fn wait(mut self) -> Option<i32> {
+        self.0.take().unwrap().wait().unwrap().code()
     }
 }
 

@@ -3506,6 +3506,7 @@ not `watching`.
   difficulty (0 `Easy`, 1 `Medium`, 2 `Hard`) and the changed flag is set;
 - `next` false: the gadget `MainMenu` is the current gadget;
 - when the match came from a network game (gap 3), the text of `MainMenu` becomes `OK`;
+- btm's own: in a match between people that the command line started (`--host`, `--join`), the text of `MainMenu` becomes `Exit Game`, with its quick key chosen anew (4.3.11), and selecting it ends the program with the match's exit status, as the session has no menus to go back to;
 - the layer's keyboard mode is on; key commands are as the screen before left them (off after a battle and on
   after the frontend; see "Key commands" below).
 
