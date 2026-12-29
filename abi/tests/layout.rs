@@ -22,6 +22,8 @@ fn the_records_match_the_kits_layout() {
     for (i, player) in (0..).zip(PlayerId::all()) {
         assert_eq!(game.player(player).addr(), layout::Game::players + layout::Player::SIZE * i);
     }
+    assert!(PlayerId::all().all(|player| game.player_id(game.player(player)) == Some(player)));
+    assert!(game.player_id(game.no_player()).is_none());
     assert_eq!(game.no_player().addr(), layout::Game::players_1b63 + layout::Player::SIZE * 10);
     assert_eq!(game.side(4).map(SideDef::addr), Some(layout::Game::sideDefs + layout::SideDef::SIZE * 4));
     assert!(game.side(5).is_none());
@@ -336,6 +338,72 @@ fn the_records_of_movement_match_the_kits_layout() {
     same_layout!(ApproachRadius { pos = pos, radius = radius, radius_sq = radiusSq });
     same_layout!(RingApproach { pos = pos, inner = inner, outer = outer, inner_sq = innerSq, outer_sq = outerSq });
     same_layout!(PointMarker { x1 = x1, x2 = x2, y1 = y1, y2 = y2 });
+}
+
+#[test]
+fn the_records_of_los_radar_match_the_kits_layout() {
+    same_layout!(Game {
+        net_game_flags = netGameFlags,
+        projectile_count = projectileCount,
+        projectiles = projectiles,
+        tidal = tidal,
+        eye_count = count_14277,
+        eyes = eyes,
+        view_dirty_flags = viewDirtyFlags,
+        sight_masks = losTable,
+        match_flags = matchFlags,
+    });
+    // SAFETY: as in `same_layout`.
+    let (game, sim, def) = unsafe { (Game::at(0), SimGlobals::at(0), UnitDef::at(0)) };
+    assert_eq!(game.heights().addr(), layout::Game::grid1 + layout::Grid::cells);
+    assert_eq!(game.height_columns().addr(), layout::Game::grid1 + layout::Grid::width);
+    assert_eq!(game.height_rows().addr(), layout::Game::grid1 + layout::Grid::height);
+    assert_eq!(game.height_count().addr(), layout::Game::grid1 + layout::Grid::count);
+    assert_eq!(sim.los_tables().addr(), layout::SimGlobals::g_losTables);
+    assert_eq!(def.model_size().item(1).addr(), layout::UnitDef::modelSizeY);
+    assert_eq!(def.model_size().item(2).addr(), layout::UnitDef::modelSizeZ);
+    same_layout!(SimGlobals { unit_index = g_losUnitIndex });
+    same_layout!(Player { share_los = shareLos });
+    same_layout!(PlayerInfo { color = color, flags_97_wide = flags_97_wide });
+    same_layout!(Unit { work_time = workTime, recently_damaged = recentlyDamagedTimer });
+    same_layout!(WeaponSlot as UnitWeaponSlot { stockpile = stockpile });
+    same_layout!(UnitDef {
+        model_min_x = modelMinX,
+        model_min_z = modelMinZ,
+        model_max_y = modelMaxY,
+        model_size = modelSizeX,
+        radar_distance = radardistance,
+        sonar_distance = sonardistance,
+        min_cloak_distance = mincloakdistance,
+        radar_jam_distance = radardistancejam,
+        sonar_jam_distance = sonardistancejam,
+        flags2 = flags2,
+    });
+    same_layout!(WeaponDef { coverage = coverage });
+    same_layout!(Projectile { weapon = type_, pos = position, attacker = attacker, owner = owner });
+    same_layout!(Eye {
+        player = player,
+        cell_ref = screen,
+        sight_distance = x,
+        eye_height = flagA,
+        frame = flagB,
+        frame_ref = flagPtr,
+        pos = pos,
+        expires = expires,
+        cell = screenPos,
+    });
+    same_layout!(BlockVector { first = firstWord, last = lastWord, end = endWord });
+    same_layout!(LosStep { x = a, y = b });
+    same_layout!(HeightCell as FogCell { upper = level0, lower = level1 });
+    assert_eq!(UnitIndex::SIZE, layout::LosUnitIndex::SIZE);
+    same_layout!(UnitIndexEntry as LosUnitIndexEntry { live = live, last_tick = lastTick, has_special = hasSpecial });
+    // SAFETY: as in `same_layout`.
+    let index = unsafe { UnitIndex::at(0) };
+    assert_eq!(PlayerId::new(9).map(|player| index.entry(player).addr()), Some(9 * layout::LosUnitIndexEntry::SIZE));
+    // SAFETY: as in `same_layout`.
+    let entry = unsafe { UnitIndexEntry::at(0) };
+    assert_eq!(entry.visible().addr(), layout::LosUnitIndexEntry::visible);
+    assert_eq!(entry.known().addr(), layout::LosUnitIndexEntry::known);
 }
 
 #[test]

@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "btm-abi"
+version = "0.5.4"
+
+[[package]]
 name = "los_radar"
 version = "0.5.4"
+dependencies = [
+ "btm-abi",
+]
