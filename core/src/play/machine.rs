@@ -1014,8 +1014,9 @@ impl Machine {
     /// A machine that a player plays on: with the presentation, and with the client mods the session runs.
     pub fn new_live() -> Result<Machine, String> {
         #[cfg(feature = "mods")]
-        // the rule of building over one's own units is in the mods build of the presentation, like the client mods
-        let client = super::client::wanted() || crate::mods::session::builds_over_own_units();
+        // the rule of building over one's own units and the room for pictures between the frames are in the mods build of the presentation,
+        // like the client mods
+        let client = super::client::wanted() || super::client::wants_pictures() || crate::mods::session::builds_over_own_units();
         #[cfg(not(feature = "mods"))]
         let client = false;
         Machine::build(true, PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), client)
@@ -1609,7 +1610,7 @@ mod tests {
         }
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "client" || g == "scene").count();
         let all = [wasm_bytes!("presentation"), wasm_bytes!("presentation_mp"), wasm_bytes!("presentation_mods"), wasm_bytes!("presentation_mp_mods")];
-        assert_eq!(all.map(imports), [0, 0, 16, 16]);
+        assert_eq!(all.map(imports), [0, 0, 17, 17]);
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         super::super::client::declare(&mut core);
         assert!(core["signatures"]["client"].as_object().unwrap().keys().all(|slot| super::super::client::resolve(slot).is_some()));

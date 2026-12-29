@@ -80,6 +80,7 @@ fps = false
 | `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 | `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm. |
+| `frame_rate` | `"30"`, `"60"` or `"display"` | `"30"` | With `gpu_renderer`: how many pictures a second battles are shown at. `"30"` is the game's own. `"60"` is at least 60 on a screen that has as many, such as 72 on one of 144 Hz. `"display"` is as many as your screen shows. Above 30 units and scrolling move more evenly, and the battle is shown about a thirtieth of a second later. The match itself doesn't change, and other players don't need it. A computer that can't keep up shows fewer, evenly |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -99,6 +100,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
 | `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
+| `--frame-rate 30`, `--frame-rate 60`, `--frame-rate display` | The same for `frame_rate` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 

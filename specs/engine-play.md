@@ -940,7 +940,8 @@ contract between the core, the module and the host; the clock and the player's i
 **The frame cadence.** The module has no clock; its time is the frame (4.6, "The frame clock"). A live host calls `Frame` at
 30 passes a second of its own monotonic clock, one for each unit of 1/30 second. At the normal speed 10 one pass then runs one tick
 and the module's timers (33 ms a frame) run in real time; a host that draws faster or slower makes them run too fast or too
-slow, so it presents again the last frame it drew when its display is faster, which is no `Frame` call.
+slow, so it presents again the last frame it drew when its display is faster, which is no `Frame` call. In a match of a player whose setting asks for more pictures (`specs/client-lua.md`, section 4.20)
+it can draw pictures between two frames instead, which are no `Frame` calls either.
 
 **The clock unit.** The pacing clock counts thirtieths of a second: `floor(milliseconds * 30 / 1000)` computed in 64 bits,
 from a monotonic millisecond clock that does not wrap (the host's `host_time_ms` is 32 bits and wraps after 49.7 days: a core
