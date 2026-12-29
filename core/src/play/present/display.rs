@@ -31,7 +31,7 @@ pub fn fnv1a(data: &[u8]) -> u64 {
 }
 
 /// The string of a `text` item as the module passes it, already spelled: only `,` and `#` are written `%2C` and `%23`; the empty
-/// string is `-`, and the string `-` is `%2D`.
+/// string is `-`, and the string `-` is `%2D`. Every other byte is carried as passed (the module spells it; the core adds no guard).
 fn text_field(s: &[u8]) -> String {
     if s.is_empty() {
         return "-".to_string();
@@ -855,6 +855,15 @@ mod int_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn text_field_spells_only_comma_and_hash() {
+        use super::text_field;
+        assert_eq!(text_field(b"yet%2C%20the"), "yet%2C%20the");
+        assert_eq!(text_field(b"a,b#c"), "a%2Cb%23c");
+        assert_eq!(text_field(b""), "-");
+        assert_eq!(text_field(b"-"), "%2D");
+    }
+
     use super::*;
 
     fn display(live: bool) -> Display {

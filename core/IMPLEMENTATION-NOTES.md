@@ -500,10 +500,6 @@ The final head adds only this section; its core binary is the one of req1 (same 
 ## Console lines of the chat take the pointer's ground point (engine-play 4.12 `Console(line)`)
 
 Changed `src/play/cmds.rs` and `src/play/session.rs`. The session keeps the position of the last mouse event delivered
-
-Verdicts: req1 (`%` of every name written `%25`): `display` differed at line 4 in all 165 scenarios, worse than the baseline; req2 keeps `%XX` triplets of names as the module spelled them (SPEC-QUESTIONS.md).
-
-req2: `display` of frontend-endmission and frontend-side0-after-core equal; frontend-krogoth-glamour first differs at line 234; play display 149 equal, 16 differ (baseline 148 and 17); the other groups and kinds as on the baseline.
 (`mouse`, `0 0` at first) and the scroll of the module's `Scroll` requests (`scroll`; a `Console` of the same frame sees the
 scroll of the frames before). `cmds::pointer_point` makes the point of 4.E.8 (clamp to the view, clamp to the map, the row
 search and the 16.16 `z`, the height from `GetGroundHeight` raised to the sea level). While a chat line runs `cmds::CURSOR`
@@ -581,8 +577,6 @@ Unclear: core-gate.md says nothing of which wasm features the runtime must suppo
 `class_enabled` took the game type from `Game.mission`, a field that is null in a match (the fallback was 2, so the class `skirmish` was always on). It now reads `Mission.type` of the record `Game.net` points at (as `eslots_players::game_type` does), 0 without one, and enables `skirmish` only for game type 2 (commands.md, section 3). One function serves scenario `console` lines and typed chat lines. Not run against the retail data (none here; the fake game has no campaign): verdicts below.
 
 Verdicts: req1 (core 3648b746...): `play` per kind: commands 162 equal; trace 146 equal, 16 differ, 5 failed; events 154 equal, 8 differ, 5 failed; display 146 equal, 16 differ; sound 156 equal, 6 differ; ui 155 equal, 12 differ; setup 10 equal. `mission-cheats-locked` equal in every kind; each differing count is the baseline's minus one; other groups as the baseline. The specs and the kit were clear on the rule (game type 2 only, or the cheat code).
-
-req2: `display` of frontend-endmission and frontend-side0-after-core equal; frontend-krogoth-glamour first differs at line 234; play display 149 equal, 16 differ (baseline 148 and 17); the other groups and kinds as on the baseline.
 
 ## The engine module: the baseline (req1, the core of `main` b57d623, no change)
 
@@ -711,8 +705,6 @@ Build note: `cargo build --release` without `--target` fails on this musl host (
 fails the same way without it. Not changed.
 
 Verdicts: req1 — play trace 156 equal (the eight scenarios now equal), 9 differ and 5 failed as on the baseline (the nine
-
-req2: `display` of frontend-endmission and frontend-side0-after-core equal; frontend-krogoth-glamour first differs at line 234; play display 149 equal, 16 differ (baseline 148 and 17); the other groups and kinds as on the baseline.
 named scenarios and the five screen-* ones); events 156/9/5, display 147/18, sound 159/6, ui 158/12, commands 165, setup 11,
 as the baseline. Other groups as the baseline. Specs/kit: unclear only that `cargo build --release` without `--target` fails on
 this musl host.
@@ -776,8 +768,6 @@ Changed: `src/nan.rs` now refuses the twelve relaxed SIMD operations that are no
 place in the order of refusals as the vector float operations (the eight relaxed float ones were already refused); message
 `function <n>: <instruction> is a relaxed SIMD operation`. No other vector instruction is refused. Own check: all 186 loader vectors match the stored results.
 Verdicts: req1 — loader equal (186 vectors, the twelve now equal); hash, commands, fuel, console, runtime equal; rand, events, host differ and
-
-req2: `display` of frontend-endmission and frontend-side0-after-core equal; frontend-krogoth-glamour first differs at line 234; play display 149 equal, 16 differ (baseline 148 and 17); the other groups and kinds as on the baseline.
 files, raster, raster-made, play fail, as the baseline. The verdict gives play only per kind (commands, setup equal; display, sound, ui differ; trace, events
 failed), the same statuses as the baseline; it lists no scenarios. Specs/kit: nothing unclear.
 
@@ -809,13 +799,10 @@ message is `function 0: <the instruction's own name>`, so a swapped name fails. 
 Finding 13 (`WasmFeatures::all()`) and 14 (`table_size` → `layout`): outside this change — `git diff f371ba5 -- src/loader.rs` is one comment line; the validation and table code are as `main` has them.
 Findings 1–12, 15–24: outside this change. Only a test and notes changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.
 
-## Display names (branch impl/core-text-names)
+## Display names (branch impl/core-text-names) — superseded by the two sessions below
 
-Changed `src/play/present/display.rs`, `dispimp.rs`, `client/draw.rs`: `name_field` now escapes per engine-play.md (display.txt Outputs) and display-log.md "Names"; `picture_field` keeps a picture's `:x,y` offsets; a `text` item's string is decoded then escaped; surface names are escaped before the `#n` suffix. Verdicts: see below (filled in after the gate).
+The first attempt (escaping every name); it was removed again: only `text_field` of `display.rs` differs from `main` now. Its req1 and req2 verdicts (`%25` of every name: `display` differed at line 4 in all 165 scenarios; the `%XX`-keeping variant: `ui-unit-info-picture` differed) are why.
 
-Verdicts: req1 (`%` of every name written `%25`): `display` differed at line 4 in all 165 scenarios, worse than the baseline; req2 keeps `%XX` triplets of names as the module spelled them (SPEC-QUESTIONS.md).
-
-req2: `display` of frontend-endmission and frontend-side0-after-core equal; frontend-krogoth-glamour first differs at line 234; play display 149 equal, 16 differ (baseline 148 and 17); the other groups and kinds as on the baseline.
 
 ## Session: text names
 
@@ -828,3 +815,7 @@ Verdict req1: `frontend-endmission` and `frontend-side0-after-core` display `equ
 The earlier name escaping of every name (`push_escaped`, `picture_field`, the surface-name rule) is removed: the revised spec says the core spells no byte of a name other than a `text` string a second time, and that change made `ui-unit-info-picture` differ at tick 51 (baseline equal). `display.rs`, `dispimp.rs` and `client/draw.rs` are those of `main` except `text_field` (a `text` string: `,` and `#` as `%2C` and `%23`, empty `-`, `-` as `%2D`). Verdict: see below.
 
 Verdict req1 (this narrowed change): `frontend-endmission` and `frontend-side0-after-core` display `equal`; `frontend-krogoth-glamour` first differs at line 234; `ui-unit-info-picture` equal. Play display 150 equal, 15 differ (baseline 148 and 17); commands, setup, trace, events, sound, ui as on the baseline; other groups as on the baseline.
+
+## Answer to the code review (text names)
+
+1 (pasted verdict paragraphs): fixed, removed from the unrelated sections. 2 (NONCONFORMANT entry): rewritten to the final behaviour. 3 (stale "Display names" section): marked superseded and cut. 4: unit test `text_field_spells_only_comma_and_hash` added (the shared helper with `name_field` is not done: outside the need of this change). 5: comment added; the spec has the module pass spelled text. Only tests, a comment and docs changed since the last verdict (req1 of the narrowed change), so no new submission was made.
