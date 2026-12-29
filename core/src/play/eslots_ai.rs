@@ -285,7 +285,7 @@ pub fn parse_ai_command_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8
     if !harness {
         return Ok(());
     }
-    let mut cats = Cats::default();
+    let mut cats = Cats;
     run_line(c, line, &mut cats)
 }
 
@@ -298,7 +298,7 @@ fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cat
 
 /// Runs a text as profile lines (split at each `\n`; the last segment is a line too).
 pub fn run_profile_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
+    let mut cats = Cats;
     run_text(c, text, &mut cats)
 }
 
@@ -389,7 +389,7 @@ fn reset_ai_players<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut 
 
 /// `LoadProfiles` with the mission's name slot 7 given (None when it is empty): the file, then the weight scripts of the computer players.
 pub fn load_profiles_named<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<Vec<u8>>) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
+    let mut cats = Cats;
     let mut text: Option<Vec<u8>> = None;
     for n in [name, Some(b"ai\\default.txt".to_vec())].into_iter().flatten() {
         if n.is_empty() {
@@ -458,12 +458,12 @@ fn scripts<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, vecf: u32, cats: 
 }
 
 fn parse_downloadable<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
+    let mut cats = Cats;
     scripts(c, au32(a, 0), L::PlayerAI::vec_bd, &mut cats)
 }
 
 fn reparse_if_not_sticky<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
+    let mut cats = Cats;
     scripts(c, au32(a, 0), L::PlayerAI::locked, &mut cats)
 }
 
@@ -529,8 +529,8 @@ mod tests {
 
     #[test]
     fn plan_weight_limit_lines() {
-        let mut fx = fixture("lines", &[("units/ARMCOM.FBI", "[UNITINFO]\n{\nCategory=ARM COMMANDER KBOT WEAPON;\n}\n"),
-            ("units/CORLLT.FBI", "[UNITINFO]\n{\nCategory=CORE KBOT WEAPON;\n}\n")]);
+        let mut fx = fixture("lines", &[("units/ARMCOM.FBI", "[UNITINFO]\n{\nUnitName=ARMCOM;\nCategory=ARM COMMANDER KBOT WEAPON;\n}\n"),
+            ("units/CORLLT.FBI", "[UNITINFO]\n{\nUnitName=CORLLT;\nCategory=CORE KBOT WEAPON;\n}\n")]);
         // the units module's table of category names is made by its load; a reload of the two types makes it here
         let defs = defs_addr(host(&mut fx.store));
         for t in [1u32, 3] {

@@ -197,3 +197,9 @@ Verdict on this submission (req1, sha256 6ea8864e…): `equal` on all 9 recordin
 
 ## Merge of origin/main (spec K16 / K10 wording)
 Merged origin/main (spec text only: K16 decided, no behaviour change). units/build.sh exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`. `python3 -I tools/manifest.py check` exit 0. New verdict req1: `equal` (all 9 recordings equal; scenarios/budgets not judged by this scope).
+
+## Core CI fix (clippy and test-core on the merge with main)
+- clippy `default-constructed-unit-structs`: `Cats::default()` is now `Cats` at the five places in `core/src/play/eslots_ai.rs`.
+- `plan_weight_limit_lines`: the test's two `.FBI` files had no `UnitName`, so the units module's `ReloadUnitType` (which reads the name from the file) emptied the type's name and the lookup found no type (`fix` 0, not 1). The files now carry `UnitName=ARMCOM;` and `UnitName=CORLLT;`. A test fix only; the module is unchanged.
+- `malformed_test::the_same_events_well_formed_are_taken`: `give` now opens the reload load bracket (`LoadBegin`/`LoadEnd` with `LOAD_RELOAD`) around UNITS_RELOAD_TYPE, as the console's reload does.
+- Checks: `cargo test` in core (target x86_64-unknown-linux-musl, the CI's two skips) all pass; `cargo clippy --all-targets -D warnings` clean with default features and with `--no-default-features` (the `mods` variants could not be built offline). `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`; `python3 -I tools/manifest.py check` exit 0.
