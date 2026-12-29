@@ -229,7 +229,7 @@ fn order_aims(unit: Unit, index: u32, target: Option<Unit>) -> bool {
     const ATTACK_CHASE: u8 = 6;
     follow(unit.list().get()).is_some_and(|order| {
         order.kind().get() == ATTACK_CHASE
-            && order.ticks().get() == index
+            && order.ticks().get() == index as i32
             && order.target().get().offset() == reference_or_null(target).offset()
     })
 }

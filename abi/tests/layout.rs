@@ -751,3 +751,69 @@ fn the_records_of_weapons_match_the_kits_layout() {
     assert_eq!(slot.aim_done().addr(), layout::UnitWeaponSlot::aimCob + 4);
     assert_eq!([shot.heading().addr(), shot.pitch().addr()], [layout::Projectile::angles + layout::Angles16::heading, layout::Projectile::angles + layout::Angles16::pitch]);
 }
+
+#[test]
+fn the_records_of_orders_match_the_kits_layout() {
+    same_layout!(Order {
+        kind = kind,
+        state = state,
+        flags = flags,
+        sub_flags = subFlags,
+        wake_frame = wakeFrame,
+        unit = unit,
+        target = target,
+        pos = pos,
+        start = start,
+        cached = cached,
+        ticks = ticks,
+        radius = radius,
+        progress = progress,
+        flags_42 = flags_42,
+        created = created,
+        next = next,
+        attached = attached,
+    });
+    same_layout!(OrderTableEntry {
+        value = value,
+        notify = notify,
+        draw_mask = drawMask,
+        marker_anim = markerAnim,
+        flags = flags,
+        name = name,
+    });
+    same_layout!(Game { interface_type = interfaceType });
+    same_layout!(Unit {
+        second_list = list2,
+        script = script,
+        group = group,
+        attacker = attacker,
+        last_attacker_player = lastAttackerSlot,
+        last_damage_kind = lastDamageType,
+        health = health,
+    });
+    same_layout!(UnitDef {
+        build_ids = ids,
+        model_min = modelMinX,
+        model_max = modelMaxX,
+        model_height = height180,
+        model_radius = radius184,
+        energy_cost = energyCost,
+        metal_cost = metalCost,
+        build_time = buildtime,
+        weapons = weapons,
+        max_health = maxHealth,
+        build_rate = buildRate,
+        build_range = buildRange,
+        leash_length = maneuverleashlength,
+        attack_run_length = attackrunlength,
+        kamikaze_distance = kamikazedistance,
+        capacity = capacity,
+        default_order = defaultmissiontype,
+    });
+    same_layout!(WeaponDef { energy_per_shot = energyPerShot, metal_per_shot = metalPerShot, reload_time = reloadTime });
+    // SAFETY: as in `same_layout`.
+    let (sim, order) = unsafe { (SimGlobals::at(0), Order::at(0)) };
+    assert_eq!(sim.order_table().addr(), layout::SimGlobals::g_missionOrderTableVec);
+    assert_eq!(order.link().addr(), layout::Order::link);
+    assert_eq!(order.link().addr() + 4, layout::Order::target);
+}

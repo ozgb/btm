@@ -1,7 +1,7 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
 use crate::load::{Cursor, Face, Gaf, ModelNode, Sequence, Vertex};
-use crate::{record, BlockArray, BlockRef, LoadRef, ModelPiece, ModelState, PathGoal, Record, Table, UnitScript};
+use crate::{record, BlockArray, BlockRef, LoadRef, ModelPiece, ModelState, OrderFx, PathGoal, PathOrderAttach, Record, Table, UnitScript};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -23,6 +23,8 @@ const DEBRIS_FACES: u32 = 153871;
 const DEBRIS_CACHE: u32 = 540;
 const DEBRIS_ANIM: u32 = 4;
 const DEBRIS_SECOND_ANIM: u32 = 16;
+const ORDER_TABLE: u32 = 652;
+const ORDER_LINK: u32 = 18;
 const MOVEMENT_CLASSES: u32 = 676;
 const EVENT_RECORDS: u32 = 16;
 const PASS_MAPS: u32 = 48188;
@@ -147,6 +149,8 @@ record! {
         wind_enabled: i32 = 229090,
         difficulty: i32 = 229102,
         commander_death: i32 = 229110,
+        /// The setting of the mouse, 0 or 1.
+        interface_type: i32 = 229114,
         ui_option_flags: u16 = 229167,
         /// The high byte of `ui_option_flags`.
         match_flags: u8 = 229168,
@@ -269,6 +273,8 @@ record! {
         extraction: f32 = 88,
         /// The first of the unit's orders.
         list: BlockRef<Order> = 92,
+        /// The first of the orders that run beside those of `list`.
+        second_list: BlockRef<Order> = 96,
         /// The bank, the heading and the pitch.
         angles: [u16; 3] = 100,
         heading: i16 = 102,
@@ -289,9 +295,15 @@ record! {
         state: BlockRef<ModelState> = 158,
         def_index: u16 = 166,
         id: u16 = 168,
+        /// The number of the control group.
+        group: u32 = 172,
         work_time: u32 = 176,
         kill_count: u16 = 184,
         net_dirty_flags: u16 = 186,
+        attacker: BlockRef<Unit> = 240,
+        /// The number of the player that hit the unit last, and the kind of that damage.
+        last_attacker_player: u8 = 244,
+        last_damage_kind: u8 = 245,
         transport_piece: i8 = 249,
         recently_damaged: u8 = 250,
         post_transfer_holdoff: i32 = 251,
@@ -342,6 +354,8 @@ record! {
         footprint: [i16; 2] = 330,
         /// A byte for each cell of the footprint.
         yardmap: BlockArray<u8> = 334,
+        /// The offset of the list of what the type builds, 0 for none.
+        build_ids: u32 = 342,
         model_min_x: i32 = 350,
         /// The box of the model.
         model_min: [i32; 3] = 350,
@@ -351,6 +365,10 @@ record! {
         model_max_y_high: i16 = 368,
         /// `modelSizeX`, `modelSizeY` and `modelSizeZ`.
         model_size: [i32; 3] = 374,
+        model_height: i16 = 384,
+        model_radius: i16 = 388,
+        energy_cost: f32 = 390,
+        metal_cost: f32 = 394,
         /// The address of what the scripts module keeps of the type's script, or 0.
         script_data: u32 = 398,
         max_velocity: i32 = 402,
@@ -368,22 +386,32 @@ record! {
         min_water_depth: i16 = 448,
         /// The bits of the ten floats from `energymake` to `metalstorage`.
         economy: [u32; 10] = 450,
+        build_time: i32 = 490,
         weapons: [BlockRef<WeaponDef>; 3] = 494,
         max_health: u32 = 506,
+        build_rate: u16 = 510,
         range: i16 = 514,
         radar_distance: i16 = 516,
         sonar_distance: i16 = 518,
         min_cloak_distance: i16 = 520,
         radar_jam_distance: i16 = 522,
         sonar_jam_distance: i16 = 524,
+        build_range: u16 = 530,
+        leash_length: u16 = 532,
+        attack_run_length: u16 = 534,
+        kamikaze_distance: u16 = 536,
         altitude: i16 = 540,
         explode_as: BlockRef<WeaponDef> = 544,
         self_destruct_as: BlockRef<WeaponDef> = 548,
         max_slope: u8 = 552,
         max_water_slope: u8 = 553,
+        /// The widest unit that this one carries, in cells.
+        capacity: u8 = 554,
         draft: u8 = 556,
         makes_metal: u8 = 557,
         mobile: u8 = 559,
+        /// The kind of the order a unit with no other has.
+        default_order: u8 = 560,
         weapon_categories: [BlockRef<UnitTypeSet>; 3] = 561,
         categories: BlockRef<UnitTypeSet> = 573,
         flags1: u32 = 577,
@@ -744,12 +772,41 @@ record! {
     }
 
     pub struct Order: 86 {
+        class: u32 = 0,
         kind: u8 = 4,
+        /// The step the kind is at.
+        state: u8 = 5,
+        /// The conditions the order waits on, and those that have come about.
+        flags: u32 = 6,
+        wake_frame: u32 = 10,
         unit: BlockRef<Unit> = 14,
         target: BlockRef<Unit> = 22,
-        ticks: u32 = 54,
+        pos: [i32; 3] = 34,
+        /// The x and z, in whole world units, from which the leash is measured.
+        start: [i16; 2] = 46,
+        cached: u32 = 50,
+        /// Three words with a meaning for each kind.
+        ticks: i32 = 54,
+        radius: i32 = 58,
+        progress: i32 = 62,
         flags_42: u32 = 66,
+        created: u32 = 70,
         next: BlockRef<Order> = 74,
+        sub_flags: u32 = 78,
+        /// The target the order has given to movement.
+        attached: BlockRef<OrderFx> = 82,
+    }
+
+    /// An entry of the order type table, whose texts are addresses in the load region.
+    pub struct OrderTableEntry: 25 {
+        /// The text that says what the unit does.
+        value: u32 = 0,
+        notify: u32 = 4,
+        draw_mask: u32 = 12,
+        marker_anim: u8 = 16,
+        /// The `flags_42` of a new order of the kind.
+        flags: u32 = 17,
+        name: u32 = 21,
     }
 
     /// A NUL-terminated text, of which this is the first byte.
@@ -1038,5 +1095,23 @@ impl Debris {
     pub fn second_anim(self) -> Cursor {
         // SAFETY: as in `anim`.
         unsafe { Cursor::at(self.addr().wrapping_add(DEBRIS_SECOND_ANIM)) }
+    }
+}
+
+impl SimGlobals {
+    /// The vector of the order type table.
+    #[inline]
+    pub fn order_table(self) -> BlockVector {
+        // SAFETY: the vector lies in the record.
+        unsafe { BlockVector::at(self.addr().wrapping_add(ORDER_TABLE)) }
+    }
+}
+
+impl Order {
+    /// The reference to the target, as the units module keeps it.
+    #[inline]
+    pub fn link(self) -> PathOrderAttach {
+        // SAFETY: the reference lies in the record.
+        unsafe { PathOrderAttach::at(self.addr().wrapping_add(ORDER_LINK)) }
     }
 }
