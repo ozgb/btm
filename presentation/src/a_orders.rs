@@ -343,7 +343,7 @@ pub unsafe fn draw_bars() {
         }
         let x = whole(ri32(u + U_X)) - e::scroll_x() + 128;
         let y = whole(ri32(u + U_Z)) - e::scroll_y() - (whole(ri32(u + U_Y)) >> 1) + 32;
-        let health = ri16(u + U_HEALTH);
+        let health = ri16(u + U_HEALTH); #[cfg(feature = "mods")] crate::mods::unit(crate::mods::BAR, u);
         if health > 0 {
             let max = match defs::unit(r16(u + U_UNIT_DEF_INDEX)) {
                 Some(d) => d.int(b"maxdamage"),

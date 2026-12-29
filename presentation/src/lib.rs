@@ -1727,4 +1727,5 @@ import_group!(scene, "scene", {
     View(a, b, c, d, e, f);
     Layer(a);
     Thing(a, b, c, d, e, f);
+    Margin(a);
 });

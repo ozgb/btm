@@ -984,7 +984,7 @@ pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: Mo
     // 2. the mouse
     match head {
         Some(e) => {
-            if inside_layer(l, e.x, e.y) || e.held == 0 {
+            #[cfg(feature = "mods")] let e = MouseEv { held: e.held & (HB_L | HB_R | HB_CTRL | HB_SHIFT), ..e }; if inside_layer(l, e.x, e.y) || e.held == 0 {
                 took = true;
                 ww.point_x = e.x;
                 ww.point_y = e.y;
