@@ -205,7 +205,8 @@ impl Env {
     fn is_unit(&self, off: u32) -> bool {
         let first = r32(self.game + G_UNITS);
         let d = off.wrapping_sub(first);
-        off != 0 && d.is_multiple_of(UNIT_SIZE) && d <= r32(self.game + G_UNITS_END).wrapping_sub(first)
+        off != 0 && d.is_multiple_of(UNIT_SIZE) && r32(self.game + G_UNITS_END) >= first
+            && d <= r32(self.game + G_UNITS_END).wrapping_sub(first)
     }
     #[inline(always)]
     fn ticks(&self) -> u32 {
@@ -1680,4 +1681,139 @@ pub extern "C" fn PickRandomReclaimableResourcesInRadius(
         w32(metal_amount, 0);
     }
     (ne != 0 || nm != 0) as i32
+}
+
+// ---------------------------------------------------------------- bucket grid
+
+const G_GRID_COUNT: u32 = 82603;
+const G_GRID_WF: u32 = 82607;
+const G_GRID_HF: u32 = 82611;
+
+#[no_mangle]
+pub extern "C" fn AllocateBuckets() {
+    let g = game();
+    let b = base();
+    let bx = ri32(g + G_BASE_X);
+    let by = ri32(g + G_BASE_Y);
+    let wf = bx.wrapping_mul(65536);
+    let hf = by.wrapping_mul(65536);
+    let gw = wf.wrapping_add(0x7f_ffff) >> 23;
+    let gh = hf.wrapping_add(0x7f_ffff) >> 23;
+    let mut n = (gw.wrapping_mul(gh) as u32).wrapping_add(7) & !7;
+    // Outside the contract: a grid that does not fit is not allocated.
+    let fits = gw > 0 && gh > 0;
+    if !fits {
+        n = 0;
+    }
+    let over = unsafe { svc_alloc(10) };
+    let prev = r32(g + G_GRID);
+    if prev != 0 {
+        unsafe { svc_free(b.wrapping_add(prev)) };
+    }
+    let grid = if n != 0 { unsafe { svc_alloc(n.wrapping_mul(10) as i32) } } else { 0 };
+    w32(over, 0);
+    w32(over + 4, 0);
+    w16(over + 8, 0);
+    w8(over + 2, 0x1f);
+    w32(g + G_OVERFLOW, over.wrapping_sub(b));
+    w32(g + G_GRID_WF, wf as u32);
+    w32(g + G_GRID_HF, hf as u32);
+    w32(g + G_GRID_W, if fits { gw as u32 } else { 0 });
+    w32(g + G_GRID_H, if fits { gh as u32 } else { 0 });
+    w32(g + G_GRID_COUNT, n);
+    w32(g + G_GRID, if n != 0 { grid.wrapping_sub(b) } else { 0 });
+    if n == 0 {
+        return;
+    }
+    let (gw, gh) = (gw.max(0) as u32, gh.max(0) as u32);
+    let sea = r8(g + G_SEA);
+    let mut i = 0;
+    while i < n {
+        let p = grid + 10 * i;
+        w8(p, sea);
+        w8(p + 1, 0);
+        w32(p + 2, 0);
+        w32(p + 6, 0);
+        i += 1;
+    }
+    let e = env();
+    let (w, h) = (e.w, e.h);
+    let mut cy = 0;
+    while cy < h {
+        let mut cx = 0;
+        while cx < w {
+            let el = (cy as u32 >> 3) * gw + (cx as u32 >> 3);
+            if el < gw * gh {
+                let hi = r8(e.cell(cy * w + cx) + 5);
+                let p = grid + 10 * el;
+                if hi > r8(p) {
+                    w8(p, hi);
+                }
+            }
+            cx += 1;
+        }
+        cy += 1;
+    }
+    let mut z = 0;
+    while z < gh {
+        let mut x = 0;
+        while x < gw {
+            let p = grid + 10 * (z * gw + x);
+            let mut f = 0;
+            if z == 0 {
+                f |= 1;
+            }
+            if z == gh - 1 {
+                f |= 2;
+            }
+            if x == 0 {
+                f |= 4;
+            }
+            if x == gw - 1 {
+                f |= 8;
+            }
+            w8(p + 2, f);
+            let mut m = 0;
+            if gw >= 2 && gh >= 2 {
+                let z0 = if z > 0 { z - 1 } else { 0 };
+                let z1 = if z + 1 < gh { z + 1 } else { gh - 1 };
+                let x0 = if x > 0 { x - 1 } else { 0 };
+                let x1 = if x + 1 < gw { x + 1 } else { gw - 1 };
+                let mut zz = z0;
+                while zz <= z1 {
+                    let mut xx = x0;
+                    while xx <= x1 {
+                        let a = r8(grid + 10 * (zz * gw + xx));
+                        if a > m {
+                            m = a;
+                        }
+                        xx += 1;
+                    }
+                    zz += 1;
+                }
+            }
+            w8(p + 1, m);
+            x += 1;
+        }
+        z += 1;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn FreeBuckets() {
+    let g = game();
+    let b = base();
+    let grid = r32(g + G_GRID);
+    if grid != 0 {
+        unsafe { svc_free(b.wrapping_add(grid)) };
+    }
+    let over = r32(g + G_OVERFLOW);
+    if over != 0 {
+        unsafe { svc_free(b.wrapping_add(over)) };
+    }
+    w32(g + G_GRID_W, 0);
+    w32(g + G_GRID_H, 0);
+    w32(g + G_GRID_COUNT, 0);
+    w32(g + G_GRID, 0);
+    w32(g + G_OVERFLOW, 0);
 }
