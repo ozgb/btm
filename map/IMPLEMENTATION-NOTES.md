@@ -80,3 +80,15 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
 1. `AllocateBuckets` treats a grid with GW or GH not above 0, or N above 0x0fffffff, as N = 0 (no grid allocated; outside the contract).
 2. The worked examples are not run as host tests: the grid code reads the module's block and imports, which `buildtest/` does not model. No call site of `FreeBuckets` is in the core; the host calls module exports by name at match end (ABI 18.9).
 3-5. Notes and docs corrected. 6. The off-map flags are one byte write.
+
+## Fifth review answers
+
+1. Kept: no `.rs` of the core calls any free slot at match end (neither `FreePassMaps`); the host calls the module's `FreeBuckets` at match end (ABI 18, match end). Not added to the core, which has no match-end path yet.
+2. Fixed: the `FreePassMaps` row of `core/ENGINE-DUTIES.md` covers the pass maps only.
+3. Fixed: with no grid, `width` and `height` are written 0.
+4. Kept, documented in `NONCONFORMANT.md`: both-negative GW and GH allocate nothing, since a negative width cannot be indexed.
+5. Fixed: `is_unit` fails closed when `unitsEnd` is below `units`.
+6. Fixed: the dead `N > 0x0fffffff` test is removed.
+7. Fixed: the cell pass visits only `el < GW * GH`.
+8. Kept: the four passes are correct; the slot's fuel is unjudged for a blocked entry.
+Verdict after the fifth review: req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; `tools/manifest.py check` exit 0.

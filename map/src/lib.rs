@@ -205,7 +205,8 @@ impl Env {
     fn is_unit(&self, off: u32) -> bool {
         let first = r32(self.game + G_UNITS);
         let d = off.wrapping_sub(first);
-        off != 0 && d.is_multiple_of(UNIT_SIZE) && d <= r32(self.game + G_UNITS_END).wrapping_sub(first)
+        off != 0 && d.is_multiple_of(UNIT_SIZE) && r32(self.game + G_UNITS_END) >= first
+            && d <= r32(self.game + G_UNITS_END).wrapping_sub(first)
     }
     #[inline(always)]
     fn ticks(&self) -> u32 {
@@ -1700,7 +1701,8 @@ pub extern "C" fn AllocateBuckets() {
     let gh = hf.wrapping_add(0x7f_ffff) >> 23;
     let mut n = (gw.wrapping_mul(gh) as u32).wrapping_add(7) & !7;
     // Outside the contract: a grid that does not fit is not allocated.
-    if gw <= 0 || gh <= 0 || n > 0x0fff_ffff {
+    let fits = gw > 0 && gh > 0;
+    if !fits {
         n = 0;
     }
     let over = unsafe { svc_alloc(10) };
@@ -1716,8 +1718,8 @@ pub extern "C" fn AllocateBuckets() {
     w32(g + G_OVERFLOW, over.wrapping_sub(b));
     w32(g + G_GRID_WF, wf as u32);
     w32(g + G_GRID_HF, hf as u32);
-    w32(g + G_GRID_W, gw as u32);
-    w32(g + G_GRID_H, gh as u32);
+    w32(g + G_GRID_W, if fits { gw as u32 } else { 0 });
+    w32(g + G_GRID_H, if fits { gh as u32 } else { 0 });
     w32(g + G_GRID_COUNT, n);
     w32(g + G_GRID, if n != 0 { grid.wrapping_sub(b) } else { 0 });
     if n == 0 {
@@ -1741,7 +1743,7 @@ pub extern "C" fn AllocateBuckets() {
         let mut cx = 0;
         while cx < w {
             let el = (cy as u32 >> 3) * gw + (cx as u32 >> 3);
-            if el < n {
+            if el < gw * gh {
                 let hi = r8(e.cell(cy * w + cx) + 5);
                 let p = grid + 10 * el;
                 if hi > r8(p) {

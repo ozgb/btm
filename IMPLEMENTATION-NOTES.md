@@ -159,3 +159,6 @@ native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 
 - Verdict: req1 `equal` on all 14 recordings (budgets, scenarios, view not judged). Kit interfaces-v268.
 - `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22048 -> 22048 bytes` (module 25165 bytes). `python3 -I tools/manifest.py check` exit 0.
 - Review answers are in `map/IMPLEMENTATION-NOTES.md`. Unclear: no recording calls `AllocateBuckets` or `FreeBuckets`; the bucket bytes follow the spec text.
+
+## map: fifth session (second review)
+req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; manifest check exit 0. Answers in `map/IMPLEMENTATION-NOTES.md`.
