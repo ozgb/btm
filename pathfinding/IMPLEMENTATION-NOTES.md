@@ -85,3 +85,5 @@ Q-probe-1 is resolved and removed. The module's logic is unchanged; the last ver
 - Local replay (tools/pfreplay.js): all five recordings equal.
 - Verdicts: req1, req2, req3: no result, `host-runtime` ("wine or the wasmtime runtime did not start (a fault of the host)").
   There is no gate verdict on this change yet, so no hand-over bundle was made.
+- req4, req5 (same module.wasm, build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`): again `host-runtime`
+  (wine or wasmtime did not start). Still no gate verdict; not handed over.
