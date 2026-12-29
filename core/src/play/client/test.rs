@@ -155,42 +155,46 @@ fn the_presentation_is_told_of_the_kept_panel_only_when_that_changes() {
 }
 
 #[test]
-fn the_view_has_room_round_it_while_a_mod_asks_for_more_pictures() {
+fn the_view_has_room_round_it_while_the_player_has_more_pictures() {
     use crate::play::scene::ShaderState;
     let _one = lock();
-    let mut g = Game::new(&["UI.frameRate(60)", "UI.frameRate(90) Client.on('frame', function() for _, bad in ipairs({-1, 1001, 'x', 0.5}) do assert(not pcall(UI.frameRate, bad)) end UI.camera(1, 1) end)"]);
     let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    let mut g = Game::new(&["Client.on('frame', function() UI.camera(1, 1) end)"]);
+    g.client().frame_rate = 60;
     // the renderer can't: no action, and only the game's own frames
     g.client().looked.set(ShaderState::Unavailable);
     g.input(&[]);
     assert_eq!(actions(&mut g), [[2, 2, 1, 1]]);
     assert_eq!(frame_rate(g.m.store.data()), 0);
-    // it can: the room comes before what the scripts queued, and the largest rate counts
+    // it can: the room comes before what the scripts queued
     g.client().looked.set(ShaderState::On);
     g.input(&[]);
     assert_eq!(frame_rate(g.m.store.data()), 0, "the frame has no room yet");
     assert_eq!(actions(&mut g), [vec![MARGIN, 1, ROOM], vec![2, 2, 1, 1]]);
-    assert_eq!(frame_rate(g.m.store.data()), 90);
-    // that mod is switched off, and then the other
-    for (i, rate, left) in [(1, 60, vec![]), (0, 0, vec![vec![MARGIN, 1, 0]])] {
-        g.client().defs[i].on = false;
-        g.client().mods[i].stale = true;
-        g.input(&[]);
-        assert_eq!(actions(&mut g), left);
-        assert_eq!(frame_rate(g.m.store.data()), rate);
-    }
-    // one that gives the rate up
-    let mut g = Game::new(&["UI.frameRate(60) Client.on('frame', function() UI.frameRate() end)"]);
+    assert_eq!(frame_rate(g.m.store.data()), 60);
+    // it fails in the match
+    g.client().looked.set(ShaderState::Unavailable);
     g.input(&[]);
-    g.client().looked.set(ShaderState::On);
-    assert_eq!(g.client().mods[0].frame_rate, 0);
-    assert!(actions(&mut g).is_empty());
+    assert_eq!(actions(&mut g), [vec![MARGIN, 1, 0], vec![2, 2, 1, 1]]);
+    assert_eq!(frame_rate(g.m.store.data()), 0);
+}
+
+#[test]
+fn a_machine_without_mods_has_the_client_side_for_more_pictures_alone() {
+    let _one = lock();
+    let client = || Machine::new_live().unwrap().store.data_mut().client.take().map(|cl| (cl.frame_rate, cl.defs.len()));
+    assert_eq!(client(), None);
+    set_frame_rate(60);
+    let with = client();
+    set_frame_rate(0);
+    assert_eq!(with, Some((60, 0)));
 }
 
 #[test]
 fn the_scroll_that_the_player_saw_is_no_scripts() {
     let _one = lock();
-    let mut g = Game::new(&["UI.frameRate(60) Client.on('input', function(e) error(e.type, 0) end)"]);
+    let mut g = Game::new(&["Client.on('input', function(e) error(e.type, 0) end)"]);
+    g.client().frame_rate = 60;
     // without the room round the view it says nothing that the presentation doesn't know
     assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
     g.client().looked.set(crate::play::scene::ShaderState::On);

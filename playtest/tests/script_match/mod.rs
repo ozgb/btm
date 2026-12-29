@@ -128,16 +128,26 @@ impl Dir {
         self.run_with(scenario, "", &self.match_mod(&[], script), input, None, more)
     }
 
+    /// As `input_with`, with no client mod, so that nothing but `more` can ask for the client side.
+    pub fn bare(&self, scenario: &str, script: &str, input: &str, shots: &str, more: impl FnOnce(&mut Command)) -> String {
+        let set = self.match_mod(&[], script);
+        self.play_with(scenario, &["--mod-set", &set], input, Some(shots), more)
+    }
+
     fn run(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>) -> String {
         self.run_with(scenario, orders, set, input, shots, |_| ())
     }
 
     fn run_with(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>, more: impl FnOnce(&mut Command)) -> String {
         let client = self.client_mod(orders);
+        self.play_with(scenario, &["--mod-set", set, "--client-mod", &client], input, shots, more)
+    }
+
+    fn play_with(&self, scenario: &str, mods: &[&str], input: &str, shots: Option<&str>, more: impl FnOnce(&mut Command)) -> String {
         self.scenario(scenario);
         std::fs::write(self.at("script.txt"), input).unwrap();
         let mut c = self.command("1", 602);
-        c.args(["--scenario", &self.at("scenario.txt"), "--mod-set", set, "--client-mod", &client]);
+        c.args(["--scenario", &self.at("scenario.txt")]).args(mods);
         // without one, a script's screenshots would land in the folder the tests run in
         c.args(["--shots", shots.map_or(self.at("shots"), str::to_string).as_str()]);
         more(&mut c);

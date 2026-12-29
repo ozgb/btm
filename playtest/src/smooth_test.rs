@@ -171,15 +171,20 @@ fn play(hertz: f64, known: bool, rate: u32, game: f64, cpu: [f64; 2], gpu: [f64;
 fn pictures_come_as_even_as_the_screen_lets_them() {
     // the times are those of the frames of a usual match and of 300 units in a fight, on a small adapter
     let (usual, fight) = (([5.0, 1.2], [9.0, 6.0]), ([13.0, 6.0], [12.0, 11.0]));
-    for (what, hertz, known, game, (cpu, gpu), least) in [
-        ("usual, 143", 143.0, true, 5.0, usual, 70.0),
-        ("usual, 60", 60.0, true, 5.0, usual, 59.0),
-        ("usual, 144, its phase unknown", 144.0, false, 5.0, usual, 70.0),
-        ("fight, 143", 143.0, true, 14.0, fight, 47.0),
-        ("fight, 60", 60.0, true, 14.0, fight, 39.0),
-        ("fast, 240", 240.0, true, 3.0, ([1.0, 0.5], [2.0, 1.0]), 59.0),
+    let fast = ([1.0, 0.5], [2.0, 1.0]);
+    for (what, hertz, known, rate, game, (cpu, gpu), least) in [
+        ("usual, 143", 143.0, true, 60, 5.0, usual, 70.0),
+        ("usual, 60", 60.0, true, 60, 5.0, usual, 59.0),
+        ("usual, 144, its phase unknown", 144.0, false, 60, 5.0, usual, 70.0),
+        ("fight, 143", 143.0, true, 60, 14.0, fight, 47.0),
+        ("fight, 60", 60.0, true, 60, 14.0, fight, 39.0),
+        ("fast, 240", 240.0, true, 60, 3.0, fast, 59.0),
+        ("the screen's, 60", 60.0, true, u32::MAX, 5.0, usual, 59.0),
+        ("the screen's, 144", 144.0, true, u32::MAX, 3.0, fast, 142.0),
+        ("the screen's, 240", 240.0, true, u32::MAX, 3.0, fast, 236.0),
+        ("the screen's, 144, on a small adapter", 144.0, true, u32::MAX, 5.0, usual, 70.0),
     ] {
-        let l = play(hertz, known, 60, game, cpu, gpu);
+        let l = play(hertz, known, rate, game, cpu, gpu);
         println!("{what}: {:.1} a second, off by {:.2} ms, 95 of 100 under {:.2}, {:.0} ms behind", l.rate, l.off[0], l.off[1], l.behind);
         assert!(l.rate >= least, "{what}: {l:?}");
         assert!(l.off[1] <= 1000.0 / hertz * 0.75 && l.behind < 110.0, "{what}: {l:?}");

@@ -41,6 +41,7 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --gpu-renderer   draw the game on the graphics adapter; --no-gpu-renderer turns it off
   --sharp-units    with it, draw units at the window's resolution; --no-sharp-units turns it off
   --mod-shaders    with it, run the shaders of the loaded mods; --no-mod-shaders turns it off
+  --frame-rate 30|60|display  with it, and in a build with mods: the pictures a second battles are shown at; 30 is the game's own (default)
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
@@ -453,6 +454,9 @@ struct Args {
     sharp_units: bool,
     #[cfg(feature = "gpu-renderer")]
     mod_shaders: bool,
+    /// The least pictures a second that battles are shown with, or 0 for the game's own frames.
+    #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+    pictures: u32,
     headless: bool,
     realtime: bool,
     script: Option<String>,
@@ -498,6 +502,8 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         sharp_units: false,
         #[cfg(feature = "gpu-renderer")]
         mod_shaders: false,
+        #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+        pictures: 0,
         headless: false,
         realtime: false,
         script: None,
@@ -622,6 +628,10 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         a.gpu_renderer = set.gpu_renderer.unwrap_or(a.gpu_renderer);
         a.sharp_units = set.sharp_units.unwrap_or(a.sharp_units);
         a.mod_shaders = set.mod_shaders.unwrap_or(a.mod_shaders);
+        #[cfg(feature = "mods")]
+        if a.gpu_renderer {
+            a.pictures = config::pictures(set.frame_rate);
+        }
     }
     a.net_out = n.out.clone();
     check_net_flags(&a, &n)?;
@@ -772,7 +782,7 @@ fn headless(a: &Args, rx: Receiver<Sent>, script: &[(u32, String)]) -> Result<()
     // test knob: how many times the frame's size the GPU renderer draws
     #[cfg(feature = "gpu-renderer")]
     let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok());
-    // test knob: how many pictures each frame of a battle is shown in, where a script asks for more than the game's; the time that each
+    // test knob: how many pictures each frame of a battle is shown in, where the player has more than the game's; the time that each
     // takes until the adapter has finished it is printed, and a shot is taken of each
     #[cfg(feature = "gpu-renderer")]
     let pictures = std::env::var("BTM_SMOOTH").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
@@ -1104,7 +1114,7 @@ fn draw_frames(
     }
 }
 
-/// Draws the frames of a battle that a script has shown at more pictures a second than the game's, those that came first, until one comes
+/// Draws the frames of a battle that the player has shown at more pictures a second than the game's, those that came first, until one comes
 /// that isn't to be. Gives that one and what came after it, or nothing when either end hung up.
 #[cfg(feature = "gpu-renderer")]
 fn smooth_frames(artist: &mut Artist, rx: &Receiver<Sent>, came: VecDeque<Sent>) -> Option<VecDeque<Sent>> {
@@ -1353,6 +1363,8 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
             session::activate(Some(session::start(&a.mods, None, None)?));
         }
     }
+    #[cfg(all(feature = "gpu-renderer", feature = "mods"))]
+    engine_core::play::client::set_frame_rate(a.pictures);
     if a.net.is_none() {
         let mut lobby = btm_netplay::menu::MenuLobby::new(&a.game, &a.net_out, Box::new(Clip));
         lobby.tick_ms = a.tick_ms;

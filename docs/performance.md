@@ -95,7 +95,7 @@ that counts from the same start, so it includes the earlier frame's: the two lin
 
     BTM_FRAME_TIMES=frames.txt btm-playtest --game DIR --headless --scenario bench/brawl150.txt --size 1920x1080 --frames 600
 
-With `--gpu-renderer`, a mod that calls `UI.frameRate` (`mods/smooth`) and `BTM_SMOOTH=N`, each frame of the battle is drawn in *N* pictures
+With `--gpu-renderer --frame-rate 60` and `BTM_SMOOTH=N`, each frame of the battle is drawn in *N* pictures
 (`specs/client-lua.md`, section 4.20), without their pacing to a screen. The run then says at the end how long the frames and the pictures
 between them took until they were sent, and until the graphics adapter had finished them; a `shot` line takes one of each.
 

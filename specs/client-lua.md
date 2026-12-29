@@ -57,7 +57,7 @@ program. **Side B** is the presentation's mods build. The boundary between them 
 ### The presentation's mods build
 
 The same source as the plain presentation built with the feature "mods", or with "mods" and "mp". A machine loads one of
-the two, by whether it plays with "mp", exactly when the session has at least one script mod, or its set has the option `build_over_own_units` (`specs/mods.md`, section 4.6), which with no script mod has no mod menu; every other machine loads
+the two, by whether it plays with "mp", exactly when the session has at least one script mod, or its set has the option `build_over_own_units` (`specs/mods.md`, section 4.6), or the player asks for pictures between the frames (section 4.20). In the last two cases with no script mod there is no mod menu; every other machine loads
 the build it loads without this spec. With every raise answered as "no change", it draws, plays and sends what the
 build without "mods" does.
 
@@ -172,8 +172,8 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 
 ### Input kinds 64 to 67
 
-The host program gives four input kinds beside those of `specs/presentation-interface.md`, only when the session has a
-script mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up; *b*
+The host program gives four input kinds beside those of `specs/presentation-interface.md`: the first three only when the session has a
+script mod of its active session, a match joined from the menus included. They are 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up; *b*
 of these is 0; and 67, just before a button's event while the battle has pictures between the frames, whose *a* and *b* are the scroll that the player saw at that event (section 4.20). Kind 67 is offered to no callback: the host makes action 11 of it. A frame has at most one event of the wheel, whose steps are all those since the frame before it, beside its mouse event. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
 headless script gives them with the lines `<frame> wheel N`, `<frame> mouse mdown`, `<frame> mouse mup` and `<frame> shown X Y`.
 
@@ -442,7 +442,6 @@ script can't write it, and no function names a mod: an argument past those below
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
 | `UI.keepMapFeatures(on)` | whether this mod has the map's walls shown out of sight (section 4.17.3) |
 | `UI.keepPanel(on)` | whether this mod has the selected units' panel open again after the game closed it (section 4.17.4) |
-| `UI.frameRate(n)` | how many pictures a second this mod wants the battle shown at: an integer from 0 to 1000, and 0 or `nil` for the game's own (section 4.20) |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
 
@@ -650,9 +649,9 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.11. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.10. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9, `if Client.message then` for 1.10 and `if UI.frameRate then` for 1.11, has all of that version. Version 1.11 added `UI.frameRate` (section 4.20). Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9 and `if Client.message then` for 1.10, has all of that version. Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
 the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
@@ -839,8 +838,6 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 | `sparks` | bool | true |
 
 **Keep Panel** (`mods/keep-panel/`): `UI.keepPanel(true)` (section 4.17.4), and nothing else. It has no setting.
-
-**Smooth** (`mods/smooth/`): `UI.frameRate(60)` (section 4.20), and nothing else. It has no setting.
 
 **Glow** (`mods/glow/`): five effects (section 4.16, version 1.3) that put light around fire, by four pictures of the mod's own. The first finds what gives light: shots, explosions, flames and nano particles, also half transparent ones, and the places of units that are brighter than `threshold`. Two spread it in smaller and smaller pictures, one puts the three widths together, and the last adds the light to the world: none where the fog is black, and half where it is gray.
 
@@ -1388,12 +1385,13 @@ adapter fails in a frame and the software renderer takes over, that frame is wit
 
 ### 4.20 Pictures between the frames
 
-The match runs 30 ticks a second and the module draws 30 frames a second (`specs/engine-play.md`, section 4.11). With `UI.frameRate(n)` of a running mod a host with a renderer on the graphics adapter shows the battle at more
+The match runs 30 ticks a second and the module draws 30 frames a second (`specs/engine-play.md`, section 4.11). Where the player's setting `frame_rate` asks for more, a host with a renderer on the graphics adapter shows the battle at more
 pictures than that: in each, the units, shots, smoke and the scrolling are part of the way from where one frame had them to where the next one has them. It is this player's picture alone. The ticks, the frames, the module's calls, the callbacks
-and what a script reads are the same with it and without it, and so are the commands, the records and the hashes.
+and what a script reads are the same with it and without it, and so is what a command does. A click on a view that scrolls can give another command, as it is judged by what the player saw ("A press or a release", below).
+No mod sets the rate or is told of it, and the pictures need no mod.
 
-**The rate.** What counts is the largest *n* of the running mods; a mod that ends no longer counts. It is at least so many pictures a second: the host shows each of its pictures for the same number of the screen's, the most that
-still gives *n*. So 60 gives 60 on a screen of 60 or 120 a second, and 72 on one of 144. Where the processor or the adapter doesn't keep up, there are fewer, at a pace as even as it can be, down to the game's own. With *n* not above 0, with
+**The rate.** `frame_rate` is `30`, the default, for the game's own frames alone; `60`; or `display`. `60` is at least so many pictures a second: the host shows each of its pictures for the same number of the screen's, the most that
+still gives 60. So it is 60 on a screen of 60 or 120 a second, and 72 on one of 144. With `display` each stays for one of the screen's, so there are as many as the screen has. No setting gives more than that. Where the processor or the adapter doesn't keep up, there are fewer, at a pace as even as it can be, down to the game's own. With `30`, with
 the software renderer, and in a covered view (section 4.6), there are only the frames. So it is in the menus.
 
 **What moves.** A thing of the scene (section 4.15) is where it was at the picture's time, by the two ticks around it: its place, and of a model its turn and the places and turns of its pieces, each on a straight line and a turn the short way round. A shot that is new comes from where it started. What

@@ -1014,8 +1014,9 @@ impl Machine {
     /// A machine that a player plays on: with the presentation, and with the client mods the session runs.
     pub fn new_live() -> Result<Machine, String> {
         #[cfg(feature = "mods")]
-        // the rule of building over one's own units is in the mods build of the presentation, like the client mods
-        let client = super::client::wanted() || crate::mods::session::builds_over_own_units();
+        // the rule of building over one's own units and the room for pictures between the frames are in the mods build of the presentation,
+        // like the client mods
+        let client = super::client::wanted() || super::client::wants_pictures() || crate::mods::session::builds_over_own_units();
         #[cfg(not(feature = "mods"))]
         let client = false;
         Machine::build(true, PRESENTATION_MP.load(std::sync::atomic::Ordering::SeqCst), client)

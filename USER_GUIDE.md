@@ -80,6 +80,7 @@ fps = false
 | `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 | `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm. |
+| `frame_rate` | `"30"`, `"60"` or `"display"` | `"30"` | With `gpu_renderer`: how many pictures a second battles are shown at. `"30"` is the game's own. `"60"` is at least 60 on a screen that has as many, such as 72 on one of 144 Hz. `"display"` is as many as your screen shows. Above 30 units and scrolling move more evenly, and the battle is shown about a thirtieth of a second later. The match itself doesn't change, and other players don't need it. A computer that can't keep up shows fewer, evenly |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -99,6 +100,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
 | `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
+| `--frame-rate 30`, `--frame-rate 60`, `--frame-rate display` | The same for `frame_rate` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
@@ -341,7 +343,6 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Hook](mods/hook/README.md) | `--client-mod` | With a building picked, hold X and drag to build a line, with Ctrl for rows. Hold X and press on a building to ring it |
 | [Snap](mods/snap/README.md) | `--client-mod` | Metal extractors go to the best metal near the pointer, geothermal plants onto the vent near it, and reclaim orders to the wreck near it. Hold Alt to place exactly |
 | [Keep Panel](mods/keep-panel/README.md) | `--client-mod` | The orders and build menu of the selected units opens again after a commander dies and the match goes on, which without the mod closes it until you click a unit, as 3.1c does |
-| [Smooth](mods/smooth/README.md) | `--client-mod` | Shows battles at 60 or more pictures a second in place of 30, about a thirtieth of a second later. The match itself doesn't change, and other players don't need it. A computer that can't keep up shows fewer, evenly. It needs `--gpu-renderer` |
 | [Weather](mods/examples/weather/main.lua) | `--client-mod` | The match's time, the wind and the tidal strength in a corner of the screen. The corner is a setting in the [mod menu](#the-mod-menu) |
 | [Hotkeys](mods/hotkeys/README.md) | `--client-mod` | Ctrl+B and Ctrl+F go to the next idle builder and factory, Ctrl+S selects armed units on the screen, and more |
 | [Player colours](mods/player-colors/README.md) | `--client-mod` | Shows players in colours the game doesn't have, true colours included, on your own screen. The colours are in the [mod menu](#the-mod-menu) |
