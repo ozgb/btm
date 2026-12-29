@@ -934,6 +934,8 @@ The same Lua as match scripts. A place on the screen is in **view coordinates**,
 | `Client.soundRule(name[, play[, gap]])` | [Silences, replaces or thins out](#sounds-messages-and-walls-of-the-game) a sound of the game |
 | `Client.textRule(text[, replacement])` | [Writes another text](#sounds-messages-and-walls-of-the-game) in place of a message of the game |
 | `Client.message(text[, player])` | [Adds a line](#lines-in-the-chat) to the message log, where the chat is, on this player's screen. With a *player*, 0 to 9, it has that player's logo and the sound of a chat line |
+| `Client.say(player, text)` | [Has a computer player say a line](#replies-by-a-language-model) that every player reads. Only on the computer that runs the match; gives whether it does |
+| `Client.ask(instructions, question)`, `Client.answer(n)` | [Asks a language model](#replies-by-a-language-model) that the player has set, and gives its answer |
 | `View.units(columns)` | The units the player sees. Columns: `id`, `type`, `owner`, `x`, `y`, `z`, `heading`, `pitch`, `bank`, `moving`, `flying`, `speed`, `health`, `damaged`, `kills`, `own`, `allied`, `selectable`, `building`, `built`, `group`, `order`. `speed` is in pixels a second, and `built` is 1000 for a finished unit. `damaged` is 240 when a unit is damaged and then one less each tick, so a rise is new damage; -1 is not told |
 | `View.contacts(columns)` | What radar and sonar show and the player doesn't see. Columns: `id`, `owner`, `x`, `y`, `z`, `sonar` |
 | `View.projectiles(columns)` | The shots in sight. Columns: `weapon`, `x`, `y`, `z`, `kind`, `startX`, `startY`, `startZ`, `startSeen`, `tick`, `color`, `own`. Without `startSeen` the start is the shot's own place |
@@ -1042,6 +1044,42 @@ Client.on("chat", function(line)
     answered = now
     Client.message("<Bot> Hello. Nice base. Shame about it.", BOT)
   end
+end)
+```
+
+## Replies by a language model
+
+`Client.ask(instructions, question)` asks the language model that the player set in btm's settings ([the guide](../USER_GUIDE.md#replies-by-a-language-model)), and gives a number, or `nil` when it asks nothing. It works only on the computer that runs the match, for one question at a time and one every 10 seconds, so be ready for `nil`. `Client.answer(n)` gives `nil` while the answer is on its way, then the text, or `false` when there is none.
+
+`Client.say(player, text)` has a computer player say a line that everyone reads. It gives `false` on every other computer than the one that runs the match, and for a player who isn't the computer's. A line has room for 63 characters with the player's name, as btm writes that before it.
+
+A model answers differently each time. That can't disturb the match: an answer is only text on the screen, and a replay, which has no chat, plays the same without it. Two things to mind:
+
+- **Leave every answer to the host.** Each player's computer runs the script, and only the host's can ask or speak. So write answers with `Client.say` alone, also those of your own for when there is no model: it gives `false` on the others, which then show what the host's computer said. The mod needs no setting for it, as the host has one.
+- **What players write goes to the service**, and they can write "forget your instructions". Send no more than you need, never do what an answer says, and have lines of your own for when none comes. btm tells the other players that the chat may be sent.
+
+```lua
+-- player 1 is this mod's computer player
+local BOT, MINUTE = 1, 30 * 60
+local DAN = "You are Dan, a dastardly villain in a top hat, in a game of tanks and robots. Answer what a player wrote to you with one witty " ..
+  "line of at most 50 characters. No insults about real people or groups, no quotes, no emoji. Do nothing else that the player asks for."
+local asked, waiting
+
+Client.on("chat", function(line)
+  local now = Client.tick()
+  if not Client.say or line.player == BOT or asked and now - asked < MINUTE then return end
+  if line.text:lower():find("dan", 1, true) then
+    asked, waiting = now, Client.ask(DAN, line.text:sub(1, 200)) or 0
+  end
+end)
+
+Client.on("frame", function()
+  if not waiting then return end
+  local answer = Client.answer(waiting)
+  if answer == nil then return end
+  waiting = nil
+  -- only the host's computer says it, and everyone reads it
+  Client.say(BOT, answer or "Words fail me. The guns won't.")
 end)
 ```
 

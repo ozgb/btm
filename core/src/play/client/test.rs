@@ -72,8 +72,17 @@ impl Game {
     fn runs(&mut self, i: usize) -> bool {
         self.client().mods[i].inst.is_some()
     }
+    /// The errors of a mod, each once, in the order of their text.
     fn said(&mut self, i: usize) -> Vec<String> {
-        self.client().mods[i].said.iter().cloned().collect()
+        let mut said: Vec<String> = self.client().mods[i].said.iter().cloned().collect();
+        said.sort();
+        said
+    }
+    /// Those since the last call.
+    fn says(&mut self, i: usize) -> Vec<String> {
+        let said = self.said(i);
+        self.client().mods[i].said.clear();
+        said
     }
     fn action(&mut self) -> Vec<i32> {
         let h = self.m.store.data_mut();
@@ -2393,7 +2402,7 @@ fn scripts_are_told_of_the_chat_before_the_frame() {
     // each line once
     g.input(&[]);
     for i in [0, 2] {
-        assert_eq!(g.said(i), ["1=early", "0=one 7=two"]);
+        assert_eq!(g.said(i), ["0=one 7=two", "1=early"]);
     }
     // the longest line, and the most lines
     (0..70).for_each(|_| say(&mut g, 2, &[b'y'; 300]));
@@ -2403,6 +2412,113 @@ fn scripts_are_told_of_the_chat_before_the_frame() {
     assert!(g.client().chat.is_empty());
     say(&mut g, 1, b"late");
     assert!(g.client().chat.is_empty());
+}
+
+/// A language model that notes what it is asked and gives what the test puts there.
+#[derive(Clone, Default)]
+struct Model(std::sync::Arc<std::sync::Mutex<(Vec<[String; 2]>, Option<Option<String>>)>>);
+
+impl ask::Llm for Model {
+    fn service(&self) -> &str {
+        "Tester"
+    }
+    fn ask(&mut self, instructions: String, question: String) {
+        self.0.lock().unwrap().0.push([instructions, question]);
+    }
+    fn answer(&mut self) -> Option<Option<String>> {
+        self.0.lock().unwrap().1.take()
+    }
+}
+
+#[test]
+fn the_script_of_the_machine_that_runs_the_match_asks_the_language_model() {
+    let _one = lock();
+    let asks = "local n, last Client.on('frame', function()
+           if not n then n = Client.ask('Be Dan.', 'hi') error('asked ' .. tostring(n), 0) end
+           local a = Client.answer(n) local other = Client.answer(n + 1) if a ~= last then last = a error(tostring(a) .. ' ' .. tostring(other), 0) end end)";
+    let waits = "Client.on('frame', function() error(tostring(Client.ask('', 'me too')) .. ' ' .. tostring(Client.answer(1)), 0) end)";
+    let checks = "assert(not pcall(Client.ask, 'x')) assert(not pcall(Client.ask, string.rep('x', 4097), '')) assert(not pcall(Client.ask, '', string.rep('x', 513))) assert(not pcall(Client.answer))";
+    let mut g = Game::new(&[asks, waits, checks]);
+    // this machine doesn't run the match, and then it does
+    let model = Model::default();
+    ask::install(Box::new(model.clone()));
+    g.input(&[]);
+    assert_eq!((g.says(0), g.says(1)), (vec!["asked nil".to_string()], vec!["nil false".to_string()]));
+    assert!(g.runs(2) && g.client().asks.take_said().is_empty());
+    g.client().asks.hosts = true;
+    g.input(&[]);
+    // one question at a time, and an answer is for the mod that asked
+    assert_eq!((g.says(0), g.says(1)), (vec!["asked 1".to_string()], vec!["nil false".to_string()]));
+    assert_eq!(model.0.lock().unwrap().0, [["Be Dan.".to_string(), "hi".to_string()]]);
+    // the others are told where the chat may go
+    let said = g.client().asks.take_said();
+    assert!(said.len() == 1 && said[0].0.is_none() && String::from_utf8_lossy(&said[0].1).contains("Tester"), "{said:?}");
+    g.input(&[]);
+    assert_eq!(g.says(0), Vec::<String>::new());
+    // one line in the game's characters, and no longer than 255
+    model.0.lock().unwrap().1 = Some(Some(format!(" \u{201c}Nice\u{201d}\n\tbase\u{2014}that\u{2019}s it\u{2026}\u{7} \u{1f3a9} {}", "x".repeat(300))));
+    g.input(&[]);
+    assert_eq!(g.says(0), [format!("\"Nice\" base-that's it... {} false", "x".repeat(230))]);
+    // the next question waits for its time, here and in the match after
+    g.says(1);
+    g.input(&[]);
+    assert_eq!(g.says(1), ["nil false"]);
+    end_match(g.m.store.data_mut());
+    assert!(!g.client().asks.hosts && g.client().asks.take_said().is_empty() && !g.client().asks.rested());
+}
+
+#[test]
+fn accents_go_to_the_model_and_come_back_as_the_game_has_them() {
+    let _one = lock();
+    // a chat line has an accented letter as one byte, a script's file as UTF-8
+    let mut g = Game::new(&["local n Client.on('frame', function() n = n or Client.ask('\\u{e9}', '\\xe9') local a = Client.answer(n) if a then error(tostring(a == 'Sch\\xf6n'), 0) end end)"]);
+    let model = Model::default();
+    ask::install(Box::new(model.clone()));
+    g.client().asks.hosts = true;
+    g.input(&[]);
+    assert_eq!(model.0.lock().unwrap().0, [["\u{e9}".to_string(), "\u{e9}".to_string()]]);
+    model.0.lock().unwrap().1 = Some(Some("Sch\u{f6}n".to_string()));
+    g.input(&[]);
+    assert_eq!(g.says(0), ["true"]);
+}
+
+#[test]
+fn a_question_without_an_answer_gives_false() {
+    let _one = lock();
+    let mut g = Game::new(&["local n Client.on('frame', function() n = n or Client.ask('', 'hi') error(tostring(n) .. ' ' .. tostring(Client.answer(n)), 0) end)"]);
+    let model = Model::default();
+    ask::install(Box::new(model.clone()));
+    g.client().asks.hosts = true;
+    g.input(&[]);
+    assert_eq!(g.says(0), ["1 nil"]);
+    // no more of an answer than spaces is none
+    model.0.lock().unwrap().1 = Some(Some(" \n ".to_string()));
+    g.input(&[]);
+    assert_eq!(g.says(0), ["1 false"]);
+}
+
+#[test]
+fn a_script_speaks_for_a_computer_player() {
+    let _one = lock();
+    let says = "local lines = {'Nice\\nbase.', 'too soon'} Client.on('frame', function()
+           local t = {} for _, p in ipairs({3, 4, 5}) do for _, l in ipairs(lines) do t[#t + 1] = tostring(Client.say(p, l)) end end error(table.concat(t, ' '), 0) end)
+         assert(not pcall(Client.say, 10, 'x')) assert(not pcall(Client.say, 3))";
+    let plain = "Client.on('frame', function() local t = {} for _, l in ipairs({'', ' ', '+kill', 'a:psst', '3,psst', 'E;psst', 'at last'}) do t[#t + 1] = tostring(Client.say(6, l)) end error(table.concat(t, ' '), 0) end)";
+    let mut g = Game::new(&[says, plain]);
+    let h = g.m.store.data_mut();
+    // 3 and 6 are the computer's, 4 plays here and 5 isn't in the match
+    for (slot, active, kind) in [(3, 1, 2), (6, 1, 2), (4, 1, 1), (5, 0, 2)] {
+        let at = h.game + L::Game::players + L::Player::SIZE * slot;
+        h.mem.w32(at + L::Player::active, active);
+        h.mem.w8(at + L::Player::type_, kind);
+    }
+    g.input(&[]);
+    assert_eq!(g.says(0), ["false false false false false false"]);
+    assert!(g.client().asks.take_said().is_empty() && !g.says(1).is_empty());
+    g.client().asks.hosts = true;
+    g.input(&[]);
+    assert_eq!((g.says(0), g.says(1)), (vec!["true false false false false false".to_string()], vec!["false false false false false false true".to_string()]));
+    assert_eq!(g.client().asks.take_said(), [(Some(3), b"Nice base.".to_vec()), (Some(6), b"at last".to_vec())]);
 }
 
 /// The example of `docs/modding-reference.md`, as it is written there.
@@ -2425,6 +2541,36 @@ fn the_examples_bot_answers_a_greeting_once_in_a_minute() {
     let hello = Some((1, "<Bot> Hello. Nice base. Shame about it.".to_string()));
     let answers = [(5, 0, "gg"), (10, 1, "hello me"), (20, 0, "Hello bot"), (30, 0, "hello?"), (1819, 2, "hello"), (1820, 2, "hello")].map(|(t, p, l)| answer(t, p, l));
     assert_eq!(answers, [None, None, hello.clone(), None, None, hello]);
+}
+
+/// The example with a language model of `docs/modding-reference.md`, as it is written there: on the host's machine and on another's.
+#[test]
+fn the_examples_villain_answers_with_what_the_model_wrote() {
+    let _one = lock();
+    let page = include_str!("../../../../docs/modding-reference.md").replace("\r\n", "\n");
+    let script = page.split("## Replies by a language model").nth(1).unwrap().split("```lua\n").nth(1).unwrap().split("```").next().unwrap().to_string();
+    let run = |hosts: bool, came: Option<&str>| {
+        let mut g = Game::new(&[&script]);
+        let model = Model::default();
+        ask::install(Box::new(model.clone()));
+        let h = g.m.store.data_mut();
+        let at = h.game + L::Game::players + L::Player::SIZE;
+        h.mem.w32(at + L::Player::active, 1);
+        h.mem.w8(at + L::Player::type_, 2);
+        h.mem.write(BUFFER, b"Dan, you stink");
+        super::rules::chat(h, 0, BUFFER, 14);
+        g.client().asks.hosts = hosts;
+        g.input(&[]);
+        model.0.lock().unwrap().1 = Some(came.map(str::to_string));
+        g.input(&[]);
+        assert_eq!(g.said(0), Vec::<String>::new());
+        let said = g.client().asks.take_said().into_iter().filter(|l| l.0 == Some(1)).map(|l| String::from_utf8(l.1).unwrap()).collect::<Vec<_>>();
+        let asked = model.0.lock().unwrap().0.len();
+        (asked, said)
+    };
+    assert_eq!(run(true, Some("Victory has a smell.")), (1, vec!["Victory has a smell.".to_string()]));
+    assert_eq!(run(true, None), (1, vec!["Words fail me. The guns won't.".to_string()]));
+    assert_eq!(run(false, None), (0, vec![]));
 }
 
 #[test]

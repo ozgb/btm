@@ -389,6 +389,9 @@ message of its own (`Chat`) because no bundle is closed while the match is pause
   The host's program sees every line.
 - Lines are resent until they are acknowledged and taken once, in order, as commands are (4.4). At most 64 wait
   for one guest, and 64 for the match of a machine to take them; more are dropped.
+- A line of a computer player (`Lockstep::say_for`, `Client.say` of `specs/client-lua.md`, section 4.20) is the host's to send, under that player's slot and for
+  everyone but those that only watch: never under a slot that a person has or that is held for one. A guest can't send one, as the host sets the slot of its lines.
+- A notice (`Lockstep::tell_all`) is a line of the host's player that a player who comes back (4.12) is told again, as what the chat may be sent to.
 - `Lockstep::heard` gives the loop the lines that came, and the module takes them in the next frame (`Heard`).
 - A program from before `Chat` drops the packet as one of an unknown type: its match goes on and its player sees no chat.
 

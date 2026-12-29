@@ -225,7 +225,7 @@ pub struct PresentState {
     /// `TrackCount`'s answer, fixed by the session's first load: the player's; with none, 16 in a session that starts at the menus
     /// and 0 in one that starts in a match
     pub(crate) track_count: Option<i32>,
-    /// The chat of the match, when it is one between people.
+    /// The chat of the match.
     pub chat: Option<super::netlobby::Chat>,
     /// None: the gate's host answers the music requests, and nothing plays.
     pub music: Option<Box<dyn MusicPlayer>>,

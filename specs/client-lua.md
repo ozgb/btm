@@ -253,6 +253,9 @@ that is not the match's. `require` is that of `specs/lua.md`, section 4.10, for 
 | `Client.soundRule(name[, play[, gap]])` | sets the mod's rule for a sound of the game (section 4.17.1) |
 | `Client.textRule(text[, replacement])` | sets the mod's rule for a message of the game (section 4.17.2) |
 | `Client.message(text[, player])` | queues action 9: a line for the message log (section 4.17.5). *player* is 0 to 9; another number is an error |
+| `Client.ask(instructions, question)` | asks the language model that the player of this machine has set, and returns the question's number, or `nil` (section 4.20) |
+| `Client.answer(n)` | `nil` while question *n* waits, its answer, or `false` when there is none (section 4.20) |
+| `Client.say(player, text)` | has a computer player say a chat line to everyone; whether it does (section 4.20) |
 | `Client.log(text)` | writes one line, the mod's name first, on the error stream |
 
 **Kept texts.** Each mod has one, by its manifest's name, so a later version of the mod finds it. It is a file named from the name's letters and
@@ -647,9 +650,9 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.10. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.11. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9 and `if Client.message then` for 1.10, has all of that version. Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9, `if Client.message then` for 1.10 and `if Client.say then` for 1.11, has all of that version. Version 1.11 added `Client.ask`, `Client.answer` and `Client.say` (section 4.20). Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
 the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
@@ -858,6 +861,7 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
   program ends.
 - Damage flashes of radar contacts on the megamap: the minimap blinks them as it does units in sight, and `View.contacts` has no column for it.
 - The menus have no client Lua.
+- A language model is asked for one line of text: a script can't send it earlier questions and answers but in the text it writes, or have it call functions.
 - **Looks of other things.** Projectiles, explosions, flying pieces and particles have none (section 4.19), and a unit has one for all its pieces.
 
 ### 4.14 The scales
@@ -1375,6 +1379,41 @@ changes no colour. Where some of a thing has an alpha of 0 and another part of i
 
 **What it needs.** The renderer alone. A look runs nothing of the mod on the graphics adapter, so it doesn't need the player's leave for mod shaders. With no look and no `Look.shadows(false)` a frame is drawn as if this section were not there. When the
 adapter fails in a frame and the software renderer takes over, that frame is without looks.
+
+### 4.20 Asking a language model, and speaking for a computer player
+
+A script can ask a language model for a text, such as what a computer player answers in the chat, and have a computer player say a line that every
+player reads. Both work on the machine that runs the match alone: the player's own of a match with no other person, else the host's of a match
+between people. On a guest's, on one that only watches or still catches up, and in a replay they give what they give when they can't.
+
+**Nothing of it is in the match.** A model gives another answer each time, so no answer is a command, and none is in a record, a hash, a save
+or a store: the match and its replay are the same with it as without. What a computer player says is a chat line as a person's is
+(4.17.5), which is in none of them either, so a replay doesn't show it.
+
+**`Client.ask(instructions, question)`** begins to ask and returns a number, or `nil` when nothing is asked: when this machine doesn't run the
+match, when the player has set no language model, while a question of any mod waits for its answer, and within 10 seconds of the last question of any mod, also of one
+in the match before. *instructions* is what the model is told to be and do, at most 4096 bytes, and *question* what it answers, at most 512. More is an error. Each is sent as it is when it is UTF-8, and else with each byte as the character of that number, so a chat line can be sent as it came.
+The callbacks go on meanwhile.
+
+**`Client.answer(n)`** gives what became of the question of that number: `nil` while it waits, the text once it is there, and `false` when there is
+none. That is so for a question that failed (no connection, a refused key, no requests left, no answer within 30 seconds, an empty one), for one that is not the
+last asked, and for another mod's. The text is one line in the game's characters, a byte each, as a chat line has them: U+0000 to U+007F and U+00A1 to U+00FF are the byte of their number, the
+quotation marks U+2018 to U+201B are `'` and U+201C to U+201F `"`, the dashes U+2010 to U+2015 and U+2212 are `-`, U+2026 is `...`, other white space is a space, and any other character is left out.
+Then each run of spaces and control characters is one space, none is at its ends, and it is cut to 255 bytes. It is any text a model may write, and no script should do as it says.
+
+**`Client.say(player, text)`** has the computer player of slot *player*, 0 to 9 (another number is an error), say a line to everyone, and
+returns `true`; or it says nothing and returns `false`: when this machine doesn't run the match, when that slot has no computer player, within a second of that
+player's last line, and for a line that is empty, that starts with `+`, or that starts as one that names whom it is for (`specs/presentation-battle.md`, 4.A.7). Its bytes are the game's characters. Its spaces and control
+characters are made as an answer's are, and it is cut to 128 bytes, the most a chat line travels with. Each machine shows it as a line of that player, with the name the match gives it, and tells it to the "chat"
+callbacks, this machine's own too. A machine of an earlier btm shows it as well.
+
+**The language model** is the player's to set, and none is set by default: a service, a key for it, and a model of it. No script reads them, and a script can't choose
+where a question goes. A key is sent to its service alone, over HTTPS, and is in nothing that btm prints. Which services there are is the
+host's matter, and so is how the player names one. **The others are told**: with the first question of a match the host's machine sends every other player the chat line
+`(btm) Mods may send this chat to SERVICE for replies.`, in the host's name, and once more to a player who comes back to the match later.
+
+**Whether a model is asked is the host's to choose**, for the whole match. A script that every player's machine runs can't know on a guest's machine whether the host's has a language model, and needn't: it leaves every
+answer to `Client.say`, which gives `false` on all but the host's, and there says a line of its own when no answer comes.
 
 ## 5. Exactness
 

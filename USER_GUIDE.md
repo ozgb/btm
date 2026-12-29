@@ -80,6 +80,9 @@ fps = false
 | `gpu_renderer` | `true` or `false` | `false` | Draws the game on the graphics adapter. The menus look as without it. If you build btm yourself, it needs `--features gpu-renderer` |
 | `sharp_units` | `true` or `false` | `false` | With `gpu_renderer`: draws units as sharp as the window allows, sharper than the ground and the pictures around them |
 | `mod_shaders` | `true` or `false` | `false` | With `gpu_renderer`: runs the [shaders](#shaders) of the mods you load. Turn it on only for mods you trust: a faulty shader can hang the graphics adapter, which ends btm. |
+| `llm` | `"off"`, `"groq"` or `"openrouter"` | `"off"` | For the host: lets mods ask a language model in the matches you host or play alone. See [Replies by a language model](#replies-by-a-language-model) |
+| `llm_key` | your key, in quotes | none | The key for that service. The environment variable `BTM_LLM_KEY` overrides it |
+| `llm_model` | a model's name, in quotes | btm's choice | The model to ask, by the service's name for it |
 
 A flag on the command line overrides its setting. A setting that btm doesn't know, or a bad value, gives a warning at the start and is left out. `--check-config` lists these problems with their line numbers.
 
@@ -99,6 +102,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
 | `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
+| `--llm off`, `--llm groq`, `--llm openrouter` | The same for `llm`. There is no flag for the key, as other programs can read a command line |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
@@ -375,6 +379,21 @@ What you change holds until you close the program. To keep it, give it at the st
 ```
 
 An on/off setting is `1` or `0` on the command line.
+
+### Replies by a language model
+
+A mod's computer player can answer the chat with lines that a language model writes. The mod has to be made for it. It is the host's to turn on: only the host's btm asks the service, with the host's key, and everyone reads the answer. The others set nothing. When you play alone, you are the host. It goes in the [settings file](#settings-file):
+
+```toml
+llm = "groq"
+llm_key = "your key"
+```
+
+- [Groq](https://console.groq.com/keys) and [OpenRouter](https://openrouter.ai/settings/keys) both give a key without payment, with a limit of requests a day. When the limit is reached, or there is no connection, the mod uses lines of its own.
+- **What players write in the chat may go to that service**, whose own terms say what it does with it. btm tells the other players so when a match first asks. Leave `llm` at `"off"` if you don't want that.
+- The key stays on your computer and goes to that service alone. Don't share your settings file with the key in it.
+- Any mod you load can ask with your key, for one line every 10 seconds at most.
+- The match and its replay are the same with it as without: the lines are only chat, which a replay doesn't have.
 
 ## Making a mod
 
