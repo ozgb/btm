@@ -155,6 +155,53 @@ fn the_presentation_is_told_of_the_kept_panel_only_when_that_changes() {
 }
 
 #[test]
+fn the_view_has_room_round_it_while_a_mod_asks_for_more_pictures() {
+    use crate::play::scene::ShaderState;
+    let _one = lock();
+    let mut g = Game::new(&["UI.frameRate(60)", "UI.frameRate(90) Client.on('frame', function() for _, bad in ipairs({-1, 1001, 'x', 0.5}) do assert(not pcall(UI.frameRate, bad)) end UI.camera(1, 1) end)"]);
+    let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    // the renderer can't: no action, and only the game's own frames
+    g.client().looked.set(ShaderState::Unavailable);
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[2, 2, 1, 1]]);
+    assert_eq!(frame_rate(g.m.store.data()), 0);
+    // it can: the room comes before what the scripts queued, and the largest rate counts
+    g.client().looked.set(ShaderState::On);
+    g.input(&[]);
+    assert_eq!(frame_rate(g.m.store.data()), 0, "the frame has no room yet");
+    assert_eq!(actions(&mut g), [vec![MARGIN, 1, ROOM], vec![2, 2, 1, 1]]);
+    assert_eq!(frame_rate(g.m.store.data()), 90);
+    // that mod is switched off, and then the other
+    for (i, rate, left) in [(1, 60, vec![]), (0, 0, vec![vec![MARGIN, 1, 0]])] {
+        g.client().defs[i].on = false;
+        g.client().mods[i].stale = true;
+        g.input(&[]);
+        assert_eq!(actions(&mut g), left);
+        assert_eq!(frame_rate(g.m.store.data()), rate);
+    }
+    // one that gives the rate up
+    let mut g = Game::new(&["UI.frameRate(60) Client.on('frame', function() UI.frameRate() end)"]);
+    g.input(&[]);
+    g.client().looked.set(ShaderState::On);
+    assert_eq!(g.client().mods[0].frame_rate, 0);
+    assert!(actions(&mut g).is_empty());
+}
+
+#[test]
+fn the_scroll_that_the_player_saw_is_no_scripts() {
+    let _one = lock();
+    let mut g = Game::new(&["UI.frameRate(60) Client.on('input', function(e) error(e.type, 0) end)"]);
+    // without the room round the view it says nothing that the presentation doesn't know
+    assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
+    g.client().looked.set(crate::play::scene::ShaderState::On);
+    assert_eq!(g.action(), [MARGIN, 1, ROOM]);
+    assert!(g.action().is_empty());
+    assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
+    assert_eq!(g.action(), [SAW, 2, 300, 200]);
+    assert!(g.said(0).is_empty() && g.runs(0));
+}
+
+#[test]
 fn the_scales_are_queued_in_thousandths() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function()
@@ -431,6 +478,34 @@ fn a_mod_can_stand_for_a_selection_box() {
     assert_eq!(offer(&mut g, 2), (true, vec![circle.clone(), line]));
     assert_eq!(offer(&mut g, 3), (false, vec![circle]));
     assert_eq!(g.said(1), ["three"]);
+}
+
+#[test]
+fn a_selection_mark_is_drawn_as_if_the_view_had_no_room_round_it() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('selection', function(b) Draw.circle(b.x, b.y, b.radius, 7) Draw.rect(-500, -500, 2000, 2000, 1) end)"]);
+    g.input(&[]);
+    let mem = g.m.store.data().mem;
+    for (i, v) in [640, 480, 128, 32, 512, 416].into_iter().enumerate() {
+        mem.w32(STATE + 4 * (word::SCREEN + i) as u32, v);
+    }
+    let h = g.m.store.data_mut();
+    let d = &mut h.present.as_deref_mut().unwrap().disp;
+    d.ensure();
+    d.live = Some(Vec::new());
+    for (name, a) in [("View", vec![128, 32, 768, 576, 0, 0]), ("Margin", vec![64]), ("Layer", vec![2]), ("Thing", vec![1, 2, 2, 0, 0, 0])] {
+        scene::call(h, name, &a);
+    }
+    // the corners are on the surface that has the room
+    for (i, v) in [2, 344, 264, 364, 244, 384, 264, 364, 284].into_iter().enumerate() {
+        mem.w32(BUFFER + 4 * i as u32, v);
+    }
+    assert!(!selection(&mut g.m.store, BUFFER).unwrap());
+    // the game's own box after them
+    draw_ops(g.m.store.data_mut(), 4);
+    let s = scene::take(g.m.store.data_mut()).unwrap();
+    assert_eq!((s.things[0].ops.clone(), s.things[0].script.clone()), (0..6, 0..2));
+    assert_eq!(lines(&mut g)[..2], ["circle screen 280 180 321 221 300 200 20 7", "outline screen 64 -32 704 512 -500 -500 1999 1999 1"]);
 }
 
 #[test]

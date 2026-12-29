@@ -75,6 +75,16 @@ static mut BLANKED: i32 = -1;
 /// The size of a view with a surface of its own.
 static mut VIEW: Option<(i32, i32)> = None;
 
+/// The room round the view that the world is drawn in, so that the host can show it from a little further back in between two frames
+/// (specs/client-lua.md, section 4.20), and what of it the drawing that goes on has: all of it for the world, none for the rest.
+static mut MARGIN: i32 = 0;
+static mut WIDE: i32 = 0;
+/// The scroll that the player saw when the button event of this frame came, and those of the events that wait.
+static mut LOOK: Option<(i32, i32)> = None;
+static mut LOOKS: [(i32, i32); RING] = [(0, 0); RING];
+static mut LOOK_AT: usize = 0;
+const LOOK_SHIFT: i32 = 24;
+
 /// The mouse queue may hold a press for some frames: it keeps what was under it when it came. The queue is shorter than the ring.
 const RING: usize = 32;
 const TAG_SHIFT: i32 = 16;
@@ -105,7 +115,59 @@ pub unsafe fn blanked() -> bool {
 }
 
 pub fn view_size() -> Option<(i32, i32)> {
-    unsafe { VIEW }
+    unsafe { VIEW.map(|(w, h)| (w + 2 * WIDE, h + 2 * WIDE)) }
+}
+
+/// The room round the view that what is drawn now has.
+pub fn wide() -> i32 {
+    unsafe { WIDE }
+}
+
+pub unsafe fn widen(on: bool) {
+    WIDE = if on && VIEW.is_some() && !COVERED { MARGIN } else { 0 };
+}
+
+/// The unit goes into the list of visible ones (`a::make_visible`) at `i`: notes whether some of it is in the view, and not only in the room
+/// round it. The plain build has the array this is kept in and doesn't use it. `r` is its box on the surface, the last two inclusive.
+pub unsafe fn note_shown(i: usize, r: [i32; 4]) {
+    crate::a::st().vis_prev[i] = (r[0] < screen::bw() - WIDE && r[2] >= 128 + WIDE && r[1] < screen::bh() - 32 - WIDE && r[3] >= 32 + WIDE) as u16;
+}
+
+pub unsafe fn shown(i: usize) -> bool {
+    crate::a::st().vis_prev[i] != 0
+}
+
+pub unsafe fn was_shown(id: u32) -> bool {
+    let s = crate::a::st();
+    (0..s.vis_n as usize).any(|i| s.vis[i] as u32 == id && shown(i))
+}
+
+pub unsafe fn shown_units() -> i32 {
+    (0..crate::a::st().vis_n as usize).filter(|i| shown(*i)).count() as i32
+}
+
+/// The bits that a button event takes into the mouse queue's held state, for the scroll that the player saw as it came.
+pub unsafe fn look_tag() -> i32 {
+    let Some(at) = LOOK else { return 0 };
+    let i = LOOK_AT;
+    LOOKS[i] = at;
+    LOOK_AT = (i + 1) % RING;
+    (i as i32 + 1) << LOOK_SHIFT
+}
+
+/// The battle view handles the event with the scroll that the player saw: while it scrolls, the picture is a little behind.
+pub unsafe fn as_shown(ev: crate::gui_in::MouseEv) {
+    let tag = ev.held >> LOOK_SHIFT;
+    let ev = crate::gui_in::MouseEv { held: ev.held & ((1 << LOOK_SHIFT) - 1), ..ev };
+    if tag == 0 || !in_view(ev.x, ev.y) || e::ms_on() || e::drag_on() {
+        return ui_mouse::battle_event(ev);
+    }
+    let (now, seen) = (e::SCROLL, LOOKS[(tag as usize - 1) % RING]);
+    e::SCROLL = [seen.0, seen.1];
+    ui_mouse::battle_event(ev);
+    if e::SCROLL == [seen.0, seen.1] {
+        e::SCROLL = now;
+    }
 }
 
 /// The place of the battle's surface that the pointer's nearest place in the battle view shows.
@@ -125,6 +187,7 @@ pub unsafe fn scale_start() {
         (g().scr_w, g().scr_h) = (0, 0);
     }
     (SCALE, ZOOM, ASKED, ANCHOR, FRAMED, VIEW, BLANKED) = (1000, 1000, (None, None), None, false, None, -1);
+    (MARGIN, WIDE, LOOK) = (0, 0, None);
 }
 
 /// The frame takes the size, for the host too, which blanks it.
@@ -172,7 +235,7 @@ unsafe fn rescale() {
     let (rw, rh) = ((w - 128) as i64 * bw as i64 / w as i64, (h - 64) as i64 * bh as i64 / h as i64);
     let fits = |r: i64, max: i64| ((r * 1000 + max - 1) / max) as i32;
     ZOOM = ASKED.1.unwrap_or(ZOOM).min(4000).max(250).max(fits(rw, screen::MAX_W as i64 - 128)).max(fits(rh, screen::MAX_H as i64 - 64));
-    let view = if SCALE == 1000 && ZOOM == 1000 {
+    let view = if SCALE == 1000 && ZOOM == 1000 && MARGIN == 0 {
         None
     } else {
         Some((of(rw as i32, ZOOM).min(screen::MAX_W - 128).max(64), of(rh as i32, ZOOM).min(screen::MAX_H - 64).max(64)))
@@ -202,12 +265,13 @@ unsafe fn rescale() {
 /// The battle's own surface becomes the target, for a view that has one.
 pub unsafe fn view_start() {
     if let Some((w, h)) = VIEW {
-        client::View(w + 128, h + 64);
+        client::View(w + 128 + 2 * WIDE, h + 64 + 2 * WIDE);
     }
 }
 
 /// Between the battle's surface and the screen, for a view that has one.
 pub unsafe fn view_target(battle: bool) {
+    widen(battle);
     layer(if battle { WORLD } else { INTERFACE });
     if VIEW.is_some() {
         crate::display::Target(if battle { cs(b"BATTLEVIEW") } else { cs(b"screen") });
@@ -268,7 +332,7 @@ pub unsafe fn under(mx: i32, my: i32, held: i32) -> Under {
     if !in_view(mx, my) {
         return Under::View;
     }
-    let tag = held >> TAG_SHIFT;
+    let tag = held >> TAG_SHIFT & 63;
     if tag == 0 {
         return under_now();
     }
@@ -420,6 +484,7 @@ pub unsafe fn frame_begin() -> bool {
     }
     crate::cap::replay();
     MODE_SET = false;
+    LOOK = None;
     let b = block();
     let n = frame::input_count() as i32;
     INPUTS = client::Input(state(), frame::input_at(0) as i32, n).max(0).min(n);
@@ -480,6 +545,13 @@ unsafe fn act(a: usize, room: usize) {
         6 if n >= 1 => ASKED.0 = Some(w(0)),
         7 if n >= 1 => (ASKED.1, ANCHOR) = (Some(w(0)), if n >= 3 { Some((w(1), w(2))) } else { None }),
         8 if n >= 1 => (KEEP_PANEL, REOPEN) = (w(0) != 0, REOPEN && w(0) != 0),
+        10 if n >= 1 => {
+            MARGIN = w(0).max(0).min(screen::MARGIN);
+            // the view takes a surface of its own, or gives it up
+            ASKED.1 = ASKED.1.or(Some(ZOOM));
+            b::fog_touch();
+        }
+        11 if n >= 2 => LOOK = Some((w(0), w(1))),
         9 if n >= 2 => write(w(0), bytes(a + 16, (w(1).max(0) as usize).min((n - 2) * 4))),
         _ => {}
     }
@@ -608,6 +680,10 @@ pub const SHARD: i32 = 5;
 const PIECE: i32 = 6;
 const SMOKE: i32 = 7;
 const FLAME: i32 = 8;
+/// The marks of the interface that stay where they are on the map, or follow the pointer.
+pub const BAR: i32 = 11;
+pub const SITE: i32 = 12;
+pub const DRAG: i32 = 13;
 const NANO_PARTICLE: i32 = 9;
 const WAKE: i32 = 10;
 
@@ -620,6 +696,7 @@ static mut THING: (i32, i32, i32, Point) = (0, 0, 0, (0, 0, 0));
 
 pub unsafe fn scene_start() {
     scene::View(128, 32, screen::bw(), screen::bh() - 32, e::scroll_x(), e::scroll_y());
+    scene::Margin(WIDE);
     layer(if COVERED { INTERFACE } else { TERRAIN });
 }
 
@@ -640,6 +717,11 @@ pub unsafe fn shadow(on: bool) {
 
 unsafe fn point(a: usize) -> Point {
     (ri32(a), ri32(a + 4), ri32(a + 8))
+}
+
+/// The box of the build site or of the drag, which is on the map though it is over the fog.
+pub unsafe fn mark(kind: i32) {
+    thing(kind, 0, true, (0, 0, 0));
 }
 
 pub unsafe fn unit(kind: i32, u: usize) {
@@ -707,7 +789,10 @@ pub unsafe fn draw(point: i32) {
         4 => layer(SCRIPTS),
         _ => layer(INTERFACE),
     }
+    let was = WIDE;
+    widen(false);
     client::Draw(state(), point);
+    WIDE = was;
     if point == 4 {
         layer(FOG);
     }
@@ -715,9 +800,12 @@ pub unsafe fn draw(point: i32) {
 
 /// The ground layer, the first draw point. The site is made before it, so that every draw point tells the one the preview shows.
 pub unsafe fn draw_ground() {
+    let was = WIDE;
+    widen(false);
     if crate::frame::live() && !ui::drag_active() {
         follow_site();
     }
+    WIDE = was;
     draw(3);
 }
 

@@ -7,6 +7,8 @@ mod frametimes;
 #[cfg(feature = "mods")]
 mod mods;
 mod music;
+#[cfg(feature = "gpu-renderer")]
+mod smooth;
 mod sounds;
 
 use draw::{Drawer, Shown};
@@ -87,6 +89,9 @@ struct Queues {
     size: (u32, u32),
     /// The button events, never a move ("The latest move and the queue").
     mouse: VecDeque<FInput>,
+    /// The scroll that the window's picture shows, where it can differ from the game's, and what it was at each of the button events.
+    shown: Option<(i32, i32)>,
+    saw: VecDeque<Option<(i32, i32)>>,
     /// By button, left, right and middle: the queue has taken its press and not its release.
     held: [bool; 3],
     /// The wheel's steps since the last frame. It takes no place in the queue.
@@ -147,6 +152,7 @@ impl Queues {
             // a release is never dropped, as a key's
             if self.mouse.len() < 19 || !down && self.held[button] {
                 self.mouse.push_back(e);
+                self.saw.push_back(self.shown);
                 self.held[button] = down;
             }
         }
@@ -211,6 +217,8 @@ fn makes_press(e: FInput, ctrl: bool, alt: bool) -> bool {
 
 #[derive(Default)]
 struct Link {
+    /// Where the pointer is, in the frame's pixels, for the pictures between the game's frames.
+    pointer: Arc<Mutex<Option<(i32, i32)>>>,
     queues: Mutex<Queues>,
     /// A new state of a match between people to show in the window's title (the outer Some: it changed).
     status: Mutex<Option<Option<String>>>,
@@ -225,9 +233,22 @@ struct Link {
     music: OnceLock<music::Shared>,
 }
 
+/// A frame of the game, and when its work started and how long that took.
+type Sent = (live::Packet, CursorAt, Work);
+
+#[derive(Clone, Copy)]
+struct Work {
+    #[cfg_attr(not(feature = "gpu-renderer"), allow(dead_code))]
+    from: Instant,
+    took: Duration,
+    /// When the frame was given to what draws it.
+    #[cfg_attr(not(feature = "gpu-renderer"), allow(dead_code))]
+    sent: Instant,
+}
+
 struct Front {
     link: Arc<Link>,
-    tx: SyncSender<(live::Packet, CursorAt, Duration)>,
+    tx: SyncSender<Sent>,
     /// When the game's work on the frame started, after its wait.
     work_from: Instant,
     /// The pointer's position as the game was last told it.
@@ -266,12 +287,13 @@ impl live::Front for Front {
         }
         let mut q = self.link.queues.lock().unwrap();
         let from = q.size;
+        let saw = q.saw.pop_front().flatten().map(|(a, b)| FInput { kind: client_kind::SHOWN, a, b });
         let (m, w, k) = (q.take_mouse().map(|e| of_size(e, from, self.screen)), q.take_wheel(), q.take_keys());
         if let Some(m) = m.as_ref().filter(|m| (4..=8).contains(&m.kind)) {
             self.pointer = Some((m.a, m.b));
         }
         let close = FInput { kind: 11, a: 0, b: 0 };
-        k.into_iter().chain(m).chain(w).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
+        k.into_iter().chain(saw).chain(m).chain(w).chain(std::iter::repeat_n(close, if battle { closes as usize } else { 0 })).collect()
     }
     fn present(&mut self, p: live::Packet) -> bool {
         if let Some((w, h)) = p.ops.iter().rev().find_map(|o| if let LiveOp::Screen(w, h) = o { Some((*w, *h)) } else { None }) {
@@ -281,7 +303,7 @@ impl live::Front for Front {
         if p.new_files {
             layer_mods();
         }
-        let (at, work) = (cursor_at(&p.cursor, self.pointer), self.work_from.elapsed());
+        let (at, work) = (cursor_at(&p.cursor, self.pointer), Work { from: self.work_from, took: self.work_from.elapsed(), sent: Instant::now() });
         !self.link.quit.load(Ordering::SeqCst) && self.tx.send((p, at, work)).is_ok()
     }
     fn wait_active(&mut self) -> bool {
@@ -737,7 +759,7 @@ fn use_gpu(d: &mut Drawer, device: Result<(host_window::render::Adapter, host_wi
     }
 }
 
-fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: &[(u32, String)]) -> Result<(), String> {
+fn headless(a: &Args, rx: Receiver<Sent>, script: &[(u32, String)]) -> Result<(), String> {
     let mut d = Drawer::new(&a.game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     #[cfg(feature = "gpu-renderer")]
     if a.gpu_renderer {
@@ -750,6 +772,12 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
     // test knob: how many times the frame's size the GPU renderer draws
     #[cfg(feature = "gpu-renderer")]
     let scale = std::env::var("BTM_GPU_SCALE").ok().and_then(|s| s.parse().ok());
+    // test knob: how many pictures each frame of a battle is shown in, where a script asks for more than the game's; the time that each
+    // takes until the adapter has finished it is printed, and a shot is taken of each
+    #[cfg(feature = "gpu-renderer")]
+    let pictures = std::env::var("BTM_SMOOTH").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+    #[cfg(feature = "gpu-renderer")]
+    let mut took: [Vec<[f64; 2]>; 2] = Default::default();
     let t0 = Instant::now();
     let (mut drawing, mut worst) = (Duration::ZERO, Duration::ZERO);
     let mut n = 0;
@@ -765,16 +793,44 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         let received = Instant::now();
         #[cfg(feature = "gpu-renderer")]
         let on_adapter = d.gpu.is_some();
+        #[cfg(feature = "gpu-renderer")]
+        let parts = if p.rate > 0 { pictures } else { 0 };
         let t = Instant::now();
-        let shown = d.draw(
+        #[allow(unused_mut)]
+        let mut shown = d.draw(
             &mut p,
             #[cfg(feature = "gpu-renderer")]
-            draw::OnGpu { scale, overlay: None },
+            draw::OnGpu { scale, left: 1.0 - 1.0 / parts.max(1) as f64, ..Default::default() },
         );
+        #[cfg(feature = "gpu-renderer")]
+        let own_time = t.elapsed().as_secs_f64() * 1e3;
+        #[cfg(feature = "gpu-renderer")]
+        for k in 0..parts {
+            let t = Instant::now();
+            if k > 0 {
+                shown = d.again(1.0 - (k + 1) as f64 / parts as f64, None).ok_or("a frame's view can't be drawn again")?;
+            }
+            let Some(g) = &d.gpu else { break };
+            let own = t.elapsed();
+            g.poll(true);
+            if k > 0 {
+                took[1].push([own, t.elapsed()].map(|t| t.as_secs_f64() * 1e3));
+            }
+            if script.iter().any(|(f, t)| *f == p.frame && t == "shot") {
+                if let Shown::Drawn(f) = &shown {
+                    let rgb = g.read_shown().chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>();
+                    shot(&a.shots, p.frame * 100 + k, (f.texture.width(), f.texture.height()), &rgb)?;
+                }
+            }
+        }
+        #[cfg(feature = "gpu-renderer")]
+        if parts > 0 {
+            took[0].push([own_time, t.elapsed().as_secs_f64() * 1e3 - took[1].iter().rev().take(parts as usize - 1).map(|t| t[1]).sum::<f64>()]);
+        }
         drawing += t.elapsed();
         worst = worst.max(t.elapsed());
         if let Some(times) = times.as_mut() {
-            times.frame((p.frame, p.tick, p.steps), work, t.elapsed(), received, p.ops.len()).map_err(|e| format!("BTM_FRAME_TIMES: {e}"))?;
+            times.frame((p.frame, p.tick, p.steps), work.took, t.elapsed(), received, p.ops.len()).map_err(|e| format!("BTM_FRAME_TIMES: {e}"))?;
         }
         // the window's code looks for it when there is a window
         #[cfg(feature = "gpu-renderer")]
@@ -805,6 +861,16 @@ fn headless(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, script: 
         }
         if n >= a.frames {
             break;
+        }
+    }
+    #[cfg(feature = "gpu-renderer")]
+    for (of, what) in took.iter_mut().zip(["frames, finished", "pictures between them, sent and finished"]) {
+        for (k, name) in ["sent", "finished"].into_iter().enumerate() {
+            if of.len() < 2 {
+                continue;
+            }
+            of.sort_by(|a, b| a[k].total_cmp(&b[k]));
+            println!("{what}: {name} in {:.2} ms, 1 of 100 over {:.2}, at most {:.2} ({})", of[of.len() / 2][k], of[of.len() * 99 / 100][k], of[of.len() - 1][k], of.len());
         }
     }
     println!("{n} frames in {:?}; drawing {:?}, worst frame {worst:?}", t0.elapsed(), drawing);
@@ -848,7 +914,10 @@ fn take_events(link: &Link, keep_running: bool, switching: &mut bool, fps: &mut 
             hi::EVENT_KEY_DOWN | hi::EVENT_SYS_KEY_DOWN => q.push(1, e.a as i32, 0),
             hi::EVENT_KEY_UP | hi::EVENT_SYS_KEY_UP => q.push(2, e.a as i32, 0),
             hi::EVENT_CHAR => q.push(3, e.a as i32, 0),
-            hi::EVENT_MOUSE_MOVE => q.push(4, e.x, e.y),
+            hi::EVENT_MOUSE_MOVE => {
+                *lock(&link.pointer) = Some((e.x, e.y));
+                q.push(4, e.x, e.y)
+            }
             hi::EVENT_LBUTTON_DOWN => q.push(5, e.x, e.y),
             hi::EVENT_LBUTTON_UP => q.push(6, e.x, e.y),
             hi::EVENT_RBUTTON_DOWN => q.push(7, e.x, e.y),
@@ -903,6 +972,10 @@ struct Drawn {
     sounds: Vec<String>,
     client_sounds: Vec<engine_core::play::client_sound::SoundOrder>,
     map: Option<String>,
+    /// It is a picture between two frames of the game.
+    between: bool,
+    /// The scroll it shows, where that can differ from the game's.
+    scroll: Option<(i32, i32)>,
     /// The game's work on the frame, and the drawing so far.
     game: Duration,
     draw: Duration,
@@ -912,38 +985,241 @@ struct Drawn {
 #[cfg(feature = "gpu-renderer")]
 type Counter = Arc<Mutex<Option<([i32; 2], btm_raster::formats::Picture)>>>;
 
+/// What draws the game's frames for the window.
+struct Artist<'a> {
+    d: Drawer,
+    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
+    game: &'a str,
+    #[cfg(feature = "gpu-renderer")]
+    on_gpu: Option<Counter>,
+    #[cfg(feature = "gpu-renderer")]
+    sharp: bool,
+    #[cfg(feature = "gpu-renderer")]
+    pointer: Arc<Mutex<Option<(i32, i32)>>>,
+    counts: host_window::cursor::FrameCounts,
+    /// The cursor of the last frame, for the pictures after it.
+    cursor: (Vec<(i32, i32, u8)>, CursorAt),
+    tx: SyncSender<Drawn>,
+}
+
+impl Artist<'_> {
+    /// Draws a frame, with `left` of the way from the one before it to go.
+    fn frame(&mut self, (mut p, cursor_at, work): Sent, #[cfg(feature = "gpu-renderer")] left: f64) -> Drawn {
+        // the window's sounds are of the mods' files too
+        #[cfg(feature = "mods")]
+        if p.new_files {
+            host_window::requests::set_game_dir(std::path::Path::new(self.game));
+            sounds::set_table(self.game);
+        }
+        let t = Instant::now();
+        let shown = self.d.draw(
+            &mut p,
+            #[cfg(feature = "gpu-renderer")]
+            draw::OnGpu {
+                scale: self.sharp.then(|| host_window::winsys::shown_scale(self.d.size())),
+                overlay: self.on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
+                left,
+                pointer: *lock(&self.pointer),
+            },
+        );
+        let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
+        self.cursor = (host_window::cursor::cursor_sprite(&mut self.d.r, &mut self.counts, picture, now_ms()), cursor_at);
+        let drawn = self.drawn(shown, t);
+        Drawn { sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work.took, between: false, ..drawn }
+    }
+
+    /// Draws the last frame's view again, a little further on the way to it.
+    #[cfg(feature = "gpu-renderer")]
+    fn again(&mut self, left: f64) -> Option<Drawn> {
+        let t = Instant::now();
+        let pointer = *lock(&self.pointer);
+        let shown = self.d.again(left, pointer)?;
+        Some(self.drawn(shown, t))
+    }
+
+    fn drawn(&mut self, shown: Shown, t: Instant) -> Drawn {
+        #[cfg(feature = "gpu-renderer")]
+        let scroll = self.d.scroll;
+        #[cfg(not(feature = "gpu-renderer"))]
+        let scroll = None;
+        let (cursor, cursor_at) = self.cursor.clone();
+        let (d, none) = (&mut self.d, Duration::ZERO);
+        Drawn { shown, view: d.view.take(), players: d.players.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: Vec::new(), client_sounds: Vec::new(), map: None, between: true, scroll, game: none, draw: t.elapsed() }
+    }
+}
+
 /// Draws the game's frames until either end hangs up.
-fn draw_frames(game: &str, #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>, #[cfg(feature = "gpu-renderer")] (sharp, mod_shaders): (bool, bool), rx: Receiver<(live::Packet, CursorAt, Duration)>, tx: SyncSender<Drawn>) -> Result<(), String> {
+fn draw_frames(
+    game: &str,
+    #[cfg(feature = "gpu-renderer")] on_gpu: Option<Counter>,
+    #[cfg(feature = "gpu-renderer")] (sharp, mod_shaders): (bool, bool),
+    #[cfg(feature = "gpu-renderer")] pointer: Arc<Mutex<Option<(i32, i32)>>>,
+    rx: Receiver<Sent>,
+    tx: SyncSender<Drawn>,
+) -> Result<(), String> {
+    #[cfg_attr(not(feature = "gpu-renderer"), allow(unused_mut))]
     let mut d = Drawer::new(game).ok_or("the game directory has no palettes/PALETTE.PAL")?;
     #[cfg(feature = "gpu-renderer")]
     if on_gpu.is_some() {
         use_gpu(&mut d, host_window::winsys::device().ok_or("the window is closed".into()), mod_shaders);
     }
-    let mut counts = host_window::cursor::FrameCounts::default();
-    while let Ok((mut p, cursor_at, work)) = rx.recv() {
-        // the window's sounds are of the mods' files too
-        #[cfg(feature = "mods")]
-        if p.new_files {
-            host_window::requests::set_game_dir(std::path::Path::new(game));
-            sounds::set_table(game);
+    let mut artist = Artist {
+        d,
+        game,
+        #[cfg(feature = "gpu-renderer")]
+        on_gpu,
+        #[cfg(feature = "gpu-renderer")]
+        sharp,
+        #[cfg(feature = "gpu-renderer")]
+        pointer,
+        counts: Default::default(),
+        cursor: (Vec::new(), CursorAt::Pointer),
+        tx,
+    };
+    #[cfg(feature = "gpu-renderer")]
+    let mut waiting = VecDeque::new();
+    loop {
+        #[cfg(feature = "gpu-renderer")]
+        let sent = waiting.pop_front().or_else(|| rx.recv().ok());
+        #[cfg(not(feature = "gpu-renderer"))]
+        let sent = rx.recv().ok();
+        let Some(sent) = sent else { return Ok(()) };
+        #[cfg(feature = "gpu-renderer")]
+        if sent.0.rate > 0 && artist.d.gpu.is_some() {
+            waiting.push_front(sent);
+            match smooth_frames(&mut artist, &rx, waiting) {
+                Some(left) => waiting = left,
+                None => return Ok(()),
+            }
+            continue;
         }
-        let t = Instant::now();
-        let shown = d.draw(
-            &mut p,
+        let drawn = artist.frame(
+            sent,
             #[cfg(feature = "gpu-renderer")]
-            draw::OnGpu {
-                scale: sharp.then(|| host_window::winsys::shown_scale(d.size())),
-                overlay: on_gpu.as_ref().and_then(|c| lock(c).clone()).map(|(at, p)| (at, std::rc::Rc::new(p))),
-            },
+            0.0,
         );
-        let picture = p.cursor.split(' ').nth(1).unwrap_or("-");
-        let cursor = host_window::cursor::cursor_sprite(&mut d.r, &mut counts, picture, now_ms());
-        let drawn = Drawn { shown, view: d.view.take(), players: d.players.take(), palette: d.palette.clone(), size: d.size(), cursor, cursor_at, sounds: p.sounds, client_sounds: p.client_sounds, map: p.map, game: work, draw: t.elapsed() };
-        if tx.send(drawn).is_err() {
-            break;
+        if artist.tx.send(drawn).is_err() {
+            return Ok(());
         }
     }
-    Ok(())
+}
+
+/// Draws the frames of a battle that a script has shown at more pictures a second than the game's, those that came first, until one comes
+/// that isn't to be. Gives that one and what came after it, or nothing when either end hung up.
+#[cfg(feature = "gpu-renderer")]
+fn smooth_frames(artist: &mut Artist, rx: &Receiver<Sent>, came: VecDeque<Sent>) -> Option<VecDeque<Sent>> {
+    let (give, given) = sync_channel(1);
+    let (tell, told) = std::sync::mpsc::channel();
+    let tx = artist.tx.clone();
+    // the scope ends when all that was drawn is given
+    std::thread::scope(|s| {
+        s.spawn(move || give_in_time(given, tx, tell));
+        draw_smooth(artist, rx, came, give, told)
+    })
+}
+
+#[cfg(feature = "gpu-renderer")]
+fn draw_smooth(artist: &mut Artist, rx: &Receiver<Sent>, came: VecDeque<Sent>, give: SyncSender<Given>, told: Receiver<smooth::Went>) -> Option<VecDeque<Sent>> {
+    let mut pace = smooth::Pace::new();
+    let mut waiting: VecDeque<(Instant, Sent)> = came.into_iter().map(|s| (pace.came(s.2.from, s.2.sent), s)).collect();
+    // the frame that is shown, and what was left of the way to it in its last picture
+    let mut shown: Option<(Instant, f64)> = None;
+    let mut rate = 0;
+    loop {
+        rate = waiting.front().map_or(rate, |(_, s)| s.0.rate);
+        let beat = host_window::winsys::beat();
+        told.try_iter().for_each(|w| pace.went(&w, beat.every));
+        let at = pace.next(beat, rate, Instant::now());
+        let mut due = 0;
+        for between in [false, true] {
+            // a wait on the channel is as coarse as the system's timer, some 15 ms; a sleep isn't
+            loop {
+                // no more than one is ever early: where the drawing can't keep up, the game waits for it as it does without this
+                while waiting.len() < 2 {
+                    match rx.try_recv() {
+                        Ok(s) => {
+                            let start = pace.came(s.2.from, s.2.sent);
+                            waiting.push_back((start, s));
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) if waiting.is_empty() => return None,
+                        Err(_) => break,
+                    }
+                }
+                let to = pace.starts(at, between).saturating_duration_since(Instant::now());
+                if to.is_zero() {
+                    break;
+                }
+                std::thread::sleep(to.min(Duration::from_millis(5)));
+            }
+            due = waiting.iter().take_while(|(start, s)| s.0.rate > 0 && pace.left(*start, at) < 1.0).count();
+            if due > 0 {
+                break;
+            }
+        }
+        if waiting.front().is_some_and(|(_, s)| s.0.rate == 0) {
+            return Some(waiting.into_iter().map(|(_, s)| s).collect());
+        }
+        let t = Instant::now();
+        let mut drawn = None;
+        for k in 0..due {
+            let (start, s) = waiting.pop_front()?;
+            // each is drawn, as the panels are drawn on from frame to frame
+            let left = if k + 1 == due { pace.left(start, at).clamp(0.0, 1.0) } else { 0.0 };
+            let before: Option<Drawn> = drawn.replace(artist.frame(s, left));
+            if let Some(drawn) = before {
+                give.send(Given { drawn, at: t, done: Box::new(|_| Instant::now()), went: None }).ok()?;
+            }
+            shown = Some((start, left));
+        }
+        if let Some((start, was)) = shown.filter(|_| due == 0) {
+            if was > 0.0 {
+                let left = pace.left(start, at).clamp(0.0, 1.0);
+                drawn = artist.again(left);
+                shown = Some((start, left));
+            }
+        }
+        let Some(drawn) = drawn else {
+            continue;
+        };
+        let Some(done) = artist.d.gpu.as_ref().map(|g| g.until_done()) else {
+            // the adapter has failed, and the other renderer drew this one and draws all after it
+            give.send(Given { drawn, at: t, done: Box::new(|_| Instant::now()), went: None }).ok()?;
+            return Some(waiting.into_iter().map(|(_, s)| s).collect());
+        };
+        let drew = Instant::now();
+        // two frames for one picture say nothing of what one takes
+        let went = (due < 2).then_some((due == 0, t, drew));
+        if give.send(Given { drawn, at, done: Box::new(done), went }).is_err() {
+            return None;
+        }
+    }
+}
+
+/// A picture that the window is given at its time.
+#[cfg(feature = "gpu-renderer")]
+struct Given {
+    drawn: Drawn,
+    at: Instant,
+    /// Waits until the adapter has finished it: the screen would show one that isn't later than the ones that are.
+    done: Box<dyn FnOnce(Duration) -> Instant + Send>,
+    /// Whether it is one between two frames, and when its drawing started and ended.
+    went: Option<(bool, Instant, Instant)>,
+}
+
+/// Gives the window each picture at its time, apart from the drawing, so that the next one is drawn while the adapter finishes this one.
+#[cfg(feature = "gpu-renderer")]
+fn give_in_time(given: Receiver<Given>, tx: SyncSender<Drawn>, tell: std::sync::mpsc::Sender<smooth::Went>) {
+    for g in given {
+        let done = (g.done)(Duration::from_millis(60));
+        std::thread::sleep(g.at.saturating_duration_since(Instant::now()));
+        let over = g.at.elapsed().as_secs_f64();
+        if tx.send(g.drawn).is_err() {
+            return;
+        }
+        if let Some((between, from, drawn)) = g.went {
+            let _ = tell.send(smooth::Went { between, from, drawn, done, over });
+        }
+    }
 }
 
 /// The window gives the wheel and the middle button while the active session has script mods: a match joined from the menus
@@ -954,7 +1230,7 @@ fn follow_session() {
 }
 
 /// `own`: the size the matches are shown at.
-fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &Link, own: (u32, u32)) -> Result<(), String> {
+fn windowed(a: &Args, rx: Receiver<Sent>, link: &Link, own: (u32, u32)) -> Result<(), String> {
     let n = sounds::set_table(&a.game);
     eprintln!("{n} sounds");
     let mut scripts = sounds::Player::default();
@@ -972,6 +1248,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
     let for_drawer = counter.clone();
     #[cfg(feature = "gpu-renderer")]
     let how = (a.sharp_units, a.mod_shaders);
+    #[cfg(feature = "gpu-renderer")]
+    let pointer = link.pointer.clone();
     let drawer = std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -981,6 +1259,8 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
                 for_drawer,
                 #[cfg(feature = "gpu-renderer")]
                 how,
+                #[cfg(feature = "gpu-renderer")]
+                pointer,
                 rx,
                 tx,
             )
@@ -1004,6 +1284,7 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return drawer.join().unwrap_or_else(|_| Err("the drawing thread panicked".into())),
         };
+        lock(&link.queues).shown = f.scroll;
         if let Some(m) = &f.map {
             host_window::requests::set_map(m);
         }
@@ -1037,7 +1318,11 @@ fn windowed(a: &Args, rx: Receiver<(live::Packet, CursorAt, Duration)>, link: &L
                 t
             }
         };
-        fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
+        if f.between {
+            fps.between(Instant::now(), f.draw + t.elapsed());
+        } else {
+            fps.frame(Instant::now(), f.game, f.draw + t.elapsed());
+        }
         #[cfg(feature = "gpu-renderer")]
         if let Some(c) = &counter {
             *lock(c) = fps.picture(f.size, &f.palette).map(|(w, h, pix)| {
@@ -1174,7 +1459,7 @@ mod tests {
         assert_eq!(cursor_at(line, None), CursorAt::Fixed(320, 240));
     }
 
-    fn front(link: &Arc<Link>) -> (Front, Receiver<(live::Packet, CursorAt, Duration)>) {
+    fn front(link: &Arc<Link>) -> (Front, Receiver<Sent>) {
         let (tx, rx) = sync_channel(1);
         let f = Front { link: link.clone(), tx, work_from: Instant::now(), pointer: None, screen: MIN_SIZE, script: None, realtime: false, size: (640, 480), headless: false };
         (f, rx)
@@ -1279,6 +1564,20 @@ mod tests {
         assert!(given());
         activate(None);
         assert!(!given());
+    }
+
+    #[test]
+    fn a_button_event_keeps_the_scroll_that_was_shown_as_it_came() {
+        let mut q = Queues { shown: Some((10, 20)), ..Default::default() };
+        q.push(5, 1, 1);
+        q.push(4, 2, 2);
+        q.shown = Some((30, 40));
+        q.push(6, 3, 3);
+        q.shown = None;
+        q.push(7, 4, 4);
+        let taken: Vec<_> = std::iter::from_fn(|| q.take_mouse().map(|e| (e.kind, q.saw.pop_front().flatten()))).collect();
+        assert_eq!(taken, [(5, Some((10, 20))), (6, Some((30, 40))), (7, None), (4, None)]);
+        assert!(q.saw.is_empty());
     }
 
     #[test]

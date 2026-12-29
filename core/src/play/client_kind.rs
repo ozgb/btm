@@ -2,7 +2,9 @@
 pub const WHEEL: i32 = 64;
 pub const MIDDLE_DOWN: i32 = 65;
 pub const MIDDLE_UP: i32 = 66;
+/// The scroll of the picture that the player saw as the mouse event after this one came (`specs/client-lua.md`, section 4.20). No script sees it.
+pub const SHOWN: i32 = 67;
 
 pub fn is(kind: i32) -> bool {
-    (WHEEL..=MIDDLE_UP).contains(&kind)
+    (WHEEL..=SHOWN).contains(&kind)
 }

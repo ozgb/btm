@@ -11,8 +11,8 @@ const HS: usize = 16384; // slots of the table's name hash
 const RCAP: usize = 8192; // feature records
 const RHS: usize = 32768; // slots of the records' name hash
 /// The most tiles of the fog across and down.
-const MAX_TW: usize = tiles_over(crate::screen::MAX_W - 128);
-const MAX_TH: usize = tiles_over(crate::screen::MAX_H - 64);
+const MAX_TW: usize = tiles_over(crate::screen::MAX_W - 128 + 2 * crate::screen::MARGIN);
+const MAX_TH: usize = tiles_over(crate::screen::MAX_H - 64 + 2 * crate::screen::MARGIN);
 type Masks = [u8; MAX_TW * MAX_TH];
 
 /// The view's size divided by 32, plus 2 (4.B.6). The division rounds up: the last tile has no cells for its far corners, and must
@@ -981,14 +981,14 @@ fn edges(a: &mut Masks, gx0: i32, gy0: i32, mw: i32, mh: i32) {
     // The tile over the far edge of a map of `cells` sight cells. Where the view is whole tiles it is the last but one (4.B.6); another
     // view, or one larger than the map, can have it at any place.
     let last = |cells: i32, view: i32, g0: i32, n: usize| {
-        if view % 32 == 0 && cells * 32 >= view {
+        #[cfg(feature = "mods")] let view = view | (crate::mods::wide() != 0) as i32; if view % 32 == 0 && cells * 32 >= view {
             if g0 + n as i32 > cells { Some(n - 2) } else { None }
         } else {
             usize::try_from(cells - 1 - g0).ok().filter(|&t| t < n)
         }
     };
     if gy0 < 0 {
-        for i in 0..tw {
+        for i in 0..tw { #[cfg(feature = "mods")] let i = i + (-1 - gy0) as usize * tw;
             copy_bit(a, i, 4, 1);
             copy_bit(a, i, 8, 2);
         }
@@ -1002,7 +1002,7 @@ fn edges(a: &mut Masks, gx0: i32, gy0: i32, mw: i32, mh: i32) {
     }
     if gx0 < 0 {
         for j in 0..th {
-            let t = j * tw;
+            let t = j * tw; #[cfg(feature = "mods")] let t = t + (-1 - gx0) as usize;
             copy_bit(a, t, 8, 4);
             copy_bit(a, t, 2, 1);
         }

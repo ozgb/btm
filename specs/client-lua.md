@@ -40,7 +40,7 @@ program. **Side B** is the presentation's mods build. The boundary between them 
 
 | Side | Owns |
 | --- | --- |
-| A | the client Lua module: its own sources beside those of `lua/`, and its build; the host's implementation of the `client` group and its declaration in the core's manifest (as the `netlobby` group is declared), in a new file of `core/src/play/`; the script texts, settings and pixel data of the running mods, in `core/src/mods/`; the choice of the presentation build a machine loads; the build script's lines for every new module, those of the presentation's two mods builds included; the input kinds 64 to 66 in the host program and its headless script |
+| A | the client Lua module: its own sources beside those of `lua/`, and its build; the host's implementation of the `client` group and its declaration in the core's manifest (as the `netlobby` group is declared), in a new file of `core/src/play/`; the script texts, settings and pixel data of the running mods, in `core/src/mods/`; the choice of the presentation build a machine loads; the build script's lines for every new module, those of the presentation's two mods builds included; the input kinds 64 to 67 in the host program and its headless script |
 | B | everything in `presentation/`: the cargo feature "mods", which combines with "mp"; the manifest additions; the raises, the state record, the actions, `ClientTest` and `ClientOrders` |
 
 ### The client Lua module
@@ -167,13 +167,15 @@ takes it. It is read-only to the host, apart from the bytes at *buffer*.
 | 7 | zoom, or zoom, x, y | the zoom, in thousandths, and the place in view coordinates that stays where it is; without one, the battle rect's middle |
 | 8 | 1 or 0 | the selected units' panel is kept, or no longer (section 4.17.4). No script queues it: the host gives it, ahead of the queue, when what the running mods want together changes, and so never while none asks |
 | 9 | player, length, text | a line of a mod for the message log (section 4.17.5): *player* is 0 to 9, or 10 for none, *length* that of the text in bytes, 1 to 63, and the text is four bytes to a word, the first in the lowest bits, with zeros after its end |
+| 10 | margin | the room round the view, 0 to 64 (section 4.20). No script queues it: the host gives it, ahead of the queue, when it changes |
+| 11 | x, y | the scroll that the player saw at the button event of this frame (section 4.20). No script queues it |
 
-### Input kinds 64 to 66
+### Input kinds 64 to 67
 
-The host program gives three input kinds beside those of `specs/presentation-interface.md`, only when the session has a
-script mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up. *b*
-is 0. A frame has at most one event of the wheel, whose steps are all those since the frame before it, beside its mouse event. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
-headless script gives them with the lines `<frame> wheel N`, `<frame> mouse mdown` and `<frame> mouse mup`.
+The host program gives four input kinds beside those of `specs/presentation-interface.md`, only when the session has a
+script mod of its active session, a match joined from the menus included: 64, the wheel, *a* its steps, positive away from the player; 65 and 66, the middle button down and up; *b*
+of these is 0; and 67, just before a button's event while the battle has pictures between the frames, whose *a* and *b* are the scroll that the player saw at that event (section 4.20). Kind 67 is offered to no callback: the host makes action 11 of it. A frame has at most one event of the wheel, whose steps are all those since the frame before it, beside its mouse event. They are offered to callbacks and the host always takes them out of the array, so no presentation sees them. A
+headless script gives them with the lines `<frame> wheel N`, `<frame> mouse mdown`, `<frame> mouse mup` and `<frame> shown X Y`.
 
 ### Events
 
@@ -440,6 +442,7 @@ script can't write it, and no function names a mod: an argument past those below
 | `UI.cover(on[, x, y, w, h])` | whether this mod covers the battle view (section 4.6), and the rectangle of the screen that it shows the whole map in |
 | `UI.keepMapFeatures(on)` | whether this mod has the map's walls shown out of sight (section 4.17.3) |
 | `UI.keepPanel(on)` | whether this mod has the selected units' panel open again after the game closed it (section 4.17.4) |
+| `UI.frameRate(n)` | how many pictures a second this mod wants the battle shown at: an integer from 0 to 1000, and 0 or `nil` for the game's own (section 4.20) |
 | `UI.pointAt(x, y, z[, unit])`, `UI.pointAt()` | queues action 4, in world pixels, or 5 |
 | `UI.toScreen(x, y, z)` | the screen position of a point: x − scrollX + the battle rect's x, and z − floor(y / 2) − scrollZ + its y |
 
@@ -647,9 +650,9 @@ doesn't pause the match.
 `requires` in a mod's manifest may have the key `client_lua`, the major version of this API, which is 1 (`specs/mods.md`,
 section 2). A mod without it is run as one that needs version 1.
 
-What is added without changing what was there raises a minor version, which this spec alone names: it is 1.10. No manifest gives it, and a mod of
+What is added without changing what was there raises a minor version, which this spec alone names: it is 1.11. No manifest gives it, and a mod of
 version 1.0 runs as before. A script that uses an addition tests for it, or it ends with an error on an older btm: one that finds a function of a
-version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9 and `if Client.message then` for 1.10, has all of that version. Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
+version, as with `if Client.save then` for 1.1, `if View.wind then` for 1.2, `if View.result then` for 1.3, `if Store then` for 1.4, `if Draw.playerColor then` for 1.5, `if WeaponDefs[0].explosionPicture then` for 1.6, `if Look then` for 1.7, `if Shader.limit then` for 1.8, `if UI.keepPanel then` for 1.9, `if Client.message then` for 1.10 and `if UI.frameRate then` for 1.11, has all of that version. Version 1.11 added `UI.frameRate` (section 4.20). Version 1.10 added `Client.message` and the callback "chat" (section 4.17.5). Version 1.9 added `UI.keepPanel` (section 4.17.4). Version 1.8 added `Shader.limit` (section 4.16). Version 1.7 added `Look` (section 4.19). Version 1.6 added
 the column `damaged` of `View.units` and `picture` of `View.explosions`, and the fields `explosionPicture` and `waterPicture` of `WeaponDefs` and `explodeAs` and `selfDestructAs` of `UnitDefs`. Version 1.5 added `Draw.playerColor`
 (section 4.18). Version 1.4 added `Store.size`,
 `Store.read` and `Store.load`. Version 1.3 added `Client.soundRule`,
@@ -837,6 +840,8 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
 
 **Keep Panel** (`mods/keep-panel/`): `UI.keepPanel(true)` (section 4.17.4), and nothing else. It has no setting.
 
+**Smooth** (`mods/smooth/`): `UI.frameRate(60)` (section 4.20), and nothing else. It has no setting.
+
 **Glow** (`mods/glow/`): five effects (section 4.16, version 1.3) that put light around fire, by four pictures of the mod's own. The first finds what gives light: shots, explosions, flames and nano particles, also half transparent ones, and the places of units that are brighter than `threshold`. Two spread it in smaller and smaller pictures, one puts the three widths together, and the last adds the light to the world: none where the fog is black, and half where it is gray.
 
 | Setting | Type | Default |
@@ -858,6 +863,7 @@ at "world" and with the blend "add", throws 24 sparks from each explosion that i
   program ends.
 - Damage flashes of radar contacts on the megamap: the minimap blinks them as it does units in sight, and `View.contacts` has no column for it.
 - The menus have no client Lua.
+- **Pictures between the frames** (section 4.20) are the battle's alone, and the order lines, the box of the build site, what scripts draw, and the pictures that explosions and smoke are made of change 30 times a second in them too. A part of the view that a menu makes darker stands still between the frames.
 - **Looks of other things.** Projectiles, explosions, flying pieces and particles have none (section 4.19), and a unit has one for all its pieces.
 
 ### 4.14 The scales
@@ -910,6 +916,7 @@ The mods build of the presentation tells it through the import group `scene`, ma
 | --- | --- | --- |
 | `scene.View` | `[int, int, int, int, int, int] -> void` | *x0*, *y0*, *x1*, *y1*, *scroll x*, *scroll y*: a scene starts, whose world is drawn on the current target, in this rect (the last two exclusive), from this scroll position |
 | `scene.Layer` | `[int] -> void` | a layer starts, and the thing before it ends |
+| `scene.Margin` | `[int] -> void` | right after `View`: how much of the rect on each side is room round what the screen shows (section 4.20). Without the call, none |
 | `scene.Thing` | `[int, int, int, int, int, int] -> void` | *kind*, *key*, *flags*, *x*, *y*, *z* (16.16): a thing starts, and the one before it ends |
 
 A number that is no layer or kind, and a *key* that names nothing in the view, starts nothing. A call before the frame's `View` does nothing. The
@@ -927,7 +934,7 @@ frame's end ends both. A layer or thing with no operations is left out.
 | 5 | the fog, and the black beyond the map's edges |
 | 6 | the interface: the panels, the drag box, what scripts draw on "draw" and "drawscreen", and all that lies over the view. In a frame whose view is covered (section 4.6), all of it |
 
-**Things** are in layer 2. *flags* has 1 when only the thing's shadow follows and 2 when the player sees the place now. A model's operation draws its
+**Things** are in layer 2, but for those of the kinds 11 to 13. *flags* has 1 when only the thing's shadow follows and 2 when the player sees the place now. A model's operation draws its
 shadow too, so a model has no thing for it.
 
 | Kind | Thing | Key |
@@ -940,6 +947,9 @@ shadow too, so a model has no thing for it.
 | 5 | a flying face | its row in the debris |
 | 6 | a flying piece of a unit | its row |
 | 7, 8, 9, 10 | a smoke, flame, nano or wake particle | a number of the presentation's, another for each particle |
+| 11 | the hit point bar of a unit, in layer 3 | the unit's number |
+| 12 | the box of the build site, in layer 6 | 0 |
+| 13 | the drag box, in layer 6 | 0 |
 
 **What the core adds.** A thing gets an **id**, the same in every frame in a row that has it in the view, and never given to another thing in the match. A unit gets a new one when its number
 was not in the last frame's view, when its type is another one, or when it is under construction after it was finished: then the number has gone to another unit. Projectiles, debris and pieces have no number in the view and their rows move as others
@@ -1375,6 +1385,35 @@ changes no colour. Where some of a thing has an alpha of 0 and another part of i
 
 **What it needs.** The renderer alone. A look runs nothing of the mod on the graphics adapter, so it doesn't need the player's leave for mod shaders. With no look and no `Look.shadows(false)` a frame is drawn as if this section were not there. When the
 adapter fails in a frame and the software renderer takes over, that frame is without looks.
+
+### 4.20 Pictures between the frames
+
+The match runs 30 ticks a second and the module draws 30 frames a second (`specs/engine-play.md`, section 4.11). With `UI.frameRate(n)` of a running mod a host with a renderer on the graphics adapter shows the battle at more
+pictures than that: in each, the units, shots, smoke and the scrolling are part of the way from where one frame had them to where the next one has them. It is this player's picture alone. The ticks, the frames, the module's calls, the callbacks
+and what a script reads are the same with it and without it, and so are the commands, the records and the hashes.
+
+**The rate.** What counts is the largest *n* of the running mods; a mod that ends no longer counts. It is at least so many pictures a second: the host shows each of its pictures for the same number of the screen's, the most that
+still gives *n*. So 60 gives 60 on a screen of 60 or 120 a second, and 72 on one of 144. Where the processor or the adapter doesn't keep up, there are fewer, at a pace as even as it can be, down to the game's own. With *n* not above 0, with
+the software renderer, and in a covered view (section 4.6), there are only the frames. So it is in the menus.
+
+**What moves.** A thing of the scene (section 4.15) is where it was at the picture's time, by the two ticks around it: its place, and of a model its turn and the places and turns of its pieces, each on a straight line and a turn the short way round. A shot that is new comes from where it started. What
+isn't in both ticks, or went more than 200 world pixels in one along an axis, was put there and doesn't slide. The hit point bars go with their units. The view scrolls in the same way; a jump of more than 200 pixels in a frame, as with a click on the minimap, is made at once. The corner of the drag box
+that the pointer holds follows the pointer. All else on the screen changes with the frames.
+
+**The time.** At a game speed that isn't a whole number of ticks a frame, a frame shows the part of the next tick that has gone by, and is a tick late for that. A picture can only be drawn when the frame after it is there. So the battle is shown later than without this, by about a frame and what the frame and the picture take to make. The pointer isn't.
+
+**The room round the view.** A picture from before a frame's scroll shows places that the frame's view doesn't. So with a rate the battle is drawn on a surface of its own as a scaled one is (section 4.14), at any scale, and the world there has *m* = 64 more pixels on each side: the
+terrain, the things, the marks in the world and the fog are drawn and cut for a view that is *2m* wider and higher and whose scroll is *m* less each way. So the fog hides in that room what it hides in the view. The layers of the scripts and of the interface, and what a script draws for a `selection`, are drawn without it:
+their operations have the places of section 4.14, and the host moves them by *m* to the right and down. `scene.View` gives the wide rect and its scroll, and `scene.Margin` *m*. The screen shows the part without the room. View coordinates, `UI.state()`, `UI.toScreen` and all that a script gets are as without it, and
+"all units on the screen" are those with some part in the view, not in the room alone.
+
+**A press or a release** of a button in the battle view is for what the player saw. The host sends the scroll of the picture that was on the screen as it came (input kind 67), and the module handles the event with that scroll in the place of its own, unless the mouse scrolls the view or a box is being dragged. Its own scroll is as before after it, but
+where the event has moved the view.
+
+**With shaders** (section 4.16). The effects and shapes run in each picture, on the things as they are there. `btm_view.time` is the picture's own time, so it has fractions of a tick. `btm_view.size` and `btm_view.camera` are those of the wide view, whose edge the screen doesn't show. A picture of the mod's own with `keep`
+goes on by the frames: a shader that draws into one doesn't run in the pictures between them, and those that read it find what the last frame left. The rows and values of a script are those of the frame. A mod's time is taken as before, of single pictures, so the limit of "A slow one" is for one picture and not for all of a frame.
+
+**When the adapter fails** and the software renderer takes over, the host stops giving a rate with the next frame that is made. In the few frames that were made before, the layers of the scripts and of the interface are *m* pixels too far to the left and up on the battle view.
 
 ## 5. Exactness
 

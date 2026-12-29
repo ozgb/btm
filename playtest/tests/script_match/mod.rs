@@ -122,7 +122,17 @@ impl Dir {
         self.run(scenario, "", set, "", None)
     }
 
+    /// Plays 600 ticks of `scenario` with this match script and the input of a headless script, `more` adding to the command: all that the
+    /// run wrote.
+    pub fn input_with(&self, scenario: &str, script: &str, input: &str, more: impl FnOnce(&mut Command)) -> String {
+        self.run_with(scenario, "", &self.match_mod(&[], script), input, None, more)
+    }
+
     fn run(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>) -> String {
+        self.run_with(scenario, orders, set, input, shots, |_| ())
+    }
+
+    fn run_with(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>, more: impl FnOnce(&mut Command)) -> String {
         let client = self.client_mod(orders);
         self.scenario(scenario);
         std::fs::write(self.at("script.txt"), input).unwrap();
@@ -130,6 +140,7 @@ impl Dir {
         c.args(["--scenario", &self.at("scenario.txt"), "--mod-set", set, "--client-mod", &client]);
         // without one, a script's screenshots would land in the folder the tests run in
         c.args(["--shots", shots.map_or(self.at("shots"), str::to_string).as_str()]);
+        more(&mut c);
         let done = c.output().unwrap();
         let said = String::from_utf8_lossy(&done.stdout).into_owned() + &String::from_utf8_lossy(&done.stderr);
         // `say` is a failed handler's text, and a run without a window in which a script failed exits with 1
@@ -189,11 +200,23 @@ impl Dir {
 
     /// As `pair`, with the mods of `set`: all that each copy wrote.
     pub fn pair_of(&self, scenario: &str, orders: &str, set: &str, frames: [u32; 2]) -> [(String, String); 2] {
+        self.pair_run(scenario, orders, set, "", frames, |_, _| ())
+    }
+
+    /// As `pair_of`, with this match script and the input of a headless script on both, `more` adding to the command of the host (true) and
+    /// of the guest.
+    pub fn pair_with(&self, scenario: &str, script: &str, input: &str, frames: [u32; 2], more: impl Fn(&mut Command, bool)) -> [(String, String); 2] {
+        self.pair_run(scenario, "", &self.match_mod(&[], script), input, frames, more)
+    }
+
+    fn pair_run(&self, scenario: &str, orders: &str, set: &str, input: &str, frames: [u32; 2], more: impl Fn(&mut Command, bool)) -> [(String, String); 2] {
         let client = self.client_mod(orders);
         self.scenario(&(PEOPLE.to_string() + scenario));
+        std::fs::write(self.at("script.txt"), input).unwrap();
         let start = |frames: u32, out: &str, args: &[&str]| {
             let mut c = self.command("8", frames);
             c.args(["--mod-set", set, "--client-mod", &client, "--no-stun", "--net-out", &self.at(out)]).args(args);
+            more(&mut c, out == "host");
             Running(Some(c.stdout(Stdio::null()).stderr(std::fs::File::create(self.at(&format!("{out}.txt"))).unwrap()).spawn().unwrap()))
         };
         // no seat is held: a copy that has played its frames is a player who left

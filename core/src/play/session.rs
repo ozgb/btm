@@ -56,6 +56,8 @@ pub fn parse_input(text: &str) -> Option<FInput> {
             }
             _ => return None,
         },
+        // the scroll that the player saw at the button event after it
+        "shown" => FInput { kind: super::client_kind::SHOWN, a: num(w.get(1)?)?, b: num(w.get(2)?)? },
         "wheel" => FInput { kind: super::client_kind::WHEEL, a: num(w.get(1)?)?, b: 0 },
         _ => return None,
     })
