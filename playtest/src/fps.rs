@@ -103,6 +103,14 @@ impl Fps {
         *self = Fps { held: self.held, ..Fps::new(!self.shown) };
     }
 
+    /// A picture between two frames of the game shown at `now`. The drawing of all of a frame's pictures is that frame's.
+    pub fn between(&mut self, now: Instant, draw: Duration) {
+        self.current.draw.sum += draw;
+        if self.last.replace(now).is_some_and(|l| now.duration_since(l) <= PAUSE) {
+            self.current.gaps += 1;
+        }
+    }
+
     /// A frame shown at `now`, with the time the game's work and the drawing took on it.
     pub fn frame(&mut self, now: Instant, game: Duration, draw: Duration) {
         let r = &mut self.current;

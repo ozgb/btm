@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "btm-lua-test"
-version = "0.5.4"
+version = "0.6.0"
 dependencies = [
  "wasmi",
  "wasmtime",
