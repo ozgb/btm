@@ -51,8 +51,16 @@ pub struct ModInfo {
     pub publishes: HashMap<u32, u32>,
     pub fuel_set: Option<Func>,
     pub on_stack: u32,
-    /// The handle table of the outermost call: labels are plain counters, 1 to 32.
-    pub handles: u32,
+    /// The handle table of the outermost call (docs/module-abi.md, 8.1): handle n is entry n - 1, a released entry `None`; 32 at most.
+    pub handles: Vec<Option<Handle>>,
+}
+
+/// A handle of the table of a call: the address of the engine module's record it stands for, and the layout of the file it was issued
+/// for, which `TdfFile_Destruct` releases it with.
+#[derive(Clone, Copy)]
+pub struct Handle {
+    pub addr: u32,
+    pub file: u32,
 }
 
 /// A TDF file the services hold for a module.

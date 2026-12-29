@@ -531,6 +531,9 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
                 if let Some((class, text)) = l.store.data_mut().refusal.take() {
                     return Result::Err(Err { class, modules: vec![sub.to_string()], message: Some(text) });
                 }
+                if let Some(text) = l.store.data_mut().eng.failure.take() {
+                    return Result::Err(Err { class: eng::failure_class(&text), modules: vec![sub.to_string()], message: Some(text) });
+                }
                 return Result::Err(e);
             }
         };

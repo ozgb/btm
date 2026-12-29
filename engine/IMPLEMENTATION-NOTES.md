@@ -2,9 +2,9 @@
 
 ## What was built
 
-`src/lib.rs`: a `no_std` Rust module following `specs/engine.md`: the first 58 slots of `EngineEntries` (`GameRand`, `RandomInt`, `SimAlloc`,
-`SimFree`, `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network stubs, `LoadBegin`, `LoadEnd`, and the 26 world view slots), the data words
-`g_game`, `g_simGlobals`, `g_blockBase`, and the three `engine_host` imports (`Fail`, `Log`, `TestMode`). `build.sh` links at data base
+`src/lib.rs`: a `no_std` Rust module following `specs/engine.md`: the 70 slots of `EngineEntries` (`GameRand`, `RandomInt`, `SimAlloc`,
+`SimFree`, `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network stubs, `LoadBegin`, `LoadEnd`, the 26 world view slots and the 12 parser slots), the data words
+`g_game`, `g_simGlobals`, `g_blockBase`, the three `engine_host` imports (`Fail`, `Log`, `TestMode`) and the two `files` imports (`LengthByName`, `ReadAt`, made in `TdfFile_LoadFile` only). `build.sh` links at data base
 163840 and table base 16 with the stack after the data, wraps the NaNs (`tools/wasm_nan.py`), meters (`tools/wasm_fuel.py`), embeds
 `manifest.json` (the kit's entry named `engine` less its placement: `data_base`, `table_base`, `blocked`, which `core/manifest.json` holds
 as for every module) and ends with the `--check` of the canonical-NaN pass. The module does no float arithmetic.
@@ -70,3 +70,47 @@ The 26 slots after `LoadEnd` read the block through the offsets of the table in 
 `terrain_cell` reads `seaLevel` as a byte; `pass_map` answers 0 for a class outside the 32 records (`InBounds`, `Pass`, `LineOfSight`, `TerrainPass` then answer 0); `TerrainPass` reads only the footprint once a cell is not open. `sh build.sh` exits 0 (last line: `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`).
 
 Round 4: `sh build.sh` exits 0 on the last commit; its last line is `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 13805 -> 13805 bytes`. Unclear in the spec: 4.9 says the slots call no import while `SharingEnabled` needs `TestMode`.
+
+## The parsers (section 4.10, round 1)
+
+The 12 slots after the world views: `BuildDataPath`, the four `TdfFile_*`, the three `TdfRecord_*` and the four GAF slots. The module keeps nothing between calls but the block.
+
+- **Records.** A TDF record is one allocation of the block (`alloc`): first child (word 0), next sibling (4), first field (8), parent (12), last child (16), name length (20), then the name and a 0.
+  A field is an allocation of its own: next field, name length, value length, then the two texts each with a 0. The parent and last-child words only serve the reading (the reading is a loop, not a
+  recursion, so a deep file costs no stack) and the free (`free_tree` walks down to a leaf, frees its fields and itself and goes on to the next sibling or back up). A file's bytes are one allocation, freed
+  when the parse is over. **The core reads words 0 and 4 of a record** (and nothing else): the replay of the `host` group numbers the records of a parse (`rec#N`, the order of the file) by walking
+  first child and next sibling from the new root, since a value must name them as the reference does. No answer depends on it.
+- **Fields.** `keep_field` follows the rule of 4.10: the fields are kept in a list; a name with no field of its name without case is appended; the same spelling as the first field of its group replaces that
+  field (a new node in the same place, the old freed); another spelling is put before the first of the group. A lookup takes the first field of the list whose name equals the key without case, which is the first of its group.
+- **The text.** Comments are blanked in place first (`//` to the line feed, `/* ... */` with its line feeds, an unclosed `/*` to the end), then the items are read as the table says. A `}` in the root and the end of the
+  text in the root end the reading. Errors: the four causes of 4.10 whose text the kit does not store are `Record name - ']' not found`, `Record - '{' not found`, `Data field - ';' not found` and `Unexpected end of file`
+  (the first, `Data field - '=' not found`, is the kit's). The message is built in an allocation (a path can be 65536 bytes).
+- **Numbers.** `atoi` wraps in 32 bits. The double is read as the nearest of the text when the digits (19 at most) fit 53 bits and the power of ten is at most 22 (both factors exact, one rounding), which holds
+  for every value the kit stores; beyond that the powers are applied one step at a time (Unrecorded, not the nearest). The exponent is read; `inf` and `nan` are words, 0.
+- **GAF.** `load_check` refuses an address that is not 0 and not in `[base, base + fill)` with `load_data: <hex> is not a load address`, the fill mark being the head's word at 0x24. A cursor whose animation is dropped
+  keeps its frame index (the spec says it is the frame count: Unrecorded; the index is kept as the host's earlier native code kept it, so no trace changes).
+
+## Build (parsers)
+
+`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24711 -> 24161 bytes` (the `--check` prints nothing).
+The module is 70 exports; `manifest.json` is the kit's entry less its placement (`python3 -I ../tools/manifest.py compare /data/wasm/modules.json` shows no difference of the `engine` entry).
+
+## Unclear in specs/engine.md (the parsers)
+
+- The index of a cursor whose animation was dropped (Q14 says "Unrecorded"): kept.
+- An address exactly at the fill mark: refused (`a >= base + fill`), as the text "from its base to its base plus the fill mark" reads.
+- The four parse errors whose cause text is Unrecorded: chosen as above.
+- 4.10 says the slots call no import but `files.*` and `Fail`, yet `Log` is called with every `Fail` as before (a diagnostic).
+- How the host numbers a replay's records (`rec#N`) from the module's records: the spec leaves the record's layout to the module, and the core gate's value names records by file order, so the host must walk the tree;
+  see "Records" above and `core/SPEC-QUESTIONS.md`.
+
+## Round 2
+
+`keep_field` links through `link` in all three branches and links nothing when `alloc` gives 0 (review finding 6; the answers do not change: `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line
+`wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24711 -> 24161 bytes`.
+
+## Round 3
+
+`keep_field`: the dead `new != 0` guards are removed (review finding 6; `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`.
+
+Round 4: the module is unchanged. `sh build.sh` in /work/engine on the last commit: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`. Nothing new was unclear in specs/engine.md.
