@@ -873,7 +873,7 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   whole, the line feed as `%0A` (`FRATE:%2018%0A`). A field that is not a name is written as its form shows, with its commas and its
   `#`: the two offsets of a picture's name (`<xoffset>,<yoffset>`, the form "Names" shows, which its own rule on `,` does not
   reach), the corners `x,y` of a `quad` and a `polygon`, the `light` of a `model` and the commas between the fields of each piece of its
-  list, the vertices and the face colour `#<colour>` of a `shard`, and the `#` of the number of a second target of one name. The digests of
+  list, the `:` between the model and the piece of a `projectile` or `debris` line, the vertices and the face colour `#<colour>` of a `shard`, and the `#` of the number of a second target of one name. The digests of
   `kit:reference/display/frontend-endmission.txt` (frames 98 to 159) and `frontend-side0-after-core.txt` (frames 174 to 235) are
   those of the lines with `%2C`, and so are the digests of `frontend-krogoth-glamour.txt` up to its frame 232.
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the
