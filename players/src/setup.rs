@@ -2,7 +2,7 @@
 use crate::block::{game, reference, region, g_blockBase};
 use crate::import;
 use crate::seat::{is_active, Controller};
-use btm_abi::{Player, PlayerId};
+use btm_abi::{BlockArray, Player, PlayerId};
 
 pub fn set_up(id: PlayerId) {
     let player = game().player(id);
@@ -44,7 +44,7 @@ fn make_explored_map(player: Player) {
     player.explored_height().set(height);
     player.explored_size().set(size);
     let explored = if size != 0 { import::sim_alloc(size).wrapping_sub(g_blockBase.get()) } else { 0 };
-    player.explored().set(explored);
+    player.explored().set(BlockArray::new(explored));
 }
 
 fn clear_economy(player: Player) {

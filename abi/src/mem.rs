@@ -7,6 +7,7 @@ use core::marker::PhantomData;
 pub unsafe trait Pod: Copy {}
 
 unsafe impl Pod for u8 {}
+unsafe impl Pod for i8 {}
 unsafe impl Pod for i16 {}
 unsafe impl Pod for u16 {}
 unsafe impl Pod for i32 {}
@@ -152,6 +153,122 @@ impl<R: Record> BlockRef<R> {
     }
 }
 
+/// Records in a row in the shared memory.
+pub struct Table<R> {
+    first: u32,
+    record: PhantomData<R>,
+}
+
+impl<R> Clone for Table<R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<R> Copy for Table<R> {}
+
+impl<R: Record> Table<R> {
+    /// # Safety
+    /// As for [`Record::at`], for each record that the table is asked for.
+    #[inline]
+    pub const unsafe fn at(first: u32) -> Self {
+        Table { first, record: PhantomData }
+    }
+
+    /// The record `index` places after the first. An index of -1 as a `u32` is the record before it.
+    #[inline]
+    pub fn nth(self, index: u32) -> R {
+        // SAFETY: whoever made the table promised the records it is asked for.
+        unsafe { R::at(self.first.wrapping_add(R::SIZE.wrapping_mul(index))) }
+    }
+}
+
+impl<R: Record> BlockRef<R> {
+    /// The records that start at the one referred to.
+    ///
+    /// # Safety
+    /// As for [`Table::at`], with the block at `block_base`.
+    #[inline]
+    pub unsafe fn table(self, block_base: u32) -> Table<R> {
+        Table::at(block_base.wrapping_add(self.offset))
+    }
+}
+
+/// Values in a row in the shared memory.
+pub struct Array<T> {
+    first: u32,
+    value: PhantomData<T>,
+}
+
+impl<T> Clone for Array<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Array<T> {}
+
+impl<T: Pod> Array<T> {
+    /// # Safety
+    /// As for [`Field::at`], for each value that the array is asked for.
+    #[inline]
+    pub const unsafe fn at(first: u32) -> Self {
+        Array { first, value: PhantomData }
+    }
+
+    /// The value `index` places after the first.
+    #[inline]
+    pub fn nth(self, index: u32) -> Field<T> {
+        // SAFETY: whoever made the array promised the values it is asked for.
+        unsafe { Field::at(self.first.wrapping_add((size_of::<T>() as u32).wrapping_mul(index))) }
+    }
+}
+
+/// The offset of an [`Array`] in the state block, as records store one. 0 is null.
+#[repr(transparent)]
+pub struct BlockArray<T> {
+    offset: u32,
+    value: PhantomData<T>,
+}
+
+impl<T> Clone for BlockArray<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for BlockArray<T> {}
+
+// SAFETY: a transparent `u32`.
+unsafe impl<T> Pod for BlockArray<T> {}
+
+impl<T: Pod> BlockArray<T> {
+    #[inline]
+    pub const fn new(offset: u32) -> Self {
+        BlockArray { offset, value: PhantomData }
+    }
+
+    #[inline]
+    pub const fn is_null(self) -> bool {
+        self.offset == 0
+    }
+
+    /// The array, which for null has no values to ask for.
+    ///
+    /// # Safety
+    /// As for [`Array::at`], with the block at `block_base`.
+    #[inline]
+    pub unsafe fn get(self, block_base: u32) -> Array<T> {
+        Array::at(block_base.wrapping_add(self.offset))
+    }
+}
+
+/// Whether a field at `offset` lies in a record of `size` bytes.
+#[doc(hidden)]
+pub const fn fits<T>(offset: usize, size: usize) -> bool {
+    offset + size_of::<T>() <= size
+}
+
 /// Declares records: `struct Name: SIZE { field: Type = OFFSET, ... }`. A field that doesn't fit in its record doesn't compile.
 ///
 /// A record is transparent over its address, so an exported slot can take one as an argument.
@@ -188,7 +305,7 @@ macro_rules! record {
                 $(#[$field_meta])*
                 #[inline]
                 $vis fn $field(self) -> $crate::Field<$ty> {
-                    const { assert!($offset + ::core::mem::size_of::<$ty>() <= $size) };
+                    const { assert!($crate::fits::<$ty>($offset, $size)) };
                     // SAFETY: the field lies in the record, whose address was promised to `at`.
                     unsafe { $crate::Field::at(self.0.wrapping_add($offset)) }
                 }

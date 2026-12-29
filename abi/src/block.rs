@@ -1,6 +1,6 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
-use crate::{record, BlockRef, Record};
+use crate::{record, BlockArray, BlockRef, Record};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -10,6 +10,8 @@ const MISSION_NAMES: u32 = 260;
 const MISSION_NAME: u32 = 2580;
 const SIDES: u32 = 229181;
 const SIDE_COUNT: u32 = 5;
+const PASS_MAPS: u32 = 48188;
+const PASS_MAP_COUNT: u32 = 32;
 
 /// A name of up to 32 characters, which a NUL ends when it is shorter.
 pub type Name = [u8; 32];
@@ -52,12 +54,28 @@ record! {
         viewed_player: u8 = 10819,
         base_x: i32 = 82467,
         base_y: i32 = 82471,
+        map_width: i32 = 82475,
+        map_height: i32 = 82479,
         width: i32 = 82483,
         height: i32 = 82487,
+        feature_count: i32 = 82515,
         wind_speed_min: i32 = 82523,
         wind_speed_max: i32 = 82527,
+        features: BlockRef<Feature> = 82543,
+        visibility_mask: BlockArray<u16> = 82547,
         sea_level: u8 = 82559,
         map_flags: u16 = 82561,
+        /// The cells of the map, row by row.
+        cells: BlockRef<Cell> = 82567,
+        /// The grid of buckets, row by row.
+        buckets: BlockRef<Bucket> = 82591,
+        bucket_columns: u32 = 82595,
+        bucket_rows: u32 = 82599,
+        bucket_count: u32 = 82603,
+        bucket_width_fixed: i32 = 82607,
+        bucket_height_fixed: i32 = 82611,
+        /// The bucket of the units off the map.
+        overflow_bucket: BlockRef<Bucket> = 82615,
         pool_count: u16 = 82769,
         /// The unit pool, `pool_count` of `Unit`.
         units: BlockRef<Unit> = 82775,
@@ -75,6 +93,8 @@ record! {
         commander_death: i32 = 229110,
         ui_option_flags: u16 = 229167,
         ticks: u32 = 232007,
+        /// The progress of the load, of 100.
+        load_progress: u8 = 232819,
         net: BlockRef<Mission> = 233961,
         conditions: BlockRef<MissionConditions> = 233965,
         end_flags: u16 = 234043,
@@ -98,6 +118,10 @@ record! {
         meteor_target_z: i16 = 642,
         meteor_schedule_gap: i32 = 644,
         economy_packet_tick: u32 = 48140,
+        last_place_height: i32 = 48144,
+        last_place_metal_sum: i32 = 48148,
+        /// The quirk `skipEmptyYardmap`.
+        skip_empty_yardmap: i32 = 49220,
         /// The quirk `rankCompactionPerTick`.
         rank_compaction: u32 = 49240,
     }
@@ -114,8 +138,8 @@ record! {
         /// The last unit of the player's slice of the pool.
         units_end: BlockRef<Unit> = 107,
         controller: u8 = 115,
-        /// The offset in the block of `explored_size` bytes.
-        explored: u32 = 124,
+        /// `explored_size` bytes.
+        explored: BlockArray<u8> = 124,
         explored_width: i32 = 128,
         explored_height: i32 = 132,
         explored_size: i32 = 136,
@@ -178,17 +202,25 @@ record! {
         extraction: f32 = 88,
         pos: [i32; 3] = 106,
         cell: [i16; 2] = 118,
+        footprint: [i16; 2] = 126,
+        bucket: BlockRef<Bucket> = 130,
         carrier: BlockRef<Unit> = 134,
+        /// The first unit that this one carries.
+        cargo: BlockRef<Unit> = 138,
+        /// The next unit of the chain this one is in: its bucket's, or its carrier's cargo.
+        cargo_next: BlockRef<Unit> = 142,
         def: BlockRef<UnitDef> = 146,
         player: BlockRef<Player> = 150,
         def_index: u16 = 166,
         id: u16 = 168,
         kill_count: u16 = 184,
         net_dirty_flags: u16 = 186,
+        transport_piece: i8 = 249,
         post_transfer_holdoff: i32 = 251,
         player_index: u8 = 255,
         build_left: f32 = 260,
         activate_flags: u8 = 270,
+        cob_state_flags: u8 = 271,
         flags: u32 = 272,
     }
 
@@ -204,11 +236,23 @@ record! {
 
     pub struct UnitMotion: 47 {
         velocity: [i32; 3] = 8,
+        /// The tick at which the unit last moved, as the pass maps know it.
+        path_lock_stamp: u32 = 38,
     }
 
     pub struct UnitDef: 585 {
         unit_name: Name = 32,
+        /// The columns and rows of the footprint.
+        footprint: [i16; 2] = 330,
+        /// A byte for each cell of the footprint.
+        yardmap: BlockArray<u8> = 334,
+        max_water_depth: i16 = 446,
+        min_water_depth: i16 = 448,
         range: i16 = 514,
+        max_slope: u8 = 552,
+        max_water_slope: u8 = 553,
+        draft: u8 = 556,
+        mobile: u8 = 559,
         weapon_categories: [BlockRef<UnitTypeSet>; 3] = 561,
         categories: BlockRef<UnitTypeSet> = 573,
         flags1: u32 = 577,
@@ -253,6 +297,56 @@ record! {
     pub struct MissionFeature: 136 {
         x: i32 = 128,
         y: i32 = 132,
+    }
+
+    pub struct Cell: 13 {
+        /// The id of the unit that holds the cell on the ground, and of the one that holds it in the air. 0 is none.
+        unit: u16 = 0,
+        unit2: u16 = 2,
+        height: u8 = 4,
+        high: u8 = 5,
+        low: u8 = 6,
+        metal: u8 = 7,
+        /// The number of a feature, or one of the values from 0xfffb.
+        feature: u16 = 8,
+        /// How far the cell is from the feature's first one, in rows and in columns.
+        offset_y: u8 = 10,
+        offset_x: u8 = 11,
+        flags: u8 = 12,
+    }
+
+    pub struct Feature: 256 {
+        energy: f32 = 236,
+        metal: f32 = 240,
+        flags: u16 = 254,
+    }
+
+    /// A `SpatialBucket`: the units on a square of 8 by 8 cells.
+    pub struct Bucket: 10 {
+        /// The highest cell of the bucket, or the sea level.
+        highest: u8 = 0,
+        /// The highest cell of the bucket and those around it.
+        highest_near: u8 = 1,
+        flags: u32 = 2,
+        head: BlockRef<Unit> = 6,
+    }
+
+    /// Where the units of a movement class can stand.
+    pub struct PassMap: 32 {
+        /// The columns and rows of the footprint.
+        footprint: [i16; 2] = 0,
+        max_water_depth: i16 = 4,
+        min_water_depth: i16 = 6,
+        max_slope: u8 = 8,
+        bad_slope: u8 = 9,
+        max_water_slope: u8 = 10,
+        bad_water_slope: u8 = 11,
+        defined: i32 = 12,
+        width: u32 = 16,
+        height: u32 = 20,
+        /// Two bits a cell: a word holds 16 rows of a column.
+        words: BlockArray<u32> = 24,
+        last_tick: u32 = 28,
     }
 
     /// A NUL-terminated text, of which this is the first byte.
@@ -304,6 +398,20 @@ impl Game {
     pub fn weapon_id(self, weapon: WeaponDef) -> Option<u32> {
         let offset = weapon.addr().wrapping_sub(self.addr().wrapping_add(WEAPONS));
         (offset < WEAPON_COUNT * WeaponDef::SIZE).then_some(offset / WeaponDef::SIZE)
+    }
+}
+
+impl SimGlobals {
+    /// The pass map of a movement class, 0 to 31.
+    #[inline]
+    pub fn pass_map(self, class: u32) -> PassMap {
+        // SAFETY: the table lies in the record.
+        unsafe { PassMap::at(self.addr().wrapping_add(PASS_MAPS + PassMap::SIZE * (class % PASS_MAP_COUNT))) }
+    }
+
+    /// Each movement class and its pass map.
+    pub fn pass_maps(self) -> impl Iterator<Item = (u32, PassMap)> {
+        (0..PASS_MAP_COUNT).map(move |class| (class, self.pass_map(class)))
     }
 }
 

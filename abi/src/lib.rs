@@ -17,5 +17,5 @@ mod word;
 pub use block::*;
 pub use conditions::*;
 pub use hooks::hook_wanted;
-pub use mem::{address_or_null, BlockRef, Field, Pod, Record};
+pub use mem::{address_or_null, fits, Array, BlockArray, BlockRef, Field, Pod, Record, Table};
 pub use word::{Static, Word};
