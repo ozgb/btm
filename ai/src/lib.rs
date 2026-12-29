@@ -44,6 +44,18 @@ extern "C" {
     #[link_name = "GetEnergyUse"]
     fn get_energy_use(t: i32) -> f64;
 }
+#[link(wasm_import_module = "files")]
+extern "C" {
+    #[link_name = "LengthByName"]
+    fn length_by_name(name: *const u8) -> i32;
+    #[link_name = "ReadAt"]
+    fn read_at(name: *const u8, buf: u32, offset: i32, size: i32) -> u32;
+}
+#[link(wasm_import_module = "units")]
+extern "C" {
+    #[link_name = "UnitTypeSetAddTypeOrCategory"]
+    fn type_set_add(set: *mut u32, text: *const u8, out: *mut i32);
+}
 #[link(wasm_import_module = "targeting")]
 extern "C" {
     #[link_name = "GetWeaponTargetUnit"]
@@ -203,6 +215,7 @@ const D_SONAR: u32 = 518;
 const D_MAKES: u32 = 557;
 const D_MOBILE: u32 = 559;
 const D_WCATS: u32 = 561;
+const D_AIWEIGHT: u32 = 190;
 const D_FLAGS1: u32 = 577;
 const D_FLAGS2: u32 = 581;
 
@@ -1790,63 +1803,14 @@ pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
             if size < 80 || r32(sg() + S_ENABLED) == 0 {
                 return 0;
             }
-            let scale = f32::from_bits(ru32(event + 8)) as f64;
-            let fix = r32(event + 12);
-            let n = r32(gm() + G_UDCOUNT);
-            let mut p = 0;
-            while p < 10 {
-                let pp = pla(p);
-                let a = pai(p);
-                if ru32(pp + P_AI) != 0 && a != 0 {
-                    let vad = vbeg(a + A_VECAD);
-                    let vbd = vbeg(a + A_VECBD);
-                    let mut t = 1;
-                    while t < n {
-                        if t < 512 && (ru32(event + 16 + 4 * (t as u32 / 32)) >> (t as u32 % 32)) & 1 != 0 {
-                            if r32(vbd + 4 * t as u32) == 0 {
-                                let v = ru8(vad + t as u32) as f64 * scale;
-                                w8(vad + t as u32, clamp_i(ftol(v), 0, 100));
-                                if fix != 0 {
-                                    w32(vbd + 4 * t as u32, 1);
-                                }
-                            }
-                        }
-                        t += 1;
-                    }
-                }
-                p += 1;
-            }
+            weight_scale((event + 16) as *const u32, f32::from_bits(ru32(event + 8)), r32(event + 12));
             1
         }
         229 => {
             if size < 80 || r32(sg() + S_ENABLED) == 0 {
                 return 0;
             }
-            let limit = r32(event + 8);
-            let fix = r32(event + 12);
-            let n = r32(gm() + G_UDCOUNT);
-            let mut p = 0;
-            while p < 10 {
-                let pp = pla(p);
-                let a = pai(p);
-                if r32(pp + P_ACTIVE) != 0 && ru8(pp + P_TYPE) == 2 && a != 0 {
-                    let values = vbeg(a + A_VALUES);
-                    let locked = vbeg(a + A_LOCKED);
-                    let mut t = 1;
-                    while t < n {
-                        if t < 512 && (ru32(event + 16 + 4 * (t as u32 / 32)) >> (t as u32 % 32)) & 1 != 0 {
-                            if r32(locked + 4 * t as u32) == 0 {
-                                w32(values + 4 * t as u32, limit);
-                                if fix != 0 {
-                                    w32(locked + 4 * t as u32, 1);
-                                }
-                            }
-                        }
-                        t += 1;
-                    }
-                }
-                p += 1;
-            }
+            limit_set((event + 16) as *const u32, r32(event + 8), r32(event + 12));
             1
         }
         230 => {
@@ -1865,14 +1829,327 @@ pub extern "C" fn Apply(event: u32, size: i32) -> i32 {
     }
 }
 
-// The manifest lists mission.GetNameSlot and ABI 9.1 wants every listed import and the table import present,
-// though no slot calls it: a table entry that calls it keeps both.
-fn names() {
-    unsafe {
-        read_volatile(&get_name_slot(1));
+/// The weight scaling of a WEIGHT event (or `weight` line): `set` is 16 words of unit type bits.
+fn weight_scale(set: *const u32, scale: f32, fix: i32) {
+    let scale = scale as f64;
+    let n = r32(gm() + G_UDCOUNT);
+    let mut p = 0;
+    while p < 10 {
+        let pp = pla(p);
+        let a = pai(p);
+        if ru32(pp + P_AI) != 0 && a != 0 {
+            let vad = vbeg(a + A_VECAD);
+            let vbd = vbeg(a + A_VECBD);
+            let mut t = 1;
+            while t < n {
+                if t < 512 && in_set(set, t as u32) && r32(vbd + 4 * t as u32) == 0 {
+                    let v = ru8(vad + t as u32) as f64 * scale;
+                    w8(vad + t as u32, clamp_i(ftol(v), 0, 100));
+                    if fix != 0 {
+                        w32(vbd + 4 * t as u32, 1);
+                    }
+                }
+                t += 1;
+            }
+        }
+        p += 1;
     }
 }
-static KEEP: [fn(); 1] = [names];
+
+/// The limit setting of a LIMIT event (or `limit` line).
+fn limit_set(set: *const u32, limit: i32, fix: i32) {
+    let n = r32(gm() + G_UDCOUNT);
+    let mut p = 0;
+    while p < 10 {
+        let pp = pla(p);
+        let a = pai(p);
+        if r32(pp + P_ACTIVE) != 0 && ru8(pp + P_TYPE) == 2 && a != 0 {
+            let values = vbeg(a + A_VALUES);
+            let locked = vbeg(a + A_LOCKED);
+            let mut t = 1;
+            while t < n {
+                if t < 512 && in_set(set, t as u32) && r32(locked + 4 * t as u32) == 0 {
+                    w32(values + 4 * t as u32, limit);
+                    if fix != 0 {
+                        w32(locked + 4 * t as u32, 1);
+                    }
+                }
+                t += 1;
+            }
+        }
+        p += 1;
+    }
+}
+
+#[inline(always)]
+fn in_set(set: *const u32, t: u32) -> bool {
+    (unsafe { read_unaligned(set.add((t / 32) as usize)) } >> (t % 32)) & 1 != 0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Profile lines
+
+const MAX_TOKENS: usize = 20;
+
+fn is_ws(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
+/// A token equals the lower-case ASCII word, without case.
+fn tok_is(t: &[u8], word: &[u8]) -> bool {
+    if t.len() != word.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < t.len() {
+        if t[i].to_ascii_lowercase() != word[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The C library's strtod on a token: sign, digits with an optional point, optional exponent; 0 without a digit.
+fn read_double(t: &[u8]) -> f64 {
+    let mut i = 0;
+    let mut neg = false;
+    if i < t.len() && (t[i] == b'-' || t[i] == b'+') {
+        neg = t[i] == b'-';
+        i += 1;
+    }
+    let mut mant: u64 = 0;
+    let mut exp: i32 = 0;
+    let mut digits = 0;
+    while i < t.len() && t[i].is_ascii_digit() {
+        digits += 1;
+        if mant < 100_000_000_000_000_000 {
+            mant = mant * 10 + (t[i] - b'0') as u64;
+        } else {
+            exp += 1;
+        }
+        i += 1;
+    }
+    if i < t.len() && t[i] == b'.' {
+        i += 1;
+        while i < t.len() && t[i].is_ascii_digit() {
+            digits += 1;
+            if mant < 100_000_000_000_000_000 {
+                mant = mant * 10 + (t[i] - b'0') as u64;
+                exp -= 1;
+            }
+            i += 1;
+        }
+    }
+    if digits == 0 {
+        return 0.0;
+    }
+    if i < t.len() && (t[i] == b'e' || t[i] == b'E') {
+        let mut j = i + 1;
+        let mut eneg = false;
+        if j < t.len() && (t[j] == b'-' || t[j] == b'+') {
+            eneg = t[j] == b'-';
+            j += 1;
+        }
+        if j < t.len() && t[j].is_ascii_digit() {
+            let mut e: i32 = 0;
+            while j < t.len() && t[j].is_ascii_digit() {
+                if e < 10000 {
+                    e = e * 10 + (t[j] - b'0') as i32;
+                }
+                j += 1;
+            }
+            exp += if eneg { -e } else { e };
+        }
+    }
+    let mut v = mant as f64;
+    // 10^22 is exact in a double, so a division by one power is correctly rounded
+    let mut k = if exp < 0 { -exp } else { exp };
+    while k > 0 {
+        let step = if k > 22 { 22 } else { k };
+        let mut p = 1.0;
+        let mut j = 0;
+        while j < step {
+            p *= 10.0;
+            j += 1;
+        }
+        if exp < 0 {
+            v /= p;
+        } else {
+            v *= p;
+        }
+        k -= step;
+    }
+    if neg {
+        -v
+    } else {
+        v
+    }
+}
+
+/// The C library's atoi on a token: sign and digits, wrapping at 32 bits.
+fn read_int(t: &[u8]) -> i32 {
+    let mut i = 0;
+    let mut neg = false;
+    if i < t.len() && (t[i] == b'-' || t[i] == b'+') {
+        neg = t[i] == b'-';
+        i += 1;
+    }
+    let mut v: u32 = 0;
+    while i < t.len() && t[i].is_ascii_digit() {
+        v = v.wrapping_mul(10).wrapping_add((t[i] - b'0') as u32);
+        i += 1;
+    }
+    if neg {
+        (v as i32).wrapping_neg()
+    } else {
+        v as i32
+    }
+}
+
+/// Runs `len` bytes at `text` as profile lines.
+fn run_lines(text: u32, len: u32) {
+    let mut pos = 0;
+    while pos < len {
+        let mut end = pos;
+        while end < len && ru8(text + end) != b'\n' as u32 {
+            end += 1;
+        }
+        run_line(text + pos, end - pos);
+        pos = end + 1;
+    }
+}
+
+fn run_line(line: u32, len: u32) {
+    // tokens as (address, length), the length cut at the first 0 byte
+    let mut toks = [(0u32, 0u32); MAX_TOKENS];
+    let mut n = 0;
+    let mut i = 0;
+    while i < len && n < MAX_TOKENS {
+        let b = ru8(line + i) as u8;
+        if b == b'#' {
+            break;
+        }
+        if is_ws(b) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < len {
+            let b = ru8(line + i) as u8;
+            if is_ws(b) || b == b'#' {
+                break;
+            }
+            i += 1;
+        }
+        let mut l = 0;
+        while l < i - start && ru8(line + start + l) != 0 {
+            l += 1;
+        }
+        toks[n] = (line + start, l);
+        n += 1;
+    }
+    if n == 0 {
+        return;
+    }
+    let tok = |k: usize| -> &[u8] {
+        if k < n {
+            unsafe { core::slice::from_raw_parts(toks[k].0 as *const u8, toks[k].1 as usize) }
+        } else {
+            &[]
+        }
+    };
+    let first = tok(0);
+    if tok_is(first, b"plan") {
+        let mut bits = 0;
+        if n > 1 && tok_is(tok(1), b"any") {
+            bits |= 8;
+        }
+        let mut k = 1;
+        while k < n {
+            if tok_is(tok(k), b"easy") {
+                bits |= 1;
+            } else if tok_is(tok(k), b"medium") {
+                bits |= 2;
+            } else if tok_is(tok(k), b"hard") {
+                bits |= 4;
+            }
+            k += 1;
+        }
+        let diff = r32(gm() + G_DIFF);
+        let on = bits & 8 != 0
+            || (diff == 0 && bits & 1 != 0)
+            || (diff == 1 && bits & 2 != 0)
+            || (diff == 2 && bits & 4 != 0);
+        w32(sg() + S_ENABLED, on as i32);
+    } else if tok_is(first, b"weight") || tok_is(first, b"limit") {
+        let weight = first.len() == 6;
+        let mut set = [0u32; 16];
+        let mut out: i32 = 0;
+        let mut text = [0u8; 256];
+        let t1 = tok(1);
+        let l1 = if t1.len() < 255 { t1.len() } else { 255 };
+        text[..l1].copy_from_slice(&t1[..l1]);
+        unsafe { type_set_add(set.as_mut_ptr(), text.as_ptr(), &mut out) };
+        if r32(sg() + S_ENABLED) != 0 {
+            if weight {
+                let scale = if n > 2 { read_double(tok(2)) } else { 0.0 };
+                weight_scale(set.as_ptr(), scale as f32, out);
+            } else {
+                let limit = if n > 2 { read_int(tok(2)) } else { 0 };
+                limit_set(set.as_ptr(), limit, out);
+            }
+        }
+    }
+}
+
+static DEFAULT_SCRIPT: [u8; 15] = *b"ai\\default.txt\0";
+
+/// Reads a whole file into a fresh `SimAlloc` buffer: (buffer, size), or None for a missing or empty file.
+fn read_script(name: *const u8) -> Option<(u32, u32)> {
+    let size = unsafe { length_by_name(name) };
+    if size <= 0 {
+        return None;
+    }
+    let buf = alloc(size as u32);
+    if unsafe { read_at(name, buf, 0, size) } == 0 {
+        free(buf);
+        return None;
+    }
+    Some((buf, size as u32))
+}
+
+/// The `aiWeight` text of each downloadable type whose entry of `table` (`vec_bd` or `locked`) is not 1, run as profile lines.
+fn weight_scripts(player: i32, table: u32) {
+    w32(sg() + S_ENABLED, 1);
+    if !(0..10).contains(&player) {
+        return;
+    }
+    let a = pai(player as u32);
+    if a == 0 {
+        return;
+    }
+    let n = r32(gm() + G_UDCOUNT);
+    let mut t = 1;
+    while t < n {
+        let d = defp(t as u32);
+        if ru32(d + D_FLAGS1) & 0x20 != 0 && r32(vbeg(a + table) + 4 * t as u32) != 1 {
+            let text = d + D_AIWEIGHT;
+            if ru8(text) != 0 {
+                let mut l = 0;
+                while l < 64 && ru8(text + l) != 0 {
+                    l += 1;
+                }
+                run_lines(text, l);
+            }
+        }
+        t += 1;
+    }
+}
+
+// ABI 9.1 wants the table import present: a function in a static table entry that `CreatePlayerAI` reads keeps it.
+fn table_keep() {}
+static KEEP: [fn(); 1] = [table_keep];
 
 #[no_mangle]
 pub extern "C" fn CreatePlayerAI(player: i32) {
@@ -1984,6 +2261,16 @@ pub extern "C" fn RebuildFeatureCells(player: i32) {
         }
         y += 1;
     }
+}
+
+#[no_mangle]
+pub extern "C" fn ParseDownloadableAiWeightScripts(player: i32) {
+    weight_scripts(player, A_VECBD);
+}
+
+#[no_mangle]
+pub extern "C" fn ReparseAiWeightScriptsIfLimitNotSticky(player: i32) {
+    weight_scripts(player, A_LOCKED);
 }
 
 #[no_mangle]
@@ -2117,4 +2404,29 @@ pub extern "C" fn FreeSquadManager(player: u32) {
     }
     free(mgr);
     wu32(player + P_AI, 0);
+}
+
+#[no_mangle]
+pub extern "C" fn LoadProfiles() {
+    let name = unsafe { get_name_slot(7) };
+    let mut file = None;
+    if name != 0 {
+        file = read_script(name as *const u8);
+    }
+    if file.is_none() {
+        file = read_script(DEFAULT_SCRIPT.as_ptr());
+    }
+    if let Some((buf, size)) = file {
+        run_lines(buf, size);
+        free(buf);
+    }
+    let mut p = 0;
+    while p < 10 {
+        let pp = pla(p as u32);
+        if r32(pp + P_ACTIVE) != 0 && ru8(pp + P_TYPE) == 2 {
+            ParseDownloadableAiWeightScripts(p);
+            ReparseAiWeightScriptsIfLimitNotSticky(p);
+        }
+        p += 1;
+    }
 }

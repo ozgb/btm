@@ -5,6 +5,8 @@
     "ai": 6,
     "orders": 6,
     "mission": 2,
+    "files": 3,
+    "units": 7,
     "los_radar": 5,
     "weapons": 4,
     "economy": 5,
@@ -21,11 +23,14 @@
     "DestroyPlayerAI",
     "UpdatePlayerAI",
     "RebuildFeatureCells",
+    "ParseDownloadableAiWeightScripts",
+    "ReparseAiWeightScriptsIfLimitNotSticky",
     "CreateSquads",
     "FreeSquads",
     "UpdateSquads",
     "CreateSquadManager",
-    "FreeSquadManager"
+    "FreeSquadManager",
+    "LoadProfiles"
   ],
   "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
   "slots": {
@@ -34,11 +39,14 @@
     "DestroyPlayerAI": [["int"], "void"],
     "UpdatePlayerAI": [["int"], "void"],
     "RebuildFeatureCells": [["int"], "void"],
+    "ParseDownloadableAiWeightScripts": [["int"], "void"],
+    "ReparseAiWeightScriptsIfLimitNotSticky": [["int"], "void"],
     "CreateSquads": [["block"], "void"],
     "FreeSquads": [["block"], "void"],
     "UpdateSquads": [["int"], "void"],
     "CreateSquadManager": [["block"], "void"],
-    "FreeSquadManager": [["block"], "void"]
+    "FreeSquadManager": [["block"], "void"],
+    "LoadProfiles": [[], "void"]
   },
   "imports": {
     "orders": {"GetOrderType": [["int", "block", "block", "linear"], "int"]},
@@ -57,6 +65,11 @@
       "WeaponCanReachPos": [["block", "linear", "linear", "int"], "int"]
     },
     "economy": {"GetEnergyUse": [["int"], "f64"]},
+    "files": {
+      "LengthByName": [["linear"], "int"],
+      "ReadAt": [["linear", "linear", "int", "int"], "linear"]
+    },
+    "units": {"UnitTypeSetAddTypeOrCategory": [["linear", "linear", "linear"], "void"]},
     "targeting": {
       "GetWeaponTargetUnit": [["block", "int"], "block"],
       "FindWeaponTarget": [["block", "int", "int"], "block"]

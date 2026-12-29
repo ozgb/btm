@@ -1,5 +1,4 @@
-//! The engine's slots of `ai` (`LoadProfiles`, `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
-//! `ReparseAiWeightScriptsIfLimitNotSticky`), the engine's side of the AI command parser (the lines of the AI profile
+//! The engine's slot of `ai` (`ResetAIPlayers`; `LoadProfiles` and the two weight script slots are the module's since ABI 18.9), the engine's side of the AI command parser (the lines of the AI profile
 //! files and of a unit type's `aiWeight` text, and the console's `plan`, `weight` and `limit`), and `units`'
 //! engine slot `UnitTypeSetAddTypeOrCategory`.
 //!
@@ -8,8 +7,6 @@
 //!   unless `harness` is true (only the harness enables the class); publishes AI_PLAN / AI_WEIGHT / AI_LIMIT from the engine's outbox.
 //! * `unit_type_set_for_word(c, text) -> Result<([u32; 16], i32), crate::wasm::Error>`: the set of unit types a word names
 //!   (bit n % 32 of word n / 32) and the lookup's `out` (1 for a unit type's name, 0 for a category or no name).
-//! * `run_profile_text(c, text)`: a text as profile lines (split at `\n`, `#` comments).
-//! * `load_profiles_named(c, name)`: `LoadProfiles` with the name slot 7 already read (None for empty).
 //! * `reset_unit_tables(c, slot)`: the unit-table reset of one player's `PlayerAI`.
 use super::engine_slots::engine_slots;
 use super::host::Host;
@@ -19,10 +16,7 @@ use super::routes::{kind, Module};
 use crate::wasm::{AsContextMut, Val};
 
 engine_slots! {
-    (Ai, "LoadProfiles", load_profiles),
     (Ai, "ResetAIPlayers", reset_ai_players),
-    (Ai, "ParseDownloadableAiWeightScripts", parse_downloadable),
-    (Ai, "ReparseAiWeightScriptsIfLimitNotSticky", reparse_if_not_sticky),
     (Units, "UnitTypeSetAddTypeOrCategory", unit_type_set_add),
 }
 
@@ -387,17 +381,14 @@ pub fn parse_ai_command_line<C: AsContextMut<Data = Host>>(c: &mut C, line: &[u8
     run_line(c, line, &mut cats)
 }
 
-fn run_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], cats: &mut Cats) -> Result<(), crate::wasm::Error> {
+/// Runs a text as profile lines (split at each `\n`; the last segment is a line too).
+#[cfg(test)]
+fn run_profile_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), crate::wasm::Error> {
+    let mut cats = Cats::default();
     for line in text.split(|b| *b == b'\n') {
-        run_line(c, line, cats)?;
+        run_line(c, line, &mut cats)?;
     }
     Ok(())
-}
-
-/// Runs a text as profile lines (split at each `\n`; the last segment is a line too).
-pub fn run_profile_text<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8]) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
-    run_text(c, text, &mut cats)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -476,93 +467,14 @@ pub fn reset_unit_tables<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32) {
     }
 }
 
-fn reset_ai_players<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+fn reset_ai_players<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     for slot in 0..10 {
         if is_computer(host(c), slot) {
             reset_unit_tables(c, slot);
         }
     }
-    load_profiles(c, a, r)
-}
-
-/// `LoadProfiles` with the mission's name slot 7 given (None when it is empty): the file, then the weight scripts of the computer players.
-pub fn load_profiles_named<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<Vec<u8>>) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
-    let mut text: Option<Vec<u8>> = None;
-    for n in [name, Some(b"ai\\default.txt".to_vec())].into_iter().flatten() {
-        if n.is_empty() {
-            continue;
-        }
-        if let Some(files::vfs::LoadOutcome::Data(d)) = host(c).files.as_ref().map(|f| f.load(&n)) {
-            text = Some(d);
-            break;
-        }
-    }
-    if let Some(t) = text {
-        run_text(c, &t, &mut cats)?;
-    }
-    for slot in 0..10 {
-        if is_computer(host(c), slot) {
-            scripts(c, slot, L::PlayerAI::vec_bd, &mut cats)?;
-            scripts(c, slot, L::PlayerAI::locked, &mut cats)?;
-        }
-    }
-    Ok(())
-}
-
-fn load_profiles<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let h = host(c);
-    let mut name = None;
-    if h.mods.get(Module::Mission as usize).is_some_and(|m| m.funcs.contains_key("GetNameSlot")) {
-        let p = call_i(c, Module::Mission, "GetNameSlot", &[7])? as u32;
-        if p != 0 {
-            name = host(c).mem.cstr(p, 259);
-        }
-    }
-    load_profiles_named(c, name)
-}
-
-/// The `aiWeight` text of each downloadable type whose entry of the player's `vec` is not 1, run as profile lines.
-fn scripts<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, vecf: u32, cats: &mut Cats) -> Result<(), crate::wasm::Error> {
-    {
-        let h = host(c);
-        h.mem.w32(h.sim + L::SimGlobals::g_aiCommandsEnabled, 1);
-    }
-    let count = def_count(host(c));
-    for t in 1..count.max(0) {
-        let text = {
-            let h = host(c);
-            let defs = defs_addr(h);
-            if defs == 0 {
-                return Ok(());
-            }
-            let d = defs + L::UnitDef::SIZE * t as u32;
-            if h.mem.r32(d + L::UnitDef::flags1) & 0x20 == 0 {
-                continue;
-            }
-            let pai = player_ai(h, slot);
-            let (v, n) = if pai != 0 { vec_of(h, pai, vecf, 4) } else { (0, 0) };
-            let entry = if (t as u32) < n { h.mem.r32(v + 4 * t as u32) } else { 0 };
-            if entry == 1 {
-                continue;
-            }
-            h.mem.field_str(d + L::UnitDef::aiWeight, L::UnitDef::aiWeight_SZ as usize)
-        };
-        if !text.is_empty() {
-            run_text(c, &text, cats)?;
-        }
-    }
-    Ok(())
-}
-
-fn parse_downloadable<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
-    scripts(c, au32(a, 0), L::PlayerAI::vec_bd, &mut cats)
-}
-
-fn reparse_if_not_sticky<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let mut cats = Cats::default();
-    scripts(c, au32(a, 0), L::PlayerAI::locked, &mut cats)
+    // the profile load is the module's own slot (ABI 18.9)
+    call_void(c, Module::Ai, "LoadProfiles", &[])
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -659,54 +571,6 @@ mod tests {
         assert!(log(&mut fx).is_empty());
         parse_ai_command_line(&mut fx.store, b"plan easy", true).unwrap();
         assert_eq!(log(&mut fx).len(), 1);
-    }
-
-    #[test]
-    fn load_profiles_reads_file_then_scripts() {
-        let mut fx = fixture("load", &[("ai/default.txt", "plan any\nweight armsolar 3\n")]);
-        let h = host(&mut fx.store);
-        // player 1: active computer player with a PlayerAI of 5 entries
-        let p = player_addr(h, 1);
-        h.mem.w32(p + L::Player::active, 1);
-        h.mem.w8(p + L::Player::type_, 2);
-        let pai = sim_alloc(&mut fx.store, L::PlayerAI::SIZE).unwrap();
-        let h = host(&mut fx.store);
-        h.mem.w32(h.sim + L::SimGlobals::g_playerAI + 4, h.off(pai));
-        for (f, es) in [(L::PlayerAI::weights, 1u32), (L::PlayerAI::counts, 2), (L::PlayerAI::vec_ad, 1), (L::PlayerAI::vec_bd, 4), (L::PlayerAI::values, 4), (L::PlayerAI::locked, 4)] {
-            let v = sim_alloc(&mut fx.store, es * 5).unwrap();
-            let h = host(&mut fx.store);
-            h.mem.w32(pai + f + 1, h.off(v));
-            h.mem.w32(pai + f + 5, h.off(v) + es * 5);
-            h.mem.w32(pai + f + 9, h.off(v) + es * 5);
-        }
-        // type 3 is downloadable with a script; type 4 too but its vec_bd entry is 1
-        let h = host(&mut fx.store);
-        let defs = defs_addr(h);
-        for (t, txt) in [(3u32, "weight corllt 9\n"), (4, "weight corkbot 8")] {
-            let d = defs + L::UnitDef::SIZE * t;
-            h.mem.w32(d + L::UnitDef::flags1, 0x20);
-            h.mem.write(d + L::UnitDef::aiWeight, txt.as_bytes());
-        }
-        let (bd, _) = vec_of(h, pai, L::PlayerAI::vec_bd, 4);
-        h.mem.w32(bd + 16, 1);
-        load_profiles_named(&mut fx.store, None).unwrap();
-        let l = log(&mut fx);
-        // file: plan, weight; vec_bd pass: type 3 only; locked pass: types 3 and 4
-        assert_eq!(l.len(), 5);
-        assert_eq!(f32::from_bits(w(&l[1], 8)), 3.0);
-        assert_eq!(f32::from_bits(w(&l[2], 8)), 9.0);
-        assert_eq!(f32::from_bits(w(&l[3], 8)), 9.0);
-        assert_eq!(f32::from_bits(w(&l[4], 8)), 8.0);
-        let h = host(&mut fx.store);
-        assert_eq!(h.mem.r32(h.sim + L::SimGlobals::g_aiCommandsEnabled), 1);
-        // reset
-        let (va, _) = vec_of(h, pai, L::PlayerAI::values, 4);
-        let (ad, _) = vec_of(h, pai, L::PlayerAI::vec_ad, 1);
-        reset_unit_tables(&mut fx.store, 1);
-        let h = host(&mut fx.store);
-        assert_eq!(h.mem.r32(va), 0xffff_ffff);
-        assert_eq!(h.mem.r8(ad + 2), 100);
-        let _ = std::fs::remove_dir_all(&fx.dir);
     }
 
     #[test]

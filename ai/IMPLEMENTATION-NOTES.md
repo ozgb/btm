@@ -127,3 +127,13 @@
 - Review 2 (nit, `build.sh`): fixed. The module is printed once and the check matches `(import "mission" "GetNameSlot"` and `(import "env" "__indirect_function_table"` exactly.
 - Module is 26108 bytes. Verdicts: see below.
 - Verdict: req1 `equal` (all five recordings, every scenario, budgets judged; 26108 bytes, kit interfaces-v124).
+
+### Session on the profile slots (spec-ai-slots, kit interfaces-v268)
+- Added three exports: `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and `LoadProfiles`, and the three imports `files.LengthByName`, `files.ReadAt` and `units.UnitTypeSetAddTypeOrCategory`. The profile-line runner (`run_lines`/`run_line`) is the module's own: tokens, `plan`/`weight`/`limit`, the C-library-style number readers. `Apply` WEIGHT and LIMIT and the `weight`/`limit` lines share `weight_scale` and `limit_set`.
+- `LoadProfiles`: `GetNameSlot(7)`, the file by `LengthByName`/`SimAlloc`/`ReadAt` (then `ai\default.txt`), the lines, `SimFree`, then the two weight slots for each active computer player.
+- `names()`/`KEEP` is now an empty function (the `GetNameSlot` import is used by `LoadProfiles`; the table import still needs a table entry).
+- `tools/replay.js` stubs the three new imports (no recording calls them).
+- Core: the three slots are no longer registered in `core/src/play/eslots_ai.rs` (their native code and one test are removed), the reload console command calls the module's `LoadProfiles` in its load bracket, `ResetAIPlayers` (still an engine slot) calls it too, `units.UnitTypeSetAddTypeOrCategory` is a signature of the core (it stays a native slot until units exports it), and `core/manifest.json` and `core/src/play/manifest.json` are updated. `python3 -I tools/manifest.py check` exits 0; the core builds (`build_modules.sh`, then `cargo build --release --target x86_64-unknown-linux-musl`), and the `eslots_ai` and `machine` unit tests pass.
+- Verdicts, in order: req1 `equal` on all 6 recordings of `ai` and all 58 scenarios (digest and view equal), module 42937 bytes.
+- `ai/build.sh`: exit status 0 on the last commit; last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
+- Unclear: the task names a branch `spec-ai`; the repository has `spec-ai-slots`, from which `impl/ai` was cut. No recording holds a call or import of the three new slots or the file calls, so they are judged only by the scenario traces (tick 1 and `console-sight` from tick 110); see `ai/NONCONFORMANT.md`.

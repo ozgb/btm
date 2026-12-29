@@ -162,3 +162,9 @@ native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 
 
 ## map: fifth session (second review)
 req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; manifest check exit 0. Answers in `map/IMPLEMENTATION-NOTES.md`.
+
+## ai: profile slots exported (spec-ai-slots)
+`LoadProfiles`, `ParseDownloadableAiWeightScripts` and `ReparseAiWeightScriptsIfLimitNotSticky` are exports of the ai module; the core no longer registers them (`python3 -I tools/manifest.py check` exits 0). Details in `ai/IMPLEMENTATION-NOTES.md`.
+- Verdicts: req1 `equal` on all 6 ai recordings and all 58 scenarios (kit interfaces-v268).
+- `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
+- Unclear: no recording holds a call or import of the three slots; the task names `spec-ai`, the repository has `spec-ai-slots`.
