@@ -70,6 +70,7 @@ fn the_records_match_the_kits_layout() {
         bucket_height_fixed = field_142b3,
         overflow_bucket = overflowBucket,
         load_progress = progress_38d73,
+        gravity = gravity,
     });
     same_layout!(SimGlobals { economy_packet_tick = g_economyPacketTick });
     // SAFETY: as in `same_layout`.
@@ -149,6 +150,9 @@ fn the_records_match_the_kits_layout() {
     same_layout!(Unit {
         motion = motion,
         extraction = extraction,
+        list = list,
+        heading = heading,
+        pitch = pitch,
         pos = pos,
         cell = cell,
         carrier = carrier,
@@ -170,7 +174,17 @@ fn the_records_match_the_kits_layout() {
         cob_state_flags = cobStateFlags,
         flags = flags,
     });
-    same_layout!(UnitMotion { velocity = velocity, path_lock_stamp = pathLockStamp });
+    same_layout!(UnitMotion {
+        obj = obj,
+        movement_class = movementClass,
+        velocity = velocity,
+        p2 = p2,
+        speed = speed,
+        turn = turn,
+        path_lock_stamp = pathLockStamp,
+        last_move_tick = lastMoveTick,
+        flags = flags,
+    });
     same_layout!(UnitDef {
         unit_name = unitname,
         footprint = footprintx,
@@ -182,11 +196,22 @@ fn the_records_match_the_kits_layout() {
         max_water_slope = maxwaterslope,
         draft = draft,
         mobile = mobile,
+        max_velocity = maxvelocity,
+        brake_rate = brakerate,
+        acceleration = acceleration,
+        bank_scale = bankscale,
+        pitch_scale = pitchscale,
+        move_rate_1 = moverate1,
+        move_rate_2 = moverate2,
+        movement_class = movementclass,
+        turn_rate = turnrateUnsigned,
+        altitude = altitude,
         weapon_categories = weaponCategories,
         categories = categories,
         flags1 = flags1,
     });
     same_layout!(UnitTypeSet { bits = bits });
+    same_layout!(WeaponDef { speed = speed, range = range, flags = flags });
     same_layout!(Cell {
         unit = unit,
         unit2 = unit2,
@@ -226,13 +251,13 @@ fn the_records_match_the_kits_layout() {
     assert_eq!(bucket.highest_near().addr(), layout::Rec::b);
     assert_eq!(bucket.flags().addr(), layout::Rec::flags);
     assert_eq!(bucket.head().addr(), layout::SpatialBucket::head);
-    same_layout!(WeaponDef { speed = speed, flags = flags });
     assert_eq!(WeaponSlot::SIZE, layout::UnitWeaponSlot::SIZE);
     // SAFETY: as in `same_layout`.
     let (unit, weapon) = unsafe { (Unit::at(0), WeaponDef::at(layout::Game::weapons + 3 * WeaponDef::SIZE)) };
     assert_eq!(unit.weapon(2).addr(), layout::Unit::weapons + 2 * WeaponSlot::SIZE);
     assert_eq!(game.weapon_id(weapon), Some(3));
     assert_eq!(game.weapon(3).addr(), weapon.addr());
+    same_layout!(Order { unit = unit, flags_42 = flags_42 });
     same_layout!(Mission {
         game_type = type_,
         mission_index = missionIndex,
@@ -282,6 +307,34 @@ fn the_conditions_match_the_kits_layout() {
     same_layout!(AnyUnitPasses as DefeatAnyUnitPassesZ { line = z });
     same_layout!(TimerRunsOut as VictoryTimerRunsOut { end_tick = endTick });
     same_layout!(TimerRunsOut as DefeatDeathTimerRunsOut { end_tick = endTick });
+}
+
+#[test]
+fn the_records_of_movement_match_the_kits_layout() {
+    same_layout!(PathGoal { target = target, owner = owner });
+    same_layout!(AiSearchGoal { points = points, count = count, repath_claim_tick = repathClaimTick, flags = flags });
+    same_layout!(PatrolGoal { points = points, count = count });
+    same_layout!(PackedGoal { pos = pos, vel = vel, heading = heading });
+    assert_eq!(PackedGoal::SIZE, layout::PackedPosGoal::SIZE);
+    same_layout!(LiteGoal { net_dirty_flags = netDirtyFlags });
+    same_layout!(OrderFx { source = source });
+    same_layout!(PathOrder {
+        flags = flags,
+        approach_radius = approachRadius,
+        altitude = altitude,
+        heading = heading,
+        piece = piece,
+        unit = unit,
+        pos = pos,
+        follow_offset = followOffset,
+    });
+    same_layout!(PathOrderAttach { owner = owner });
+    // SAFETY: as in `same_layout`.
+    assert_eq!(unsafe { PathOrder::at(0) }.attach().addr(), layout::PathOrder::ref_);
+    same_layout!(AirManeuverOrder { flags = flags, target = target, other = other, heading = heading, unit = self_ });
+    same_layout!(ApproachRadius { pos = pos, radius = radius, radius_sq = radiusSq });
+    same_layout!(RingApproach { pos = pos, inner = inner, outer = outer, inner_sq = innerSq, outer_sq = outerSq });
+    same_layout!(PointMarker { x1 = x1, x2 = x2, y1 = y1, y2 = y2 });
 }
 
 #[test]

@@ -7,9 +7,9 @@ pub struct Ext {
     pub e: i32,
 }
 
-extern "C" {
+unsafe extern "C" {
     #[link_name = "sqrt"]
-    fn c_sqrt(x: f64) -> f64;
+    safe fn c_sqrt(x: f64) -> f64;
 }
 
 const TOP: u64 = 1 << 63;
@@ -80,8 +80,7 @@ pub fn double_of_ext(x: Ext) -> f64 {
     if guard && (below || (q & 1) != 0) {
         q += 1;
     }
-    let bits;
-    if lead >= -1022 {
+    let bits = if lead >= -1022 {
         if q == (1u64 << 53) {
             q >>= 1;
             lead += 1;
@@ -89,10 +88,10 @@ pub fn double_of_ext(x: Ext) -> f64 {
         if lead > 1023 {
             return f64::from_bits(0x7ff0_0000_0000_0000);
         }
-        bits = (((lead + 1023) as u64) << 52) | (q & 0xf_ffff_ffff_ffff);
+        (((lead + 1023) as u64) << 52) | (q & 0xf_ffff_ffff_ffff)
     } else {
-        bits = q;
-    }
+        q
+    };
     f64::from_bits(bits)
 }
 
@@ -229,7 +228,7 @@ pub fn sqrt(x: f64) -> f64 {
         return x;
     }
     // f64.sqrt of wasm is correctly rounded
-    unsafe { c_sqrt(x) }
+    c_sqrt(x)
 }
 
 /// Truncation toward zero to 64 bits, low 32 bits; 0 for NaN, infinity, 2^63 and above.
@@ -238,7 +237,7 @@ pub fn ftol(x: f64) -> i32 {
     let lo = b as u32;
     let hi = (b >> 32) as u32;
     let e = ((hi >> 20) & 0x7ff) as i32;
-    if e < 1023 || e >= 1023 + 63 {
+    if !(1023..1023 + 63).contains(&e) {
         return 0;
     }
     let mhi = (hi & 0xfffff) | 0x100000;
@@ -268,10 +267,7 @@ pub fn round_to_int(v: f64) -> i32 {
     } else if f < -0.5 || (f == -0.5 && (t & 1) != 0) {
         t -= 1;
     }
-    if t > 2147483647 || t < -2147483648 {
-        return i32::MIN;
-    }
-    t as i32
+    i32::try_from(t).unwrap_or(i32::MIN)
 }
 
 /// The mantissa (53 bits) and the exponent of a normal positive double.
@@ -321,7 +317,7 @@ fn hypot_fast(big: f64, small: f64) -> Option<f64> {
         return None;
     }
     // the root of s, from 1 to 1.4143
-    let root = unsafe { c_sqrt(s) };
+    let root = c_sqrt(s);
     let (m, x) = split(s);
     let (mr, xr) = split(root);
     let r = (m << (x - 2 * xr)).wrapping_sub(mr.wrapping_mul(mr)) as i64;
@@ -338,16 +334,16 @@ fn hypot_fast(big: f64, small: f64) -> Option<f64> {
     Some(v)
 }
 
-#[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
+pub fn hypot(x: f64, y: f64) -> f64 {
     let ax = fabs(x);
     let ay = fabs(y);
     if ax == f64::INFINITY || ay == f64::INFINITY {
         return f64::INFINITY;
     }
-    if x != x {
+    if x.is_nan() {
         return x;
     }
-    if y != y {
+    if y.is_nan() {
         return y;
     }
     if ax == 0.0 && ay == 0.0 {
@@ -568,7 +564,7 @@ fn round_sure(v: f64, err: f64) -> Option<i32> {
     }
     let up = (f > 0.5) as i64;
     let t = if v >= 0.0 { t + up } else { t - up };
-    Some(if t > 2147483647 || t < -2147483648 { i32::MIN } else { t as i32 })
+    Some(i32::try_from(t).unwrap_or(i32::MIN))
 }
 
 /// The high word of an entry of the double-double tables.

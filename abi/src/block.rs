@@ -1,6 +1,6 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
-use crate::{record, BlockArray, BlockRef, Record};
+use crate::{record, BlockArray, BlockRef, PathGoal, Record};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -61,6 +61,7 @@ record! {
         feature_count: i32 = 82515,
         wind_speed_min: i32 = 82523,
         wind_speed_max: i32 = 82527,
+        gravity: i32 = 82531,
         features: BlockRef<Feature> = 82543,
         visibility_mask: BlockArray<u16> = 82547,
         sea_level: u8 = 82559,
@@ -200,7 +201,12 @@ record! {
         motion: BlockRef<UnitMotion> = 0,
         /// The metal an extractor makes, which the layout types as an `int`.
         extraction: f32 = 88,
+        /// The first of the unit's orders.
+        list: BlockRef<Order> = 92,
+        heading: i16 = 102,
+        pitch: i16 = 104,
         pos: [i32; 3] = 106,
+        /// The left top cell of the footprint, and its columns and rows.
         cell: [i16; 2] = 118,
         footprint: [i16; 2] = 126,
         bucket: BlockRef<Bucket> = 130,
@@ -235,9 +241,18 @@ record! {
     }
 
     pub struct UnitMotion: 47 {
+        obj: BlockRef<PathGoal> = 0,
+        /// The offset of the unit type's movement class.
+        movement_class: u32 = 4,
         velocity: [i32; 3] = 8,
+        /// The smoothed acceleration that tilts an aircraft.
+        p2: [i32; 3] = 20,
+        speed: i32 = 32,
+        turn: i16 = 36,
         /// The tick at which the unit last moved, as the pass maps know it.
         path_lock_stamp: u32 = 38,
+        last_move_tick: u32 = 42,
+        flags: u8 = 46,
     }
 
     pub struct UnitDef: 585 {
@@ -246,9 +261,20 @@ record! {
         footprint: [i16; 2] = 330,
         /// A byte for each cell of the footprint.
         yardmap: BlockArray<u8> = 334,
+        max_velocity: i32 = 402,
+        brake_rate: i32 = 410,
+        acceleration: i32 = 414,
+        bank_scale: i32 = 418,
+        pitch_scale: i32 = 422,
+        move_rate_1: i32 = 430,
+        move_rate_2: i32 = 434,
+        /// The offset of the movement class.
+        movement_class: u32 = 438,
+        turn_rate: u16 = 442,
         max_water_depth: i16 = 446,
         min_water_depth: i16 = 448,
         range: i16 = 514,
+        altitude: i16 = 540,
         max_slope: u8 = 552,
         max_water_slope: u8 = 553,
         draft: u8 = 556,
@@ -264,6 +290,7 @@ record! {
 
     pub struct WeaponDef: 277 {
         speed: i32 = 104,
+        range: i32 = 220,
         flags: u32 = 273,
     }
 
@@ -347,6 +374,11 @@ record! {
         /// Two bits a cell: a word holds 16 rows of a column.
         words: BlockArray<u32> = 24,
         last_tick: u32 = 28,
+    }
+
+    pub struct Order: 86 {
+        unit: BlockRef<Unit> = 14,
+        flags_42: u32 = 66,
     }
 
     /// A NUL-terminated text, of which this is the first byte.
