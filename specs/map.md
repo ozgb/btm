@@ -1064,7 +1064,7 @@ The module exports it (ABI section 18.9: called when the match ends, with no arg
 - The free service with the address of the grid, when `Game.cells_1429f` isn't 0; then the free service with the
   address of the off-map bucket, when `Game.overflowBucket` isn't 0. Those are the imports, in that order. A 0 makes
   no import.
-- `Grid2.width`, `Grid2.height`, `Grid2.count`, `Grid2.cells` and `Game.overflowBucket` become 0, and a module sets them to 0 too. The two pointers must be 0 afterwards: the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0, and a stale pointer names an allocation that is dead (a free of it does nothing, `kit:docs/module-abi.md` section 9.3, "A malformed argument") or, worse, one that the allocator has handed out again to another owner, which the free would release (Q26).
+- `Grid2.width`, `Grid2.height`, `Grid2.count`, `Grid2.cells` and `Game.overflowBucket` become 0, and a module sets them to 0 too. The two pointers must be 0 afterwards: the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0 (Q26).
 - `Grid2.widthFixed` and `Grid2.heightFixed` keep their values in the reference (Q26: nothing in the gate reads them after this call, so a module may keep them or not).
 - `Unit.spatialBucket` of every unit keeps the value it had: this slot writes no unit. A call of `Apply` or
   `UnitsInRange` between this slot and the next `AllocateBuckets` is outside the contract: this slot runs when the match is
@@ -1355,16 +1355,16 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
   row term uses the footprint's x size, not its z size.
 - **Q20.** `CanPlaceFootprintAt` answers 1, without looking at any cell, when the site's visibility word lacks the
   unit's player bit.
-- **Q21.** The y of every reclaim scan point is 0, unrelated to `pos.y`, and the picked output position is written whole, x, y and z, with y 0, over the `Vec3` the caller's pointer names: a nonzero y that the caller's `Vec3` held before the call is overwritten with 0, not left, so a reclaim order made from it has y 0 (`kit:docs/view.md`, "Orders"; the trace hashes it, `kit:docs/trace-format.md` section 8.9). The 135 recorded lines of the four recordings of the pick (`long-great-divide-2p`, `mission-build-unit`, `mission-kill-of-type` and `skirmish4-long`) read `pos=(x,8,z)`, while the call in `mission-kill-of-type` has `pos.y` 7995392. The recordings hold y 8 for the scan point, and the gate's traces hold 0 for the y of a reclaim order made from the pick (`kit:docs/view.md`, "Orders"; `kit:docs/trace-format.md` section 8.9). The replay compares neither the scan y nor the output y (`kit:docs/replay-format.md`, "Unread arguments"; the `outptr` axes are xz), and says the slot never sets that y ("Kit gaps"). A module passes 0 as the scan y and writes 0 as the output y.
+- **Q21.** The y of every reclaim scan point is 0, unrelated to `pos.y` (the recordings show 8 for it, and the replay does not compare it), and the picked output position is written whole, x, y and z, with y 0, over the `Vec3` the caller's pointer names: a nonzero y that the caller's `Vec3` held before the call is overwritten with 0, not left, so a reclaim order made from it has y 0 (`kit:docs/view.md`, "Orders"; the trace hashes it, `kit:docs/trace-format.md` section 8.9). The 135 recorded lines of the four recordings of the pick (`long-great-divide-2p`, `mission-build-unit`, `mission-kill-of-type` and `skirmish4-long`) read `pos=(x,8,z)`, while the call in `mission-kill-of-type` has `pos.y` 7995392. The replay compares neither the scan y nor the output y (`kit:docs/replay-format.md`, "Unread arguments"; the `outptr` axes are xz), and says the slot never sets that y ("Kit gaps"). A module passes 0 as the scan y and writes 0 as the output y.
 - **Q22.** The reclaim lists hold ⌊*w*² / 256⌋ entries, which is 0 when `range` is below 16 × 65536 (an allocation of
   0 bytes, which `services.SimAlloc` gives as a new, non-null, smallest allocation, ABI 9.3; the kit doesn't give that
   allocation's size). A scan with more qualifying features than that is in no recording; the lists behave as if they had no limit: the pick reads the entries written, and a module may keep them anywhere.
 - **Q23.** The pick starts from entry 0 and the value 0.0. When none of the three drawn entries has a value above
   0.0 (every drawn value negative), the pick is entry 0, which may not have been drawn.
 - **Q24.** `AllocateBuckets` allocates a new off-map bucket every call and doesn't free the previous one. It does
-  free the previous grid, when `Grid2.cells` isn't 0. After a `FreeBuckets` both pointers are 0 (Q26), so the previous off-map bucket is then not there to free. No recording and no scenario of the gate shows a second call without a `FreeBuckets`: the leak isn't observable, so a module may free the previous off-map bucket or not.
+  free the previous grid, when `Grid2.cells` isn't 0. After a `FreeBuckets` both pointers are 0 (Q26), so the previous off-map bucket is then not there to free. No recording and no scenario of the gate shows a second call without a `FreeBuckets`.
 - **Q25.** When the grid is one bucket wide or one bucket tall, every bucket's *b* is 0, whatever the heights.
-- **Q26.** `FreeBuckets` sets `Grid2.cells` and `Game.overflowBucket` to 0 after freeing them, and a module must do the same: the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0, and a stale pointer is a free of an address that is dead or has been handed out again. It leaves `Grid2.widthFixed` and `Grid2.heightFixed` as they were. No recording and no scenario of
+- **Q26.** `FreeBuckets` sets `Grid2.cells` and `Game.overflowBucket` to 0 after freeing them, and a module must do the same, since the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0. It leaves `Grid2.widthFixed` and `Grid2.heightFixed` as they were. No recording and no scenario of
   the gate shows this, since nothing reads those two before the next `AllocateBuckets` writes them: their state isn't observable, so a module may leave them or not.
 - **Q27.** `RefreshMovedUnits` doesn't keep the unit's stamp at `Game.ticks`: the stamp is `Game.ticks` only while
   the call runs (the pass values of the cells the unit holds use `Game.ticks` as its stamp), and the call ends with
@@ -1653,8 +1653,8 @@ at this kit.
 - **`IsPadSlotFree`** with a carrier or a non-empty cargo chain.
 - **`UnitsInRange`:** the `skip` and `capacity` limits (Q13).
 - **The heights:** the −1 of `GetGroundHeight` (Q14) and `GetCellMeanHeight`'s −1 and negative positions. `GetGroundHeight`
-  on uneven ground is recorded: 52 calls in `long-great-divide-2p`, `edges-economy-targeting` and `skirmish4-long`
-  have four unequal heights, and the formula above gives each recorded result.
+  on uneven ground is recorded: 40 calls in `long-great-divide-2p` (30) and `edges-economy-targeting` (10)
+  have four heights that are not all equal and a nonzero fraction, and the formula above gives each recorded result. 12 calls of `skirmish4-long` (ticks 12346 and 12347) have unequal heights at fractions 0 and give the first cell's height, which the formula covers too.
 
 ## 8. Kit version
 
@@ -1662,5 +1662,4 @@ Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges 
 imports are against the interface versions of the kit's entry (section 2). The entry exports `AllocateBuckets` and
 `FreeBuckets` from `interfaces-v266` (ABI section 18.9).
 
-The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
-canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
+The NaNs rule is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3), and the manifest entry's budgets of section 2 at the pin. The pin above holds for the rest of this spec.
