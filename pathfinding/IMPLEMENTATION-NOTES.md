@@ -95,3 +95,4 @@ Q-probe-1 is resolved and removed. The module's logic is unchanged; the last ver
 - Finding 3: the entry about the scale moved here. `SetSearchScale` writes the unclamped 32-bit scale at `Game.pathfinder` + 84 and does nothing when `Game.pathfinder` is 0, as spec section 4 says; no recording tells it from a no-op (spec section 7).
 - Finding 4: no vector or test exercises non-0x18000 values; the module is unchanged and I added none (no_std crate without a harness here). Open.
 - build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`.
+- Verdict: req8 `equal` on all five recordings (same module as req7).
