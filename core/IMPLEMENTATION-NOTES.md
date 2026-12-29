@@ -826,3 +826,5 @@ Verdict req1: `frontend-endmission` and `frontend-side0-after-core` display `equ
 ## Session: text names, narrowed
 
 The earlier name escaping of every name (`push_escaped`, `picture_field`, the surface-name rule) is removed: the revised spec says the core spells no byte of a name other than a `text` string a second time, and that change made `ui-unit-info-picture` differ at tick 51 (baseline equal). `display.rs`, `dispimp.rs` and `client/draw.rs` are those of `main` except `text_field` (a `text` string: `,` and `#` as `%2C` and `%23`, empty `-`, `-` as `%2D`). Verdict: see below.
+
+Verdict req1 (this narrowed change): `frontend-endmission` and `frontend-side0-after-core` display `equal`; `frontend-krogoth-glamour` first differs at line 234; `ui-unit-info-picture` equal. Play display 150 equal, 15 differ (baseline 148 and 17); commands, setup, trace, events, sound, ui as on the baseline; other groups as on the baseline.
