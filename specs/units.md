@@ -283,7 +283,9 @@ All in the caller's memory (`linear`), little-endian, read in place:
   bytes) that `mission.GetMissionParams` fills, of which the module reads `waterDoesDamage` and `waterDamage`;
   the name `"Killed"` (NUL-terminated) and two 32-bit words for `scripts.QueryScript`, its `arg0` and `arg1`, the
   last two pointers 0; the argument array of `RecordSimEvent`; every effect payload of `Emit`; a `MissionUnitInfo`
-  (`kit:interfaces/mission.h`, 36 bytes) that `mission.GetMissionUnit` fills, of which `FindMissionUnit` reads `name` (byte 0) and
+  (`kit:interfaces/mission.h`, 36 bytes: `name` 0, `ident` 4, `initialMission` 8, `x` 12, `y` 16, `z` 20, `angle` 24, `health` 26,
+  `creationCountdown` 28, `buildPriority` 32, `player` 34, `flags` 35; the layout of `kit:data/replay_schema.json` and of the recording
+  `kit:tests/replay/mission/long/mission-build-unit.txt` is the same) that `mission.GetMissionUnit` fills, of which `FindMissionUnit` reads `name` (byte 0) and
   `ident` (byte 4), each the linear address of a NUL-terminated text of the mission's record, or 0 for none (`specs/mission.md`,
   section 2, "Arguments outside the block"; the layout is that of the record `MissionUnit` of `kit:layout.json`).
   `map.GetGroundHeight` is given the address of the unit's own `pos` in the block.
@@ -357,8 +359,7 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
 
 - **K16, the category table across a reload.** The table of category names is in the module's statics, and ABI 12 hashes the
   statics after each tick and ends a test-mode run on a change. A reload (`ReloadUnitType`, ABI 18.6) reads the type's category words and
-  adds to the table a text no earlier read has met, and the kit says nothing of whether that is a change the hash may see.
-  The maintainer decides.
+  adds to the table a text no earlier read has met, and the kit says nothing of whether that is a change the hash may see. Open: the maintainer decides, and this spec states no rule for it.
 - **K17, no recording of the five setup slots.** `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`,
   `ReloadUnitType` and `FindMissionUnit` are `record: false` in `kit:data/replay_schema.json`, and no recording of the kit holds a
   call of one. The ticks are those of the ABI: no stored recording of `units` holds an `Apply` of kind 396 or 397 (KILL_ALL or
@@ -838,8 +839,7 @@ no import:
 - any kind whose unit is not alive where the table below reads its `state` or its script (FINISH_CONSTRUCTION
   with a `state` of 0).
 
-RELOAD_TYPE with a `type` (its low 16 bits) at or above `Game.unitDefCount` is outside the contract: no recording holds it and
-`kit:interfaces/units.h` states nothing for it.
+RELOAD_TYPE with a `type` (its low 16 bits) at or above `Game.unitDefCount` is outside the contract: no recording holds it, so no gate reaches it, and `kit:interfaces/units.h` states nothing for it.
 
 *u* is the event's `unit`. Otherwise, by kind:
 
@@ -1419,7 +1419,8 @@ and every recording, is the same whether the unit files hold custom keys or not.
 data file (`specs/mods.md`), so two players whose custom keys differ cannot start a match together.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a
-mask, compared without regard to case. The **category mask of a text** is the mask
+mask. A text is kept as it was first written, and two texts that are equal without regard to case are one entry: a later text equal to a kept
+one, in any case, finds its mask and makes no new one (for the load, for a reload and for `UnitTypeSetAddTypeOrCategory`). The **category mask of a text** is the mask
 the table holds for it; when it holds none, `services.SimAllocTagged("CATEGORY MASK", 64)` gives a new mask (64 zero bytes, all
 types absent) which the table then holds for the text, and the new mask is the result. The masks are made in the order of
 first use: for each type, its four category fields in the order of the table above (a field that is absent uses the text
@@ -1521,8 +1522,8 @@ The call writes no field of the block and makes no import.
 
 `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` are the module's setup
 slots (`kit:docs/module-abi.md`, sections 18.6 and 18.9): the host calls each outside the tick. None records a sim event, draws
-a random number or makes a call of another subsystem but the imports its text below names, and none makes a `LoadAlloc` but
-`ReloadUnitType`. The kills of the two kill slots publish and call as Kill and Death say. Each is judged by the traces of the
+a random number or makes a call of another subsystem but the imports its text below names, and `ReloadUnitType` makes `services.LoadAlloc` inside the reload bracket (`kit:docs/module-abi.md`, section 18.6) while the other four
+setup slots make none. The kills of the two kill slots publish and call as Kill and Death say. Each is judged by the traces of the
 scenarios that reach it (section 2, K17): no recording of the kit holds a call of any of them (a search of every recording of
 the kit for the five slot names finds none, and `kit:data/replay_schema.json` marks each of the five `record: false`).
 
@@ -1536,11 +1537,11 @@ The outcome is the first row that holds:
 | Case | `self.bits` | `out` |
 | --- | --- | --- |
 | *v* is not 0 and below 512 | word *v* >> 5 gains bit *v* & 31 (every other bit stays) | 1 |
-| *v* is 512 or more | outside the contract: the set has room for the types 0 to 511, no recording holds it and `kit:interfaces/units.h` states nothing for it | |
+| *v* is 512 or more | outside the contract: the set has room for the types 0 to 511, no recording holds it, so no gate reaches it, and `kit:interfaces/units.h` states nothing for it | |
 | the table of category names (section 4, "The category names") holds a text equal to `text` without regard to case, and *m* is the mask it holds | each of the 16 words becomes itself OR the same word of *m* (the 64 bytes at *m*'s block offset) | 0 |
 | otherwise | unchanged | 0 |
 
-A type wins over a category of the same text. A `self`, a `text` or an `out` of 0 is outside the contract (K18). The table holds the
+A type wins over a category of the same text. A `self`, a `text` or an `out` of 0 is outside the contract (K18; no recording holds it, so no gate reaches it, and `kit:interfaces/units.h` states nothing for it). The table holds the
 masks the load made (and a reload adds to, `ReloadUnitType`): the mask of `ALL` holds every type of the table, and the mask of a
 category word the types whose `category` text names it.
 
@@ -1548,20 +1549,23 @@ category word the types whose `category` text names it.
 
 No argument, no result, no import of its own. When `Game.units` is 0 nothing happens. Otherwise, for each record *x* from
 `Game.units` to `Game.unitsEnd` (the last record of the table, so the closed range), in table order, when *x*'s `unitDefIndex` is
-not 0 at the moment *x* is reached: Kill(*x*, 8). Kill does nothing for a record that is
-not alive. The writes, the imports and the effects are those of the kills, in the order the kills make them; the slot
+not 0 as it stands after the kills of the records before it: Kill(*x*, 8). Kill does nothing for a record that is
+not alive. A Kill can change records not yet reached: Death gives the cargo of a transport lethal damage (Death, step 5), and the death of a
+commander under the commander-death rule has the other units of its player killed (Kill, step 5). A record so killed has `unitDefIndex` 0
+and is not killed again, and one only marked dying is killed. The writes, the imports and the effects are those of the kills, in the order the kills make them; the slot
 writes nothing else. `Apply`'s KILL_ALL is this slot, and its outcome is 1.
 
 ### `KillUnitsOfType(id)`
 
 *ty* is `id`'s low 16 bits read signed. No result, no import of its own. When *ty* is 0, or `Game.units` is 0, nothing happens.
 Otherwise, for each record *x* from `Game.units` to `Game.unitsEnd`, in table order, when *x*'s `unitDefIndex`, read signed, is *ty*
-at the moment *x* is reached: Kill(*x*, 8). A *ty* that no record holds kills nothing. The writes, the imports and the effects
+as it stands after the kills of the records before it: Kill(*x*, 8). A *ty* that no record holds kills nothing; the cargo and
+commander cases of `KillAllUnits` apply here as well. The writes, the imports and the effects
 are those of the kills.
 
 ### `ReloadUnitType(id)`
 
-Reads one unit type's file again and gives its script again. *t* is `id`'s low 16 bits, unsigned. A *t* at or above `Game.unitDefCount` is outside the contract (no recording holds it and `kit:interfaces/units.h` states nothing for it).
+Reads one unit type's file again and gives its script again. *t* is `id`'s low 16 bits, unsigned. A *t* at or above `Game.unitDefCount` is outside the contract (no recording holds it, so no gate reaches it, and `kit:interfaces/units.h` states nothing for it).
 Nothing happens (no write, no import) when *t* is 0 or when bit 23 of `flags1` of the type `Game.defs[t]` is clear. Otherwise *p* is the path
 `units\<unitname>.FBI` built as section 4, "Paths", builds one, with the `unitname` the record holds now. When *p* does not
 exist (`files.LengthByName(p)` is 0) nothing more happens: no import is made, not even `scripts.LoadScript`. Otherwise, in
@@ -1585,9 +1589,7 @@ The slot writes the fields that the FBI rules write and no other: it leaves `id`
 `modelMinY`, `modelMaxY`, `modelMaxYLow`, `modelMaxYHigh`, `modelSizeY`, `buildMenuPageCount`, `count` and `ids` as they are, and
 it changes no other record, no `Game.types` word, no `Game.unitDefCount`, no `Game.loadPctUnits`, no `Game.unitDefEnumDirty`,
 no movement class and no download menu. A mask that holds the type's bit keeps it, whatever the new category words are; it
-gains the type's bit for each new word and for `ALL`. It frees nothing: the yard map and the masks of the load stay in the block, and the
-new yard map is a new allocation. It touches no custom key (section 4, "The custom keys"). The copy of the file and the texts it
-keeps are not freed.
+gains the type's bit for each new word and for `ALL`. It makes no `services.SimFree` call, and the yard map it makes is a new allocation. It touches no custom key (section 4, "The custom keys").
 
 ### `FindMissionUnit`
 
@@ -1607,7 +1609,7 @@ Takes `name`, `units`, `count` and `after`, and finds, among the units made for 
 
 The result is 0 when no entry is named, and when *c* is 0 or below (nothing of `units` is read). The slot writes nothing. An
 entry whose word is 0 is never named, and its mission unit's import is still made. A `name` of 0 when an entry is compared, and a
-`units` of 0 when *c* is above 0, are outside the contract (K18). The case-insensitive equality is the one of "The search" (the
+`units` of 0 when *c* is above 0, are outside the contract (K18; no recording holds it, so no gate reaches it, and `kit:interfaces/units.h` states nothing for it). The case-insensitive equality is the one of "The search" (the
 kit's runtime `strcmpi`).
 
 **What the recordings show of these five slots.** No call line of any of them is in any recording of the kit
