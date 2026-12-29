@@ -196,3 +196,10 @@ Merged `spec-units-slots`: the spec now says the reload writes the model's X/Z m
 3. Fixed: the note in NONCONFORMANT.md now says a 0 `name` answers 0 without a `GetMissionUnit` call.
 4. Fixed: `UnitTypeSetAddTypeOrCategory` bounds `set`, `text` and `out` with `mem_ok`.
 Verdict req1 (answered as req3 by the gate): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/units.wasm: 77099 -> 75996 bytes`. `python3 -I tools/manifest.py check` exit 0.
+
+## Review round 3 (review.md)
+1. Kept: the category table grows across a reload as spec K16 says (open); in NONCONFORMANT.md.
+2. Kept: the spec says the module tests existence with `LengthByName(p)` and then reads the file as the load does (one `LengthByName`, one `ReadAt`), so an existing file gets two calls; no recording holds the slot (K17).
+3. Kept: past 255 distinct category texts a text gets mask 0 (spec: "at least 64 texts"); the cap is far above any game or mod data.
+4. Fixed: the unterminated-string scans of `UnitTypeSetAddTypeOrCategory` and `FindMissionUnit` stop at the end of memory (`cs_ok`).
+5. Fixed: `read_file` ignores a size of 0x7fff0000 or more.

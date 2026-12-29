@@ -92,6 +92,14 @@ unsafe fn cs(p: u32, max: u32) -> &'static [u8] {
     }
     sl(p, n)
 }
+/// `cs` that stops at the end of memory instead of trapping.
+unsafe fn cs_ok(p: u32, max: u32) -> &'static [u8] {
+    let mut n = 0;
+    while n < max && mem_ok(p + n, 1) && r8(p + n) != 0 {
+        n += 1;
+    }
+    sl(p, n)
+}
 fn eqi(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && {
         let mut i = 0;
@@ -172,7 +180,7 @@ unsafe fn bp(dir: &[u8], name: &[u8], num: u32, ext: &[u8]) -> u32 {
 /// The file at the path, whole, in a new buffer of the load region: its range, none when it is missing or empty.
 unsafe fn read_file(path: u32) -> R {
     let n = files_length_by_name(path);
-    if n > 0 {
+    if n > 0 && n < 0x7fff_0000 {
         let b = svc_load_alloc(n + 1);
         if b != 0 && files_read_at(path, b, 0, n) != 0 {
             return mk(b, b + n as u32);
@@ -1253,7 +1261,7 @@ pub unsafe extern "C" fn UnitTypeSetAddTypeOrCategory(set: u32, text: u32, out: 
         return;
     }
     w32(out, 0);
-    let t = cs(text, 0x10000);
+    let t = cs_ok(text, 0x10000);
     let mut i = 0;
     while i < CAT_N as usize {
         let e = *CAT.as_ptr().add(i);
@@ -1392,7 +1400,7 @@ unsafe fn find_mission_unit(name: u32, units: u32, count: i32, after: u32) -> u3
     if name == 0 {
         return 0;
     }
-    let want = cs(name, 0x10000);
+    let want = cs_ok(name, 0x10000);
     let info = MU.as_mut_ptr() as u32;
     let mut i = s;
     while i < c {
@@ -1403,7 +1411,7 @@ unsafe fn find_mission_unit(name: u32, units: u32, count: i32, after: u32) -> u3
         let w = r32(units + 4 * i as u32);
         if w != 0 {
             let (nm, ident) = (r32(info), r32(info + 4));
-            if (mem_ok(ident, 1) && eqi(cs(ident, 0x10000), want)) || (mem_ok(nm, 1) && eqi(cs(nm, 0x10000), want)) {
+            if (mem_ok(ident, 1) && eqi(cs_ok(ident, 0x10000), want)) || (mem_ok(nm, 1) && eqi(cs_ok(nm, 0x10000), want)) {
                 return ad(w);
             }
         }
