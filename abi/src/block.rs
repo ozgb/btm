@@ -1,7 +1,7 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
 use crate::conditions::MissionConditions;
 use crate::load::{Cursor, Gaf, ModelNode, Sequence};
-use crate::{record, BlockArray, BlockRef, LoadRef, ModelState, PathGoal, Record, UnitScript};
+use crate::{record, BlockArray, BlockRef, LoadRef, ModelState, PathGoal, Record, Table, UnitScript};
 
 const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
@@ -16,6 +16,8 @@ const SPOT_SHADOW: u32 = 16;
 const FEATURE_ANIM: u32 = 204;
 const FEATURE_SHADOW_ANIM: u32 = 216;
 const SPOT_POOL: u32 = 82443;
+const MOVEMENT_CLASSES: u32 = 676;
+const EVENT_RECORDS: u32 = 16;
 const PASS_MAPS: u32 = 48188;
 const PASS_MAP_COUNT: u32 = 32;
 const LOS_TABLES: u32 = 48152;
@@ -120,6 +122,7 @@ record! {
         wind_speed: i32 = 229082,
         wind_strength: f32 = 229086,
         wind_enabled: i32 = 229090,
+        difficulty: i32 = 229102,
         commander_death: i32 = 229110,
         ui_option_flags: u16 = 229167,
         /// The high byte of `ui_option_flags`.
@@ -152,6 +155,8 @@ record! {
         economy_packet_tick: u32 = 48140,
         last_place_height: i32 = 48144,
         last_place_metal_sum: i32 = 48148,
+        /// The word of the generator of `RandomInt`.
+        random_seed: u32 = 48172,
         unit_index: BlockRef<UnitIndex> = 48184,
         /// The quirk `skipEmptyYardmap`.
         skip_empty_yardmap: i32 = 49220,
@@ -324,6 +329,8 @@ record! {
         turn_rate: u16 = 442,
         max_water_depth: i16 = 446,
         min_water_depth: i16 = 448,
+        /// The bits of the ten floats from `energymake` to `metalstorage`.
+        economy: [u32; 10] = 450,
         max_health: u32 = 506,
         range: i16 = 514,
         radar_distance: i16 = 516,
@@ -335,6 +342,7 @@ record! {
         max_slope: u8 = 552,
         max_water_slope: u8 = 553,
         draft: u8 = 556,
+        makes_metal: u8 = 557,
         mobile: u8 = 559,
         weapon_categories: [BlockRef<UnitTypeSet>; 3] = 561,
         categories: BlockRef<UnitTypeSet> = 573,
@@ -545,6 +553,28 @@ record! {
         last_tick: u32 = 28,
     }
 
+    pub struct MovementClass: 16 {
+        /// 0 for a class that is not used.
+        name: u32 = 0,
+        /// The columns and rows of the footprint.
+        footprint: [i16; 2] = 4,
+    }
+
+    /// The queue of the sim events (`specs/engine.md`, section 3), with a ring of the kit's size. A match may have a larger ring.
+    pub struct SimEventQueue: 131088 {
+        head: u32 = 0,
+        tail: u32 = 4,
+        /// The events that found the queue full.
+        dropped: u32 = 8,
+    }
+
+    pub struct SimEvent: 32 {
+        kind: u16 = 0,
+        flags: u16 = 2,
+        tick: u32 = 4,
+        args: [u32; 6] = 8,
+    }
+
     pub struct Order: 86 {
         unit: BlockRef<Unit> = 14,
         flags_42: u32 = 66,
@@ -616,6 +646,13 @@ impl Game {
 }
 
 impl SimGlobals {
+    /// The 32 movement classes.
+    #[inline]
+    pub fn movement_classes(self) -> Table<MovementClass> {
+        // SAFETY: the table lies in the record.
+        unsafe { Table::at(self.addr().wrapping_add(MOVEMENT_CLASSES)) }
+    }
+
     /// The pass map of a movement class, 0 to 31.
     #[inline]
     pub fn pass_map(self, class: u32) -> PassMap {
@@ -768,5 +805,14 @@ impl Spot {
     pub fn shadow(self) -> Cursor {
         // SAFETY: as in `anim`.
         unsafe { Cursor::at(self.addr().wrapping_add(SPOT_SHADOW)) }
+    }
+}
+
+impl SimEventQueue {
+    /// The ring.
+    #[inline]
+    pub fn records(self) -> Table<SimEvent> {
+        // SAFETY: the ring follows the queue's words.
+        unsafe { Table::at(self.addr().wrapping_add(EVENT_RECORDS)) }
     }
 }

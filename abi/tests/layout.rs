@@ -580,6 +580,22 @@ fn the_records_of_scripts_match_the_kits_layout() {
 }
 
 #[test]
+fn the_records_of_engine_match_the_kits_layout() {
+    same_layout!(Game { net_game_flags = netGameFlags, tidal = tidal, units_per_player = unitsPerPlayer, difficulty = difficulty });
+    same_layout!(SimGlobals { random_seed = g_randomSeed });
+    same_layout!(Unit { script = script, work_time = workTime });
+    same_layout!(UnitDef { economy = energymake, makes_metal = makesMetal });
+    same_layout!(MovementClass { name = name, footprint = footprintX });
+    same_layout!(SimEventQueue { head = head, tail = tail, dropped = dropped });
+    same_layout!(SimEvent { kind = kind, flags = flags, tick = tick, args = args });
+    // SAFETY: as in `same_layout`.
+    let (sim, queue, def) = unsafe { (SimGlobals::at(0), SimEventQueue::at(0), UnitDef::at(0)) };
+    assert_eq!(sim.movement_classes().nth(3).addr(), layout::SimGlobals::g_movementClasses + 3 * layout::MovementClass::SIZE);
+    assert_eq!(queue.records().nth(2).addr(), layout::SimEventQueue::records + 2 * layout::SimEvent::SIZE);
+    assert_eq!(def.economy().item(9).addr(), layout::UnitDef::metalstorage);
+}
+
+#[test]
 fn a_player_id_is_0_to_9() {
     assert_eq!([-1, 0, 9, 10, 256].map(|p| PlayerId::new(p).map(PlayerId::get)), [None, Some(0), Some(9), None, None]);
     assert!(PlayerId::all().map(PlayerId::get).eq(0..10));
