@@ -203,3 +203,4 @@ Verdict req1 (answered as req3 by the gate): `equal` on 9 of 9 recordings. `unit
 3. Kept: past 255 distinct category texts a text gets mask 0 (spec: "at least 64 texts"); the cap is far above any game or mod data.
 4. Fixed: the unterminated-string scans of `UnitTypeSetAddTypeOrCategory` and `FindMissionUnit` stop at the end of memory (`cs_ok`).
 5. Fixed: `read_file` ignores a size of 0x7fff0000 or more.
+Verdict req1 (round 3): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line of its output `python3 -I ../tools/wasm_nan.py module.wasm --check` (exit 0; the build prints `wrapped ...: 77364 -> 76259 bytes`). `python3 -I tools/manifest.py check` exit 0.

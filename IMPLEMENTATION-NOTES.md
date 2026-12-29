@@ -147,3 +147,6 @@ req9: equal on all five recordings.
 
 ## units: five setup slots, spec merge
 Verdicts: req1 `equal` on all nine units recordings after merging `spec-units-slots`. `units/build.sh` exit 0; `python3 -I tools/manifest.py check` exit 0. The core change is read, not compiled (no offline crates).
+
+## units, review round 3
+req1 `equal` on all nine units recordings; see `units/IMPLEMENTATION-NOTES.md`.
