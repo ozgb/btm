@@ -59,6 +59,8 @@
 - **`MoveClass`, `LineOfSight` and `TerrainPass`** (judged by no vector): `MoveClass` calls a number unused when its record's `name` word is 0 (the spec's reading, Unrecorded); `LineOfSight` walks the cells of the segment between the cell centres exactly and, through a corner, needs the two side cells open and goes on diagonally; `TerrainPass` is the footprint value of `specs/map.md` over the pass value of each cell without the condition on a unit, from `Cell`, `Game.features` (the `blocking` bit, with the 0xfffe origin rule), `Game.seaLevel` and the limits of the class's `PassMap`. None has a reader but the HPA* demo, which no scenario here runs.
 - The engine module's fuel counter starts at `i64::MAX / 4` as every module's does, not at 9223372036854775807 (transition spec, section 5, for an entry with no `fuel_budget`); the kit does not read it.
 
+- Display names: a byte of a `text` string that is 0x80 or more and not spelled `%XX` by the module would be written as its Latin-1 code point (two UTF-8 bytes), not as the one byte passed; the spec has the module spell every such byte, so no conforming module reaches this. Otherwise the core follows engine-play.md (`,` as `%2C`, `#` as `%23`, empty `-`, `-` as `%2D`, every other name as passed).
+
 ## The parsers in the engine module (branch impl/engine-parsers)
 
 - **The core reads two words of the engine module's TDF records (first child at 0, next sibling at 4)** to number the records of a replay's value (`rec#N`, file order), because the spec leaves a record's layout to the module and the gate's value names records by file order. No slot's answer depends on it; see SPEC-QUESTIONS.md.

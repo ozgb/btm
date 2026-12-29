@@ -799,6 +799,31 @@ message is `function 0: <the instruction's own name>`, so a swapped name fails. 
 Finding 13 (`WasmFeatures::all()`) and 14 (`table_size` → `layout`): outside this change — `git diff f371ba5 -- src/loader.rs` is one comment line; the validation and table code are as `main` has them.
 Findings 1–12, 15–24: outside this change. Only a test and notes changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.
 
+## Display names (branch impl/core-text-names) — superseded by the two sessions below
+
+The first attempt (escaping every name); it was removed again: only `text_field` of `display.rs` differs from `main` now. Its req1 and req2 verdicts (`%25` of every name: `display` differed at line 4 in all 165 scenarios; the `%XX`-keeping variant: `ui-unit-info-picture` differed) are why.
+
+
+## Session: text names
+
+Changed `text_field` (`src/play/present/display.rs`): the string of a `text` item is no longer decoded and re-escaped; it is carried as the module spelled it, with only `,` and `#` written `%2C` and `%23` (empty `-`, `-` as `%2D`). The clip width still uses the decoded bytes. Own check: no game data here, so only the unit tests (two `eslots_mission` tests fail on `main` too, not touched). Verdicts: see below.
+
+Verdict req1: `frontend-endmission` and `frontend-side0-after-core` display `equal`; `frontend-krogoth-glamour` display first differs at line 234 (as expected, another cause). Display differs in 16 scenarios (baseline 17); every other group and kind as on the baseline.
+
+## Session: text names, narrowed
+
+The earlier name escaping of every name (`push_escaped`, `picture_field`, the surface-name rule) is removed: the revised spec says the core spells no byte of a name other than a `text` string a second time, and that change made `ui-unit-info-picture` differ at tick 51 (baseline equal). `display.rs`, `dispimp.rs` and `client/draw.rs` are those of `main` except `text_field` (a `text` string: `,` and `#` as `%2C` and `%23`, empty `-`, `-` as `%2D`). Verdict: see below.
+
+Verdict req1 (this narrowed change): `frontend-endmission` and `frontend-side0-after-core` display `equal`; `frontend-krogoth-glamour` first differs at line 234; `ui-unit-info-picture` equal. Play display 150 equal, 15 differ (baseline 148 and 17); commands, setup, trace, events, sound, ui as on the baseline; other groups as on the baseline.
+
+## Answer to the code review (text names)
+
+1 (pasted verdict paragraphs): fixed, removed from the unrelated sections. 2 (NONCONFORMANT entry): rewritten to the final behaviour. 3 (stale "Display names" section): marked superseded and cut. 4: unit test `text_field_spells_only_comma_and_hash` added (the shared helper with `name_field` is not done: outside the need of this change). 5: comment added; the spec has the module pass spelled text. Only tests, a comment and docs changed since the last verdict (req1 of the narrowed change), so no new submission was made.
+
+## Answer to the code review (text names, second round)
+
+1 (bytes of 0x80 or more): kept; the module spells every such byte `%XX`, so the path is not reached; stated in NONCONFORMANT.md. 2: entry reworded to the one real difference. 3, 4, 5: as answered above (no change). Only docs changed since the last verdict (req1 of the narrowed change: the three scenarios as wanted, `ui-unit-info-picture` equal), so no new submission was made.
+
 ## The parsers hosted in the engine module (branch impl/engine-parsers, round 1)
 
 **What changed.** The engine module (`/work/engine`) has the 12 parser slots after the 26 world view slots (`BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`, `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`,

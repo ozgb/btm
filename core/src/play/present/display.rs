@@ -30,6 +30,26 @@ pub fn fnv1a(data: &[u8]) -> u64 {
     h
 }
 
+/// The string of a `text` item as the module passes it, already spelled: only `,` and `#` are written `%2C` and `%23`; the empty
+/// string is `-`, and the string `-` is `%2D`. Every other byte is carried as passed (the module spells it; the core adds no guard).
+fn text_field(s: &[u8]) -> String {
+    if s.is_empty() {
+        return "-".to_string();
+    }
+    if s == b"-" {
+        return "%2D".to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    for &b in s {
+        match b {
+            b',' => out.push_str("%2C"),
+            b'#' => out.push_str("%23"),
+            _ => out.push(b as char),
+        }
+    }
+    out
+}
+
 /// A name as the log spells it for a field that may be empty: `-` for the empty name, `%2D` for the name `-`.
 pub fn name_field(s: &[u8]) -> String {
     if s.is_empty() {
@@ -566,7 +586,7 @@ impl Display {
         if !inside {
             return;
         }
-        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), name_field(text));
+        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), text_field(text));
         self.add("text", [x, y, x1, y1], &f, None);
     }
 
@@ -835,6 +855,15 @@ mod int_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn text_field_spells_only_comma_and_hash() {
+        use super::text_field;
+        assert_eq!(text_field(b"yet%2C%20the"), "yet%2C%20the");
+        assert_eq!(text_field(b"a,b#c"), "a%2Cb%23c");
+        assert_eq!(text_field(b""), "-");
+        assert_eq!(text_field(b"-"), "%2D");
+    }
+
     use super::*;
 
     fn display(live: bool) -> Display {
