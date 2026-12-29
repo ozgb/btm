@@ -1,0 +1,7 @@
+- `AllocateBuckets` and `FreeBuckets` are exported by the module and no recording of map holds a call of either. The three imports of `AllocateBuckets` (off-map bucket, free of the previous grid, grid), the rounding of *N* and every bucket byte are written from the spec text; only the *a*, *b* and some *flags* bits are confirmed, through bucket bytes in the movement recordings. Whether the host numbers or compares the module's own `SimAlloc`/`SimFree` calls in these slots is not stated by the kit.
+- `FreeBuckets` clears `width`, `height`, `count`, `cells` and `overflowBucket`, and keeps `widthFixed` and `heightFixed` (the reference does; Q26).
+- `AllocateBuckets` with *N* = 0 but *GW* or *GH* non-zero is undefined in the spec; the module writes the grid record and returns.
+- The reclaim pick, `RefreshMovedUnits`, `RefreshUnitIfStale`, `MAP_RECLAIM_FOOTPRINT`, `MAP_LOAD_PATH_LOCK_STAMP`, the off-map bucket paths and the player visibility test are in no recording; they follow the spec text only.
+- A pick scan whose step would wrap past `i32::MAX` stops instead of wrapping (the spec calls that case outside the contract).
+- A removal or clear of a unit with an off-map footprint skips the cells outside the map (the spec is silent).
+- The core no longer registers `map.AllocateBuckets` as an engine slot (the module exports it), and the core's native version and its tests are deleted; `core/` was not run against the oracle kit, only built and manifest-checked.

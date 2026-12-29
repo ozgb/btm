@@ -140,3 +140,16 @@ Update (round 3, second review): the module is unchanged (19553 bytes). build.sh
 - Finding 1: kept. Spec section 7 Edges: a `UnitsPerPlayer` of 0 is outside the contract, and the division traps (ABI 13).
 - Findings 2 and 3: kept, no clamp. Spec "Init" gives the recordings' case (game grid equals `map`). A `PathMapInfo` with negative, huge or mismatched sizes is outside the contract. A clamp would invent a behaviour the spec doesn't state.
 req9: equal on all five recordings.
+
+# map: update for the exported bucket slots
+
+Details are in `map/IMPLEMENTATION-NOTES.md`. `AllocateBuckets` and `FreeBuckets` are exports of the map module; the core's
+native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 0).
+
+- Verdicts, in order: req1 `equal` on all 14 recordings of `tests/replay/map/` (kit interfaces-v268, scope `recordings`).
+- `map/build.sh`: exit status 0 on the last commit; last line `wrapped target/map-raw.wasm: 22018 -> 22018 bytes`.
+- `core/` was only type-checked: its build stops at the missing prebuilt `core/modules/*.wasm` (not built in this
+  environment), with no other error.
+- Unclear in the spec/kit: no recording calls `AllocateBuckets` or `FreeBuckets`, so their imports and bytes are unconfirmed
+  beyond the movement recordings' bucket bytes (see `map/NONCONFORMANT.md`). The task names a branch `spec-map`; the repository
+  has `spec-map-buckets`, from which `impl/map` was cut.

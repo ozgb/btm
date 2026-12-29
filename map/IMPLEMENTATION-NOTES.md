@@ -65,3 +65,12 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
    segment at entry 400 (inside the range), with no cost in `Apply`. The no-op entry stays: the reference `imports` check
    requires the table import (ABI 9.1) and wasm-ld drops it when nothing uses the table.
 2. `rebuild` then `report` is now one helper, `rebuild_report`; behaviour and import order are unchanged.
+
+## Update: AllocateBuckets and FreeBuckets exported (spec map-buckets)
+
+- `AllocateBuckets` and `FreeBuckets` are now exports (17 exports, manifest order). They follow section 4 of the spec;
+  the grid is filled in place (a, then the cell maxima, then flags and b).
+- `map/manifest.json` lists both slots. In the core, `AllocateBuckets` left `engine` and `signatures.map` of
+  `core/manifest.json`, the native `allocate_buckets` and its tests left `eslots_misc.rs`, and `core/src/play/manifest.json`
+  was regenerated with `tools/manifest.py combine`. The core's invoke falls to the module's export, so los_radar's import
+  of `map.AllocateBuckets` reaches the module. Nothing in the core called `FreeBuckets`.
