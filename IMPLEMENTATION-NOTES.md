@@ -133,3 +133,9 @@ The module exports `SetSearchScale` as its ninth export (see `pathfinding/IMPLEM
 Update: req4 and req5 were `host-runtime` too; req6 returned `equal` on all five recordings (pathfinding build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`). Handed over.
 Update: req7 (same module, kit interfaces-v268) returned `equal` on all five recordings; build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. Handed over.
 Update (round 2): review applied — core no longer registers SetSearchScale, SET_SEARCH handler calls the module's export when hasScale is nonzero; `tools/manifest.py check` exit 0; core cargo tests could not run offline (no blake3 crate). req8 `equal` on all five recordings. build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. Handed over.
+Update (round 3, second review): the module is unchanged (19553 bytes). build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`.
+- Core: it did NOT compile in my tree (`cargo check --offline` fails: a crate is missing offline). The change is read, not compiled.
+- Finding 5 (nit): fixed. The `routes::field` fallbacks in `core/src/play/machine.rs` now match the table (steps 4, hasScale 8, scale 12).
+- Finding 4 (nit): kept. The spec lists the three imports and the table entry and says they are never called.
+- Finding 1: kept. Spec section 7 Edges: a `UnitsPerPlayer` of 0 is outside the contract, and the division traps (ABI 13).
+- Findings 2 and 3: kept, no clamp. Spec "Init" gives the recordings' case (game grid equals `map`). A `PathMapInfo` with negative, huge or mismatched sizes is outside the contract. A clamp would invent a behaviour the spec doesn't state.
