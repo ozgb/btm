@@ -187,3 +187,9 @@ req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped tar
 
 ## units: main merged into impl/units
 Main's typed access (`btm-abi`, `units/src/load/*`) now carries the five setup slots; the core registers none of them (and no longer `AllocateBuckets`, now the map module's). req1 (new): `equal` on all nine units recordings. `units/build.sh` exit 0; `python3 -I tools/manifest.py check` exit 0. Details in `units/IMPLEMENTATION-NOTES.md`.
+
+## Reproducible build (name section dropped)
+
+build.sh now runs `"$WASM_TOOLS" strip --delete name module.wasm -o module.wasm` after the fuel pass and before the manifest embed. Only `name` is removed; `producers` and `target_features` remain.
+Build exit status 0; last line of output: `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`.
+Two builds, one in /work/units and one in a copy of the tree at /tmp/cp2/units, are byte for byte equal (sha256 6ea8864ee41a304330817d645804701e847c8c2336ffa73cbfb2b3710b61a082). No `--remap-path-prefix` was needed.

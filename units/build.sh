@@ -11,5 +11,6 @@ cargo rustc --release $CARGO_FLAGS --target wasm32-unknown-unknown -- -C linker=
 cp target/wasm32-unknown-unknown/release/units.wasm target/units-raw.wasm
 python3 -I ../tools/wasm_nan.py target/units-raw.wasm -o target/nan.wasm
 python3 -I ../tools/wasm_fuel.py target/nan.wasm -o module.wasm
+"$WASM_TOOLS" strip --delete name module.wasm -o module.wasm
 python3 -I ../tools/manifest.py embed manifest.json module.wasm
 python3 -I ../tools/wasm_nan.py module.wasm --check
