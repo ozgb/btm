@@ -79,6 +79,11 @@ btm-playtest --game "<game data>" --host --map "Painted Desert" --players 2 --la
 | `--ai 2,3` | the seats of computer players (not slot 0, which is yours) |
 | `--computers -,-,1:raider,-` | which AI plays each seat of `--ai`, in slot order: `-` for the game's own, or the place of a mod of the match, from 1, and the name of one of its AIs ([Adding an AI](modding.md#adding-an-ai)) |
 | `--commander-death 0` or `1` | 1 (the default): a player whose commander dies is out. 0: the match goes on |
+| `--start-positions fixed` or `random` | whether seat 1 starts at the map's first start position and so on (fixed, the default), or everyone at a random one |
+| `--mapping mapped` or `unmapped` | whether the map is shown from the start, or is black until explored (unmapped, the default) |
+| `--line-of-sight true`, `circular` or `permanent` | what units see: hills block their sight (true, the default), they see everything in a circle around them, or everyone sees the whole of the map they have explored |
+| `--difficulty easy`, `medium` or `hard` | how well the game's computer players play (default medium) |
+| `--start-metal N`, `--start-energy N` | what each player starts with, 200 to 10000 (default 1000) |
 | `--name NAME` | your name, shown in the lobby and on the score screen (for a guest too) |
 | `--port P` | the UDP port to listen on (default: any free one; for a guest too) |
 | `--secret -` | read the session's secret, 10 hex digits, from the first line typed (or piped) in, in the place of a random one |
