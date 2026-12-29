@@ -143,4 +143,7 @@
 - Review 2 (nit, unchecked `alloc`): fixed; a 0 from `SimAlloc` is a missing file.
 - Review 3 (nit, docs): `docs/engine-in-wasm.md` and `core/ENGINE-DUTIES.md` now name only `ResetAIPlayers` as the engine's ai slot.
 - Review 4 (nit, `reset_ai_players`): kept. The spec (section 2) says the engine keeps its native default of the slot and nothing calls it; the native reset and the call of `LoadProfiles` are that default. Not reachable in a match.
-- `build.sh`: exit status 0 on the last commit; last line is the `wasm_nan.py --check` output (see the final run).
+
+- Verdicts, in order: req1 `failed` (unknown reason, every recording; the module was 46630 bytes and passed the local replay); req2 `equal` (the previous commit's module, 42937 bytes, as a control); req3 `failed` (the same module without `f64::from_bits`, which was not the cause); req4 `equal` (all 6 recordings, all 58 scenarios, digest and view, see below).
+- Cause of req1 and req3: the new decimal reader left its work areas (`DIG`, `BIG_A`, `BIG_B`) dirty in the statics, and ABI 12 hashes the statics after each tick and makes a change fatal. The areas are now zeroed before `read_double` returns. The local replay cannot show this (it does not hash the statics and no recording runs a `weight` line).
+- `build.sh`: exit status 0 on the last commit; last line `wrapped /tmp/tmp.*/raw.wasm: 43026 -> 42883 bytes`.

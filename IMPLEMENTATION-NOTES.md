@@ -168,3 +168,4 @@ req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped tar
 - Verdicts: req1 `equal` on all 6 ai recordings and all 58 scenarios (kit interfaces-v268).
 - `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
 - Unclear: no recording holds a call or import of the three slots; the task names `spec-ai`, the repository has `spec-ai-slots`.
+- Review round: the weight scale reader is now exact (bignum), and zeroes its work areas before returning (ABI 12 statics hash; req1 and req3 failed without it). Verdicts: req1 `failed`, req2 `equal` (control), req3 `failed`, req4 `equal` on all 6 recordings and 58 scenarios (47272 bytes). `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 43026 -> 42883 bytes`; manifest check exit 0.

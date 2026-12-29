@@ -1996,14 +1996,12 @@ fn pow2(k: i32) -> f64 {
     let mut v = 1.0f64;
     let mut k = k;
     while k > 0 {
-        let s = if k > 512 { 512 } else { k };
-        v *= f64::from_bits(((1023 + s) as u64) << 52);
-        k -= s;
+        v *= 2.0;
+        k -= 1;
     }
     while k < 0 {
-        let s = if k < -512 { 512 } else { -k };
-        v *= f64::from_bits(((1023 - s) as u64) << 52);
-        k += s;
+        v *= 0.5;
+        k += 1;
     }
     v
 }
@@ -2082,7 +2080,14 @@ fn read_double(t: &[u8]) -> f64 {
             nd += 1;
             exp -= 1;
         }
-        decimal_to_double(&dig[..nd], exp)
+        let v = decimal_to_double(&dig[..nd], exp);
+        // the statics are restored to zero before the call returns (ABI 12)
+        let mut k = 0;
+        while k < nd {
+            dig[k] = 0;
+            k += 1;
+        }
+        v
     };
     if neg {
         -r
@@ -2147,6 +2152,8 @@ fn decimal_to_double(digs: &[u8], exp: i32) -> f64 {
         bit += 1;
     }
     let sticky = !big_zero(a);
+    *a = [0; BIG];
+    *b = [0; BIG];
     let m = 128 - q.leading_zeros() as i32;
     let r = m - 53;
     let low = q & ((1u128 << r) - 1);
