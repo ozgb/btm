@@ -193,3 +193,4 @@ Main's typed access (`btm-abi`, `units/src/load/*`) now carries the five setup s
 build.sh now runs `"$WASM_TOOLS" strip --delete name module.wasm -o module.wasm` after the fuel pass and before the manifest embed. Only `name` is removed; `producers` and `target_features` remain.
 Build exit status 0; last line of output: `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`.
 Two builds, one in /work/units and one in a copy of the tree at /tmp/cp2/units, are byte for byte equal (sha256 6ea8864ee41a304330817d645804701e847c8c2336ffa73cbfb2b3710b61a082). No `--remap-path-prefix` was needed.
+Verdict on this submission (req1, sha256 6ea8864e…): `equal` on all 9 recordings. `python3 -I tools/manifest.py check` exits 0.
