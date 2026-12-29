@@ -76,3 +76,12 @@ Q-probe-1 is resolved and removed. The module's logic is unchanged; the last ver
 - Nit 2 (pool and items offsets hard-coded): kept. Spec section 3 fixes both by formula from *N* and the head's
   `pool`/`items` references are computed from them. The settings words 260 and 264 hold the same values, so the two
   styles agree on every input of the contract. The module is unchanged since req12, whose verdict is `equal`.
+
+## SetSearchScale change (spec at interfaces-v268)
+- Added the ninth export `SetSearchScale(scale: i32)`: when `Game.pathfinder` is 0 nothing happens, else `baseScale` (header +84) at
+  `g_blockBase` + `Game.pathfinder` is set to `scale`. It never reads `g_region`. `manifest.json` lists it in `exports` and `slots`.
+- build.sh: exit status 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. module.wasm is 19553 bytes (budget 38000);
+  its exports and imports match the kit's entry.
+- Local replay (tools/pfreplay.js): all five recordings equal.
+- Verdicts: req1, req2, req3: no result, `host-runtime` ("wine or the wasmtime runtime did not start (a fault of the host)").
+  There is no gate verdict on this change yet, so no hand-over bundle was made.
