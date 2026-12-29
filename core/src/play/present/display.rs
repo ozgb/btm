@@ -55,7 +55,8 @@ fn push_escaped(out: &mut String, s: &[u8], keep: bool) {
     }
 }
 
-/// The string of a `text` item, already decoded, as a name: every `%` is `%25`.
+/// The string of a `text` item as the module passes it, already spelled: only `,` and `#` are written `%2C` and `%23`; the empty
+/// string is `-`, and the string `-` is `%2D`.
 fn text_field(s: &[u8]) -> String {
     if s.is_empty() {
         return "-".to_string();
@@ -64,7 +65,14 @@ fn text_field(s: &[u8]) -> String {
         return "%2D".to_string();
     }
     let mut out = String::with_capacity(s.len());
-    push_escaped(&mut out, s, false);
+    for &b in s {
+        match b {
+            b',' => out.push_str("%2C"),
+            b'#' => out.push_str("%23"),
+            0x21..=0x7e => out.push(b as char),
+            _ => push_escaped(&mut out, &[b], false),
+        }
+    }
     out
 }
 
@@ -625,7 +633,7 @@ impl Display {
         if !inside {
             return;
         }
-        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), text_field(&raw));
+        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), text_field(text));
         self.add("text", [x, y, x1, y1], &f, None);
     }
 

@@ -153,3 +153,5 @@ the ten-archives-a-mount limit leaves it unmounted when the campaign menu reads 
 
 ## Q: `%` in the names of display lines
 engine-play.md (display.txt) says a `%` in a name other than a `text` string is written `%25`. With that, req1 differed at line 4 of `display` in all 165 scenarios (baseline: 148 equal): the module passes names with `%20` already spelled (the surface `SAVE UNDER`). The core now keeps a `%` followed by two hex digits in such names and escapes only the other bytes. Is the module meant to spell its names, or should the spec's `%25` hold with another reading?
+
+**Settled (engine-play.md, display.txt).** The module passes every name already spelled; the core spells no byte of a name twice, and writes only the `,` and `#` of a `text` string as `%2C` and `%23` (empty `-`, `-` as `%2D`). The `%25` reading is withdrawn.

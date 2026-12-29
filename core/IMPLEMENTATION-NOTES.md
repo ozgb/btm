@@ -816,3 +816,7 @@ Changed `src/play/present/display.rs`, `dispimp.rs`, `client/draw.rs`: `name_fie
 Verdicts: req1 (`%` of every name written `%25`): `display` differed at line 4 in all 165 scenarios, worse than the baseline; req2 keeps `%XX` triplets of names as the module spelled them (SPEC-QUESTIONS.md).
 
 req2: `display` of frontend-endmission and frontend-side0-after-core equal; frontend-krogoth-glamour first differs at line 234; play display 149 equal, 16 differ (baseline 148 and 17); the other groups and kinds as on the baseline.
+
+## Session: text names
+
+Changed `text_field` (`src/play/present/display.rs`): the string of a `text` item is no longer decoded and re-escaped; it is carried as the module spelled it, with only `,` and `#` written `%2C` and `%23` (empty `-`, `-` as `%2D`). The clip width still uses the decoded bytes. Own check: no game data here, so only the unit tests (two `eslots_mission` tests fail on `main` too, not touched). Verdicts: see below.
