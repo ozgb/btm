@@ -626,7 +626,7 @@ Otherwise `baseScale` becomes `scale`, and nothing else is written. It changes t
 The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
 step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
 nonzero, is passed to this slot. The module has no inbox and takes no effect. No recording has a `SetSearchScale` call:
-the slot is `unrecorded`, and the gate judges it through the core gate's `play` traces of `console-units`, which calls
+the slot is `unrecorded`, and the gate judges it through the traces of the scenarios that reach it: `console-units` calls
 it at tick 100 (ABI section 18.9).
 
 ### The engine slots
@@ -790,5 +790,5 @@ records.
 
 ## 8. Kit version
 
-Kit `interfaces-v266` and `reference-traces-v127`, the versions the gate judges against. Interface
+Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against. Interface
 `pathfinding` 4.1. The entry exports `SetSearchScale` from `interfaces-v266` (ABI section 18.9).
