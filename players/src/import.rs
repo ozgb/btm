@@ -23,12 +23,27 @@ impl GameType {
     }
 }
 
+/// A `MissionParams`: 31 words, of which the module reads the lava flag and the start resources.
 #[repr(C)]
 #[derive(Default)]
 pub struct MissionParams {
-    unread: [i32; 5],
-    pub lava_world: i32,
-    unread_too: [i32; 25],
+    words: [u32; 31],
+}
+
+impl MissionParams {
+    pub fn lava_world(&self) -> i32 {
+        self.words[5] as i32
+    }
+
+    /// `startMetal[player]`.
+    pub fn start_metal(&self, player: PlayerId) -> f32 {
+        f32::from_bits(self.words[11 + player.index()])
+    }
+
+    /// `startEnergy[player]`.
+    pub fn start_energy(&self, player: PlayerId) -> f32 {
+        f32::from_bits(self.words[21 + player.index()])
+    }
 }
 
 /// A `Point16`.
@@ -198,6 +213,8 @@ unsafe extern "C" {
     pub safe fn update_player_ai(player: i32);
     #[link_name = "UpdateSquads"]
     pub safe fn update_squads(player: i32);
+    #[link_name = "RebuildFeatureCells"]
+    pub safe fn rebuild_feature_cells(player: i32);
 }
 
 #[link(wasm_import_module = "economy")]
@@ -226,6 +243,12 @@ unsafe extern "C" {
     safe fn load_alloc(size: i32) -> u32;
     #[link_name = "SimAlloc"]
     pub safe fn sim_alloc(size: i32) -> u32;
+    #[link_name = "SimFree"]
+    pub safe fn sim_free(addr: u32);
+    #[link_name = "TdfRecord_GetFieldInt"]
+    safe fn tdf_get_field_int(record: u32, key: *const u8, default: i32) -> i32;
+    #[link_name = "TdfRecord_GetFieldString"]
+    safe fn tdf_get_field_string(record: u32, buffer: *mut u8, key: *const u8, size: i32, default: *const u8) -> i32;
     #[link_name = "RecordSimEvent"]
     fn record_sim_event(kind: i32, flags: i32, args: *const i32, count: i32);
     #[link_name = "SchedPassDeliver"]
@@ -237,6 +260,17 @@ unsafe extern "C" {
 // No slot calls it: the manifest entry lists it, so the module must import it.
 #[used]
 static LOAD_ALLOC: extern "C" fn(i32) -> u32 = load_alloc;
+
+/// An integer key of a mission file's record (`key` ends in a NUL).
+pub fn tdf_int(record: u32, key: &'static [u8], default: i32) -> i32 {
+    tdf_get_field_int(record, key.as_ptr(), default)
+}
+
+/// The text of a key of a mission file's record, in `buffer`, which is empty when the record has no such key.
+pub fn tdf_text(record: u32, key: &'static [u8], buffer: &mut [u8; 256]) -> bool {
+    static EMPTY: u8 = 0;
+    tdf_get_field_string(record, buffer.as_mut_ptr(), key.as_ptr(), 256, &EMPTY) != 0
+}
 
 pub fn deliver(module: Module) {
     sched_pass_deliver(module as i32);

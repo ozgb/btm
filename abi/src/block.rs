@@ -72,6 +72,8 @@ impl PlayerId {
 
 record! {
     pub struct Game: 234062 {
+        /// The skirmish's options table, as a block offset.
+        options: u32 = 10656,
         player_count: u16 = 10812,
         local_player: u8 = 10818,
         /// The player whose view is shown.
@@ -226,9 +228,13 @@ record! {
     pub struct Player: 331 {
         active: i32 = 0,
         id: u32 = 4,
+        lobby_data_synced: i32 = 12,
         sync_tick: u32 = 24,
         reject_reason: u8 = 34,
         info: BlockRef<PlayerInfo> = 39,
+        /// A text of up to 30 bytes.
+        name: [u8; 30] = 43,
+        full_name: [u8; 30] = 73,
         units_begin: BlockRef<Unit> = 103,
         /// The last unit of the player's slice of the pool.
         units_end: BlockRef<Unit> = 107,
@@ -276,9 +282,12 @@ record! {
         /// By player: whether this one shares its sight with it.
         share_los: [u8; 11] = 286,
         share_vision: [u8; 11] = 297,
+        share_mapping: [u8; 11] = 308,
+        alliance: u8 = 319,
         units_created: i32 = 320,
         unit_count: u16 = 324,
         index: u8 = 326,
+        start_pos: u8 = 327,
         rank: u8 = 328,
         flags: u16 = 329,
     }

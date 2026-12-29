@@ -482,21 +482,14 @@
       "table_base": 368,
       "blocked": true,
       "engine": {
-        "LoadDefaultAIScript": "engine load: no step of docs/schedule.md calls it: it runs ai.LoadProfiles, which step 25 reaches through players.InitPlayers",
+        "LoadDefaultAIScript": "engine load: no caller: it runs ai.LoadProfiles and nothing else",
         "FreePlayers": "engine free: frees the player slots at the end of a match, which the engine keeps",
-        "InitPlayerResources": "engine load: the engine's match setup gives each player the starting metal and energy of its game type (the mission's under game type 1, once; the options' under game type 2, twice; the host slot's under game type 3, once) after the steps of docs/schedule.md",
         "LoadPlayerControllers": "saved game: reads which player is a human and which a computer from a saved game",
         "LoadPlayers": "saved game: reads the players of a saved game from a bank",
         "SavePlayers": "saved game: writes the players of a saved game to a bank",
-        "RebuildAIFeatureCells": "engine load: the engine's match setup rebuilds the computer players' feature cells after the steps of docs/schedule.md",
-        "SetupPlayerSlot": "engine load: the menus and the main loop fill the player slots before the steps of docs/schedule.md",
         "UpdateBlink": "presentation: steps the blink of the player markers, called by the in-game dialogs",
         "LoadConditions": "saved game: reads the conditions state of a saved game from a bank",
         "SaveConditions": "saved game: writes the conditions state of a saved game to a bank",
-        "RegisterConditions": "engine load: the mission loader reads the conditions of a mission file, before the steps of docs/schedule.md",
-        "FreeConditions": "engine free: frees the condition objects, which the engine keeps",
-        "DeleteConditions": "engine free: frees the condition objects and the conditions object, which the engine keeps",
-        "NewConditions": "engine load: the mission loader builds the conditions object, before the steps of docs/schedule.md",
         "WriteState": "a dump query, called from the harness only"
       }
     },
