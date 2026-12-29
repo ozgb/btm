@@ -368,7 +368,7 @@ details of how the core and its modules meet.
   (`kit:docs/module-abi.md`, section 2.1), and no recording reads past them. A core that gives more is not wrong for the
   modules of the kit, which declare no maximum; a module that declares one of exactly `memory_pages` is in no vector of
   the scenario mode. The `loader` group judges the memory its own vectors create, at exactly the size they ask for, and
-  the import-limit check of the refusals below with it.
+  the `instantiate` refusal below for a memory import whose limits do not fit (vector `instantiate_bad_max`) with it.
 - **The extremes of the runtime:** the order in which a `qsort` ends equal elements (the logic has no `qsort` call), a `sprintf` width or precision above 4096 and a `shuffle` of more than 2^24 elements
   may be refused or written as the core likes (section 4.7). No vector reaches either
   (`kit:runtime/vectors/README.md`, "Left out").
