@@ -54,6 +54,11 @@ impl<T: Pod> Field<T> {
         // SAFETY: as in `get`.
         unsafe { (self.addr as usize as *mut T).write_unaligned(value) }
     }
+
+    #[inline]
+    pub fn update(self, change: impl FnOnce(T) -> T) {
+        self.set(change(self.get()));
+    }
 }
 
 impl<T: Pod, const N: usize> Field<[T; N]> {
