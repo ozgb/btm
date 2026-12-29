@@ -60,7 +60,8 @@ joined without restarting. When something fails, a box says what and goes back t
 
 ## From the command line
 
-The match is chosen on the host's command line and starts when everyone has joined and loaded.
+The match is chosen on the host's command line and starts when everyone has joined and loaded. After the match, the score
+screen's Exit Game button closes the program.
 
 ## Hosting
 

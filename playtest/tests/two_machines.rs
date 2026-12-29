@@ -22,6 +22,20 @@ Mod.on('MatchEnded', function(player, result) error('say: ' .. player .. ' ' .. 
     assert!(!left[0].1.contains("desync"), "{left:?}");
 }
 
+/// The score screen's button ends the program, as there are no menus to go back to.
+#[test]
+fn leaving_the_score_screen_ends_a_match_with_no_menus() {
+    let dir = Dir::new("pair-score");
+    let set = dir.match_mod(&["MatchResult"], "Mod.on('MatchResult', function(player) return player == 1 and 1 or 2 end)");
+    // the button's middle, as `made-data/src/screens.rs` places it, clicked until the screen is there to take it
+    let clicks: String = (600..4900).step_by(50).map(|f| format!("{f} mouse move 320 426\n{} mouse left down 320 426\n{} mouse left up 320 426\n", f + 2, f + 4)).collect();
+    for p in dir.pair_input("", "", &set, &clicks, [5000, 5000]) {
+        assert!(p.end.contains("the match is over after tick"), "{p:?}");
+        assert_eq!(p.code, Some(0), "{p:?}");
+        assert!(p.frames.is_some_and(|n| n < 5000), "{p:?}");
+    }
+}
+
 /// A mod that hears every hook, and keeps a number made of all that it was told in its memory: a hook that tells it something else on one
 /// machine than on the other, such as that machine's own player, ends the match.
 #[test]

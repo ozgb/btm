@@ -1,5 +1,6 @@
 # Decisions that may not conform
 
+- In a match between people that the command line started, the score screen's `MainMenu` says `Exit Game` and ends the program (frontend spec 4.F.7): btm's own rule, in the multiplayer build only.
 - A page's own button for another page that is `SPEEDS`, `VISUALS`, `SOUND` or `MUSIC` releases the menu's button of the page that closed; `CANCEL` and `PREV` do not. `VISUALS`, `SPEEDS` and `CANCEL` as the closing page are Unrecorded in 4.11, so I extended the recorded `SOUND` and `MUSIC` behaviour to `VISUALS`/`SPEEDS` (same radio group) and not to `CANCEL` (like `PREV`).
 - Dialogs and menus other than the unit information dialog, the score panel and the chat line, at a size other than 640 by 480, are centred with the match's W and H by the 4.3.3 formulas; no recording confirms their pixels.
 - A chat line from another player is shown with that player's logo and asks for `MessageArrived`, and in a match between people the digit `0` addresses slot 0 (battle spec 4.A.7, "Chat between people"): btm's own rules, as no recording receives a line (A-U20, A-U21).
