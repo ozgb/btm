@@ -252,7 +252,7 @@ pub unsafe fn overlay_mode() -> i32 {
 /// True when the unit with this id was in the visible list of the latest frame that drew (4.A.2.1): the events of a frame are
 /// acted on before its own drawing makes the new list, so the list held is the one of the frame before.
 pub unsafe fn was_visible(id: u32) -> bool {
-    is_visible_now(id)
+    #[cfg(feature = "mods")] if !crate::mods::was_shown(id) { return false; } is_visible_now(id)
 }
 
 /// True when the unit is in the visible list of the frame being drawn.
@@ -687,7 +687,7 @@ pub unsafe fn make_visible() {
             continue;
         }
         if (s.vis_n as usize) < s.vis.len() {
-            s.vis[s.vis_n as usize] = r16(u + U_ID) as u16;
+            s.vis[s.vis_n as usize] = r16(u + U_ID) as u16; #[cfg(feature = "mods")] crate::mods::note_shown(s.vis_n as usize, [left, top, right, bottom]);
             s.vis_n += 1;
         }
         let row = (uz - sy) / 16 + 16;

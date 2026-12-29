@@ -196,11 +196,12 @@ impl Between<'_> {
         self.camera.map(|v| v.clamp(-room as f32, room as f32))
     }
 
-    /// How far all of a layer is drawn from where its operations have it, on the surface of a view with this much room round it.
-    pub fn layer(&self, l: Option<Layer>, thing: Option<&Thing>, room: i32) -> [f32; 2] {
+    /// How far the operation `i` of a layer is drawn from where it has its place, on the surface of a view with this much room round it.
+    pub fn layer(&self, l: Option<Layer>, thing: Option<&Thing>, i: usize, room: i32) -> [f32; 2] {
         let (r, by) = (room as f32, self.camera(room));
         match l {
             Some(Layer::Ground | Layer::Scripts) => [r, r],
+            Some(Layer::World) if thing.is_some_and(|t| t.script.contains(&i)) => [r, r],
             // these are on the map
             Some(Layer::Interface) if thing.is_some_and(|t| matches!(t.kind, Kind::Site | Kind::Drag)) => [r, r],
             Some(Layer::Interface) => [r + by[0], r + by[1]],

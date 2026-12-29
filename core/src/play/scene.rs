@@ -60,6 +60,8 @@ impl Kind {
 pub struct Thing {
     /// Its operations in `Packet::ops`, never none. One thing may have several entries.
     pub ops: Range<usize>,
+    /// Those of them that a script drew for a `Selection`: as the layers of the scripts, they are drawn as if the view had no room round it.
+    pub script: Range<usize>,
     pub kind: Kind,
     /// Only its shadow. A model draws its own shadow and has no entry for it.
     pub shadow: bool,

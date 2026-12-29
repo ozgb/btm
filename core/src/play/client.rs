@@ -992,8 +992,7 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
     };
     let rect = if whole { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] } else { cl.state.rect() };
     // what they draw on the map goes on in the room round the view
-    let room = if layer > 2 { scene::margin(h) } else { 0 };
-    let rect = [rect[0] - room, rect[1] - room, rect[2] + room, rect[3] + room];
+    let rect = roomy(rect, if layer > 2 { scene::margin(h) } else { 0 });
     let mut nothing = Enc::default();
     nothing.nil();
     let mut order: Vec<usize> = (0..count(c)).collect();
@@ -1001,6 +1000,10 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
         order[..=at].rotate_right(1);
     }
     draw_each(c, &order, rect, event, &nothing).map(|_| ())
+}
+
+fn roomy(r: [i32; 4], room: i32) -> [i32; 4] {
+    [r[0] - room, r[1] - room, r[2] + room, r[3] + room]
 }
 
 /// Calls the mods' drawing callback, each with a target and a clip of its own. Whether one of them returned `true`.
@@ -1040,20 +1043,26 @@ fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i3
 fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<bool, Error> {
     let h = host(c);
     let mem = h.mem;
+    let (room, start) = (scene::margin(h), scene::so_far(h));
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.started) else { return Ok(false) };
     let order: Vec<usize> = (0..cl.mods.len()).filter(|i| !cl.mods[*i].selection_failed && cl.mods[*i].inst.as_ref().is_some_and(|x| x.has(SELECTION))).collect();
     if order.is_empty() {
         return Ok(false);
     }
-    let rect = cl.state.rect();
-    let p: [i32; 8] = std::array::from_fn(|i| mem.r32(record + 4 + 4 * i as u32) as i32);
+    let rect = roomy(cl.state.rect(), room);
+    // the presentation has the corners on the surface with the room, and a script as without it
+    let p: [i32; 8] = std::array::from_fn(|i| mem.r32(record + 4 + 4 * i as u32) as i32 - room);
     let mean = |k: usize| (0..4).map(|i| p[2 * i + k] as f64).sum::<f64>() / 4.0;
     let (x, y) = (mean(0), mean(1));
     let radius = (0..4).map(|i| (p[2 * i] as f64 - x).hypot(p[2 * i + 1] as f64 - y)).fold(0.0, f64::max);
     let mut t = Enc::default();
     t.map(5).key("unit").int(mem.r32(record));
     t.key("x").int(x.round() as i32).key("y").int(y.round() as i32).key("radius").int(radius.round() as i32).key("corners").ints(&p);
-    draw_each(c, &order, rect, SELECTION, &t)
+    let stands = draw_each(c, &order, rect, SELECTION, &t);
+    if let Some(start) = start {
+        scene::drew(host(c), start);
+    }
+    stands
 }
 
 /// `client.Nano`: the colour to draw nano particles of a colour of theirs in.

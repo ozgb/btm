@@ -9,7 +9,7 @@ fn model(x: i32, turn: i32, gun: i32) -> LiveOp {
 
 /// A frame at `tick` with a unit at `x`, seen from `camera`.
 fn frame(n: u32, tick: u32, x: i32, turn: i32, gun: i32, camera: i32) -> Packet {
-    let thing = Thing { ops: 0..1, kind: Kind::Unit, shadow: false, seen: true, id: 7, of: None, unit: None, at: [x * ONE, 0, 0], from: None };
+    let thing = Thing { ops: 0..1, script: 0..0, kind: Kind::Unit, shadow: false, seen: true, id: 7, of: None, unit: None, at: [x * ONE, 0, 0], from: None };
     let view = View { target: "BATTLEVIEW".into(), rect: [128, 32, 768, 576], camera: (camera, 0), margin: 64 };
     let scene = Scene { view, layers: vec![(Layer::World, 0..1)], things: vec![thing], shaders: vec![], looks: vec![], shadows: true, looked: Default::default() };
     Packet {
@@ -50,6 +50,15 @@ fn a_thing_and_the_camera_are_part_of_the_way() {
     // at the end it is the frame itself
     let (by, item, camera) = seen(&of, 0.0);
     assert!(by == [0.0; 2] && item.is_none() && camera == [0.0; 2]);
+}
+
+#[test]
+fn what_a_script_draws_for_a_box_goes_as_its_layers() {
+    let p = frame(1, 10, 100, 0, 0, 500);
+    let thing = Thing { ops: 0..3, script: 1..2, ..p.scene.unwrap().things[0].clone() };
+    let past = Past::default();
+    let b = past.between(0.0);
+    assert_eq!([0, 1, 2].map(|i| b.layer(Some(Layer::World), Some(&thing), i, 64)), [[0.0; 2], [64.0; 2], [0.0; 2]]);
 }
 
 #[test]

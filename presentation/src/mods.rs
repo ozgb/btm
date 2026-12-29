@@ -127,12 +127,23 @@ pub unsafe fn widen(on: bool) {
     WIDE = if on && VIEW.is_some() && !COVERED { MARGIN } else { 0 };
 }
 
-/// Whether any of the unit is in the view, and not only in the room round it.
-pub unsafe fn shown(ur: usize) -> bool {
-    let (fx, fz, hh) = crate::c::bounds(r16(ur + U_UNIT_DEF_INDEX));
-    let whole = crate::math::whole;
-    let (x, y, z) = (whole(ri32(ur + U_X)) - e::scroll_x(), whole(ri32(ur + U_Y)), whole(ri32(ur + U_Z)) - e::scroll_y());
-    MARGIN == 0 || x - 8 * fx < screen::vw() && x + 8 * fx >= 0 && z - 8 * fz - (y + whole(hh)) / 2 < screen::vh() && z + 8 * fz - y / 2 >= 0
+/// The unit goes into the list of visible ones (`a::make_visible`) at `i`: notes whether some of it is in the view, and not only in the room
+/// round it. The plain build has the array this is kept in and doesn't use it. `r` is its box on the surface, the last two inclusive.
+pub unsafe fn note_shown(i: usize, r: [i32; 4]) {
+    crate::a::st().vis_prev[i] = (r[0] < screen::bw() - WIDE && r[2] >= 128 + WIDE && r[1] < screen::bh() - 32 - WIDE && r[3] >= 32 + WIDE) as u16;
+}
+
+pub unsafe fn shown(i: usize) -> bool {
+    crate::a::st().vis_prev[i] != 0
+}
+
+pub unsafe fn was_shown(id: u32) -> bool {
+    let s = crate::a::st();
+    (0..s.vis_n as usize).any(|i| s.vis[i] as u32 == id && shown(i))
+}
+
+pub unsafe fn shown_units() -> i32 {
+    (0..crate::a::st().vis_n as usize).filter(|i| shown(*i)).count() as i32
 }
 
 /// The bits that a button event takes into the mouse queue's held state, for the scroll that the player saw as it came.

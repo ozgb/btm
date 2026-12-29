@@ -1134,7 +1134,8 @@ fn draw_smooth(artist: &mut Artist, rx: &Receiver<Sent>, came: VecDeque<Sent>, g
         for between in [false, true] {
             // a wait on the channel is as coarse as the system's timer, some 15 ms; a sleep isn't
             loop {
-                loop {
+                // no more than one is ever early: where the drawing can't keep up, the game waits for it as it does without this
+                while waiting.len() < 2 {
                     match rx.try_recv() {
                         Ok(s) => {
                             let start = pace.came(s.2.from, s.2.sent);
@@ -1180,7 +1181,11 @@ fn draw_smooth(artist: &mut Artist, rx: &Receiver<Sent>, came: VecDeque<Sent>, g
         let Some(drawn) = drawn else {
             continue;
         };
-        let Some(done) = artist.d.gpu.as_ref().map(|g| g.until_done()) else { continue };
+        let Some(done) = artist.d.gpu.as_ref().map(|g| g.until_done()) else {
+            // the adapter has failed, and the other renderer drew this one and draws all after it
+            give.send(Given { drawn, at: t, done: Box::new(|_| Instant::now()), went: None }).ok()?;
+            return Some(waiting.into_iter().map(|(_, s)| s).collect());
+        };
         let drew = Instant::now();
         // two frames for one picture say nothing of what one takes
         let went = (due < 2).then_some((due == 0, t, drew));
@@ -1571,7 +1576,7 @@ mod tests {
         q.shown = None;
         q.push(7, 4, 4);
         let taken: Vec<_> = std::iter::from_fn(|| q.take_mouse().map(|e| (e.kind, q.saw.pop_front().flatten()))).collect();
-        assert_eq!(taken, [(5, Some((10, 20))), (6, Some((30, 40))), (7, None)]);
+        assert_eq!(taken, [(5, Some((10, 20))), (6, Some((30, 40))), (7, None), (4, None)]);
         assert!(q.saw.is_empty());
     }
 

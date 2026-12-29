@@ -1400,10 +1400,10 @@ the software renderer, and in a covered view (section 4.6), there are only the f
 isn't in both ticks, or went more than 200 world pixels in one along an axis, was put there and doesn't slide. The hit point bars go with their units. The view scrolls in the same way; a jump of more than 200 pixels in a frame, as with a click on the minimap, is made at once. The corner of the drag box
 that the pointer holds follows the pointer. All else on the screen changes with the frames.
 
-**The time.** A picture can only be drawn when the frame after it is there. So the battle is shown later than without this, by about a frame and what the frame and the picture take to make. The pointer isn't.
+**The time.** At a game speed that isn't a whole number of ticks a frame, a frame shows the part of the next tick that has gone by, and is a tick late for that. A picture can only be drawn when the frame after it is there. So the battle is shown later than without this, by about a frame and what the frame and the picture take to make. The pointer isn't.
 
 **The room round the view.** A picture from before a frame's scroll shows places that the frame's view doesn't. So with a rate the battle is drawn on a surface of its own as a scaled one is (section 4.14), at any scale, and the world there has *m* = 64 more pixels on each side: the
-terrain, the things, the marks in the world and the fog are drawn and cut for a view that is *2m* wider and higher and whose scroll is *m* less each way. So the fog hides in that room what it hides in the view. The layers of the scripts and of the interface are drawn without it:
+terrain, the things, the marks in the world and the fog are drawn and cut for a view that is *2m* wider and higher and whose scroll is *m* less each way. So the fog hides in that room what it hides in the view. The layers of the scripts and of the interface, and what a script draws for a `selection`, are drawn without it:
 their operations have the places of section 4.14, and the host moves them by *m* to the right and down. `scene.View` gives the wide rect and its scroll, and `scene.Margin` *m*. The screen shows the part without the room. View coordinates, `UI.state()`, `UI.toScreen` and all that a script gets are as without it, and
 "all units on the screen" are those with some part in the view, not in the room alone.
 

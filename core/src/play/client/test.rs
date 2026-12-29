@@ -181,8 +181,9 @@ fn the_view_has_room_round_it_while_a_mod_asks_for_more_pictures() {
     }
     // one that gives the rate up
     let mut g = Game::new(&["UI.frameRate(60) Client.on('frame', function() UI.frameRate() end)"]);
-    g.client().looked.set(ShaderState::On);
     g.input(&[]);
+    g.client().looked.set(ShaderState::On);
+    assert_eq!(g.client().mods[0].frame_rate, 0);
     assert!(actions(&mut g).is_empty());
 }
 
@@ -190,9 +191,9 @@ fn the_view_has_room_round_it_while_a_mod_asks_for_more_pictures() {
 fn the_scroll_that_the_player_saw_is_no_scripts() {
     let _one = lock();
     let mut g = Game::new(&["UI.frameRate(60) Client.on('input', function(e) error(e.type, 0) end)"]);
-    g.client().looked.set(crate::play::scene::ShaderState::On);
     // without the room round the view it says nothing that the presentation doesn't know
     assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
+    g.client().looked.set(crate::play::scene::ShaderState::On);
     assert_eq!(g.action(), [MARGIN, 1, ROOM]);
     assert!(g.action().is_empty());
     assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
@@ -477,6 +478,34 @@ fn a_mod_can_stand_for_a_selection_box() {
     assert_eq!(offer(&mut g, 2), (true, vec![circle.clone(), line]));
     assert_eq!(offer(&mut g, 3), (false, vec![circle]));
     assert_eq!(g.said(1), ["three"]);
+}
+
+#[test]
+fn a_selection_mark_is_drawn_as_if_the_view_had_no_room_round_it() {
+    let _one = lock();
+    let mut g = Game::new(&["Client.on('selection', function(b) Draw.circle(b.x, b.y, b.radius, 7) Draw.rect(-500, -500, 2000, 2000, 1) end)"]);
+    g.input(&[]);
+    let mem = g.m.store.data().mem;
+    for (i, v) in [640, 480, 128, 32, 512, 416].into_iter().enumerate() {
+        mem.w32(STATE + 4 * (word::SCREEN + i) as u32, v);
+    }
+    let h = g.m.store.data_mut();
+    let d = &mut h.present.as_deref_mut().unwrap().disp;
+    d.ensure();
+    d.live = Some(Vec::new());
+    for (name, a) in [("View", vec![128, 32, 768, 576, 0, 0]), ("Margin", vec![64]), ("Layer", vec![2]), ("Thing", vec![1, 2, 2, 0, 0, 0])] {
+        scene::call(h, name, &a);
+    }
+    // the corners are on the surface that has the room
+    for (i, v) in [2, 344, 264, 364, 244, 384, 264, 364, 284].into_iter().enumerate() {
+        mem.w32(BUFFER + 4 * i as u32, v);
+    }
+    assert!(!selection(&mut g.m.store, BUFFER).unwrap());
+    // the game's own box after them
+    draw_ops(g.m.store.data_mut(), 4);
+    let s = scene::take(g.m.store.data_mut()).unwrap();
+    assert_eq!((s.things[0].ops.clone(), s.things[0].script.clone()), (0..6, 0..2));
+    assert_eq!(lines(&mut g)[..2], ["circle screen 280 180 321 221 300 200 20 7", "outline screen 64 -32 704 512 -500 -500 1999 1999 1"]);
 }
 
 #[test]

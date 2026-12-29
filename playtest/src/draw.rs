@@ -1026,7 +1026,7 @@ impl<'a> Moves<'a> {
         let layer = layers.get(layers.partition_point(|(_, r)| r.end <= i)).map(|(l, _)| *l);
         let (thing, scale) = (self.thing(i), g.scale_of(&view.target));
         let (own, item) = thing.filter(|_| matches!(layer, Some(Layer::World | Layer::Marks))).map_or(([0.0; 2], None), |t| self.between.thing(t, scale));
-        g.move_by(self.between.layer(layer, thing, view.margin), own);
+        g.move_by(self.between.layer(layer, thing, i, view.margin), own);
         if l.starts_with("model ") {
             let cargo = cargos_at(&ops[i + 1..]).map(|(k, _)| self.thing(i + 1 + k).and_then(|t| self.between.thing(t, scale).1));
             g.posed(std::iter::once(item).chain(cargo).collect());
@@ -1163,7 +1163,7 @@ mod tests {
     /// A frame of a flat map 40 high, `with` a blast under the fog that the player doesn't see. The shader is `text`.
     fn packet(text: &Arc<Vec<u8>>, with: bool) -> Packet {
         let mut lines = vec!["fill screen 0 0 640 480 9", "terrain screen 128 32 640 448 any 0 0", "fill screen 150 300 170 320 30", "line screen 128 32 640 448 160 310 200 310 7"];
-        let thing = |ops, kind, seen, at| Thing { ops, kind, shadow: false, seen, id: 1, of: None, unit: None, at: [0, at << 16, 0], from: None };
+        let thing = |ops, kind, seen, at| Thing { ops, script: 0..0, kind, shadow: false, seen, id: 1, of: None, unit: None, at: [0, at << 16, 0], from: None };
         let mut things = vec![thing(2..3, Kind::Unit, true, 90), thing(3..4, Kind::Smoke, true, 200)];
         if with {
             lines.push("fill screen 210 330 230 350 30");

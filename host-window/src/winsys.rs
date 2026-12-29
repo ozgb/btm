@@ -64,6 +64,9 @@ const RETRY_CAP_MS: u64 = 500;
 static WIN: Mutex<Option<Win>> = Mutex::new(None);
 /// The window's inner size, width in the high half, for threads that may neither call on the window nor wait for it.
 static INNER: AtomicU64 = AtomicU64::new(0);
+/// How many pictures the window's monitor shows in 1000 seconds, for the same threads, or 0.
+#[cfg(feature = "gpu-renderer")]
+static RATE: AtomicU64 = AtomicU64::new(0);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
 /// The window took a new size from the window system: the confinement is asked for again at the next pointer move inside the
 /// window, not at once. While someone drags the window's border the pointer is on the border, outside the inner area, and a
@@ -158,23 +161,30 @@ pub struct Beat {
 
 #[cfg(feature = "gpu-renderer")]
 pub fn beat() -> Beat {
-    // asked for now and then: the window can go to another screen
-    static LAST: Mutex<Option<(Instant, f64)>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let every = match *last {
-        Some((at, every)) if at.elapsed() < Duration::from_secs(1) => every,
-        _ => {
-            let rate = win().as_ref().and_then(|w| w.window.current_monitor()?.refresh_rate_millihertz()).filter(|r| *r >= 20_000);
-            let every = 1000.0 / rate.unwrap_or(60_000) as f64;
-            *last = Some((Instant::now(), every));
-            every
-        }
+    let every = match RATE.load(Ordering::Relaxed) {
+        rate @ 20_000.. => 1000.0 / rate as f64,
+        _ => 1.0 / 60.0,
     };
     // the system tells of one screen: where that has another pace, only ours is known
     match crate::vblank::last() {
         Some((of, at)) if (of / every - 1.0).abs() < 0.02 => Beat { every: of, at: Some(at) },
         _ => Beat { every, at: None },
     }
+}
+
+/// Reads the monitor's pace now and then, as the window can go to another one: on the window's own thread, which the drawing one must not
+/// wait for.
+#[cfg(feature = "gpu-renderer")]
+fn follow_rate() {
+    static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut next = lock(&NEXT);
+    let now = Instant::now();
+    if next.is_some_and(|t| now < t) {
+        return;
+    }
+    *next = Some(now + Duration::from_secs(1));
+    let rate = win().as_ref().and_then(|w| w.window.current_monitor()?.refresh_rate_millihertz());
+    RATE.store(rate.unwrap_or(0) as u64, Ordering::Relaxed);
 }
 
 /// The window covers its monitor, or is a window again.
@@ -682,6 +692,8 @@ pub fn pump(wait: bool) -> i32 {
         });
         housekeeping(true);
         follow_pointer();
+        #[cfg(feature = "gpu-renderer")]
+        follow_rate();
         take_close_signal();
         if !wait
             || s.quit.load(Ordering::SeqCst)
