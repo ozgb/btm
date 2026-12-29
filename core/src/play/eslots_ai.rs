@@ -536,7 +536,9 @@ mod tests {
         for t in [1u32, 3] {
             let h = host(&mut fx.store);
             h.mem.w32(defs + L::UnitDef::SIZE * t + L::UnitDef::flags1, 0x80_0000);
+            load_begin(&mut fx.store, crate::engine::LOAD_RELOAD).unwrap();
             call_void(&mut fx.store, Module::Units, "ReloadUnitType", &[t as i32]).unwrap();
+            load_end(&mut fx.store, crate::engine::LOAD_RELOAD);
         }
         let c = &mut fx.store;
         run_profile_text(c, b"plan any hard\nplan hard any\nweight armcom 2.5\nlimit weapon 7 # x\nweight nothing\n// foo\nlimit\n").unwrap();

@@ -450,7 +450,12 @@ fn run_console<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], harness: bo
         "reload" => {
             if w.len() > 1 {
                 if let Some(t) = find_type_by_name(h, w[1]) {
-                    publish_ev(c, Ev::new(kind::UNITS_RELOAD_TYPE).u("type", t))?;
+                    // the reload is a bracket of the load, opened before the owner's `Apply` and closed when it returns
+                    // (docs/module-abi.md, section 18.6): the module's `ReloadUnitType` calls `LoadAlloc`
+                    load_begin(c, crate::engine::LOAD_RELOAD).map_err(|e| err(e))?;
+                    let r = publish_ev(c, Ev::new(kind::UNITS_RELOAD_TYPE).u("type", t));
+                    load_end(c, crate::engine::LOAD_RELOAD);
+                    r?;
                 }
             }
         }
