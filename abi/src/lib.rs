@@ -1,0 +1,17 @@
+//! Typed access to the memory the game modules share.
+//!
+//! The modules read and write one linear memory whose records have fixed offsets, mostly unaligned, and which the host and the other
+//! modules write between and during a module's calls. A Rust reference to a record would promise what the ABI doesn't, so a
+//! record here is a `Copy` handle that holds an address, and each access is one unaligned load or store.
+//!
+//! The one promise callers make is that a handle's address is good, where they make the handle: [`Record::at`] is `unsafe`,
+//! and a slot that takes a record as its argument has the host's word for it.
+#![no_std]
+
+mod block;
+mod mem;
+mod word;
+
+pub use block::{Game, Player, PlayerId, Unit, UnitResources};
+pub use mem::{BlockRef, Field, Pod, Record};
+pub use word::Word;
