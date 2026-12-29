@@ -163,3 +163,40 @@ Verdict req11 (module 45,332 bytes): `equal`. `build.sh`: exit 0, last line `met
 ## Kit move to interfaces-v212 / reference-traces-v108
 Merged `spec-load-units` (pin moved to the new kit; K14 and K15 settled, size budget 48000). No module change.
 Verdict req1 (kit interfaces-v212 / reference-traces-v108, module 45,332 bytes): `equal` on all 9 `units` recordings. `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 50392 -> 51055 bytes`.
+
+## Typed access through `btm-abi`
+The module's raw addresses, offsets and `static mut` are gone: it reads and writes the shared memory through the records of `../abi`
+(`btm-abi`), so a build of `units/` needs `abi/` beside it. The sections above name functions and files that are no longer there. No
+behaviour changed inside the contract, and no spec.
+Outside the contract:
+- A null `Unit.def` or `Unit.player` reads the start of the block, where it read address 0.
+- A player with a null `unitsBegin` or `unitsEnd` has no units. They were read from address 0 on.
+- A player's number above 10 is no ally of its own in `RefreshFactoryIndex` and has no `shareVision` byte in the credit of a death, where
+  the bytes after the arrays were read. The killer's slot above 10 reads the record past the tenth player, as 10 does. For 10 nothing
+  changed.
+- With `mods`, `WorkAmount` isn't raised for a null builder, whose type was read from address 0.
+- The walk of a damaged list ends after 100,000 records, as before, and at a reference past the memory. The unlinking of a reference
+  walked up to 4,000,000.
+Where things are:
+- `src/lib.rs` has the slots, `block.rs` the data words, the flags and the lists, `import.rs` the imports with their payloads, `math.rs` and
+  `sine.rs` the maths, and `event.rs` `Apply`.
+- `create.rs` makes and captures units, `death.rs` has their deaths, `construction.rs` building and repair, `activation.rs` the activation
+  bits, `ground.rs` how a unit stands, `place.rs` its place and its carrier, `references.rs` the references to it, `update.rs` its turn,
+  `query.rs` what it can do to another, `types.rs` the search of the types, and `factories.rs` the factory index.
+- `hooks.rs` has the hooks of both builds. Without `mods` nothing in it calls an import.
+- `src/load/` takes the place of `load.rs`: `file.rs`, `tdf.rs`, `text.rs` and `atof/` read the files, `classes.rs`, `type_list.rs`, `fbi.rs`,
+  `categories.rs`, `model.rs` and `menus.rs` are the steps of the load by subject, `pool.rs` is `AllocateUnitMemory`, and `ckeys.rs` the
+  custom keys. What a load keeps between the files is in one static, the `Loader`.
+- `fbi.rs` sets the fields of a `UnitDef` by name, so the generated table of the FBI's keys and `tools/gen_fbi.py` are gone.
+  `tools/loadtest.js` has its own list of them now.
+- A model's file is checked before an offset in it is followed, as before, so a damaged one is left out and the load goes on. The vertices of
+  a damaged file can still lie over a node or a face: a node's references are read before its vertices are mirrored, as before, and a
+  face list whose order the sort itself changes is sorted until the fuel is spent, as before.
+- The table import is kept by a `#[used]` static, no longer by a volatile read.
+- The crate has no clippy exemption and no `allow`.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 360,000 random slot calls each, with
+  made-up FBI, TDF and 3DO files, on 14,000 more each with most of the files damaged, and on 200,000 more each in which the imports change
+  the units, players and the game often: the results, the imports with what they were given, the block at the imports that others read it
+  in, and the block and the load region at the end of the call are the same. The module is 81,615 bytes, and 88,011 with `mods` (74,219 and
+  80,376 before). The stack goes deeper: 1,232 bytes in those calls of its 4,096, against 592, and at most about 1,700 for a model as deep as
+  the check lets through.

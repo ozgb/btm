@@ -147,3 +147,31 @@
 - Verdicts, in order: req1 `failed` (unknown reason, every recording; the module was 46630 bytes and passed the local replay); req2 `equal` (the previous commit's module, 42937 bytes, as a control); req3 `failed` (the same module without `f64::from_bits`, which was not the cause); req4 `equal` (all 6 recordings, all 58 scenarios, digest and view, see below).
 - Cause of req1 and req3: the new decimal reader left its work areas (`DIG`, `BIG_A`, `BIG_B`) dirty in the statics, and ABI 12 hashes the statics after each tick and makes a change fatal. The areas are now zeroed before `read_double` returns. The local replay cannot show this (it does not hash the statics and no recording runs a `weight` line).
 - `build.sh`: exit status 0 on the last commit; last line `wrapped /tmp/tmp.*/raw.wasm: 43026 -> 42883 bytes`.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `ai/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it:
+- A player argument outside 0 to 9 does nothing in `CreatePlayerAI`, `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells` and
+  `UpdateSquads`, where the module used the bytes past the arrays before.
+- A unit whose player index is above 10 is no one's ally, where the bytes past `Player.allied` said so before.
+- A mod region without the section of the played players gives no AI, where the search went on past the directory if it had no entries.
+- A Rust panic traps, where it was an endless loop.
+
+Files of `src/`:
+- `lib.rs` has the slots, `event.rs` the events of `Apply`, and `setup.rs` what is made and freed around a match.
+- `tables.rs` has the tables by unit type and `UpdatePlayerAI`, `build.rs` the build choice, and `place.rs` with `heap.rs` the build position.
+- `squad.rs` has the squads, `assign.rs` the assignment pass, `aim.rs` the cursor pass, and `timer/` a file for each class of timer that does
+  something.
+- `block.rs` has the data words and the flag bits, `vector.rs` the block's vectors, `work.rs` the work area (`BUF` above), `import.rs` the
+  imports, `effect.rs` what is published, and `hooks.rs` the hooks, for which `nohooks.rs` stands in without `mods`.
+
+Not judged by the gate yet, and `tools/unit.js` and `tools/replay.js`, which need the kit, were not run. It was compared with the module before
+the change, plain and `mods`, on 400,000 random slot calls each: the results, the imports with what they were given, and the block at every
+`Emit` and at the end of the call are the same. The work area is all zero after each call, as before.
+
+### Merge of origin/main into impl/ai (typed access, `btm-abi`)
+- Merged with a merge commit. Conflicts: `ai/src/lib.rs` (main split it into modules; this branch's code was redone on the new files) and `ai/IMPLEMENTATION-NOTES.md` (both sides kept).
+- The profile code now lives in `ai/src/profile.rs` in typed records: `UnitDef::ai_weight` (offset 190, added to `abi` with a layout test line), `UnitTypeSet`, `sim().ai_commands_enabled()`, `Static` for the decimal reader's work areas (zeroed before `read_double` returns, ABI 12). `event.rs` has `scale_all`/`limit_all`, shared by `Apply` and the `weight`/`limit` lines. `import.rs` has the `files` and `units` imports and the empty `names()` table keeper. `lib.rs` exports the three slots.
+- Core: the slots stay unregistered; the core builds (`build_modules.sh`, then `cargo build --release --target x86_64-unknown-linux-musl`); `python3 -I tools/manifest.py check` exits 0.
+- Checks: `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.oNiGmg/raw.wasm: 41310 -> 41464 bytes` (module 45949 bytes). `tools/replay.js`: 0 mismatches on all 6 recordings. `cargo test` of the crate cannot build natively (no_std wasm crate). `tools/unit.js` (stubs for the new imports added) traps in `CreateSquadManager` on origin/main's own module too: its harness predates main's typed change; not changed here.
+- Verdicts: see the last line below.

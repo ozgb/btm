@@ -1,10 +1,5 @@
 [package]
 name = "mathtest"
-version = "0.5.4"
+version = "0.6.0"
 license = "MIT"
 edition = "2021"
-
-# Existing findings (tools/lint.sh); remove a line once fixed.
-[lints.clippy]
-manual_range_contains = "allow"
-needless_late_init = "allow"

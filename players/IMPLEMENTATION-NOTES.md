@@ -70,3 +70,18 @@ Verdicts, in order: req1 (mailbox restarted, 16313 bytes): `equal` on all 12 rec
 5. Answered: the Shutdown anchors stay; ABI 9.1 makes the import and table lists exact, and the volatile static is retained by the linker (the module passes the gate's check).
 `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/players.wasm: 16039 -> 16290 bytes`.
 Verdicts, in order: req1 (mailbox restarted, 16290 bytes): `equal` on all 12 recordings, `skirmish2` included.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `players/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it:
+a null `Game.defs` ends a respawn after `units.FindUnitTypeId`, a null `Game.units` has no unit in a radius condition's circle, and a null
+`services.SimAlloc` for the explored map is not turned into a null `explored`.
+- `src/lib.rs` has the slots, `block.rs` the data words, the region and a player's slice, `seat.rs` who plays and the rank pass,
+  `conditions.rs` the conditions of a mission, `ending.rs` the checks, the countdown and watch mode, `respawn.rs` the respawn, `setup.rs`
+  `InitPlayers`, `turn.rs` a turn and the pass, `event.rs` `Apply`, and `hooks.rs` both hooks, in place of `hooks.rs` and `nohooks.rs`.
+- `ending.rs` works out the engine's answer once for both builds. The mods build therefore tests for a handler of `MatchResult` after the
+  checks and not before; nothing the checks import writes the hook words.
+- The table import and the one of `services.LoadAlloc` are kept by `#[used]` statics, no longer by reads in `Shutdown`.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 330,000 random slot calls each:
+  the results, the imports with what they were given, what the module writes of the block at every import that others read it in, and the
+  whole block at the end of the call are the same. The module is 27,156 bytes, and 28,715 with `mods` (24,225 and 25,338 before).

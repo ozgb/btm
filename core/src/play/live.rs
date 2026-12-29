@@ -31,6 +31,10 @@ pub struct Packet {
     pub new_files: bool,
     /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
     pub client_sounds: Vec<SoundOrder>,
+    /// The least pictures a second that the player wants the battle shown with, or 0 for the frames alone, and the time in ticks that this
+    /// frame has it at.
+    pub rate: u32,
+    pub time: f64,
 }
 
 pub trait Front {
@@ -129,11 +133,25 @@ struct Clock {
     last_pace: u64,
     owed: f32,
     streak: i16,
+    /// It says when the match's ticks run. A session between people says that itself.
+    paces: bool,
+    /// The last frame's tick, and the time that it showed.
+    shown: (u32, f64),
 }
 
 impl Clock {
     fn new() -> Clock {
-        Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 }
+        Clock { start: Instant::now(), last_frame: 0, last_pace: 0, owed: 0.0, streak: 0, paces: false, shown: (0, 0.0) }
+    }
+
+    /// The time, in ticks, that the frame after `tick` shows. At a speed that isn't whole ticks a frame, a part of the next tick has gone by,
+    /// and what it does isn't known yet: such frames are a tick late, all of them. The time never goes back in a match.
+    fn time(&mut self, tick: u32, speed: u16) -> f64 {
+        let t = if self.paces && speed % 10 != 0 { tick as f64 + self.owed as f64 - 1.0 } else { tick as f64 };
+        let (last, shown) = self.shown;
+        let t = if tick < last { t } else { t.max(shown) };
+        self.shown = (tick, t);
+        t
     }
 
     fn units(&self) -> u64 {
@@ -181,11 +199,38 @@ impl Clock {
 fn the_clock_moves_with_the_frames() {
     let ms = Duration::from_millis;
     let start = Instant::now() - ms(10_000);
-    let mut c = Clock { start, last_frame: 0, last_pace: 0, owed: 0.0, streak: 0 };
+    let mut c = Clock { start, ..Clock::new() };
     c.shift(start + ms(50), start + ms(52));
     assert_eq!(c.start, start + ms(2));
     c.shift(start + ms(50), start + ms(49));
     assert_eq!(c.start, start + ms(1));
+}
+
+#[cfg(test)]
+#[test]
+fn the_time_goes_on_evenly_at_any_speed() {
+    let mut c = Clock { paces: true, ..Clock::new() };
+    // half speed: a tick in every second frame
+    let times = |c: &mut Clock, speed: u16, frames: &[(u32, f32)]| -> Vec<f64> {
+        let one = |&(tick, owed): &(u32, f32)| {
+            c.owed = owed;
+            c.time(tick, speed)
+        };
+        frames.iter().map(one).collect()
+    };
+    assert_eq!(times(&mut c, 5, &[(9, 0.5), (10, 0.0), (10, 0.5), (11, 0.0)]), [8.5, 9.0, 9.5, 10.0]);
+    // one and a half
+    assert_eq!(times(&mut c, 15, &[(12, 0.5), (14, 0.0), (15, 0.5)]), [11.5, 13.0, 14.5]);
+    // the game's own is a tick less late, and what is left of an odd speed doesn't count
+    assert_eq!(times(&mut c, 10, &[(16, 0.5), (17, 0.5)]), [16.0, 17.0]);
+    // back to half speed the picture stands for a frame or two, and doesn't go back
+    assert_eq!(times(&mut c, 5, &[(18, 0.0), (18, 0.5), (19, 0.0)]), [17.0, 17.5, 18.0]);
+    assert_eq!(times(&mut c, 10, &[(20, 0.0)]), [20.0]);
+    assert_eq!(times(&mut c, 5, &[(20, 0.5), (21, 0.0), (21, 0.5)]), [20.0, 20.0, 20.5]);
+    // another match, and one between people
+    assert_eq!(times(&mut c, 10, &[(1, 0.0)]), [1.0]);
+    c.paces = false;
+    assert_eq!(times(&mut c, 15, &[(2, 0.5)]), [2.0]);
 }
 
 /// The session of a live match or of its menus.
@@ -422,6 +467,11 @@ impl<F: Front> Live<'_, F> {
         #[cfg(not(feature = "mods"))]
         let scene = None;
         let player_colors = present::shown_player_colors(host(c));
+        let time = self.clock.time(tick, host(c).g16(L::Game::effectiveGameSpeed));
+        #[cfg(feature = "mods")]
+        let rate = if view { super::super::client::frame_rate(host(c)) } else { 0 };
+        #[cfg(not(feature = "mods"))]
+        let rate = 0;
         let st = host(c).present.get_or_insert_with(Default::default);
         let mut p = Packet {
             frame: s.frame,
@@ -438,6 +488,8 @@ impl<F: Front> Live<'_, F> {
             #[cfg(not(feature = "mods"))]
             new_files: false,
             client_sounds: std::mem::take(&mut self.sound_orders),
+            rate,
+            time,
         };
         #[cfg(feature = "mods")]
         {
@@ -486,6 +538,7 @@ impl<F: Front> Live<'_, F> {
         self.clock.last_pace = self.clock.units();
         self.clock.owed = 0.0;
         self.clock.streak = 0;
+        self.clock.paces = self.front.realtime();
         loop {
             if !self.pace() {
                 return Ok(Played::Quit);
@@ -818,6 +871,7 @@ impl<F: Front> Live<'_, F> {
         use lockstep_hook::{self as lh, Cmd, Command, Gate};
         let seat = sc.local_player.unwrap_or(0).min(9) as u8;
         viewer::enable(seat, viewer::NOBODY, viewer::NOBODY);
+        self.clock.paces = false;
         let every = m.hash_every.max(1);
         #[cfg(feature = "mods")]
         {

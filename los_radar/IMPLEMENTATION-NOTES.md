@@ -131,3 +131,23 @@ Answered, not changed:
 - (1) Size: module is 27282 bytes against a `size_budget` of 23800 (the entry is `blocked`, so it is not judged today). `opt-level = "z"` is on already; I did not shrink further. This will fail when the entry is unblocked. Fuel use is not measured here.
 - `build.sh` exit status 0; last line `metered target/wasm32-unknown-unknown/release/los_radar.wasm: 26148 -> 27282 bytes`.
 - The root `/work/IMPLEMENTATION-NOTES.md` holds another module's notes (wind_meteors, from the shared tree); these los_radar notes are in `los_radar/IMPLEMENTATION-NOTES.md`.
+
+## Typed access through `btm-abi`
+
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `los_radar/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec.
+- `src/lib.rs` has the slots, `event.rs` the events, `block.rs` the data words, the region's sight caches, the unit pool and the flags,
+  `sight.rs` the sights, `eye.rs` the eyeballs, `visible.rs` the visibility tests, `cells.rs` the map cells and the clamp, `picture.rs` the
+  two snapshots, `sensors.rs` the passes, `index.rs` the unit index, `load.rs` the load of the map with `height_grid.rs`, `los_tables.rs`
+  and `tdf.rs`, and `import.rs` the imports and events.
+- What only the `mods` build has is in `share.rs` (shared sight, and the jammers that spare an ally) and `full_sensors.rs`.
+- Gravity is cut to an integer by a plain cast through `i64`, which gives what the cut on the bits gave: the product fits an `i64`.
+- The text of a `line` field is looked up once for its four turns.
+- `#[inline(always)]` is on what the hot loops call: each call and each pass of a loop costs fuel.
+- Outside the contract: a unit without a type or a player has no sight, one without a type is seen only by its own player, and one
+  without a player isn't in the index; a player without `PlayerInfo` shares no radar, and has the colour 0; a projectile without a weapon has no dot; an eyeball without a player does
+  nothing; with no `Game.eyes` nothing expires; a player number above 10 is nobody's ally; an empty or missing map file ends the
+  load with a `FatalError` of its own, not with the host's refusal to read 0 bytes; on a map with an odd side, `RECALCULATE` leaves the last odd byte of the visibility mask. The module read from or wrote to the start
+  of the block, or past a table, before.
+- Not judged by the gate yet. It was compared with the module before the change, both builds, on random calls of all 24 slots: the
+  results, the imports with what they were given, the block at the imports and at the end of the call are the same.

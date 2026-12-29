@@ -1,6 +1,7 @@
 //! Things that are drawn in another way than the game's, as the scripts of client mods have them (`specs/client-lua.md`, section 4.19).
 
 use super::mesh::Place;
+use btm_raster::model::MItem;
 use super::GpuRenderer;
 
 /// How a unit or a feature is drawn. The default is the game's way.
@@ -142,6 +143,44 @@ pub(super) fn height_of(place: Option<&Place>, top: f32) -> [f32; 3] {
 }
 
 impl GpuRenderer {
+    /// Everything is drawn this far to the right and down from here on: what the operations show and where they are cut alike. `own` is
+    /// how much further what they show goes, which doesn't move where they are cut. A place is made whole in pixels of the target.
+    pub fn move_by(&mut self, layer: [f32; 2], own: [f32; 2]) {
+        let s = self.on.scale as f32;
+        let whole = |v: f32| (v * s).round() / s;
+        self.own_by = own.map(whole);
+        self.by = [0, 1].map(|k| whole(layer[k]) + self.own_by[k]);
+    }
+
+    /// The models of the next `model` operation, its own and those of its cargo, in place of what its words say.
+    pub fn posed(&mut self, items: Vec<Option<MItem>>) {
+        self.posed = items;
+    }
+
+    /// Where an operation is cut, in the places that what it shows has.
+    pub(super) fn cut_of(&self, a: [i32; 4]) -> [i32; 4] {
+        let [x, y] = self.own_by;
+        if self.own_by == [0.0; 2] {
+            return a;
+        }
+        [(a[0] as f32 - x).floor(), (a[1] as f32 - y).floor(), (a[2] as f32 - x).ceil(), (a[3] as f32 - y).ceil()].map(|v| v as i32)
+    }
+
+    /// The whole of the target, in those places.
+    pub(super) fn all(&self) -> [i32; 4] {
+        let ([x, y], (w, h)) = (self.by, self.on.size);
+        [(-x).floor(), (-y).floor(), (w as f32 - x).ceil(), (h as f32 - y).ceil()].map(|v| v as i32)
+    }
+
+    /// An area of those places on the target.
+    pub(super) fn placed(&self, a: [i32; 4]) -> [i32; 4] {
+        let [x, y] = self.by;
+        if self.by == [0.0; 2] {
+            return a;
+        }
+        [(a[0] as f32 + x).floor(), (a[1] as f32 + y).floor(), (a[2] as f32 + x).ceil(), (a[3] as f32 + y).ceil()].map(|v| v as i32)
+    }
+
     /// How the next operation of the battle's `view` is drawn, until this is called again: one that draws a thing's `shadow` alone, or a
     /// model with the looks of its cargo.
     pub fn looks(&mut self, view: [i32; 4], own: Look, shadow: bool, cargo: Vec<Look>) {

@@ -96,11 +96,11 @@ pub static mut SCROLL: [i32; 2] = [0, 0];
 
 #[inline]
 pub fn scroll_x() -> i32 {
-    unsafe { SCROLL[0] }
+    #[cfg(feature = "mods")] return unsafe { SCROLL[0] } - crate::mods::wide(); #[cfg(not(feature = "mods"))] unsafe { SCROLL[0] }
 }
 #[inline]
 pub fn scroll_y() -> i32 {
-    unsafe { SCROLL[1] }
+    #[cfg(feature = "mods")] return unsafe { SCROLL[1] } - crate::mods::wide(); #[cfg(not(feature = "mods"))] unsafe { SCROLL[1] }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

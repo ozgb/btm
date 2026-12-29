@@ -3,56 +3,60 @@
 //! It touches the cells, the scratch and the words only through what the caller passes in, so `map/buildtest` runs it
 //! on a host and compares it with the definition of specs/map.md ("The full build of class k").
 
-/// The largest `footprintZ` the sliding window takes: a run of rows is counted in four bits.
-pub const MAX_FZ: i32 = 13;
+/// The most rows of a footprint that the sliding window takes: a run of rows is counted in four bits.
+pub const MAX_ROWS: i32 = 13;
 
-/// Calls `put(x, y, value)` for each cell of a `w` by `h` map whose value in the full build is 1 or 3; the others are 0.
-/// `fx` and `fz` are the footprint, `fx` at least 1 and `fz` from 1 to `MAX_FZ`. `pass(x, y)` is the pass value of a
-/// cell on the map. `get` and `set` reach the `w` bytes of scratch, which this clears first.
+/// A pass value, as the pass maps store it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Pass {
+    Closed = 0,
+    /// Passable at a cost, or at an edge.
+    Costly = 1,
+    Open = 3,
+}
+
+/// Calls `put(x, y, value)` for each cell of a `width` by `height` map whose value in the full build isn't `Closed`.
+/// `columns` and `rows` are the footprint, `columns` at least 1 and `rows` from 1 to `MAX_ROWS`. `pass(x, y)` is the pass
+/// value of a cell on the map. `get` and `set` reach the `width` bytes of scratch, which this clears first.
 ///
 /// Byte x of the scratch holds two runs of rows of column x that end at the row above the current one: in the high half
-/// how many had a pass value other than 0 (up to `fz`), in the low half how many had 3 (up to `fz` + 2). Along a row,
+/// how many weren't `Closed` (up to `rows`), in the low half how many were `Open` (up to `rows` + 2). Along a row,
 /// `block` counts the columns whose rows are a block's, `grown` those whose rows are a grown block's. A cell that is
 /// the lower right corner of a grown block settles the value of that block's cell.
 #[inline(always)]
 pub fn build(
-    (w, h): (i32, i32),
-    (fx, fz): (i32, i32),
-    pass: impl Fn(i32, i32) -> u32,
-    get: impl Fn(i32) -> u32,
-    set: impl Fn(i32, u32),
-    mut put: impl FnMut(i32, i32, u32),
+    (width, height): (i32, i32),
+    (columns, rows): (i32, i32),
+    pass: impl Fn(i32, i32) -> Pass,
+    get: impl Fn(i32) -> u8,
+    set: impl Fn(i32, u8),
+    mut put: impl FnMut(i32, i32, Pass),
 ) {
-    let mut x = 0;
-    while x < w {
+    for x in 0..width {
         set(x, 0);
-        x += 1;
     }
-    let (rows_block, rows_grown) = (fz as u32, fz as u32 + 2);
-    // Row h is off the map, and is the last a grown block can end at with its block still on the map.
-    let mut y = 0;
-    while y <= h {
-        let mut block: i32 = 0;
-        let mut grown: i32 = 0;
-        let mut x = 0;
-        while x < w {
-            let run = get(x);
-            let (some, all) = (run >> 4, run & 15);
-            let pv = if y < h { pass(x, y) } else { 0 };
-            let some_now = if pv == 0 { 0 } else { some + (some < rows_block) as u32 };
-            let all_now = if pv == 3 { all + (all < rows_grown) as u32 } else { 0 };
-            set(x, some_now << 4 | all_now);
-            grown = if all_now == rows_grown { grown + 1 } else { 0 };
-            if block >= fx {
-                put(x - fx, y - fz, if grown >= fx + 2 { 3 } else { 1 });
+    let (rows_block, rows_grown) = (rows as u8, rows as u8 + 2);
+    // The row below the map is the last a grown block can end at with its block still on the map.
+    for y in 0..height + 1 {
+        let mut block = 0;
+        let mut grown = 0;
+        for x in 0..width {
+            let runs = get(x);
+            let (passable, open) = (runs >> 4, runs & 15);
+            let value = if y < height { pass(x, y) } else { Pass::Closed };
+            let passable_now = if value == Pass::Closed { 0 } else { passable + (passable < rows_block) as u8 };
+            let open_now = if value == Pass::Open { open + (open < rows_grown) as u8 } else { 0 };
+            set(x, passable_now << 4 | open_now);
+            grown = if open_now == rows_grown { grown + 1 } else { 0 };
+            if block >= columns {
+                put(x - columns, y - rows, if grown >= columns + 2 { Pass::Open } else { Pass::Costly });
             }
-            block = if some == rows_block { block + 1 } else { 0 };
-            x += 1;
+            block = if passable == rows_block { block + 1 } else { 0 };
         }
-        // Column w is off the map.
-        if block >= fx {
-            put(w - fx, y - fz, 1);
+        // The column right of the map.
+        if block >= columns {
+            put(width - columns, y - rows, Pass::Costly);
         }
-        y += 1;
     }
 }

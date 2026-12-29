@@ -157,8 +157,8 @@ impl GpuRenderer {
         let kind = if over { Kind::ModelOver } else { kind };
         self.put_blacks();
         let n = (self.items.len() / ITEM) as u32;
-        self.items.f32s(&[it.origin[0], it.origin[1], it.z_add, slice as f32]);
-        self.items.f32s(&it.clip.map(|c| c as f32));
+        self.items.f32s(&[it.origin[0] + self.by[0], it.origin[1] + self.by[1], it.z_add, slice as f32]);
+        self.items.f32s(&self.placed(it.clip).map(|c| c as f32));
         // no model has so many colours that this makes one of another
         self.items.u32s(&[it.pieces, it.light, it.colour.min(0xffff) | (it.unit as u32) << 16, it.bits]);
         self.items.f32s(&[it.water, it.faces as f32, it.alpha, it.level, it.low]);
@@ -228,8 +228,9 @@ impl GpuRenderer {
         if tk.len() < 6 {
             return;
         }
-        let clip = std::array::from_fn(|i| pnum(tk[2 + i]));
-        let Some(it) = parse_mitem(&tk[6..]) else { return };
+        let clip = self.cut_of(std::array::from_fn(|i| pnum(tk[2 + i])));
+        let mut posed = std::mem::take(&mut self.posed);
+        let Some(it) = posed.first_mut().and_then(Option::take).or_else(|| parse_mitem(&tk[6..])) else { return };
         let Some((model, mesh)) = self.mesh_of(r, &it.model) else { return };
         if self.slices + 3 + cargos.len() as u32 >= SLICES {
             self.flush();
@@ -340,7 +341,7 @@ impl GpuRenderer {
         self.say_of(&mut base, wy_up - bias, 0);
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
-        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, (place.as_ref(), mesh.top), path.no_depth, cargos) };
+        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, (place.as_ref(), mesh.top), path.no_depth, cargos, posed) };
         let hidden = base.hidden();
         if cuts && !hidden {
             self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
@@ -409,12 +410,12 @@ impl GpuRenderer {
     /// The cargo of a model that is drawn as `base`, `top` high, and turned by `place`. What a script has of the carrier's place goes for
     /// the cargo too, which has its own on top; the colours are each one's own.
     #[allow(clippy::too_many_arguments)]
-    fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, (place, top): (Option<&Place>, f32), no_depth: bool, cargos: &[Vec<&str>]) -> Vec<Carried> {
+    fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, (place, top): (Option<&Place>, f32), no_depth: bool, cargos: &[Vec<&str>], mut posed: Vec<Option<MItem>>) -> Vec<Carried> {
         let mut carried = Vec::new();
         let carrier = self.looks.own;
         for (k, c) in cargos.iter().enumerate().filter(|(_, c)| c.len() >= 6) {
             let own = self.looks.cargo.get(k).copied().unwrap_or_default();
-            let Some(ci) = parse_mitem(&c[6..]) else { continue };
+            let Some(ci) = posed.get_mut(k + 1).and_then(Option::take).or_else(|| parse_mitem(&c[6..])) else { continue };
             let Some((model, mesh)) = self.mesh_of(r, &ci.model) else { continue };
             let [dx, dy, dz] = std::array::from_fn(|k| whole(ci.w[k].wrapping_sub(it.w[k])));
             let pieces = (self.pieces.len() / 64) as u32;
