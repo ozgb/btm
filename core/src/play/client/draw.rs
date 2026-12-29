@@ -5,7 +5,7 @@ use super::lua::{Arg, Enc};
 use super::{is_covered, map_size, note_colors, player_colors, read_bank, read_file, running, spend, test_sites, Cost};
 use crate::play::host::{Host, VIEW_BASE};
 use crate::play::machine::host;
-use crate::play::present::display::{hb, inter, picture_field, Display, LiveOp, Pic};
+use crate::play::present::display::{hb, inter, name_field, Display, LiveOp, Pic};
 use crate::play::view::layout::{PlayerView as PV, ViewPlayer};
 use crate::wasm::Caller;
 use std::collections::HashMap;
@@ -335,7 +335,7 @@ fn image_name(of: usize, slot: usize) -> Vec<u8> {
 fn upload(disp: &mut Display, name: &[u8], w: i32, h: i32, key: u8, pix: Vec<u8>) {
     disp.pictures.insert(name.to_vec(), Pic { w, h, xo: 0, yo: 0, hash: hb(&pix) });
     if let Some(l) = disp.live.as_mut() {
-        l.push(LiveOp::Picture { keys: vec![picture_field(name)], w, h, xo: 0, yo: 0, transparent: key as i32, pix });
+        l.push(LiveOp::Picture { keys: vec![name_field(name)], w, h, xo: 0, yo: 0, transparent: key as i32, pix });
     }
 }
 
@@ -404,7 +404,7 @@ fn image_of<'a>(c: C<'a, '_>, a: &[Arg]) -> Out<(usize, &'a mut Image)> {
 fn place(c: C, a: &[Arg], xs: &[i32], ys: &[i32]) -> Out {
     let (k, i) = image_of(c, a)?;
     let (w, h, kind) = (i.w, i.h, if i.opaque { "sprite_opaque" } else { "sprite" });
-    let name = picture_field(&image_name(running(host(c)).0.cur, k));
+    let name = name_field(&image_name(running(host(c)).0.cur, k));
     spend(c, Cost::Items, xs.len())?;
     let d = canvas(c)?;
     for (x, y) in xs.iter().zip(ys) {

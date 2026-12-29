@@ -30,31 +30,6 @@ pub fn fnv1a(data: &[u8]) -> u64 {
     h
 }
 
-/// `s` appended to `out` as a name's bytes: every byte below 0x21 or above 0x7e and every `%`, `,` and `#` is `%` and two uppercase
-/// hexadecimal digits.
-fn push_escaped(out: &mut String, s: &[u8], keep: bool) {
-    let mut i = 0;
-    while i < s.len() {
-        let b = s[i];
-        // the module spells the bytes of a name it passes (a space as `%20`): such a triplet is already written
-        if keep && b == b'%' && s.len() > i + 2 && s[i + 1].is_ascii_hexdigit() && s[i + 2].is_ascii_hexdigit() {
-            out.push('%');
-            out.push((s[i + 1] as char).to_ascii_uppercase());
-            out.push((s[i + 2] as char).to_ascii_uppercase());
-            i += 3;
-            continue;
-        }
-        if b < 0x21 || b > 0x7e || b == b'%' || b == b',' || b == b'#' {
-            out.push('%');
-            out.push(char::from(b"0123456789ABCDEF"[(b >> 4) as usize]));
-            out.push(char::from(b"0123456789ABCDEF"[(b & 15) as usize]));
-        } else {
-            out.push(b as char);
-        }
-        i += 1;
-    }
-}
-
 /// The string of a `text` item as the module passes it, already spelled: only `,` and `#` are written `%2C` and `%23`; the empty
 /// string is `-`, and the string `-` is `%2D`.
 fn text_field(s: &[u8]) -> String {
@@ -69,8 +44,7 @@ fn text_field(s: &[u8]) -> String {
         match b {
             b',' => out.push_str("%2C"),
             b'#' => out.push_str("%23"),
-            0x21..=0x7e => out.push(b as char),
-            _ => push_escaped(&mut out, &[b], false),
+            _ => out.push(b as char),
         }
     }
     out
@@ -78,9 +52,13 @@ fn text_field(s: &[u8]) -> String {
 
 /// A name as the log spells it for a field that may be empty: `-` for the empty name, `%2D` for the name `-`.
 pub fn name_field(s: &[u8]) -> String {
-    let mut out = String::with_capacity(s.len());
-    push_name_field(&mut out, s);
-    out
+    if s.is_empty() {
+        return "-".to_string();
+    }
+    if s == b"-" {
+        return "%2D".to_string();
+    }
+    s.iter().map(|b| *b as char).collect()
 }
 
 /// `name_field` appended to `out`.
@@ -88,37 +66,8 @@ pub fn push_name_field(out: &mut String, s: &[u8]) {
     match s {
         [] => out.push('-'),
         b"-" => out.push_str("%2D"),
-        _ => push_escaped(out, s, true),
+        _ => out.extend(s.iter().map(|b| *b as char)),
     }
-}
-
-/// The length of a trailing `:<xoffset>,<yoffset>` of a picture's name, which keeps its comma.
-fn offsets_len(s: &[u8]) -> usize {
-    let num = |t: &[u8]| {
-        let d = t.strip_prefix(b"-").unwrap_or(t);
-        !d.is_empty() && d.iter().all(u8::is_ascii_digit)
-    };
-    let Some(colon) = s.iter().rposition(|b| *b == b':') else { return 0 };
-    match s[colon + 1..].iter().position(|b| *b == b',') {
-        Some(c) if num(&s[colon + 1..colon + 1 + c]) && num(&s[colon + 2 + c..]) => s.len() - colon,
-        _ => 0,
-    }
-}
-
-/// A picture's name as the log spells it: `name_field`, but the offsets of a picture drawn with other offsets are written as they are.
-pub fn push_picture_field(out: &mut String, s: &[u8]) {
-    let k = offsets_len(s);
-    if k == 0 {
-        return push_name_field(out, s);
-    }
-    push_escaped(out, &s[..s.len() - k], true);
-    out.extend(s[s.len() - k..].iter().map(|b| *b as char));
-}
-
-pub fn picture_field(s: &[u8]) -> String {
-    let mut out = String::with_capacity(s.len());
-    push_picture_field(&mut out, s);
-    out
 }
 
 /// `v` in decimal appended to `out`, as `write!` of a `{}` does. A frame has thousands of these, and the general formatter costs more than
@@ -285,7 +234,7 @@ fn widen_fill(line: &mut String, surface: &str, [x0, y0, x1, y1]: Rect, colour: 
 
 /// The names the list may give a made picture.
 pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
-    let n = picture_field(name);
+    let n = name_field(name);
     let long = format!("@{n}:{}x{}:{:016x}", p.w, p.h, p.hash);
     vec![n, long]
 }
@@ -359,8 +308,12 @@ impl Display {
             s.h = s.h.max(h);
             return;
         }
-        let nm = name_field(name);
-        let log = if !self.taken_name(&nm) {
+        let nm: String = name.iter().map(|b| *b as char).collect();
+        let suffixed = match nm.rfind('#') {
+            Some(p) => p + 1 < nm.len() && nm[p + 1..].bytes().all(|b| b.is_ascii_digit()),
+            None => false,
+        };
+        let log = if suffixed || !self.taken_name(&nm) {
             nm
         } else {
             let mut n = 2;
@@ -507,7 +460,7 @@ impl Display {
             out.push_str(&shown);
             return (r, reads);
         }
-        push_picture_field(out, name);
+        push_name_field(out, name);
         (self.gaf_rect(files, name), None)
     }
 
@@ -519,9 +472,9 @@ impl Display {
                 let s = &self.surfaces[i];
                 return (Some([0, 0, s.w, s.h]), format!("target:{}", s.log), Some(s.log.clone()));
             }
-            return (None, picture_field(name), None);
+            return (None, name_field(name), None);
         }
-        let shown = picture_field(name);
+        let shown = name_field(name);
         if name.first() == Some(&b'@') || name.first() == Some(&b'?') {
             if let Some(p) = self.pictures.get(name) {
                 return (Some([-p.xo, -p.yo, p.w - p.xo, p.h - p.yo]), shown, None);

@@ -289,7 +289,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let (_, st) = ctx!(c);
             st.disp.frame.cursor = match name {
                 None => "cursor - - -".to_string(),
-                Some(n) => format!("cursor {} {x} {y}", picture_field(&n)),
+                Some(n) => format!("cursor {} {x} {y}", name_field(&n)),
             };
             Ok(())
         },
@@ -446,7 +446,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let Some(pic) = st.disp.pictures.get(&name).copied() else { return refuse(c, "Pixels", "the picture is not defined") };
             let area = inter([x0, y0, x0.wrapping_add(pic.w), y0.wrapping_add(pic.h)], st.disp.clip);
             // a picture the module gave by its target's name is spelled `@<name>:<w>x<h>:<hash>` in the list (presentation-battle.md, 4.E.11)
-            let shown = if name.first() == Some(&b'@') || name.first() == Some(&b'?') { picture_field(&name) } else { format!("@{}:{}x{}:{:016x}", picture_field(&name), pic.w, pic.h, pic.hash) };
+            let shown = if name.first() == Some(&b'@') || name.first() == Some(&b'?') { name_field(&name) } else { format!("@{}:{}x{}:{:016x}", name_field(&name), pic.w, pic.h, pic.hash) };
             st.disp.add("pixels", area, &shown, None);
             Ok(())
         },
@@ -489,7 +489,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             let m = host(c).mem;
             let face = match pic {
                 None => format!("#{col}"),
-                Some(n) => picture_field(&n),
+                Some(n) => name_field(&n),
             };
             let mut f = format!("{face} {} {} {} {} {} {}", ai32(p, 2), ai32(p, 3), ai32(p, 4), ai32(p, 5), ai32(p, 6), ai32(p, 7));
             for k in 0..8u32 {

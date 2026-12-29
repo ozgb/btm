@@ -822,3 +822,7 @@ req2: `display` of frontend-endmission and frontend-side0-after-core equal; fron
 Changed `text_field` (`src/play/present/display.rs`): the string of a `text` item is no longer decoded and re-escaped; it is carried as the module spelled it, with only `,` and `#` written `%2C` and `%23` (empty `-`, `-` as `%2D`). The clip width still uses the decoded bytes. Own check: no game data here, so only the unit tests (two `eslots_mission` tests fail on `main` too, not touched). Verdicts: see below.
 
 Verdict req1: `frontend-endmission` and `frontend-side0-after-core` display `equal`; `frontend-krogoth-glamour` display first differs at line 234 (as expected, another cause). Display differs in 16 scenarios (baseline 17); every other group and kind as on the baseline.
+
+## Session: text names, narrowed
+
+The earlier name escaping of every name (`push_escaped`, `picture_field`, the surface-name rule) is removed: the revised spec says the core spells no byte of a name other than a `text` string a second time, and that change made `ui-unit-info-picture` differ at tick 51 (baseline equal). `display.rs`, `dispimp.rs` and `client/draw.rs` are those of `main` except `text_field` (a `text` string: `,` and `#` as `%2C` and `%23`, empty `-`, `-` as `%2D`). Verdict: see below.
