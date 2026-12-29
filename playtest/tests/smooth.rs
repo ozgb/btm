@@ -39,6 +39,8 @@ fn a_match_is_the_same_with_the_pictures_between_its_frames() {
     let on = with(&["--gpu-renderer", "--client-mod", &mods]);
     if !on.contains(DREW) {
         assert!(on.contains("warning: no GPU renderer"), "{on}");
+        // CI sets it, where a skipped test would look like one that passed
+        assert!(std::env::var_os("BTM_NEED_GPU").is_none(), "no graphics adapter: {on}");
         println!("skipped: no graphics adapter");
         return;
     }
