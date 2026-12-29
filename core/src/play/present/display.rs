@@ -344,11 +344,12 @@ impl Display {
     }
 
     /// The screen shows the view of the surface that is the target, and is the target from here on, clipped to it.
-    pub fn view_show(&mut self) {
-        let rect = |s: &Surface| [128, 32, s.w, s.h - 32];
-        let (view, from) = (self.cur_name(), rect(&self.surfaces[self.cur]));
+    /// `margin`: the room round the view that the surface has too.
+    pub fn view_show(&mut self, margin: i32) {
+        let rect = |s: &Surface, m: i32| [128 + m, 32 + m, s.w - m, s.h - 32 - m];
+        let (view, from) = (self.cur_name(), rect(&self.surfaces[self.cur], margin));
         self.target(b"screen");
-        let to = rect(&self.surfaces[self.cur]);
+        let to = rect(&self.surfaces[self.cur], 0);
         if let Some(l) = self.live.as_mut().filter(|_| view != "screen") {
             l.push(LiveOp::ShowView { view, from, to });
         }
