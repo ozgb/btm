@@ -38,6 +38,18 @@
 - `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
 - The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
 
+## Typed access through `btm-abi`
+`wind_meteors/` reads and writes the shared memory through the records of `abi/` (`btm-abi`) in place of raw addresses, so a build of it needs
+`abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it: a `g_meteorWeapon` that refers to no entry of
+`Game.weapons` is published as weapon -1, where the module published a number out of the table before.
+- `src/lib.rs` has the slots, `block.rs` the data words, `import.rs` the imports and what they take, `wind.rs` `UpdateWind`, `meteors.rs` the
+  showers and the saved game, `params.rs` the shower parameters and their defaults, and `angle.rs` the table sine.
+- `EmptyShutdownPreCleanup` is empty now, and a `#[used]` function pointer keeps the table import and the element segment. `fuel.py` meters
+  a function without a body, which it could not before. `d2i` is `low_int`, and the helpers have no `#[inline(always)]`: the fuel is the same.
+- Not judged by the gate yet. It was compared with the module before the change on 700,000 random slot calls: the results, the imports with
+  what they were given, the block at `Emit` and `FatalError` and at the end of the call, and the fuel are the same. The commands of
+  `.github/workflows/module.yml` build it too, and that module was compared on 100,000.
+
 # btm-files: the files gate loader (second session)
 
 ## What was built
