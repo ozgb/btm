@@ -63,7 +63,7 @@ host calls the module's export for each, and runs the native default only for an
 entry keeps in the engine the slots that free what the load made (`FreeUnitMemory`, `FreeUnitInfo`, `FreeUnitTypes`,
 `FreeDownloadMenus`, `FreeMovementClasses`, `FreeUnitCategories`), the slot that builds the unit type table the load starts
 from (`RefreshUnitInfo`), the slots that read or write a saved game (`LoadUnits`, `LoadUnit`, `SaveUnits`) and
-`WriteState`, the others of the manifest list below.
+`WriteState`, the dump query of the harness.
 
 ### The manifest entry
 
@@ -369,6 +369,10 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
 - **K18, a null pointer of a setup slot.** ABI 9.3's rule (a malformed argument changes nothing and does not trap) lists the services, and
   none of these slots. A 0 `self`, `text` or `out` of `UnitTypeSetAddTypeOrCategory`, and a 0 `name`, or a 0 `units` with a `count` above 0,
   of `FindMissionUnit`, are therefore outside the contract here, and the kit does not say whether the rule covers them.
+- **K19, where the host puts the strings of `GetMissionUnit`.** `kit:interfaces/mission.h` says the strings of a `MissionUnitInfo` point into the
+  mission's own record and stay valid until the mission loads another. `kit:docs/module-abi.md` and `kit:docs/replay-format.md` say where the
+  host places a `cstring` only for the replayer's order type table and for a field of a record, not for a struct an import fills, so whether the
+  module can read them in the shared memory is not stated by the kit.
 
 Settled at `interfaces-v212` (once K14 and K15): the entry lists `orders.MissionTypeFromName`, `files.FindFirst`, `FindNext` and `FindClose`
 (in its `imports`; `module_imports` is the replay schema's own list, which the manifest merges). Settled at `interfaces-v268`: the entry's
@@ -1419,8 +1423,8 @@ and every recording, is the same whether the unit files hold custom keys or not.
 data file (`specs/mods.md`), so two players whose custom keys differ cannot start a match together.
 
 **The category names.** The module keeps a table of category names, empty after `InitUnitCategories`: pairs of a text and a
-mask. A text is kept as it was first written, and two texts that are equal without regard to case are one entry: a later text equal to a kept
-one, in any case, finds its mask and makes no new one (for the load, for a reload and for `UnitTypeSetAddTypeOrCategory`). The **category mask of a text** is the mask
+mask. A text is kept as it was first written, and two texts that are equal without regard to case (the fold of the kit's runtime `_strcmpi`: only `A` to `Z` become `a` to `z`, a byte above 127 compares as itself and sorts after every ASCII byte, `kit:runtime/vectors/README.md`) are one entry: a later text equal to a kept
+one, in any case, finds its mask and makes no new one (for the load, for a reload and for `UnitTypeSetAddTypeOrCategory`; Q17). The **category mask of a text** is the mask
 the table holds for it; when it holds none, `services.SimAllocTagged("CATEGORY MASK", 64)` gives a new mask (64 zero bytes, all
 types absent) which the table then holds for the text, and the new mask is the result. The masks are made in the order of
 first use: for each type, its four category fields in the order of the table above (a field that is absent uses the text
@@ -1596,7 +1600,8 @@ gains the type's bit for each new word and for `ALL`. It makes no `services.SimF
 Takes `name`, `units`, `count` and `after`, and finds, among the units made for a mission's units, the one whose mission unit is named
 `name`. *c* is `count` after the first import below. Imports, in order:
 
-1. `mission.CountMissionUnits()`, once, always: *n*, the number of units the mission places. *c* is `count`, or *n* when
+1. `mission.CountMissionUnits()`, once, always, whatever `count` is (a `count` of 0 or below included: this is the reference's behaviour, no
+   recording holds a call, and `kit:interfaces/units.h` says only that a count of 0 reads no entry): *n*, the number of units the mission places. *c* is `count`, or *n* when
    `count` (signed) is above *n*.
 2. When `after` is not 0: the entries 0, 1, … of `units` below *c* are looked at in order, with no import, until the first whose
    word is not 0 and whose address (the block's base plus the word) equals `after`; *s* is its index plus 1. When no entry
@@ -1620,7 +1625,8 @@ kit's runtime `strcmpi`).
 have `r Mission#0.units[k].*` lines before their `a index` line, the replayer's restore of the mission record's own fields: the
 first call has 1921 of them (`r Mission#0.units` and the 12 fields of each of the 160 units), and each of the other 46 has 1 to 3. The first
 three units (`k` 0 to 2) have `ident` the empty text `""` and `initialMission` `null`, in the `r` lines of the first call and in
-the `o out.*` lines of the calls with index 0 to 2. No units recording holds a call of `mission.CountMissionUnits` or `mission.GetMissionUnit`.
+the `o out.*` lines of the calls with index 0 to 2. No units recording holds a call of `mission.CountMissionUnits` or `mission.GetMissionUnit`, so no units recording shows the two imports or their
+strings. The strings of `out` are linear addresses of NUL-terminated text of the mission's record (`specs/mission.md`, section 2).
 
 ## 5. Exactness
 
@@ -1722,6 +1728,9 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
   and an entry of such a record is zero (`typeId` 0, the type `None`).
 - **Q16**: the extra category words a text can have (section 4, "The categories") is 3.1c's, kept as it is: the recording has the mask it makes (57 masks, not 56). A point at or past the end of the text reads nothing and ends
   the step (ARMVADER's does, after `E`); a point beyond the 100 bytes the text is read into is outside the contract.
+
+- **Q17**: the table of category names keeps the text of a category as it was first written (section 4, "The category names"). No recording or gate shows
+  the stored case, since every lookup ignores it; it is what the reference does.
 
 ## 7. Examples
 
@@ -1888,4 +1897,4 @@ starts and the host copies them into the region; ABI 18.4 and 18.7 say a module 
 itself, in 3.1c's layout. This spec follows 18.4 and 18.7: units owns the unit types' models and makes them as "Making a
 model" says.
 
-The kit gaps of section 2 (K10 to K13, K16 to K18) are the maintainer's to route.
+The kit gaps of section 2 (K10 to K13, K16 to K19) are the maintainer's to route.
