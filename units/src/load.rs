@@ -1270,9 +1270,68 @@ pub unsafe extern "C" fn UnitTypeSetAddTypeOrCategory(set: u32, text: u32, out: 
     }
 }
 
-/// Reads the type's FBI file again (specs/units.md, "`ReloadUnitType(id)`").
+/// The load's working statics a reload touches, saved so the statics hash (ABI 12) is
+/// the same after the call; the table of category names is the spec's own (K16).
+struct Work {
+    txt: [u8; 132],
+    path: [u8; 300],
+    fresh: [u8; 16],
+    sc: [(u32, u32); 128],
+    sc_n: u32,
+    idx: [(R, R); 256],
+    idx_n: usize,
+    idx_of: R,
+    iname: R,
+    ival: R,
+    depth: u32,
+}
+static mut WORK: Work = Work {
+    txt: [0; 132],
+    path: [0; 300],
+    fresh: [0; 16],
+    sc: [(0, 0); 128],
+    sc_n: 0,
+    idx: [(NOR, NOR); 256],
+    idx_n: 0,
+    idx_of: NOR,
+    iname: NOR,
+    ival: NOR,
+    depth: 0,
+};
+
 #[no_mangle]
 pub unsafe extern "C" fn ReloadUnitType(id: i32) {
+    let w = core::ptr::addr_of_mut!(WORK);
+    (*w).txt = TXT;
+    (*w).path = PATH;
+    (*w).fresh = FRESH;
+    (*w).sc = SC;
+    (*w).sc_n = SC_N;
+    (*w).idx = IDX;
+    (*w).idx_n = IDX_N;
+    (*w).idx_of = IDX_OF;
+    (*w).iname = INAME;
+    (*w).ival = IVAL;
+    (*w).depth = DEPTH;
+    reload_unit_type(id);
+    TXT = (*w).txt;
+    PATH = (*w).path;
+    FRESH = (*w).fresh;
+    SC = (*w).sc;
+    SC_N = (*w).sc_n;
+    IDX = (*w).idx;
+    IDX_N = (*w).idx_n;
+    IDX_OF = (*w).idx_of;
+    INAME = (*w).iname;
+    IVAL = (*w).ival;
+    DEPTH = (*w).depth;
+    // the saved copy is zero again when the call returns
+    core::ptr::write_bytes(w as *mut u8, 0, core::mem::size_of::<Work>());
+    (*w).idx = [(NOR, NOR); 256];
+}
+
+/// Reads the type's FBI file again (specs/units.md, "`ReloadUnitType(id)`").
+unsafe fn reload_unit_type(id: i32) {
     let t = id as u32 & 0xffff;
     let g = game();
     if t == 0 || t >= r32(g + G_DEFCOUNT) {
@@ -1313,6 +1372,9 @@ pub unsafe extern "C" fn FindMissionUnit(name: u32, units: u32, count: i32, afte
             if i >= c {
                 return 0;
             }
+            if !mem_ok(units + 4 * i as u32, 4) {
+                return 0;
+            }
             let w = r32(units + 4 * i as u32);
             if w != 0 && ad(w) == after {
                 s = i + 1;
@@ -1329,10 +1391,13 @@ pub unsafe extern "C" fn FindMissionUnit(name: u32, units: u32, count: i32, afte
     let mut i = s;
     while i < c {
         mission_get_mission_unit(i, info);
+        if !mem_ok(units + 4 * i as u32, 4) {
+            return 0;
+        }
         let w = r32(units + 4 * i as u32);
         if w != 0 {
             let (nm, ident) = (r32(info), r32(info + 4));
-            if (ident != 0 && eqi(cs(ident, 0x10000), want)) || (nm != 0 && eqi(cs(nm, 0x10000), want)) {
+            if (mem_ok(ident, 1) && eqi(cs(ident, 0x10000), want)) || (mem_ok(nm, 1) && eqi(cs(nm, 0x10000), want)) {
                 return ad(w);
             }
         }

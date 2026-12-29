@@ -172,3 +172,17 @@ Verdict req1 (kit interfaces-v212 / reference-traces-v108, module 45,332 bytes):
 - Verdict: req1 `equal` (scope recordings; budgets, scenarios not judged).
 - `units/build.sh` exit status 0, last line: `wasm_nan.py module.wasm --check` printed nothing (the pass is silent).
 - Unclear in the spec/kit: K16 (category table is a static a reload changes), K18 (null pointers of the setup slots), K19 (where the host puts `GetMissionUnit`'s strings; read as plain linear addresses). The `FindMissionUnit` and reload paths are untested by any recording.
+
+## Update to the five setup slots (interfaces-v268)
+Verdicts, in order: req1 `equal` (9 of 9 recordings); req2 (after the review fixes below) `equal`, 9 of 9.
+`units/build.sh` exits 0; last line: `wrapped target/wasm32-unknown-unknown/release/units.wasm: 76998 -> 75905 bytes`.
+`python3 -I tools/manifest.py check` exits 0. The core calls the module's exports for the five slots and no longer registers them.
+
+Review answers (review.md):
+1. Fixed for the working statics (`PATH`, `TXT`, `FRESH`, `SC`, `IDX`, `INAME`, `IVAL`, `DEPTH`): `ReloadUnitType` saves them and restores them before it returns. The table of category names (`CAT`) still grows, as the spec says (K16 is open); listed in NONCONFORMANT.md.
+2. Not changed: the reload writes the model-size fields with the value the load wrote (same bytes today); the spec's two lists disagree, so it is a question for the maintainer.
+3. Fixed: `FindMissionUnit` checks the `units` array entries and the two name pointers with `mem_ok`.
+4. Fixed: the stray paragraph is gone from the top-level notes.
+5. Noted only (the spec defines the value that way).
+
+Unclear: K16 (hash of the category table across a reload), K18, K19, and the model-size fields in the reload.

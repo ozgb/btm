@@ -1,6 +1,6 @@
-# units: see units/IMPLEMENTATION-NOTES.md
+# Implementation notes
 
-Updated to the five setup slots (interfaces-v268): req1 `equal`. `units/build.sh` exits 0. Core: the two engine registrations for units were removed and the core calls the module's export; the core could not be built in this sandbox. `python3 -I tools/manifest.py check` passes. Unclear points: K16, K18, K19 of the spec.
+units: see units/IMPLEMENTATION-NOTES.md.
 
 # wind_meteors implementation notes
 
