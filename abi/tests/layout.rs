@@ -1,5 +1,5 @@
 //! The records against core's table of the kit's layout.
-use btm_abi::{Game, Player, PlayerId, Record, Unit, UnitResources};
+use btm_abi::{Game, Player, PlayerId, Record, Unit, UnitDef, UnitMotion, UnitResources, UnitTypeSet, WeaponDef, WeaponSlot};
 
 #[path = "../../core/src/play/layout_gen.rs"]
 mod layout;
@@ -21,7 +21,10 @@ fn the_records_match_the_kits_layout() {
     for (i, player) in (0..).zip(PlayerId::all()) {
         assert_eq!(game.player(player).addr(), layout::Game::players + layout::Player::SIZE * i);
     }
+    same_layout!(Game { sea_level = seaLevel, pool_count = poolCount, units = units, ui_option_flags = uiOptionFlags });
     same_layout!(Player {
+        active = active,
+        controller = type_,
         energy = energy,
         energy_income = energyIncome,
         energy_usage = energyUsage,
@@ -44,7 +47,29 @@ fn the_records_match_the_kits_layout() {
         index = index,
     });
     same_layout!(UnitResources { ledgers = energyMake, player = player });
-    same_layout!(Unit { extraction = extraction });
+    same_layout!(Unit {
+        motion = motion,
+        extraction = extraction,
+        pos = pos,
+        def = def,
+        player = player,
+        def_index = unitDefIndex,
+        id = id,
+        kill_count = killCount,
+        net_dirty_flags = netDirtyFlags,
+        player_index = playerIndex,
+        activate_flags = activateFlags,
+        flags = flags,
+    });
+    same_layout!(UnitMotion { velocity = velocity });
+    same_layout!(UnitDef { range = range, weapon_categories = weaponCategories, categories = categories, flags1 = flags1 });
+    same_layout!(UnitTypeSet { bits = bits });
+    same_layout!(WeaponDef { speed = speed, flags = flags });
+    assert_eq!(WeaponSlot::SIZE, layout::UnitWeaponSlot::SIZE);
+    // SAFETY: as in `same_layout`.
+    let (unit, weapon) = unsafe { (Unit::at(0), WeaponDef::at(layout::Game::weapons + 3 * WeaponDef::SIZE)) };
+    assert_eq!(unit.weapon(2).addr(), layout::Unit::weapons + 2 * WeaponSlot::SIZE);
+    assert_eq!(game.weapon_id(weapon), Some(3));
 }
 
 #[test]

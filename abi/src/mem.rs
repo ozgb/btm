@@ -7,6 +7,8 @@ use core::marker::PhantomData;
 pub unsafe trait Pod: Copy {}
 
 unsafe impl Pod for u8 {}
+unsafe impl Pod for i16 {}
+unsafe impl Pod for u16 {}
 unsafe impl Pod for i32 {}
 unsafe impl Pod for u32 {}
 unsafe impl Pod for f32 {}
@@ -84,6 +86,12 @@ pub trait Record: Copy {
     fn addr(self) -> u32;
 }
 
+/// The address of a record as the slots return one: 0 for none.
+#[inline]
+pub fn address_or_null<R: Record>(record: Option<R>) -> u32 {
+    record.map_or(0, R::addr)
+}
+
 /// The offset of a record in the state block, as records store references to each other. 0 is null.
 #[repr(transparent)]
 pub struct BlockRef<R> {
@@ -116,6 +124,12 @@ impl<R: Record> BlockRef<R> {
     #[inline]
     pub const fn is_null(self) -> bool {
         self.offset == 0
+    }
+
+    /// The reference to `record`, in the block at `block_base`.
+    #[inline]
+    pub fn to(record: R, block_base: u32) -> Self {
+        Self::new(record.addr().wrapping_sub(block_base))
     }
 
     /// The record referred to, or `None` for null.

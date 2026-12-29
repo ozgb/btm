@@ -2,6 +2,9 @@
 use crate::{record, BlockRef, Record};
 
 const PLAYERS: u32 = 7011;
+const WEAPONS: u32 = 11507;
+const WEAPON_COUNT: u32 = 256;
+const UNIT_WEAPONS: u32 = 4;
 
 /// The number of a player, 0 to 9.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,9 +29,17 @@ impl PlayerId {
 }
 
 record! {
-    pub struct Game: 234062 {}
+    pub struct Game: 234062 {
+        sea_level: u8 = 82559,
+        pool_count: u16 = 82769,
+        /// The unit pool, `pool_count` of `Unit`.
+        units: BlockRef<Unit> = 82775,
+        ui_option_flags: u16 = 229167,
+    }
 
     pub struct Player: 331 {
+        active: i32 = 0,
+        controller: u8 = 115,
         energy: f32 = 140,
         energy_income: f32 = 144,
         energy_usage: f32 = 148,
@@ -58,8 +69,49 @@ record! {
     }
 
     pub struct Unit: 280 {
+        motion: BlockRef<UnitMotion> = 0,
         /// The metal an extractor makes, which the layout types as an `int`.
         extraction: f32 = 88,
+        pos: [i32; 3] = 106,
+        def: BlockRef<UnitDef> = 146,
+        player: BlockRef<Player> = 150,
+        def_index: u16 = 166,
+        id: u16 = 168,
+        kill_count: u16 = 184,
+        net_dirty_flags: u16 = 186,
+        player_index: u8 = 255,
+        activate_flags: u8 = 270,
+        flags: u32 = 272,
+    }
+
+    /// A `UnitWeaponSlot`.
+    pub struct WeaponSlot: 28 {
+        /// The id of the target unit, or the x of a target on the ground.
+        target_x: i16 = 0,
+        /// The z of a target on the ground, or -32768.
+        target_z: i16 = 2,
+        weapon: BlockRef<WeaponDef> = 12,
+        flags: u8 = 27,
+    }
+
+    pub struct UnitMotion: 47 {
+        velocity: [i32; 3] = 8,
+    }
+
+    pub struct UnitDef: 585 {
+        range: i16 = 514,
+        weapon_categories: [BlockRef<UnitTypeSet>; 3] = 561,
+        categories: BlockRef<UnitTypeSet> = 573,
+        flags1: u32 = 577,
+    }
+
+    pub struct UnitTypeSet: 64 {
+        bits: [u8; 64] = 0,
+    }
+
+    pub struct WeaponDef: 277 {
+        speed: i32 = 104,
+        flags: u32 = 273,
     }
 }
 
@@ -79,5 +131,50 @@ impl Game {
     #[inline]
     fn player_addr(self, index: u8) -> u32 {
         self.addr().wrapping_add(PLAYERS + Player::SIZE * index as u32)
+    }
+
+    /// The number of a weapon of the game's table, or `None` for a definition elsewhere.
+    #[inline]
+    pub fn weapon_id(self, weapon: WeaponDef) -> Option<u32> {
+        let offset = weapon.addr().wrapping_sub(self.addr().wrapping_add(WEAPONS));
+        (offset < WEAPON_COUNT * WeaponDef::SIZE).then_some(offset / WeaponDef::SIZE)
+    }
+}
+
+impl BlockRef<Unit> {
+    /// The unit `index` places after this one in the pool.
+    #[inline]
+    pub fn nth(self, index: u32) -> Self {
+        Self::new(self.offset().wrapping_add(Unit::SIZE.wrapping_mul(index)))
+    }
+
+    /// The place in the pool that starts at `pool` of a unit in it.
+    #[inline]
+    pub fn number(self, pool: Self) -> i32 {
+        self.offset().wrapping_sub(pool.offset()) as i32 / Unit::SIZE as i32
+    }
+}
+
+impl Unit {
+    /// The weapon slot `weapon`, 0 to 2.
+    #[inline]
+    pub fn weapon(self, weapon: u32) -> WeaponSlot {
+        // SAFETY: the three slots lie in the record.
+        unsafe { WeaponSlot::at(self.addr().wrapping_add(UNIT_WEAPONS + WeaponSlot::SIZE.wrapping_mul(weapon))) }
+    }
+}
+
+impl Player {
+    #[inline]
+    pub fn is_computer(self) -> bool {
+        self.active().get() != 0 && self.controller().get() == 2
+    }
+}
+
+impl UnitTypeSet {
+    #[inline]
+    pub fn contains(self, unit_type: u16) -> bool {
+        // SAFETY: the byte is in the set, which has a bit for each of 512 types.
+        unit_type < 512 && unsafe { crate::Field::<u8>::at(self.addr() + unit_type as u32 / 8) }.get() >> (unit_type % 8) & 1 != 0
     }
 }
