@@ -1,92 +1,82 @@
-//! The hooks players raises and the change that only its mods build takes (specs/players.md, "The hooks").
-use crate::*;
+//! The hooks of `specs/players.md`, "The hooks". Without the feature `mods` nobody is asked and nobody is told.
+use crate::ending::Outcome;
+use btm_abi::PlayerId;
 
-#[link(wasm_import_module = "hooks")]
-extern "C" {
-    #[link_name = "Raise"]
-    fn hooks_raise(hook: i32, args: *const i32, count: i32, answers: *mut i32) -> i32;
-}
-
-#[no_mangle]
-pub static mut g_modRegion: u32 = 0;
-#[no_mangle]
-pub static mut g_hookWords: u32 = 0;
-
-const MATCH_RESULT: u32 = 27;
-const MATCH_ENDED: u32 = 29;
-/// What a match has come to for a player.
-const GOES_ON: i32 = 0;
-const WON: i32 = 1;
-const LOST: i32 = 2;
-const SET_ALLIED: u32 = 65536;
-
-/// A word of the mod region, which lies past the block.
-fn word(a: u32) -> u32 {
-    unsafe { read_unaligned(a as *const u32) }
-}
-
-fn hook_words() -> u32 {
-    unsafe { read_volatile(&raw const g_hookWords) }
-}
-
-/// The test of specs/hooks.md, section 4.1, for a player 0 to 9.
-fn wanted(hook: u32, player: u32) -> bool {
-    let words = hook_words();
-    word(words + 4 * hook) != 0 && word(word(words + 4 * (word(words) + hook))) >> player & 1 != 0
+/// Asks what the match has come to for the local player, or gives `None` when no handler hears it.
+pub fn match_result(_local: PlayerId, _engine: Outcome) -> Option<Outcome> {
+    #[cfg(feature = "mods")]
+    return raise::match_result(_local, _engine);
+    #[cfg(not(feature = "mods"))]
+    None
 }
 
 /// Whether a handler hears `MatchResult` for any player: the match then ends by its answers alone.
-pub fn decides() -> bool {
-    word(hook_words() + 4 * MATCH_RESULT) != 0
+pub fn decides_matches() -> bool {
+    #[cfg(feature = "mods")]
+    return raise::decides_matches();
+    #[cfg(not(feature = "mods"))]
+    false
 }
 
-/// Asks what the match has come to for the local player and acts on it; false when no handler hears it.
-pub unsafe fn decided(l: u32, g: i32) -> bool {
-    if l > 9 || !wanted(MATCH_RESULT, l) {
-        return false;
-    }
-    let watches = g != 1 && r32(player(l) + P_ACTIVE) != 0 && info_flag40(l);
-    let engine = match g {
-        1 if check(true, l) => WON,
-        1 if check(false, l) => LOST,
-        1 => GOES_ON,
-        _ if !watches && check(false, l) => LOST,
-        _ if check(true, l) => WON,
-        _ => GOES_ON,
-    };
-    let mut answer = [engine];
-    let args = [l as i32];
-    hooks_raise(MATCH_RESULT as i32, args.as_ptr(), 1, answer.as_mut_ptr());
-    match read_volatile(&answer[0]) {
-        WON => advance(1),
-        // the engine's own defeat may bring the commander back or go on to watching; one that only a mod sees ends the match
-        LOST if g == 1 || watches || engine != LOST => advance(0),
-        LOST => defeat(l),
-        _ => set_countdown(-1),
-    }
-    true
+/// Tells that the match ends for the local player, before the end is written: once a match, and to nobody when no player is local.
+pub fn match_ends(_outcome: Outcome) {
+    #[cfg(feature = "mods")]
+    raise::match_ends(_outcome);
 }
 
-/// Tells that the match has ended for the local player, before the end is written: once a match, and to nobody when no player is local.
-pub unsafe fn ended(won: bool) {
-    let l = r8(game() + LOCAL);
-    if l > 9 || r16(game() + END_FLAGS) & 4 != 0 || !wanted(MATCH_ENDED, l) {
-        return;
-    }
-    let args = [l as i32, if won { WON } else { LOST }];
-    hooks_raise(MATCH_ENDED as i32, args.as_ptr(), 1, core::ptr::null_mut());
-}
+#[cfg(feature = "mods")]
+mod raise {
+    use crate::block::game;
+    use crate::ending::{self, Outcome};
+    use btm_abi::{hook_wanted, Field, PlayerId, Word};
+    use core::ptr::null_mut;
 
-/// `PLAYERS_SET_ALLIED`: player `from` holds player `to` an ally, or doesn't. The other way round is an effect of its own.
-pub unsafe fn apply(kind: u32, event: u32, size: u32) -> i32 {
-    if kind != SET_ALLIED || size < 20 {
-        return 0;
+    #[link(wasm_import_module = "hooks")]
+    unsafe extern "C" {
+        #[link_name = "Raise"]
+        fn hooks_raise(hook: u32, args: *const i32, count: i32, answers: *mut i32) -> i32;
     }
-    let (from, to, on) = (r32(event + 8), r32(event + 12), r32(event + 16));
-    if from > 9 || to > 9 || from == to || on > 1 || !plays(from) || !plays(to) {
-        return 0;
+
+    // Exported for the manifest; nothing reads it.
+    #[no_mangle]
+    pub static g_modRegion: Word = Word::new(0);
+    #[no_mangle]
+    pub static g_hookWords: Word = Word::new(0);
+
+    const MATCH_RESULT: u32 = 27;
+    const MATCH_ENDED: u32 = 29;
+
+    fn wanted(hook: u32, player: PlayerId) -> bool {
+        // SAFETY: the engine sets `g_hookWords` to the hook words.
+        unsafe { hook_wanted(&g_hookWords, hook, player.get(), 32) }
     }
-    w8(player(from) + P_ALLIED + to, on);
-    w8(player(to) + P_ALLIED_BY + from, on);
-    1
+
+    pub fn match_result(local: PlayerId, engine: Outcome) -> Option<Outcome> {
+        if !wanted(MATCH_RESULT, local) {
+            return None;
+        }
+        let mut answer = engine as i32;
+        // SAFETY: the engine reads the arguments of one call and writes one answer, within the call.
+        unsafe { hooks_raise(MATCH_RESULT, &local.get(), 1, &mut answer) };
+        Some(match answer {
+            1 => Outcome::Won,
+            2 => Outcome::Lost,
+            _ => Outcome::GoesOn,
+        })
+    }
+
+    pub fn decides_matches() -> bool {
+        // SAFETY: as in `wanted`; the hook's active word is one of them.
+        unsafe { Field::<u32>::at(g_hookWords.get() + 4 * MATCH_RESULT) }.get() != 0
+    }
+
+    pub fn match_ends(outcome: Outcome) {
+        let Some(local) = PlayerId::new(game().local_player().get() as i32) else { return };
+        if ending::has_ended() || !wanted(MATCH_ENDED, local) {
+            return;
+        }
+        let args = [local.get(), outcome as i32];
+        // SAFETY: the engine reads the arguments of one call, within the call, and the hook has no answer.
+        unsafe { hooks_raise(MATCH_ENDED, args.as_ptr(), 1, null_mut()) };
+    }
 }
