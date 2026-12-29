@@ -1,6 +1,5 @@
 //! The custom keys (#196): the custom-key area of the mod region and the lists the loaders make in it
-//! (specs/mods.md, sections 3.2 and 3.4; specs/units.md and specs/weapons.md, "The custom keys").
-//! The same file is in units/src and weapons/src.
+//! (specs/mods.md, sections 3.2 and 3.4; specs/units.md, "The custom keys").
 use core::ptr::{read_unaligned, read_volatile, write_unaligned};
 
 const AREA_ID: u32 = 5;

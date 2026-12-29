@@ -3,12 +3,20 @@
 //! data where the module expects it), run the load on a stack mapped there too, and the crate's host builds are not
 //! position-independent (.cargo/config.toml).
 extern crate std;
-use super::*;
+use super::ckeys::KNOWN;
+use super::record::FLAG_KEYS;
+use super::text::bytes_at;
+use crate::block::{g_blockBase, g_game};
+use crate::hooks::g_modRegion;
+use crate::LoadWeaponTypes;
 use std::string::String;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, Once};
 use std::vec::Vec;
 
+/// The table of class words that the load region starts with, and the load data after it.
+const CLASS_WORDS: u32 = 0x1010_0000;
+const LD_BASE: u32 = CLASS_WORDS + 200;
 const BLOCK: u32 = 0x0800_0000;
 const REGION: u32 = 689_569_792;
 const SPAN: u32 = 0x0400_0000;
@@ -84,13 +92,13 @@ unsafe fn region(len: u32) {
     if len != 0 {
         wr(REGION + AREA_AT, 64);
     }
-    crate::g_modRegion = REGION;
+    g_modRegion.set(REGION);
 }
 
 /// A list as its pairs, checking its encoding: the NULs, the order and that it lies in the area.
 unsafe fn pairs(l: u32) -> Vec<(String, String)> {
     let (lo, hi) = (REGION + AREA_AT, REGION + AREA_AT + AREA_LEN);
-    assert!(l >= lo && l < hi && l % 8 == 0);
+    assert!(l >= lo && l < hi && l.is_multiple_of(8));
     let mut out = Vec::new();
     let mut last: Option<Vec<u8>> = None;
     for i in 0..rd(l) {
@@ -127,7 +135,7 @@ fn bump(next: &AtomicU32, n: i32) -> u32 {
 }
 
 unsafe fn path(p: u32) -> String {
-    String::from_utf8_lossy(cstr(p)).to_ascii_lowercase()
+    String::from_utf8_lossy(bytes_at(p)).to_ascii_lowercase()
 }
 unsafe fn file(p: u32) -> Option<Vec<u8>> {
     let p = path(p);
@@ -212,7 +220,7 @@ unsafe fn load(mods: u32, files: &[(&str, &str)]) -> (Vec<(i32, u32)>, Vec<u8>, 
     for at in [BLOCK, CLASS_WORDS, REGION] {
         core::ptr::write_bytes(at as *mut u8, 0, 0x0080_0000);
     }
-    crate::g_modRegion = 0;
+    g_modRegion.set(0);
     if mods != !0 {
         region(mods);
     }
@@ -220,8 +228,8 @@ unsafe fn load(mods: u32, files: &[(&str, &str)]) -> (Vec<(i32, u32)>, Vec<u8>, 
     LOADS.lock().unwrap().clear();
     LOAD_NEXT.store(LD_BASE + 0x38, Relaxed);
     HEAP_NEXT.store(HEAP, Relaxed);
-    crate::g_blockBase = BLOCK;
-    crate::g_game = GAME;
+    g_blockBase.set(BLOCK);
+    g_game.set(GAME);
     on_low_stack(|| LoadWeaponTypes());
     let loads = LOADS.lock().unwrap().clone();
     (loads, bytes(BLOCK, 0x0020_0000), bytes(CLASS_WORDS, LOAD_NEXT.load(Relaxed) - CLASS_WORDS))
