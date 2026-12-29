@@ -1,18 +1,16 @@
 //! The records against core's table of the kit's layout.
-use btm_abi::{
-    Game, Mission, MissionFeature, MissionRule, MissionUnit, Player, PlayerId, Record, SimGlobals, Unit, UnitDef, UnitMotion, UnitResources,
-    UnitTypeSet, WeaponDef, WeaponSlot,
-};
+use btm_abi::*;
 
 #[path = "../../core/src/play/layout_gen.rs"]
 mod layout;
 
 macro_rules! same_layout {
-    ($record:ident { $($field:ident = $name:ident),* $(,)? }) => {
-        assert_eq!($record::SIZE, layout::$record::SIZE);
+    ($record:ident { $($fields:tt)* }) => { same_layout!($record as $record { $($fields)* }) };
+    ($record:ident as $layout:ident { $($field:ident = $name:ident),* $(,)? }) => {
+        assert_eq!($record::SIZE, layout::$layout::SIZE);
         // SAFETY: the handle's address is only read, never followed.
         let record = unsafe { $record::at(0) };
-        $(assert_eq!(record.$field().addr(), layout::$record::$name, stringify!($name));)*
+        $(assert_eq!(record.$field().addr(), layout::$layout::$name, stringify!($name));)*
     };
 }
 
@@ -24,6 +22,9 @@ fn the_records_match_the_kits_layout() {
     for (i, player) in (0..).zip(PlayerId::all()) {
         assert_eq!(game.player(player).addr(), layout::Game::players + layout::Player::SIZE * i);
     }
+    assert_eq!(game.no_player().addr(), layout::Game::players_1b63 + layout::Player::SIZE * 10);
+    assert_eq!(game.side(4).map(SideDef::addr), Some(layout::Game::sideDefs + layout::SideDef::SIZE * 4));
+    assert!(game.side(5).is_none());
     same_layout!(Game {
         width = width,
         height = height,
@@ -43,6 +44,32 @@ fn the_records_match_the_kits_layout() {
         ui_option_flags = uiOptionFlags,
         ticks = ticks,
         net = net,
+        player_count = numPlayers,
+        local_player = localPlayer,
+        viewed_player = playerIndex,
+        base_x = baseX,
+        base_y = baseY,
+        map_flags = mapFlags,
+        units_end = unitsEnd,
+        unit_defs = defs,
+        commander_death = commanderDeath,
+        conditions = list_391ed,
+        end_flags = endGameFlags,
+        end_victory = endGameVictory,
+    });
+    same_layout!(SimGlobals { economy_packet_tick = g_economyPacketTick });
+    // SAFETY: as in `same_layout`.
+    let rank_compaction = unsafe { SimGlobals::at(0) }.rank_compaction().addr();
+    assert_eq!(rank_compaction, layout::SimGlobals::g_quirks + layout::Quirks::rankCompactionPerTick);
+    same_layout!(SideDef { commander = commander });
+    same_layout!(PlayerInfo {
+        kind = kind,
+        side = side,
+        flags_97 = flags_97,
+        flags_9b = flags_9b,
+        flags_9d = flags_9d,
+        energy = energy,
+        metal = metal,
     });
     same_layout!(SimGlobals {
         meteor_next_strike_time = g_meteorNextStrikeTime,
@@ -61,7 +88,28 @@ fn the_records_match_the_kits_layout() {
     });
     same_layout!(Player {
         active = active,
+        reject_reason = rejectReason,
+        info = info,
+        units_begin = unitsBegin,
+        units_end = unitsEnd,
         controller = type_,
+        explored = explored,
+        explored_width = exploredWidth,
+        explored_height = exploredHeight,
+        explored_size = exploredSize,
+        display_timer = displayTimer,
+        kills = kills,
+        losses = losses,
+        unused_100 = unused_100,
+        unused_102 = unused_102,
+        commander_kills = commanderKills,
+        commander_losses = commanderLosses,
+        allied = allied,
+        allied_by = alliedBy,
+        units_created = unitsCreated,
+        unit_count = unitCount,
+        rank = rank,
+        flags = flags,
         energy = energy,
         energy_income = energyIncome,
         energy_usage = energyUsage,
@@ -88,18 +136,22 @@ fn the_records_match_the_kits_layout() {
         motion = motion,
         extraction = extraction,
         pos = pos,
+        cell = cell,
+        carrier = carrier,
         def = def,
         player = player,
         def_index = unitDefIndex,
         id = id,
         kill_count = killCount,
         net_dirty_flags = netDirtyFlags,
+        post_transfer_holdoff = postTransferHoldoff,
         player_index = playerIndex,
+        build_left = buildLeft,
         activate_flags = activateFlags,
         flags = flags,
     });
     same_layout!(UnitMotion { velocity = velocity });
-    same_layout!(UnitDef { range = range, weapon_categories = weaponCategories, categories = categories, flags1 = flags1 });
+    same_layout!(UnitDef { unit_name = unitname, range = range, weapon_categories = weaponCategories, categories = categories, flags1 = flags1 });
     same_layout!(UnitTypeSet { bits = bits });
     same_layout!(WeaponDef { speed = speed, flags = flags });
     assert_eq!(WeaponSlot::SIZE, layout::UnitWeaponSlot::SIZE);
@@ -130,6 +182,33 @@ fn the_records_match_the_kits_layout() {
     assert_eq!(mission.file_name(8).map(Record::addr), Some(layout::Mission::names + 8 * 256));
     assert_eq!(mission.mission_name().addr(), layout::Mission::missionName);
     assert_eq!(feature.name().addr(), layout::MissionFeature::name);
+}
+
+#[test]
+fn the_conditions_match_the_kits_layout() {
+    same_layout!(MissionConditions {
+        victory = victory,
+        victory_count = victoryCount,
+        defeat = defeat,
+        defeat_count = defeatCount,
+        active = active,
+    });
+    same_layout!(MissionCondition { satisfied = satisfied, celebrated = celebrated });
+    assert_eq!(DefeatAllUnitsKilled::SIZE, layout::DefeatAllUnitsKilled::SIZE);
+    same_layout!(VictoryKillAllMobileUnits { num_units = numUnits });
+    same_layout!(VictoryBuildUnitType { name = name, id = id });
+    same_layout!(VictoryCaptureUnitType { name = name });
+    same_layout!(AllOfTypeKilled as VictoryKillAllOfType { name = name, id = id, count = count });
+    same_layout!(AllOfTypeKilled as DefeatAllUnitsKilledOfType { name = name, id = id, count = count });
+    same_layout!(UnitTypeKilled as VictoryKillUnitType { name = name, num_left_to_kill = numLeftToKill });
+    same_layout!(UnitTypeKilled as DefeatUnitTypeKilled { name = name, num_left_to_kill = numLeftToKill });
+    same_layout!(VictoryMoveUnitToRadius { name = name, pos = pos, radius = radius });
+    same_layout!(UnitTypePasses as VictoryUnitTypePassesX { name = name, line = x });
+    same_layout!(UnitTypePasses as VictoryUnitTypePassesZ { name = name, line = z });
+    same_layout!(AnyUnitPasses as DefeatAnyUnitPassesX { line = x });
+    same_layout!(AnyUnitPasses as DefeatAnyUnitPassesZ { line = z });
+    same_layout!(TimerRunsOut as VictoryTimerRunsOut { end_tick = endTick });
+    same_layout!(TimerRunsOut as DefeatDeathTimerRunsOut { end_tick = endTick });
 }
 
 #[test]
