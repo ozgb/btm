@@ -866,9 +866,9 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
   The string of a `text` item is written with every `,` and every `#` of it as `%2C` and `%23`: the module passes them bare, and passes
   every other byte of the string already spelled by the rule of `kit:docs/display-log.md`, "Names" (a space as `%20`), which the line
-  carries as it is, so the string `yet, the` of a mission briefing's text is `yet%2C%20the` on the line. Every other name of the
+  carries as it is, so the string `yet, the` of a mission briefing's text is `yet%2C%20the` on the line. An empty string is written `-`, and the string `-` is written `%2D`. Every other name of the
   `display.txt` lines (the names of pictures, targets, fonts, maps, model types, models and pieces, and the fields of a line form with
-  them: the offsets of a picture's name, the `#<n>` of a second target, the `:` of a piece) is written as the module passes it, which is
+  them: the offsets of a picture's name, the `#<n>` of a second target, the `:` of a piece) is written as the module passes it (an empty one as `-`), which is
   the spelling of "Names" (`SAVE%20UNDER#3`, `anims/commongui.gaf:BackTile:0:0,0`): the core spells no byte of such a name a second time.
   Measured on the reference: the digests of
   `kit:reference/display/frontend-endmission.txt` (frames 98 to 159) and `frontend-side0-after-core.txt` (frames 174 to 235) are
