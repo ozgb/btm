@@ -52,6 +52,8 @@ record! {
         local_player: u8 = 10818,
         /// The player whose view is shown.
         viewed_player: u8 = 10819,
+        /// The offset of the pathfinding module's region, 0 while there is none.
+        pathfinder: u32 = 82439,
         base_x: i32 = 82467,
         base_y: i32 = 82471,
         map_width: i32 = 82475,

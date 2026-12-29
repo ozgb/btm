@@ -71,6 +71,7 @@ fn the_records_match_the_kits_layout() {
         overflow_bucket = overflowBucket,
         load_progress = progress_38d73,
         gravity = gravity,
+        pathfinder = pathfinder,
     });
     same_layout!(SimGlobals { economy_packet_tick = g_economyPacketTick });
     // SAFETY: as in `same_layout`.
@@ -341,4 +342,11 @@ fn the_records_of_movement_match_the_kits_layout() {
 fn a_player_id_is_0_to_9() {
     assert_eq!([-1, 0, 9, 10, 256].map(|p| PlayerId::new(p).map(PlayerId::get)), [None, Some(0), Some(9), None, None]);
     assert!(PlayerId::all().map(PlayerId::get).eq(0..10));
+}
+
+#[test]
+fn an_item_is_at_its_place_in_the_array() {
+    // SAFETY: as in `same_layout`.
+    let pos = unsafe { Unit::at(0) }.pos();
+    assert_eq!([0, 2].map(|i| pos.item(i).addr() - pos.addr()), [0, 8]);
 }
