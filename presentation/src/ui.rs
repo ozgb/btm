@@ -561,7 +561,7 @@ pub unsafe fn take_events() {
             }
             5..=8 => {
                 if (s.mq_n as usize) < NQ {
-                    s.mq[s.mq_n as usize] = [k - 3, a, b, held]; #[cfg(feature = "mods")] if k == 5 || k == 7 { s.mq[s.mq_n as usize][3] |= crate::mods::press_tag(); }
+                    s.mq[s.mq_n as usize] = [k - 3, a, b, held]; #[cfg(feature = "mods")] { s.mq[s.mq_n as usize][3] |= crate::mods::look_tag(); if k == 5 || k == 7 { s.mq[s.mq_n as usize][3] |= crate::mods::press_tag(); } }
                     s.mq_n += 1;
                 }
             }
@@ -635,7 +635,7 @@ pub unsafe fn pass(events: bool, clock_frame: i32, tick: i32) {
             }
         }
     };
-    crate::ui_mouse::battle_event(ev);
+    #[cfg(feature = "mods")] crate::mods::as_shown(ev); #[cfg(not(feature = "mods"))] crate::ui_mouse::battle_event(ev);
     // a message box that a layer of this pass asked for (the frontend's, 4.F.9) opens after the pass
     crate::fe_msg::flush();
 }

@@ -155,6 +155,52 @@ fn the_presentation_is_told_of_the_kept_panel_only_when_that_changes() {
 }
 
 #[test]
+fn the_view_has_room_round_it_while_a_mod_asks_for_more_pictures() {
+    use crate::play::scene::ShaderState;
+    let _one = lock();
+    let mut g = Game::new(&["UI.frameRate(60)", "UI.frameRate(90) Client.on('frame', function() for _, bad in ipairs({-1, 1001, 'x', 0.5}) do assert(not pcall(UI.frameRate, bad)) end UI.camera(1, 1) end)"]);
+    let actions = |g: &mut Game| -> Vec<Vec<i32>> { std::iter::from_fn(|| Some(g.action()).filter(|a| !a.is_empty())).collect() };
+    // the renderer can't: no action, and only the game's own frames
+    g.client().looked.set(ShaderState::Unavailable);
+    g.input(&[]);
+    assert_eq!(actions(&mut g), [[2, 2, 1, 1]]);
+    assert_eq!(frame_rate(g.m.store.data()), 0);
+    // it can: the room comes before what the scripts queued, and the largest rate counts
+    g.client().looked.set(ShaderState::On);
+    g.input(&[]);
+    assert_eq!(frame_rate(g.m.store.data()), 0, "the frame has no room yet");
+    assert_eq!(actions(&mut g), [vec![MARGIN, 1, ROOM], vec![2, 2, 1, 1]]);
+    assert_eq!(frame_rate(g.m.store.data()), 90);
+    // that mod is switched off, and then the other
+    for (i, rate, left) in [(1, 60, vec![]), (0, 0, vec![vec![MARGIN, 1, 0]])] {
+        g.client().defs[i].on = false;
+        g.client().mods[i].stale = true;
+        g.input(&[]);
+        assert_eq!(actions(&mut g), left);
+        assert_eq!(frame_rate(g.m.store.data()), rate);
+    }
+    // one that gives the rate up
+    let mut g = Game::new(&["UI.frameRate(60) Client.on('frame', function() UI.frameRate() end)"]);
+    g.client().looked.set(ShaderState::On);
+    g.input(&[]);
+    assert!(actions(&mut g).is_empty());
+}
+
+#[test]
+fn the_scroll_that_the_player_saw_is_no_scripts() {
+    let _one = lock();
+    let mut g = Game::new(&["UI.frameRate(60) Client.on('input', function(e) error(e.type, 0) end)"]);
+    g.client().looked.set(crate::play::scene::ShaderState::On);
+    // without the room round the view it says nothing that the presentation doesn't know
+    assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
+    assert_eq!(g.action(), [MARGIN, 1, ROOM]);
+    assert!(g.action().is_empty());
+    assert!(g.input(&[[SHOWN, 300, 200]]).is_empty());
+    assert_eq!(g.action(), [SAW, 2, 300, 200]);
+    assert!(g.said(0).is_empty() && g.runs(0));
+}
+
+#[test]
 fn the_scales_are_queued_in_thousandths() {
     let _one = lock();
     let mut g = Game::new(&["Client.on('frame', function()

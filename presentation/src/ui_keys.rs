@@ -367,7 +367,7 @@ pub unsafe fn handle_code(code: u32) {
             let mut any = false;
             for i in 0..av.vis_n as usize {
                 let ur = row(av.vis[i] as u32);
-                if ur != 0 && r8(ur + U_OWNER) == ctl && own_selectable(ur) {
+                if ur != 0 && r8(ur + U_OWNER) == ctl && own_selectable(ur) { #[cfg(feature = "mods")] if !crate::mods::shown(ur) { continue; }
                     sel_add(r16(ur + U_ID));
                     any = true;
                 }

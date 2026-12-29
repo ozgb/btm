@@ -260,6 +260,18 @@ pub const NAMES: &[(&str, Api)] = &[
         cl.mods[cl.cur].map_features = on;
         Ok(())
     }),
+    ("UI.frameRate", |c, a, _| {
+        let n = match a.first() {
+            None | Some(Arg::Nil) => 0,
+            _ => int(a, 0)?,
+        };
+        if !(0..=1000).contains(&n) {
+            return bad("the rate is not from 0 to 1000");
+        }
+        let cl = running(host(c)).0;
+        cl.mods[cl.cur].frame_rate = n as u32;
+        Ok(())
+    }),
     ("UI.keepPanel", |c, a, _| {
         let on = flag(a, 0);
         let cl = running(host(c)).0;

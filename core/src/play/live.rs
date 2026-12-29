@@ -31,6 +31,10 @@ pub struct Packet {
     pub new_files: bool,
     /// The sounds the client scripts start and stop; each started one has its line in `sounds` too, of the kind `client_sound`.
     pub client_sounds: Vec<SoundOrder>,
+    /// The least pictures a second that a client script has the battle shown with, and the time in ticks that this frame has it at: 0
+    /// when none asks.
+    pub rate: u32,
+    pub time: f64,
 }
 
 pub trait Front {
@@ -422,6 +426,13 @@ impl<F: Front> Live<'_, F> {
         #[cfg(not(feature = "mods"))]
         let scene = None;
         let player_colors = present::shown_player_colors(host(c));
+        // at a speed that isn't whole ticks a frame, the frame shows the part of the next tick that has gone by, a tick late
+        let whole = s.paused || !self.front.realtime() || self.clock.owed == 0.0 || host(c).g16(L::Game::effectiveGameSpeed) % 10 == 0;
+        let time = if whole { tick as f64 } else { tick as f64 + self.clock.owed as f64 - 1.0 };
+        #[cfg(feature = "mods")]
+        let rate = if view { super::super::client::frame_rate(host(c)) } else { 0 };
+        #[cfg(not(feature = "mods"))]
+        let rate = 0;
         let st = host(c).present.get_or_insert_with(Default::default);
         let mut p = Packet {
             frame: s.frame,
@@ -438,6 +449,8 @@ impl<F: Front> Live<'_, F> {
             #[cfg(not(feature = "mods"))]
             new_files: false,
             client_sounds: std::mem::take(&mut self.sound_orders),
+            rate,
+            time,
         };
         #[cfg(feature = "mods")]
         {

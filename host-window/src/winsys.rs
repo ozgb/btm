@@ -147,6 +147,36 @@ pub fn monitor_size() -> Option<(u32, u32)> {
     Some((m.size().width, m.size().height))
 }
 
+/// The pace of the screen that the window is on: how long each of its pictures stays, in seconds, and when one of them began, where the
+/// system says that.
+#[cfg(feature = "gpu-renderer")]
+#[derive(Clone, Copy, Debug)]
+pub struct Beat {
+    pub every: f64,
+    pub at: Option<Instant>,
+}
+
+#[cfg(feature = "gpu-renderer")]
+pub fn beat() -> Beat {
+    // asked for now and then: the window can go to another screen
+    static LAST: Mutex<Option<(Instant, f64)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let every = match *last {
+        Some((at, every)) if at.elapsed() < Duration::from_secs(1) => every,
+        _ => {
+            let rate = win().as_ref().and_then(|w| w.window.current_monitor()?.refresh_rate_millihertz()).filter(|r| *r >= 20_000);
+            let every = 1000.0 / rate.unwrap_or(60_000) as f64;
+            *last = Some((Instant::now(), every));
+            every
+        }
+    };
+    // the system tells of one screen: where that has another pace, only ours is known
+    match crate::vblank::last() {
+        Some((of, at)) if (of / every - 1.0).abs() < 0.02 => Beat { every: of, at: Some(at) },
+        _ => Beat { every, at: None },
+    }
+}
+
 /// The window covers its monitor, or is a window again.
 pub fn set_fullscreen(on: bool) {
     if let Some(w) = win().as_ref() {

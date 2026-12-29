@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "Smooth",
+  "version": "0.1",
+  "requires": {"client_lua": 1},
+  "parts": [
+    {"kind": "lua", "digest": "a679c18fd95d0d22f9e6edb70a60aaa8849866db1d2100e6fb6df89446e7a5c4", "name": "main.lua", "synced": false}
+  ]
+}

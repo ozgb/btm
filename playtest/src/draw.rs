@@ -15,6 +15,8 @@ use host_window::display::{Owned, Players, Under};
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+#[cfg(feature = "gpu-renderer")]
+use crate::smooth::{self, Past};
 
 /// A frame as it was drawn.
 pub enum Shown {
@@ -33,6 +35,10 @@ pub struct OnGpu {
     pub scale: Option<f32>,
     /// A picture on this frame alone, and its place.
     pub overlay: Option<([i32; 2], Rc<Picture>)>,
+    /// How much of the way from the frame before is still to go, 0 to 1, in a battle that is shown at more pictures than the game's.
+    pub left: f64,
+    /// Where the pointer is now, in the frame's pixels.
+    pub pointer: Option<(i32, i32)>,
 }
 
 /// A scaled battle view of the frame last drawn (`specs/client-lua.md`, section 4.14).
@@ -149,6 +155,13 @@ pub struct Drawer {
     /// The operations of the last frame, if mods' shaders ran in it, and the first one of its scene.
     #[cfg(feature = "gpu-renderer")]
     over: Option<Again>,
+    /// What the pictures between two frames need of the ones drawn last, and the scroll that the last picture shows.
+    #[cfg(feature = "gpu-renderer")]
+    past: Past,
+    #[cfg(feature = "gpu-renderer")]
+    again: Option<Replay>,
+    #[cfg(feature = "gpu-renderer")]
+    pub scroll: Option<(i32, i32)>,
     /// The player was told that a mod's shaders don't run.
     told: bool,
 }
@@ -188,6 +201,12 @@ impl Drawer {
             new_match: false,
             #[cfg(feature = "gpu-renderer")]
             over: None,
+            #[cfg(feature = "gpu-renderer")]
+            past: Past::default(),
+            #[cfg(feature = "gpu-renderer")]
+            again: None,
+            #[cfg(feature = "gpu-renderer")]
+            scroll: None,
             told: false,
         })
     }
@@ -237,7 +256,7 @@ impl Drawer {
     #[cfg(feature = "gpu-renderer")]
     fn gpu_stopped(&mut self, why: &str, begun: bool) {
         eprintln!("btm-playtest: warning: the GPU renderer stopped, and the software renderer draws from here on: {why}");
-        (self.on_gpu, self.over) = (false, None);
+        (self.on_gpu, self.over, self.again) = (false, None, None);
         let whole = self.gpu.take().is_none_or(|g| !begun || g.fall_back(&mut self.r));
         if !whole {
             eprintln!("btm-playtest: warning: the last picture is lost: parts of the screen stay black until the game draws them again");
@@ -255,6 +274,8 @@ impl Drawer {
         if p.new_files {
             self.read_anew(p.player_colors);
         }
+        #[cfg(feature = "gpu-renderer")]
+        self.past.follow(p);
         #[cfg(feature = "gpu-renderer")]
         if self.gpu.is_some() && (self.on_gpu || for_gpu(&p.ops)) {
             let (ops, before) = (p.ops.clone(), self.colours.0);
@@ -326,7 +347,11 @@ impl Drawer {
                 set_effects(g, p.scene.as_deref(), std::mem::take(&mut self.new_match));
             }
         }
-        self.ops(p);
+        self.ops(
+            p,
+            #[cfg(feature = "gpu-renderer")]
+            &how,
+        );
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
             for (k, m) in p.scene.as_deref().map_or(&[][..], |s| &s.shaders).iter().enumerate() {
@@ -384,8 +409,14 @@ impl Drawer {
         self.view = None;
     }
 
-    fn ops(&mut self, p: &mut Packet) {
+    fn ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: &OnGpu) {
         let mut ops = std::mem::take(&mut p.ops);
+        #[cfg(feature = "gpu-renderer")]
+        let past = std::mem::take(&mut self.past);
+        #[cfg(feature = "gpu-renderer")]
+        let mut moves = p.scene.as_deref().filter(|s| self.on_gpu && s.view.margin > 0).map(|s| Moves::new(s, &past, how, &ops, &p.cursor));
+        #[cfg(feature = "gpu-renderer")]
+        let time = moves.as_ref().filter(|_| p.rate > 0).map_or(p.tick as f64, |m| m.between.time) as f32 / 30.0;
         #[cfg(feature = "gpu-renderer")]
         let mut world = {
             let effects = self.gpu.as_ref().is_some_and(|g| g.has_effects());
@@ -394,20 +425,25 @@ impl Drawer {
         for i in 0..ops.len() {
             #[cfg(feature = "gpu-renderer")]
             if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
-                w.before(g, i, p.tick);
+                g.move_by([0.0; 2], [0.0; 2]);
+                w.before(g, i, time);
                 if g.wants_units() {
                     g.units(w.units(&ops, i));
                 }
                 w.looks(g, i, &ops);
             }
+            #[cfg(feature = "gpu-renderer")]
+            let other = moves.as_mut().zip(self.gpu.as_mut()).and_then(|(m, g)| m.next(g, i, &ops));
+            #[cfg(not(feature = "gpu-renderer"))]
+            let other: Option<String> = None;
             if let LiveOp::Line(l) = &ops[i] {
-                self.line(l, p.tick as i32, &ops[i + 1..]);
+                self.line(other.as_deref().unwrap_or(l), p.tick as i32, &ops[i + 1..]);
                 continue;
             }
             // this one too is kept, for `without_effects`
             #[cfg(feature = "gpu-renderer")]
             if let (LiveOp::ShowView { view, from, to }, Some(g)) = (&ops[i], self.gpu.as_mut().filter(|_| self.on_gpu)) {
-                g.show_view(view, *from, *to);
+                g.show_view_by(view, *from, *to, moves.as_ref().map_or([0.0; 2], |m| m.camera()));
                 continue;
             }
             // the operation is taken out: a line looks only at the operations after it
@@ -467,13 +503,21 @@ impl Drawer {
         }
         #[cfg(feature = "gpu-renderer")]
         if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
-            w.before(g, ops.len(), p.tick);
+            w.before(g, ops.len(), time);
             w.looks(g, ops.len(), &ops);
         }
         #[cfg(feature = "gpu-renderer")]
         {
+            if let Some(g) = self.gpu.as_mut().filter(|_| moves.is_some()) {
+                g.move_by([0.0; 2], [0.0; 2]);
+            }
+            let ops = Rc::new(ops);
             // they don't run in a scene without a layer
-            self.over = world.and_then(|w| Some(Again { ops, from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
+            self.over = world.and_then(|w| Some(Again { ops: ops.clone(), from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
+            self.scroll = moves.as_ref().filter(|_| p.rate > 0).map(|m| smooth::scroll(m.scene, m.camera()));
+            drop(moves);
+            self.past = past;
+            self.again = p.scene.as_ref().filter(|s| self.on_gpu && s.view.margin > 0).and_then(|s| Replay::new(ops, s.clone(), p));
         }
     }
 
@@ -483,6 +527,8 @@ impl Drawer {
     fn without_effects(&mut self) -> Option<Kept> {
         let Again { ops, from, view, looked } = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
+        let (again, none) = (self.again.take(), Past::default());
+        let mut moves = again.as_ref().map(|a| Moves::new(&a.scene, &none, &OnGpu::default(), &a.ops, &a.cursor));
         // what is drawn on other targets is there already, but for those that got a copy of the picture
         let mut copies = Vec::new();
         let mut looked = looked.into_iter().peekable();
@@ -490,6 +536,9 @@ impl Drawer {
             if let Some(g) = &mut self.gpu {
                 let (own, shadow, cargo) = looked.next_if(|(k, _)| *k == i).map(|(_, l)| l).unwrap_or_default();
                 g.looks(view, own, shadow, cargo);
+                if let Some(m) = &mut moves {
+                    m.next(g, i, &ops);
+                }
             }
             match (&ops[i], &mut self.gpu) {
                 (LiveOp::Line(l), Some(g)) => {
@@ -509,6 +558,66 @@ impl Drawer {
             }
         }
         Some(kept)
+    }
+
+    /// Another picture of the last frame, with `left` of the way from the one before it to go. None: it has no view that can be drawn by
+    /// itself.
+    #[cfg(feature = "gpu-renderer")]
+    pub fn again(&mut self, left: f64, pointer: Option<(i32, i32)>) -> Option<Shown> {
+        let re = self.again.take().filter(|_| self.on_gpu && self.gpu.is_some())?;
+        let past = std::mem::take(&mut self.past);
+        let how = OnGpu { left, pointer, ..OnGpu::default() };
+        let (shown, error) = host_window::gpu::own_errors(|| self.view_again(&re, &past, &how));
+        self.past = past;
+        if let Some(why) = error {
+            // the next frame is drawn whole, and finds out whether the adapter still works
+            eprintln!("btm-playtest: warning: no picture between two frames: {why}");
+            return None;
+        }
+        self.again = Some(re);
+        shown.map(Shown::Drawn)
+    }
+
+    #[cfg(feature = "gpu-renderer")]
+    fn view_again(&mut self, re: &Replay, past: &Past, how: &OnGpu) -> Option<Frame> {
+        let g = self.gpu.as_mut()?;
+        if !g.view_again(&re.view) {
+            return None;
+        }
+        let effects = g.effects_again();
+        let mut world = (effects || !re.scene.looks.is_empty() || !re.scene.shadows).then(|| Around::new(&re.scene, effects));
+        let moves = Moves::new(&re.scene, past, how, &re.ops, &re.cursor);
+        let time = moves.between.time as f32 / 30.0;
+        self.r.cur_map = None;
+        for i in re.first..re.end {
+            let g = self.gpu.as_mut()?;
+            if let Some(w) = &mut world {
+                g.move_by([0.0; 2], [0.0; 2]);
+                w.before(g, i, time);
+            }
+            let LiveOp::Line(l) = &re.ops[i] else { continue };
+            let mut words = l.split(' ');
+            let (kind, on, source) = (words.next().unwrap_or(""), words.next().unwrap_or(""), words.nth(4).unwrap_or(""));
+            // what is drawn elsewhere is there already
+            if on != re.view || matches!(kind, "blit" | "copy") && g.holds(source) {
+                continue;
+            }
+            if let Some(w) = &mut world {
+                if g.wants_units() {
+                    g.units(w.units(&re.ops, i));
+                }
+                w.looks(g, i, &re.ops);
+            }
+            let other = moves.next(g, i, &re.ops);
+            self.line(other.as_deref().unwrap_or(l), re.tick, &re.ops[i + 1..]);
+        }
+        let g = self.gpu.as_mut()?;
+        g.move_by([0.0; 2], [0.0; 2]);
+        if let Some(w) = &mut world {
+            w.before(g, re.end, time);
+        }
+        self.scroll = Some(smooth::scroll(&re.scene, moves.camera()));
+        Some(g.finish_view(re.from, moves.camera()))
     }
 
     /// Makes the palettes of the colours that replace the players', where these or the palette changed.
@@ -744,7 +853,7 @@ type Looked = (Look, bool, Vec<Look>);
 /// What draws the world of a frame again without the mods' shaders.
 #[cfg(feature = "gpu-renderer")]
 struct Again {
-    ops: Vec<LiveOp>,
+    ops: Rc<Vec<LiveOp>>,
     /// The first operation of the world.
     from: usize,
     /// The battle's rect, and by operation what a script had drawn otherwise than the game's way.
@@ -798,10 +907,10 @@ impl<'a> Around<'a> {
     }
 
     /// The operation `i` is next.
-    fn before(&mut self, g: &mut GpuRenderer, i: usize, tick: u32) {
+    fn before(&mut self, g: &mut GpuRenderer, i: usize, time: f32) {
         let here = self.places.iter().take_while(|(p, _)| *p == i).count();
         for (_, at) in self.places.drain(..here) {
-            g.run_effects(at, &World { rect: self.scene.view.rect, camera: self.scene.view.camera, time: tick as f32 / 30.0 });
+            g.run_effects(at, &World { rect: self.scene.view.rect, camera: self.scene.view.camera, time });
         }
         g.shows(self.shows(i));
     }
@@ -839,6 +948,93 @@ impl<'a> Around<'a> {
     }
 }
 
+/// The battle view of the last frame, to draw it again.
+#[cfg(feature = "gpu-renderer")]
+struct Replay {
+    ops: Rc<Vec<LiveOp>>,
+    scene: Box<Scene>,
+    tick: i32,
+    cursor: String,
+    /// Its operations are among these.
+    first: usize,
+    end: usize,
+    /// The view's target, and the part of it that shows.
+    view: String,
+    from: [i32; 4],
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl Replay {
+    fn new(ops: Rc<Vec<LiveOp>>, scene: Box<Scene>, p: &Packet) -> Option<Replay> {
+        let (end, view, from) = shown_view(&ops).map(|(i, v, from, _)| (i, v.to_string(), from))?;
+        Some(Replay { first: scene.layers.first()?.1.start, end, view, from, tick: p.tick as i32, cursor: p.cursor.clone(), scene, ops })
+    }
+}
+
+/// The operation that shows the view, its target, and the two parts.
+#[cfg(feature = "gpu-renderer")]
+fn shown_view(ops: &[LiveOp]) -> Option<(usize, &str, [i32; 4], [i32; 4])> {
+    ops.iter().enumerate().find_map(|(i, o)| if let LiveOp::ShowView { view, from, to } = o { Some((i, view.as_str(), *from, *to)) } else { None })
+}
+
+/// Tells the renderer, along a frame's operations, how far from their places they are drawn.
+#[cfg(feature = "gpu-renderer")]
+struct Moves<'a> {
+    scene: &'a Scene,
+    between: smooth::Between<'a>,
+    /// Where the pointer was on the view's surface as the frame was made, and how far its place on the map is from there now.
+    then: [f32; 2],
+    by: [f32; 2],
+}
+
+#[cfg(feature = "gpu-renderer")]
+impl<'a> Moves<'a> {
+    fn new(scene: &'a Scene, past: &'a Past, how: &OnGpu, ops: &[LiveOp], cursor: &str) -> Moves<'a> {
+        let between = past.between(how.left);
+        let (_, _, from, to) = shown_view(ops).unwrap_or((0, "", [0, 0, 1, 1], [0, 0, 1, 1]));
+        let mut words = cursor.split(' ').skip(2).map(|v| v.parse().unwrap_or(0));
+        let then = (words.next().unwrap_or(0), words.next().unwrap_or(0));
+        // a place of the screen on the surface, as the box has it: without the room round the view, and in the view
+        let place = |(x, y): (i32, i32)| {
+            let of = |v: i32, k: usize| (v.clamp(to[k], to[k + 2] - 1) - to[k]) as f32 * (from[k + 2] - from[k]) as f32 / (to[k + 2] - to[k]) as f32;
+            [128.0 + of(x, 0), 32.0 + of(y, 1)]
+        };
+        let (then, now, camera) = (place(then), place(how.pointer.unwrap_or(then)), between.camera(scene.view.margin));
+        Moves { scene, by: [0, 1].map(|k| now[k] - then[k] + camera[k]), then, between }
+    }
+
+    fn camera(&self) -> [f32; 2] {
+        self.between.camera(self.scene.view.margin)
+    }
+
+    fn thing(&self, i: usize) -> Option<&Thing> {
+        let things = &self.scene.things;
+        things.get(things.partition_point(|t| t.ops.end <= i)).filter(|t| t.ops.contains(&i))
+    }
+
+    /// The operation `i` is next. The line to draw in its place, if it is another one.
+    fn next(&self, g: &mut GpuRenderer, i: usize, ops: &[LiveOp]) -> Option<String> {
+        let view = &self.scene.view;
+        let l = match &ops[i] {
+            LiveOp::Line(l) if l.split(' ').nth(1) == Some(&view.target) => l,
+            _ => {
+                g.move_by([0.0; 2], [0.0; 2]);
+                return None;
+            }
+        };
+        let layers = &self.scene.layers;
+        let layer = layers.get(layers.partition_point(|(_, r)| r.end <= i)).map(|(l, _)| *l);
+        let (thing, scale) = (self.thing(i), g.scale_of(&view.target));
+        let (own, item) = thing.filter(|_| matches!(layer, Some(Layer::World | Layer::Marks))).map_or(([0.0; 2], None), |t| self.between.thing(t, scale));
+        g.move_by(self.between.layer(layer, thing, view.margin), own);
+        if l.starts_with("model ") {
+            let cargo = cargos_at(&ops[i + 1..]).map(|(k, _)| self.thing(i + 1 + k).and_then(|t| self.between.thing(t, scale).1));
+            g.posed(std::iter::once(item).chain(cargo).collect());
+        }
+        thing.filter(|t| t.kind == Kind::Drag).and_then(|_| smooth::drag(l, self.then, self.by))
+    }
+}
+
 /// What a thing is to a mod's shader, if it only lies over the world.
 #[cfg(feature = "gpu-renderer")]
 fn over(t: &Thing) -> Option<Over> {
@@ -862,7 +1058,7 @@ fn solid(k: Kind) -> Option<Is> {
         Kind::Shot => Is::Shot,
         Kind::Blast | Kind::Flame => Is::Blast,
         Kind::Shard | Kind::Piece => Is::Wreck,
-        Kind::Selection | Kind::Smoke | Kind::Nano | Kind::Wake => return None,
+        Kind::Selection | Kind::Smoke | Kind::Nano | Kind::Wake | Kind::Bar | Kind::Site | Kind::Drag => return None,
     })
 }
 
@@ -977,7 +1173,7 @@ mod tests {
         lines.extend(["fill screen 200 280 300 380 0", "fill screen 400 300 420 320 77"]);
         let layers = vec![(Layer::Terrain, 1..2), (Layer::World, 2..fog), (Layer::Fog, fog..fog + 1), (Layer::Interface, fog + 1..fog + 2)];
         let shaders = vec![ModShaders { name: "Test".into(), shaders: vec![Shader { name: "a.wgsl".into(), text: text.clone(), part: Default::default(), on: true, sent: Default::default(), shown: Default::default() }], pictures: vec![], settings: vec![], took: Default::default(), may_take: Default::default() }];
-        let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0) };
+        let view = Place { target: "screen".into(), rect: [128, 32, 640, 448], camera: (0, 0), margin: 0 };
         Packet {
             frame: 1,
             tick: 60,
@@ -990,6 +1186,8 @@ mod tests {
             map: Some("flat".into()),
             new_files: false,
             client_sounds: vec![],
+            rate: 0,
+            time: 60.0,
         }
     }
 
