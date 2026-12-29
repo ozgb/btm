@@ -2,12 +2,24 @@
 // SPDX-License-Identifier: MIT
 
 use crate::sine::sine;
+use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// scaled_sine and scaled_cosine share the table; `a` is the angle plus the quarter-turn bias.
 #[inline(always)]
 pub fn scaled_cosine(a: u32, scale: i32) -> i32 {
     let e = sine(((a.wrapping_add(0x4020)) >> 7) as usize & 511) as i64;
     ((e * scale as i64 + 4096) >> 13) as i32
+}
+
+/// A double cut to an integer: the low half of its 64 bits, 0 for one that has more.
+pub fn truncate(value: f64) -> i32 {
+    /// 2 to the 63rd.
+    const TOO_LARGE: f64 = 9223372036854775808.0;
+    if value.abs() < TOO_LARGE {
+        (value as i64) as i32
+    } else {
+        0
+    }
 }
 
 const Q: u32 = 120;
@@ -121,7 +133,7 @@ fn to_x87(v: i128) -> (u64, i32, bool) {
         let up = rem > half || (rem == half && (m & 1) == 1);
         (if up { m as u128 + 1 } else { m as u128 }, shift)
     } else {
-        ((a << (-shift)) as u128, shift)
+        (a << -shift, shift)
     };
     let mut sh = sh;
     if m == 1u128 << 64 {
@@ -181,7 +193,7 @@ fn rint(v: f64) -> f64 {
 #[inline(always)]
 fn d2i_round(v: f64) -> i32 {
     let r = rint(v);
-    if r >= -2147483648.0 && r < 2147483648.0 {
+    if (-2147483648.0..2147483648.0).contains(&r) {
         r as i32
     } else {
         i32::MIN
@@ -200,14 +212,14 @@ fn round_sure(v: f64, err: f64) -> Option<i32> {
     }
     let up = (f > 0.5) as i64;
     let t = if v >= 0.0 { t + up } else { t - up };
-    Some(if t > 2147483647 || t < -2147483648 { i32::MIN } else { t as i32 })
+    Some(i32::try_from(t).unwrap_or(i32::MIN))
 }
 
 /// The sine and cosine of `th`, |th| < 3.2, to within 1e-15.
 #[inline(always)]
 fn sincos_near(th: f64) -> (f64, f64) {
-    let k = (th / PI_2 + if th < 0.0 { -0.5 } else { 0.5 }) as i32;
-    let r = th - k as f64 * PI_2;
+    let k = (th / FRAC_PI_2 + if th < 0.0 { -0.5 } else { 0.5 }) as i32;
+    let r = th - k as f64 * FRAC_PI_2;
     let w = r * r;
     let s = r * (1.0 + w * (-1.0 / 6.0 + w * (1.0 / 120.0 + w * (-1.0 / 5040.0 + w * (1.0 / 362880.0
         + w * (-1.0 / 39916800.0 + w * (1.0 / 6227020800.0 + w * (-1.0 / 1307674368000.0))))))));
@@ -287,17 +299,36 @@ fn atan_small(s: f64) -> f64 {
     sum
 }
 
-include!("atan_tab.rs");
+/// The arc tangents of the sixteenths from 0 to 1.
+const ATAN_K: [f64; 17] = [
+    0.0,
+    0.06241880999595735,
+    0.12435499454676144,
+    0.18534794999569476,
+    0.24497866312686414,
+    0.3028848683749714,
+    0.3587706702705722,
+    0.4124104415973873,
+    0.4636476090008061,
+    0.5123894603107377,
+    0.5585993153435624,
+    0.6022873461349642,
+    0.6435011087932844,
+    0.6823165548747481,
+    0.7188299996216245,
+    0.7531512809621944,
+    FRAC_PI_4,
+];
 
 fn atan_pos(t: f64) -> f64 {
     // t >= 0, any magnitude
     if t > 1.0 {
-        return PI_2 - atan_pos(1.0 / t);
+        return FRAC_PI_2 - atan_pos(1.0 / t);
     }
     let k = (t * 16.0 + 0.5) as usize; // 0..=16
     let c = k as f64 / 16.0;
     let s = (t - c) / (1.0 + t * c);
-    (unsafe { *ATAN_K.as_ptr().add(k) }) + atan_small(s)
+    ATAN_K[k.min(16)] + atan_small(s)
 }
 
 /// The kit's angle_of_vector (x, z).
@@ -312,7 +343,7 @@ pub fn angle_of_vector(x: i32, z: i32) -> i32 {
     } else if z < 0 {
         PI - atan_pos(ax / -zf)
     } else {
-        PI_2
+        FRAC_PI_2
     };
     let r = d2i_round(at * 10430.37835047f64);
     if x < 0 {
