@@ -954,7 +954,7 @@ unsafe fn debug_panel(sd: &Sd, v: usize) {
         }
     }
     let mut t = Sb::new();
-    t.s(b"UNITS ").i(u).c(b'\\').i(crate::a::st().vis_n as i32).c(b'\n');
+    #[cfg(feature = "mods")] t.s(b"UNITS ").i(u).c(b'\\').i(crate::mods::shown_units()).c(b'\n'); #[cfg(not(feature = "mods"))] t.s(b"UNITS ").i(u).c(b'\\').i(crate::a::st().vis_n as i32).c(b'\n');
     text_sb(&c, PANEL_FORE, 264, y2, &t);
     let mut t = Sb::new();
     t.s(b"PACKETS: 0 0 0\n");

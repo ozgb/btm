@@ -231,6 +231,10 @@ pub struct GpuRenderer {
     units: Vec<u16>,
     /// How the next operation is drawn.
     looks: looks::Looks,
+    /// How far what is drawn goes from its place, all of it, and what of that where it is cut doesn't go (`move_by`).
+    by: [f32; 2],
+    own_by: [f32; 2],
+    posed: Vec<Option<btm_raster::model::MItem>>,
 }
 
 fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -336,6 +340,9 @@ impl GpuRenderer {
             shows: Shows::Other,
             units: Vec::new(),
             looks: Default::default(),
+            by: [0.0; 2],
+            own_by: [0.0; 2],
+            posed: Vec::new(),
         }
     }
 
@@ -442,13 +449,19 @@ impl GpuRenderer {
 
     /// The rect `to` of the screen shows the rect `from` of the view, and the screen is drawn on from here on.
     pub fn show_view(&mut self, name: &str, from: [i32; 4], to: [i32; 4]) {
+        self.show_view_by(name, from, to, [0.0; 2]);
+    }
+
+    /// `show_view` of what is this much further to the right and down than `from`.
+    pub fn show_view_by(&mut self, name: &str, from: [i32; 4], to: [i32; 4], by: [f32; 2]) {
         if !self.holds(name) {
             return;
         }
+        self.move_by([0.0; 2], [0.0; 2]);
         self.draw_on(name);
         self.flush();
         let inside = |a: [i32; 4], (w, h): (u32, u32)| a[0] >= 0 && a[1] >= 0 && a[2] <= w as i32 && a[3] <= h as i32 && a[0] < a[2] && a[1] < a[3];
-        let (part, fits) = (from.map(|v| v.saturating_mul(self.on.scale as i32)), inside(from, self.on.size));
+        let (part, fits) = (self.part_of(from, by), inside(from, self.on.size));
         let (view, altered) = (self.on.screen.flat.clone(), self.on.altered);
         self.draw_on("screen");
         // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
@@ -462,6 +475,77 @@ impl GpuRenderer {
         self.on.hole = Some(Hole { view, part, rect: to, filled: Vec::new() });
         self.shows_view = true;
         self.punch(to);
+    }
+
+    /// The part of the surface's texture that `from` is, moved by `by` where there is room for that.
+    fn part_of(&self, from: [i32; 4], by: [f32; 2]) -> [i32; 4] {
+        let s = self.on.scale as i32;
+        let part = from.map(|v| v.saturating_mul(s));
+        let all = [self.on.size.0 as i32 * s, self.on.size.1 as i32 * s];
+        let by = [0, 1].map(|k| ((by[k] * s as f32).round() as i32).min(all[k] - part[k + 2]).max(-part[k]));
+        [part[0] + by[0], part[1] + by[1], part[2] + by[0], part[3] + by[1]]
+    }
+
+    /// The battle view of the frame given last is drawn on again from here on, for another picture of it; the screen stays as it is. False
+    /// when that frame has no view.
+    pub fn view_again(&mut self, name: &str) -> bool {
+        if self.on.name != "screen" || !self.steps.is_empty() || !self.blacks.is_empty() || !self.on.hole.as_ref().is_some_and(|h| h.filled.is_empty()) {
+            return false;
+        }
+        let Some(i) = self.aside.iter().position(|s| s.name == name && !s.taken) else { return false };
+        // not `draw_on`, which would give the screen another texture
+        std::mem::swap(&mut self.on, &mut self.aside[i]);
+        true
+    }
+
+    /// Ends what `view_again` began: that frame with the view as it is drawn now, and the part of it that shows.
+    pub fn finish_view(&mut self, from: [i32; 4], by: [f32; 2]) -> Frame {
+        self.move_by([0.0; 2], [0.0; 2]);
+        self.flush();
+        if let Some(fx) = &self.effects {
+            fx.end_frame();
+        }
+        let (view, part) = (self.on.screen.flat.clone(), self.part_of(from, by));
+        self.on.started = false;
+        if let Some(i) = self.aside.iter().position(|s| s.name == "screen") {
+            std::mem::swap(&mut self.on, &mut self.aside[i]);
+        }
+        if let Some(h) = &mut self.on.hole {
+            (h.view, h.part) = (view, part);
+        }
+        self.given()
+    }
+
+    /// Lets the adapter say what it has finished; or waits for all that it was given.
+    pub fn poll(&self, wait: bool) {
+        let _ = self.device.poll(if wait { wgpu::PollType::wait_indefinitely() } else { wgpu::PollType::Poll });
+    }
+
+    /// Something that waits, on any thread and no longer than it is told, until the adapter has finished what it was given so far, and gives
+    /// the time at which it had.
+    pub fn until_done(&self) -> impl FnOnce(std::time::Duration) -> std::time::Instant + Send + 'static {
+        use std::time::{Duration, Instant};
+        let done = Arc::new(std::sync::OnceLock::new());
+        let (device, at) = (self.device.clone(), done.clone());
+        self.queue.on_submitted_work_done(move || {
+            let _ = at.set(Instant::now());
+        });
+        move |most| {
+            let from = Instant::now();
+            loop {
+                let _ = device.poll(wgpu::PollType::Poll);
+                match done.get() {
+                    Some(at) => return *at,
+                    None if from.elapsed() > most => return Instant::now(),
+                    None => std::thread::sleep(Duration::from_micros(300)),
+                }
+            }
+        }
+    }
+
+    /// How many times its size the surface of this name is.
+    pub fn scale_of(&self, name: &str) -> u32 {
+        [&self.on].into_iter().chain(&self.aside).find(|s| s.name == name).map_or(1, |s| s.scale)
     }
 
     /// Starts a frame, drawn `scale` times its size where the adapter's textures can be that large, and its battle view, when it is

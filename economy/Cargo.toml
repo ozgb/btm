@@ -1,11 +1,14 @@
 [package]
 name = "economy"
-version = "0.5.4"
+version = "0.6.0"
 license = "MIT"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib"]
+
+[dependencies]
+btm-abi = { path = "../abi" }
 
 [features]
 # The hook raise of specs/economy.md (specs/hooks.md); the plain build has none.
@@ -17,9 +20,3 @@ opt-level = 3
 lto = true
 codegen-units = 1
 debug = false
-
-# Existing findings (tools/lint.sh); remove a line once fixed.
-[lints.clippy]
-manual_is_multiple_of = "allow"
-needless_range_loop = "allow"
-neg_cmp_op_on_partial_ord = "allow"

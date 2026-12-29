@@ -142,13 +142,21 @@ function modelBytes(h) {
 }
 function fixed(v) { return ((v | 0) + 0.5) / 65536; }
 function f32of(bits) { const b = Buffer.alloc(4); b.writeUInt32LE(bits >>> 0); return b.readFloatLE(0); }
-// the FBI keys of the table of tools/gen_fbi.py
-const T = [];
-{
-  const t = fs.readFileSync(__dirname + '/gen_fbi.py', 'utf8');
-  const m = /^T = \[([\s\S]*?)^\]/m.exec(t);
-  for (const x of m[1].matchAll(/\('(.)', (\d+)(?: \| (\d) << 8)?, '(\w+)'\)/g)) T.push({ k: x[1], off: parseInt(x[2]), key: x[4] });
-}
+// The FBI keys that set a number: the kind of the number, its offset in the UnitDef (or its bits of flags1) and the key. '1' '2' '4' is an
+// integer of that many bytes, 'f' an integer as a float, 'd' a double as a float, 'x' a 16.16 number, 'b' the same with the default 0x10000,
+// 'm' with the default 2 * maxvelocity, 'c' the moving cloak cost, 'S' a bit field of flags1 with the default 2.
+const T = [
+  ['f', 390, 'buildcostenergy'], ['f', 394, 'buildcostmetal'], ['x', 402, 'maxvelocity'], ['x', 410, 'brakerate'], ['x', 414, 'acceleration'],
+  ['b', 418, 'bankscale'], ['b', 426, 'damagemodifier'], ['x', 422, 'pitchscale'], ['m', 430, 'moverate1'], ['m', 434, 'moverate2'],
+  ['2', 442, 'turnrate'], ['1', 556, 'waterline'], ['1', 554, 'transportsize'], ['1', 555, 'transportcapacity'], ['d', 450, 'energymake'],
+  ['d', 454, 'energyuse'], ['d', 458, 'metalmake'], ['d', 462, 'extractsmetal'], ['1', 557, 'makesmetal'], ['d', 466, 'windgenerator'],
+  ['d', 470, 'tidalgenerator'], ['d', 482, 'energystorage'], ['d', 486, 'metalstorage'], ['4', 490, 'buildtime'], ['2', 510, 'workertime'],
+  ['2', 512, 'healtime'], ['4', 506, 'maxdamage'], ['2', 514, 'sightdistance'], ['2', 516, 'radardistance'], ['2', 518, 'sonardistance'],
+  ['2', 522, 'radardistancejam'], ['2', 524, 'sonardistancejam'], ['1', 559, 'bmcode'], ['f', 474, 'cloakcost'], ['c', 478, 'cloakcostmoving'],
+  ['2', 520, 'mincloakdistance'], ['2', 528, 'buildangle'], ['2', 530, 'builddistance'], ['2', 538, 'sortbias'], ['2', 540, 'cruisealt'],
+  ['2', 532, 'maneuverleashlength'], ['2', 534, 'attackrunlength'], ['2', 536, 'kamikazedistance'], ['S', 0, 'standingmoveorder'],
+  ['S', 2, 'standingfireorder'],
+].map(([k, off, key]) => ({ k, off, key }));
 const F1 = [['init_cloaked', 4], ['downloadable', 5], ['builder', 6], ['zbuffer', 7], ['stealth', 8], ['isairbase', 9], ['istargetingupgrade', 10], ['canfly', 11], ['canhover', 12], ['teleporter', 13], ['hidedamage', 14], ['shootme', 15], ['armoredstate', 17], ['activatewhenbuilt', 18], ['floater', 19], ['upright', 20], ['amphibious', 21], ['isfeature', 24], ['noshadow', 25], ['immunetoparalyzer', 26], ['hoverattack', 27], ['kamikaze', 28], ['antiweapons', 29], ['digger', 30]];
 const F2 = [['mobilestandorders', 0], ['firestandorders', 1], ['onoffable', 2], ['canstop', 3], ['canattack', 4], ['canguard', 5], ['canpatrol', 6], ['canmove', 7], ['canload', 8], ['canreclamate', 9], ['canresurrect', 11], ['cancapture', 12], ['candgun', 14], ['norestrict', 15], ['showplayername', 17], ['commander', 18], ['cantbetransported', 19]];
 const defFields = Object.fromEntries(R.UnitDef.fields.map(f => [f.offset + ':' + f.size, f.name]));

@@ -42,6 +42,18 @@ units: see units/IMPLEMENTATION-NOTES.md.
 - `SaveMeteors`, `LoadMeteors`, `FatalError` and the Q3 outcomes follow the spec text only; no recording has them.
 - The header's DISABLE comment ("drops no meteor") reads differently from spec Q4 (a due shower starts and is then made inactive); the module follows the spec and was equal.
 
+## Typed access through `btm-abi`
+`wind_meteors/` reads and writes the shared memory through the records of `abi/` (`btm-abi`) in place of raw addresses, so a build of it needs
+`abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it: a `g_meteorWeapon` that refers to no entry of
+`Game.weapons` is published as weapon -1, where the module published a number out of the table before.
+- `src/lib.rs` has the slots, `block.rs` the data words, `import.rs` the imports and what they take, `wind.rs` `UpdateWind`, `meteors.rs` the
+  showers and the saved game, `params.rs` the shower parameters and their defaults, and `angle.rs` the table sine.
+- `EmptyShutdownPreCleanup` is empty now, and a `#[used]` function pointer keeps the table import and the element segment. `fuel.py` meters
+  a function without a body, which it could not before. `d2i` is `low_int`, and the helpers have no `#[inline(always)]`: the fuel is the same.
+- Not judged by the gate yet. It was compared with the module before the change on 700,000 random slot calls: the results, the imports with
+  what they were given, the block at `Emit` and `FatalError` and at the end of the call, and the fuel are the same. The commands of
+  `.github/workflows/module.yml` build it too, and that module was compared on 100,000.
+
 # btm-files: the files gate loader (second session)
 
 ## What was built
@@ -150,3 +162,28 @@ Verdicts: req1 `equal` on all nine units recordings after merging `spec-units-sl
 
 ## units, review round 3
 req1 `equal` on all nine units recordings; see `units/IMPLEMENTATION-NOTES.md`.
+
+# map: update for the exported bucket slots
+
+Details are in `map/IMPLEMENTATION-NOTES.md`. `AllocateBuckets` and `FreeBuckets` are exports of the map module; the core's
+native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 0).
+
+- Verdicts, in order: req1 `equal` on all 14 recordings of `tests/replay/map/` (kit interfaces-v268, scope `recordings`).
+- `map/build.sh`: exit status 0 on the last commit; last line `wrapped target/map-raw.wasm: 22018 -> 22018 bytes`.
+- `core/` was only type-checked: its build stops at the missing prebuilt `core/modules/*.wasm` (not built in this
+  environment), with no other error.
+- Unclear in the spec/kit: no recording calls `AllocateBuckets` or `FreeBuckets`, so their imports and bytes are unconfirmed
+  beyond the movement recordings' bucket bytes (see `map/NONCONFORMANT.md`). The task names a branch `spec-map`; the repository
+  has `spec-map-buckets`, from which `impl/map` was cut.
+
+## map: fourth session (review of the bucket export)
+
+- Verdict: req1 `equal` on all 14 recordings (budgets, scenarios, view not judged). Kit interfaces-v268.
+- `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22048 -> 22048 bytes` (module 25165 bytes). `python3 -I tools/manifest.py check` exit 0.
+- Review answers are in `map/IMPLEMENTATION-NOTES.md`. Unclear: no recording calls `AllocateBuckets` or `FreeBuckets`; the bucket bytes follow the spec text.
+
+## map: fifth session (second review)
+req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; manifest check exit 0. Answers in `map/IMPLEMENTATION-NOTES.md`.
+
+## units: main merged into impl/units
+Main's typed access (`btm-abi`, `units/src/load/*`) now carries the five setup slots; the core registers none of them (and no longer `AllocateBuckets`, now the map module's). req1 (new): `equal` on all nine units recordings. `units/build.sh` exit 0; `python3 -I tools/manifest.py check` exit 0. Details in `units/IMPLEMENTATION-NOTES.md`.

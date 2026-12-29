@@ -131,7 +131,6 @@
       "LeaveMatch": [[], "void"],
       "GraphicsRuntimeTooOld": [[], "int"]
     },
-    "map": {"AllocateBuckets": [[], "void"]},
     "network": {
       "SendShareMapInfo": [["int", "int"], "void"],
       "SendFeatureHit": [["block", "int", "int"], "void"],
@@ -507,8 +506,6 @@
         "LoadPlayerFeaturesPlotmap": "save class: reads a player's feature plot map of a saved game into a buffer of the engine",
         "SaveMetalPlotmap": "save class: writes the metal plot map of a saved game from a width x height buffer of the engine",
         "SavePlayerFeaturesPlotmap": "save class: writes a player's feature plot map of a saved game from a buffer of the engine",
-        "AllocateBuckets": "engine load: allocates the spatial buckets when the map is loaded",
-        "FreeBuckets": "engine free: frees the spatial buckets when the map is unloaded",
         "WriteState": "a dump query, called from the harness only",
         "PathLockStamp": "a query of a saved game, outside the tick"
       }

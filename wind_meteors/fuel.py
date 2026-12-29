@@ -16,6 +16,11 @@ while i < len(lines):
     out.append(l)
     if re.match(r"\s*\(func ", l) and "(import" not in l:
         i += 1
+        if l.count("(") == l.count(")"):  # an empty function, closed on its own line
+            out[-1] = l[:-1]
+            out.extend("    " + s for s in STEP)
+            out.append("  )")
+            continue
         while re.match(r"\s*\((local|param|result)", lines[i]):
             out.append(lines[i]); i += 1
         out.extend("    " + s for s in STEP)

@@ -27,7 +27,8 @@
     "scene": {
       "View": [["int", "int", "int", "int", "int", "int"], "void"],
       "Layer": [["int"], "void"],
-      "Thing": [["int", "int", "int", "int", "int", "int"], "void"]
+      "Thing": [["int", "int", "int", "int", "int", "int"], "void"],
+      "Margin": [["int"], "void"]
     }
   }
 }

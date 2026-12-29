@@ -38,3 +38,20 @@ Third review:
 - The toolchain (rustc 1.87, LLD 20) has no `--no-stack-first`; the stack falls after the data (inside the window).
 - The block's real end is not visible to a module; the bound is `block_max` plus the record size, as the spec says.
 - No recording reaches the patrol and packed goals, `ApplyPathEvent`, `HasNetState`, SET_SPEED, SET_HEADING, air maneuver targets, follow offsets or refused events: those paths follow the spec text only.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `movement/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. The
+goals and targets are records of `abi/src/movement.rs`, which `abi/tests/layout.rs` checks against the kit's layout.
+- `src/lib.rs` has the queries and the slots that hand on, `build.rs` the slots that build a target, `event.rs` the events of `Apply`
+  and `ApplyPathEvent`, `goal.rs` and `target.rs` the goals and targets as enums of their classes, `steer.rs` the steering, `travel.rs`
+  the moving and the move rate, `effect.rs` the payloads, `block.rs` the data words and the checks of events' offsets, and `import.rs`
+  the imports.
+- `UnitRefSetUnit` is kept by a `#[used]` pointer to the import itself, which also gives the module its table entry. It replaces `KEEP`.
+- Outside the contract, where the module read through null from address 0 on: a unit without a definition does not move, and NEW gives it
+  no motion; a goal without an owner does nothing; a disc, ring or footprint marker whose order or unit is null has no position; a move
+  target that matches the heading of no unit (0x4 without 0x1, `ref.owner` 0) is not reached, where the module compared with the word at
+  address 102.
+- A panic, which nothing is known to reach, traps instead of looping until the fuel is gone.
+- Not judged by the gate yet. It was compared with the module before the change on 800,000 random slot calls: the results, the imports with
+  what they were given, and the block at each import that others can write or read it in and at the end of the call are the same.

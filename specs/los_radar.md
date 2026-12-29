@@ -136,7 +136,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `los_radar`, and the 
   and `features.StampFeatureMetal`) are `i` lines of the recording and imports of the entry (`kit:docs/module-abi.md` 18.3): the
   host answers each by running that subsystem's slot at the place of the call, and none has a step of its own. Section 4
   states where `LoadTntMap` calls each. The three of features are load slots of features' own entry (`kit:interfaces/features.h` 5.2),
-  whose load recording judges what they write; `map.AllocateBuckets` stays in map's `engine`. `features.InitFeatureAnimPool`
+  whose load recording judges what they write; `map.AllocateBuckets` is exported by map's module (`kit:docs/module-abi.md` section 18.9). `features.InitFeatureAnimPool`
   takes one record argument (`linear`) and gives no result, as the kit's entry says.
 - What each import gives, as the kit's headers say: `map.UnitsInRange`, given a position, a range, a skip, `ids` and a capacity,
   writes to `ids` (unsigned 16-bit unit slot numbers) up to `capacity` of the units within `range` of `pos`,

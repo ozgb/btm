@@ -2,7 +2,7 @@
 
 ## What was built
 
-`src/lib.rs` is a `no_std` Rust crate (`cdylib`, `panic = "abort"`) that exports the 15 slots of the map manifest
+`src/` is a `no_std` Rust crate (`cdylib`, `panic = "abort"`) that exports the 17 slots of the map manifest
 entry (the linker orders the export section by symbol, not by the manifest's list; the names are what the loader reads), the four data words (`g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`) and the two
 fuel functions. `build.sh` links it at `data_base` 557056 and `table_base` 400 with a 4096-byte stack, then runs the
 kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the linker lists it, and drops the `--stack-first`, `--allow-undefined` and `__heap_base`
@@ -16,7 +16,7 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
   the end, so the pass values and the synchronous subscribers see the spec's Q27 behaviour.
 - The reclaim pick writes its list entries past the end of an allocation when there are more qualifying features
   than the capacity, as Q22 describes.
-- The nine engine slots are not exported.
+- The seven engine slots are not exported.
 
 ## Verdicts, in order
 
@@ -65,3 +65,48 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
    segment at entry 400 (inside the range), with no cost in `Apply`. The no-op entry stays: the reference `imports` check
    requires the table import (ABI 9.1) and wasm-ld drops it when nothing uses the table.
 2. `rebuild` then `report` is now one helper, `rebuild_report`; behaviour and import order are unchanged.
+
+## Update: AllocateBuckets and FreeBuckets exported (spec map-buckets)
+
+- `AllocateBuckets` and `FreeBuckets` are now exports (17 exports, in the linker's symbol order). They follow section 4 of the spec;
+  the grid is filled in place (a, then the cell maxima, then flags and b).
+- `map/manifest.json` lists both slots. In the core, `AllocateBuckets` left `engine` and `signatures.map` of
+  `core/manifest.json`, the native `allocate_buckets` and its tests left `eslots_misc.rs`, and `core/src/play/manifest.json`
+  was regenerated with `tools/manifest.py combine`. The core's invoke falls to the module's export, so los_radar's import
+  of `map.AllocateBuckets` reaches the module. Nothing in the core called `FreeBuckets`.
+
+## Fourth review answers
+
+1. `AllocateBuckets` treats a grid with GW or GH not above 0, or N above 0x0fffffff, as N = 0 (no grid allocated; outside the contract).
+2. The worked examples are not run as host tests: the grid code reads the module's block and imports, which `buildtest/` does not model. No call site of `FreeBuckets` is in the core; the host calls module exports by name at match end (ABI 18.9).
+3-5. Notes and docs corrected. 6. The off-map flags are one byte write.
+
+## Fifth review answers
+
+1. Kept: no `.rs` of the core calls any free slot at match end (neither `FreePassMaps`); the host calls the module's `FreeBuckets` at match end (ABI 18, match end). Not added to the core, which has no match-end path yet.
+2. Fixed: the `FreePassMaps` row of `core/ENGINE-DUTIES.md` covers the pass maps only.
+3. Fixed: with no grid, `width` and `height` are written 0.
+4. Kept, documented in `NONCONFORMANT.md`: both-negative GW and GH allocate nothing, since a negative width cannot be indexed.
+5. Fixed: `is_unit` fails closed when `unitsEnd` is below `units`.
+6. Fixed: the dead `N > 0x0fffffff` test is removed.
+7. Fixed: the cell pass visits only `el < GW * GH`.
+8. Kept: the four passes are correct; the slot's fuel is unjudged for a blocked entry.
+Verdict after the fifth review: req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; `tools/manifest.py check` exit 0.
+
+## Typed access through `btm-abi`
+
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `map/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec.
+- `src/lib.rs` has the slots, `apply.rs` the events, `block.rs` the data words and the map with its cells, units and features, `claim.rs`
+  which unit holds which cell, `buckets.rs` the grid, `pass_map.rs` the pass maps and their refreshes, `build.rs` and `passbuild.rs` the
+  full build, `site.rs` the placement tests and heights, `reclaim.rs` the reclaim pick, and `import.rs` the imports and effects.
+- The pass values of `passbuild.rs` are an enum, `Pass`, and `buildtest/` uses it too.
+- `Game`'s map fields are read once in a call of `Apply`. The old code read them again before each rebuild and report. `Emit` can
+  deliver within the call, to los_radar and pathfinding only, and neither writes the map's size, its sea level, or where its cells, units and
+  features are.
+- Outside the contract: a structure with a null `Unit.def` holds no cells and doesn't open its yard, `CanPlaceFootprintAt` is 0 for a unit
+  without a type, a holder with a null `Unit.player` isn't remote, and a unit off the map isn't filed when there is no off-map bucket. The
+  module read from or wrote to the start of the block before.
+- `IsPadSlotFree` walks the cargo by hand, because the iterator of the other chains costs it one more fuel a call.
+- Not judged by the gate yet. It was compared with the module before the change on random calls of all 17 slots: the results, the imports
+  with what they were given, the block at every `Emit` and at the end of the call are the same.

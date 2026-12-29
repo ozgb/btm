@@ -212,3 +212,52 @@ Verdict req1 (this round, module unchanged): `equal` on 9 of 9 recordings.
 
 ## build.sh keeps the producers section
 `units/build.sh` no longer ends with `wasm-tools strip -a`; it now copies the rustc output to `target/units-raw.wasm` and runs the NaN pass, the fuel pass, `manifest.py embed` and the NaN check, as `map/build.sh` and `pathfinding/build.sh` do. The module (84,823 bytes, budget 100000) keeps its producers section (rustc name and version). Verdict req1 (new submission of this module): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 77364 -> 76259 bytes`. `python3 -I tools/manifest.py check` exit 0.
+
+## Typed access through `btm-abi`
+The module's raw addresses, offsets and `static mut` are gone: it reads and writes the shared memory through the records of `../abi`
+(`btm-abi`), so a build of `units/` needs `abi/` beside it. The sections above name functions and files that are no longer there. No
+behaviour changed inside the contract, and no spec.
+Outside the contract:
+- A null `Unit.def` or `Unit.player` reads the start of the block, where it read address 0.
+- A player with a null `unitsBegin` or `unitsEnd` has no units. They were read from address 0 on.
+- A player's number above 10 is no ally of its own in `RefreshFactoryIndex` and has no `shareVision` byte in the credit of a death, where
+  the bytes after the arrays were read. The killer's slot above 10 reads the record past the tenth player, as 10 does. For 10 nothing
+  changed.
+- With `mods`, `WorkAmount` isn't raised for a null builder, whose type was read from address 0.
+- The walk of a damaged list ends after 100,000 records, as before, and at a reference past the memory. The unlinking of a reference
+  walked up to 4,000,000.
+Where things are:
+- `src/lib.rs` has the slots, `block.rs` the data words, the flags and the lists, `import.rs` the imports with their payloads, `math.rs` and
+  `sine.rs` the maths, and `event.rs` `Apply`.
+- `create.rs` makes and captures units, `death.rs` has their deaths, `construction.rs` building and repair, `activation.rs` the activation
+  bits, `ground.rs` how a unit stands, `place.rs` its place and its carrier, `references.rs` the references to it, `update.rs` its turn,
+  `query.rs` what it can do to another, `types.rs` the search of the types, and `factories.rs` the factory index.
+- `hooks.rs` has the hooks of both builds. Without `mods` nothing in it calls an import.
+- `src/load/` takes the place of `load.rs`: `file.rs`, `tdf.rs`, `text.rs` and `atof/` read the files, `classes.rs`, `type_list.rs`, `fbi.rs`,
+  `categories.rs`, `model.rs` and `menus.rs` are the steps of the load by subject, `pool.rs` is `AllocateUnitMemory`, and `ckeys.rs` the
+  custom keys. What a load keeps between the files is in one static, the `Loader`.
+- `fbi.rs` sets the fields of a `UnitDef` by name, so the generated table of the FBI's keys and `tools/gen_fbi.py` are gone.
+  `tools/loadtest.js` has its own list of them now.
+- A model's file is checked before an offset in it is followed, as before, so a damaged one is left out and the load goes on. The vertices of
+  a damaged file can still lie over a node or a face: a node's references are read before its vertices are mirrored, as before, and a
+  face list whose order the sort itself changes is sorted until the fuel is spent, as before.
+- The table import is kept by a `#[used]` static, no longer by a volatile read.
+- The crate has no clippy exemption and no `allow`.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 360,000 random slot calls each, with
+  made-up FBI, TDF and 3DO files, on 14,000 more each with most of the files damaged, and on 200,000 more each in which the imports change
+  the units, players and the game often: the results, the imports with what they were given, the block at the imports that others read it
+  in, and the block and the load region at the end of the call are the same. The module is 81,615 bytes, and 88,011 with `mods` (74,219 and
+  80,376 before). The stack goes deeper: 1,232 bytes in those calls of its 4,096, against 592, and at most about 1,700 for a model as deep as
+  the check lets through.
+
+## Merge of main into impl/units (typed access, `btm-abi`)
+The setup slots of this branch were redone on main's typed code; the sections above that name `src/load.rs`, `Work`, `cs_ok` or `mem_ok` describe the code before this merge.
+- `src/lib.rs`: the five exports `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType`, `FindMissionUnit`, taking records (`UnitTypeSet`, `Text`, `Answer`). A `set`, `text` or `out` that is null or past the memory makes the slot do nothing.
+- `src/event.rs`: `kill_all` and `kill_of_type` (also used by `Apply`'s KILL_ALL and RELOAD_TYPE, which then calls `load::reload_type`); both do nothing when `Game.units` is null.
+- `src/load/mod.rs`: `add_type_or_category` (uses the new `Categories::find`, which `types` shares) and `reload_type`. The reload works in its own static `RELOAD` (sounds, fields, files, text buffer), which is zeroed when the call returns, so the load's statics stay as they were; only the category table can grow (K16, in NONCONFORMANT.md).
+- `src/load/mission.rs`: `FindMissionUnit` with the two mission imports; the 36-byte `MissionUnitInfo` is on the stack, so it has no static.
+- `src/load/text.rs`: `callers_text` (a caller's text up to its NUL or the end of the memory). `Path::file_size` is public.
+- Core: `eslots_misc.rs` has neither `FindMissionUnit` (this branch) nor `AllocateBuckets` (map's export on main), and no test of them; the rest of the core's side (console reload bracket, `UnitTypeSetAddTypeOrCategory` through the module's export, manifests) is as before. The conflicts were in the notes, `eslots_misc.rs`, `lib.rs` and the deleted `load.rs`. The core was not built (no offline crates).
+- Verdict req1 (new submission, module 91,144 bytes, kit interfaces-v268 / reference-traces-v128): `equal` on all 9 `units` recordings (scope recordings).
+- `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`. `python3 -I tools/manifest.py check` exit 0.
+- `cargo test --features mods -- --test-threads=1`: 15 passed. Without `--test-threads=1` the tests SIGSEGV after the first one, on main as well (they share fixed memory maps); no test of the five slots exists, as no recording holds them (K17).

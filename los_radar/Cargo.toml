@@ -1,11 +1,14 @@
 [package]
 name = "los_radar"
-version = "0.5.4"
+version = "0.6.0"
 license = "MIT"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib"]
+
+[dependencies]
+btm-abi = { path = "../abi" }
 
 [features]
 # The rule of specs/mods.md that leaves allies' jammers out, the shared sight of specs/los_radar.md, the data word g_modRegion (manifest_mods.json),
@@ -18,14 +21,3 @@ opt-level = 3
 lto = true
 codegen-units = 1
 debug = false
-
-# Existing findings (tools/lint.sh); remove a line once fixed.
-[lints.clippy]
-let_and_return = "allow"
-manual_c_str_literals = "allow"
-manual_clamp = "allow"
-manual_is_multiple_of = "allow"
-manual_range_contains = "allow"
-manual_range_patterns = "allow"
-too_many_arguments = "allow"
-unnecessary_cast = "allow"

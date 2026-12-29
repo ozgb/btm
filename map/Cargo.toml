@@ -1,11 +1,14 @@
 [package]
 name = "map"
-version = "0.5.4"
+version = "0.6.0"
 license = "MIT"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib"]
+
+[dependencies]
+btm-abi = { path = "../abi" }
 
 [profile.release]
 panic = "abort"
@@ -13,8 +16,3 @@ opt-level = 3
 lto = true
 codegen-units = 1
 debug = false
-
-# Existing findings (tools/lint.sh); remove a line once fixed.
-[lints.clippy]
-collapsible_if = "allow"
-implicit_saturating_sub = "allow"

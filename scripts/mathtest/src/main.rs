@@ -1,7 +1,13 @@
-#[path = "../../src/math.rs"]
-#[allow(dead_code)]
-mod math;
+use mathtest::math;
 use std::fs;
+
+/// The kit's `rotate_point`. The module turns points with `Rot3`.
+fn rotate_point(c: &mut math::TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32) {
+    if angle == 0 {
+        return (x, z);
+    }
+    math::turn(&c.get(angle), x, z)
+}
 
 fn recs(name: &str, insz: usize, outsz: usize) -> Vec<Vec<u8>> {
     let b = fs::read(format!("/data/runtime/vectors/{}.bin", name)).unwrap();
@@ -13,8 +19,8 @@ fn d(b: &[u8], o: usize) -> f64 { f64::from_bits(u64::from_le_bytes(b[o..o + 8].
 fn main() {
     let mut bad = 0;
     for r in recs("rotate_point", 12, 8) {
-        let mut c = math::TrigCache::new();
-        let (rx, rz) = math::rotate_point(&mut c, i(&r, 0) as u32 as u16, i(&r, 4), i(&r, 8));
+        let mut c = math::TrigCache::default();
+        let (rx, rz) = rotate_point(&mut c, i(&r, 0) as u32 as u16, i(&r, 4), i(&r, 8));
         if (rx, rz) != (i(&r, 12), i(&r, 16)) { bad += 1; }
     }
     println!("rotate_point bad {}", bad);
@@ -39,7 +45,8 @@ fn main() {
         for (n, l) in t.lines().enumerate() {
             let v: Vec<u64> = l.split_whitespace().map(|s| u64::from_str_radix(s, 16).unwrap()).collect();
             let tr = math::trig(n as u16);
-            if n == 0 { continue; } if n==24807 { println!("24807 ok? {:x?} {:x} {:x}", v, tr.cm, tr.ce);}
+            if n == 0 { continue; }
+            if n == 24807 { println!("24807 ok? {:x?} {:x} {:x}", v, tr.cm, tr.ce); }
             if (tr.sm, tr.se as u64, tr.cm, tr.ce as u64) != (v[0], v[1], v[2], v[3]) { bad += 1; if bad < 5 { println!("angle {} got {:x} {:x} {:x} {:x} want {:x?}", n, tr.sm, tr.se, tr.cm, tr.ce, v); } }
         }
         println!("sincos bad {}", bad);

@@ -254,7 +254,7 @@ pub fn bx_ftol(x: u64) -> i32 {
     let lo = x as u32;
     let hi = (x >> 32) as u32;
     let e = ((hi >> 20) & 0x7ff) as i32;
-    if e < 1023 || e >= 1023 + 63 {
+    if !(1023..1023 + 63).contains(&e) {
         return 0;
     }
     let mhi = (hi & 0xfffff) | 0x100000;
@@ -301,7 +301,7 @@ pub fn round_to_int(v: f64) -> i32 {
     } else {
         v
     };
-    if r >= -2147483648.0 && r <= 2147483647.0 {
+    if (-2147483648.0..=2147483647.0).contains(&r) {
         r as i32
     } else {
         i32::MIN
@@ -724,10 +724,13 @@ pub struct TrigCache {
     pub e: [Trig; 16],
 }
 
-impl TrigCache {
-    pub const fn new() -> TrigCache {
+impl Default for TrigCache {
+    fn default() -> TrigCache {
         TrigCache { e: [NO_TRIG; 16] }
     }
+}
+
+impl TrigCache {
     pub fn get(&mut self, angle: u16) -> Trig {
         let k = (angle as usize ^ (angle as usize >> 4)) & 15;
         if !(self.e[k].valid && self.e[k].angle == angle) {
@@ -737,20 +740,11 @@ impl TrigCache {
     }
 }
 
-/// The kit's `rotate_point`. The module turns points with `Rot3`; `mathtest/` checks this against the kit's vectors.
-#[allow(dead_code)]
-pub fn rotate_point(c: &mut TrigCache, angle: u16, x: i32, z: i32) -> (i32, i32) {
-    if angle == 0 {
-        return (x, z);
-    }
-    turn(&c.get(angle), x, z)
-}
-
 const TURN_FRAC: u32 = 36;
 /// The coordinates `turn` takes in fixed point: 1024 map pixels to either side.
 const TURN_REACH: i32 = 1 << 26;
 
-/// `rotate_point` by an angle not 0 whose sine and cosine are `t`.
+/// The kit's `rotate_point` by an angle not 0 whose sine and cosine are `t`.
 ///
 /// `turn_exact` gives the integers nearest to two sums, each off its true value by less than 2^-25 with coordinates below
 /// 2^26. The fixed-point sum here is off by at most 2 * 2^26 * 2^-37 = 2^-10. When it lies further than both errors
@@ -829,4 +823,13 @@ pub fn ftol(d: f64) -> i32 {
 
 pub fn hypot(x: f64, y: f64) -> f64 {
     f64::from_bits(hypot_bits(x.to_bits(), y.to_bits()))
+}
+
+/// How much of a unit is still to build, in percent, from its `build_left`: 0 for a finished one.
+pub fn percent_left(build_left: f32) -> i32 {
+    if build_left == 0.0 {
+        0
+    } else {
+        1i32.wrapping_sub(ftol((build_left * -99.0f32) as f64))
+    }
 }

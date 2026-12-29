@@ -146,3 +146,26 @@ Points the spec left unclear and later settled, or that I resolved by reading it
 - Verdict (review round 3 submission, req1, module 31090 bytes, kit interfaces-v206): `equal` on all nine recordings.
 - build.sh: scripts exit 0, last line `metered /tmp/tmp.oOPDIn/raw.wasm: 30250 -> 31090 bytes`; units exit 0, last line
   `metered target/wasm32-unknown-unknown/release/units.wasm: 31587 -> 31478 bytes` (units not gated).
+
+## Typed access through `btm-abi`
+The module's raw addresses, its copies of the memory helpers and its clippy exemptions are gone: it reads and writes the shared memory
+through the records of `../abi` (`btm-abi`), so a build of `scripts/` needs `abi/` beside it. No behaviour changed inside the contract, and
+no spec. The records of scripts and models are in `abi/src/script.rs` and `abi/src/load.rs`.
+- `src/lib.rs` has the slots, `inbox.rs` the events of `Apply`, `publish.rs` the effects, `block.rs` the data words and references,
+  `script.rs` a script's creation, data and end, `data.rs` `LoadScript` and the look-up of names, `thread.rs` the threads and their
+  operations, `animate.rs` the piece animation step, `unit_value.rs` the unit values, `sfx.rs` the effect command, `model.rs` the model
+  states, `pose.rs` the pose, and for `mods` `values.rs` the value sets and `hooks.rs` both hooks.
+- A piece, an axis, a stack place or a static that a faulty script names out of range still reaches the bytes it reached before
+  (`block::values`, `records` and `array`): a check there would end the game where the script ran on.
+- `Thread` stays in locals only while each of its methods is inlined. One that isn't makes every operation about half as slow again,
+  though its fuel is the same.
+- Outside the contract: a value of its own unit that a script without a unit reads is 0, and a null state gives `GetPieceAngles` the
+  unit's angles alone. These read from address 0 before. A channel whose state has the running class and other bits too gets the plain
+  running word.
+- A viewed player of 10 is nobody, which is what the logic of a match between people runs with (`core/src/play/viewer.rs`): `EMIT_SFX`
+  asks for the visibility and poses the model then too.
+- `valuetest/` runs the module's own `block.rs`, `pose.rs` and `values.rs` on memory mapped below 4 GiB, by Linux's `mmap`, and so runs
+  on Linux only. `mathtest/` has the kit's `rotate_point`, which only it uses.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 340,000 random slot calls each: the
+  results, the imports with what they were given, and the shared memory at the imports that can read it and at the end of the call are the
+  same. The fuel of each operation is the same, and that of a slot, over all its calls, within 1.05 of before.
