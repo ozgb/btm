@@ -175,3 +175,9 @@ the change, plain and `mods`, on 400,000 random slot calls each: the results, th
 - Core: the slots stay unregistered; the core builds (`build_modules.sh`, then `cargo build --release --target x86_64-unknown-linux-musl`); `python3 -I tools/manifest.py check` exits 0.
 - Checks: `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.oNiGmg/raw.wasm: 41310 -> 41464 bytes` (module 45949 bytes). `tools/replay.js`: 0 mismatches on all 6 recordings. `cargo test` of the crate cannot build natively (no_std wasm crate). `tools/unit.js` (stubs for the new imports added) traps in `CreateSquadManager` on origin/main's own module too: its harness predates main's typed change; not changed here.
 - Verdict: req1 `equal` on all 6 recordings and all 58 scenarios (digest and view equal), module 45949 bytes, kit interfaces-v268.
+
+## Merge of origin/main (typed block access)
+- `git merge origin/main` reported "Already up to date": main (348df80c) was already merged into `impl/ai` by 5000b58b (`Merge: Bring main into impl/ai`), with the ai module on btm-abi typed records (731f9f8d). No new conflicts to resolve; the core still leaves the three exported slots unregistered.
+- `build.sh`: exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41310 -> 41464 bytes`. `python3 -I tools/manifest.py check`: exit 0.
+- Unit tests: the crate has no `#[test]`s, and `cargo test --offline` fails to build on the host (`#![no_std]` panic handler duplicates std's `panic_impl`; `core::arch::wasm32` missing). This is pre-existing; no test ran.
+- New verdict: req1 `equal` on all 6 ai recordings and all scenarios (kit interfaces-v268, module 45949 bytes).
