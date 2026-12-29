@@ -819,3 +819,7 @@ Verdict req1 (this narrowed change): `frontend-endmission` and `frontend-side0-a
 ## Answer to the code review (text names)
 
 1 (pasted verdict paragraphs): fixed, removed from the unrelated sections. 2 (NONCONFORMANT entry): rewritten to the final behaviour. 3 (stale "Display names" section): marked superseded and cut. 4: unit test `text_field_spells_only_comma_and_hash` added (the shared helper with `name_field` is not done: outside the need of this change). 5: comment added; the spec has the module pass spelled text. Only tests, a comment and docs changed since the last verdict (req1 of the narrowed change), so no new submission was made.
+
+## Answer to the code review (text names, second round)
+
+1 (bytes of 0x80 or more): kept; the module spells every such byte `%XX`, so the path is not reached; stated in NONCONFORMANT.md. 2: entry reworded to the one real difference. 3, 4, 5: as answered above (no change). Only docs changed since the last verdict (req1 of the narrowed change: the three scenarios as wanted, `ui-unit-info-picture` equal), so no new submission was made.
