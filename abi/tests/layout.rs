@@ -580,6 +580,22 @@ fn the_records_of_scripts_match_the_kits_layout() {
 }
 
 #[test]
+fn the_records_of_engine_match_the_kits_layout() {
+    same_layout!(Game { net_game_flags = netGameFlags, tidal = tidal, units_per_player = unitsPerPlayer, difficulty = difficulty });
+    same_layout!(SimGlobals { random_seed = g_randomSeed });
+    same_layout!(Unit { script = script, work_time = workTime });
+    same_layout!(UnitDef { economy = energymake, makes_metal = makesMetal });
+    same_layout!(MovementClass { name = name, footprint = footprintX });
+    same_layout!(SimEventQueue { head = head, tail = tail, dropped = dropped });
+    same_layout!(SimEvent { kind = kind, flags = flags, tick = tick, args = args });
+    // SAFETY: as in `same_layout`.
+    let (sim, queue, def) = unsafe { (SimGlobals::at(0), SimEventQueue::at(0), UnitDef::at(0)) };
+    assert_eq!(sim.movement_classes().nth(3).addr(), layout::SimGlobals::g_movementClasses + 3 * layout::MovementClass::SIZE);
+    assert_eq!(queue.records().nth(2).addr(), layout::SimEventQueue::records + 2 * layout::SimEvent::SIZE);
+    assert_eq!(def.economy().item(9).addr(), layout::UnitDef::metalstorage);
+}
+
+#[test]
 fn a_player_id_is_0_to_9() {
     assert_eq!([-1, 0, 9, 10, 256].map(|p| PlayerId::new(p).map(PlayerId::get)), [None, Some(0), Some(9), None, None]);
     assert!(PlayerId::all().map(PlayerId::get).eq(0..10));
@@ -590,4 +606,348 @@ fn an_item_is_at_its_place_in_the_array() {
     // SAFETY: as in `same_layout`.
     let pos = unsafe { Unit::at(0) }.pos();
     assert_eq!([0, 2].map(|i| pos.item(i).addr() - pos.addr()), [0, 8]);
+}
+
+#[test]
+fn the_records_of_weapons_match_the_kits_layout() {
+    same_layout!(Game {
+        followed_unit = value_142f3,
+        tracked = tracked,
+        tracked_pos = trackedPos,
+        tracked_hold_time = value_1434b,
+        water_splash = src1,
+        lava_splash = src2,
+        piece_explosions = sources,
+        debris_count = count_1491b,
+        flashes = lists,
+        wind = wind,
+        shade = shade,
+    });
+    same_layout!(SimGlobals { exploded_pieces = g_explodedPieces, debris_cache = g_debrisMemCache });
+    same_layout!(WeaponSlot as UnitWeaponSlot {
+        aim_callback = aimCob,
+        weapon = weapon,
+        muzzle_delta_z = muzzleAimFromDeltaZ,
+        reload = reloadTimer,
+        fire_heading = fireHeading,
+        fire_pitch = firePitch,
+        flags = flags,
+    });
+    same_layout!(UnitDef {
+        model_min = modelMinX,
+        model_max = modelMaxX,
+        model_max_y_high = modelMaxYHigh,
+        damage_modifier = damagemodifier,
+        weapons = weapons,
+        max_health = maxHealth,
+        explode_as = explodeas,
+        self_destruct_as = selfdestructas,
+    });
+    same_layout!(WeaponDef {
+        name = name,
+        description = description,
+        fire = fire,
+        table = table,
+        start_speed = startSpeed,
+        acceleration = acceleration,
+        explosion = explosionSeq,
+        splash = splash,
+        energy_per_shot = energyPerShot,
+        metal_per_shot = metalPerShot,
+        pitch = pitch,
+        shake_magnitude = shakeMagnitude,
+        shake_duration = shakeDuration,
+        area_of_effect = areaOfEffect,
+        edge_damage = edgeDamage,
+        reload_time = reloadTime,
+        lifetime = lifetime,
+        turn_rate = turnRate,
+        burst = burst,
+        burst_rate = burstRate,
+        spread = spread,
+        duration = duration,
+        life_rand = lifeRand,
+        sound = sound,
+        sound_hit = soundHit,
+        sound_water = soundWater,
+        smoke_rate = smokeRate,
+        flight_time = flightTime,
+        hold_time = holdTime,
+        accuracy = accuracy,
+        tolerance = tolerance,
+        pitch_tolerance = pitchTolerance,
+        index = index,
+        shot_kind = shotKind,
+        colors = colour,
+    });
+    same_layout!(DamageEntry as DamageTableEntry { name = name, value = value });
+    same_layout!(Projectile {
+        start = start,
+        direction = direction,
+        target = target,
+        bank = angles,
+        speed = speed,
+        range = range,
+        spawn_tick = spawnTick,
+        time = time,
+        next_smoke_tick = nextSmokeTick,
+        target_unit = targetUnit,
+        intercepted = interceptedProjectile,
+        cell = cellX,
+        ground_height = radius,
+        active = active,
+        piece = piece,
+        propeller_spin = propellerSpin,
+        compact_index = compactIndex,
+        flags = flags,
+    });
+    same_layout!(Debris {
+        piece = obj,
+        anim = ref1,
+        second_anim = ref2,
+        pos = pos,
+        drift = size,
+        velocity = vel,
+        spin = spin,
+        angles = angle_x,
+        flags = flags,
+    });
+    same_layout!(DebrisPiece {
+        state = state,
+        vertex_count = vertexCount,
+        face_count = faceCount,
+        first_face = firstFace,
+        name = name,
+        active = active,
+        vertices = verts,
+        faces = faces,
+    });
+    same_layout!(ExplodedPiece {
+        unit = unit,
+        index = index,
+        spin_z = angVelZ,
+        spin_x = angVelX,
+        spin_y = angVelY,
+        velocity = vel_x,
+        ticks = ticks,
+        scale = scale,
+        bits = bits,
+        piece = rec,
+    });
+    same_layout!(DebrisCache { capacity = cap, base = base, cursor = cur });
+    same_layout!(CacheChunk as DebrisCacheChunk { owner = owner, size = size });
+    same_layout!(Frame as GafFrame { transparent = transparency });
+    same_layout!(Face as PieceFrame { fill = fillColor, tex = ptr_10, flags = flags });
+    same_layout!(Order { kind = kind, target = target, ticks = ticks, next = next });
+    // SAFETY: as in `same_layout`.
+    let game = unsafe { Game::at(0) };
+    assert_eq!([game.debris().nth(0).addr(), game.debris_pieces().nth(0).addr()], [layout::Game::debris, layout::Game::slots]);
+    assert_eq!([game.debris_vertices().nth(0).addr(), game.debris_faces().nth(0).addr()], [layout::Game::vertices, layout::Game::frames]);
+    // SAFETY: as in `same_layout`.
+    let (table, slot, shot) = unsafe { (DamageTable::at(0), WeaponSlot::at(0), Projectile::at(0)) };
+    assert_eq!(DamageTable::SIZE, layout::DamageTable::SIZE);
+    let ends = [table.first(), table.last(), table.end()].map(|end| end.addr() - layout::DamageTable::v);
+    assert_eq!(ends, [layout::BlockVector::firstWord, layout::BlockVector::lastWord, layout::BlockVector::endWord]);
+    assert_eq!(slot.aim_done().addr(), layout::UnitWeaponSlot::aimCob + 4);
+    assert_eq!([shot.heading().addr(), shot.pitch().addr()], [layout::Projectile::angles + layout::Angles16::heading, layout::Projectile::angles + layout::Angles16::pitch]);
+}
+
+#[test]
+fn the_records_of_orders_match_the_kits_layout() {
+    same_layout!(Order {
+        kind = kind,
+        state = state,
+        flags = flags,
+        sub_flags = subFlags,
+        wake_frame = wakeFrame,
+        unit = unit,
+        target = target,
+        pos = pos,
+        start = start,
+        cached = cached,
+        ticks = ticks,
+        radius = radius,
+        progress = progress,
+        flags_42 = flags_42,
+        created = created,
+        next = next,
+        attached = attached,
+    });
+    same_layout!(OrderTableEntry {
+        value = value,
+        notify = notify,
+        draw_mask = drawMask,
+        marker_anim = markerAnim,
+        flags = flags,
+        name = name,
+    });
+    same_layout!(Game { interface_type = interfaceType });
+    same_layout!(Unit {
+        second_list = list2,
+        script = script,
+        group = group,
+        attacker = attacker,
+        last_attacker_player = lastAttackerSlot,
+        last_damage_kind = lastDamageType,
+        health = health,
+    });
+    same_layout!(UnitDef {
+        build_ids = ids,
+        model_min = modelMinX,
+        model_max = modelMaxX,
+        model_height = height180,
+        model_radius = radius184,
+        energy_cost = energyCost,
+        metal_cost = metalCost,
+        build_time = buildtime,
+        weapons = weapons,
+        max_health = maxHealth,
+        build_rate = buildRate,
+        build_range = buildRange,
+        leash_length = maneuverleashlength,
+        attack_run_length = attackrunlength,
+        kamikaze_distance = kamikazedistance,
+        capacity = capacity,
+        default_order = defaultmissiontype,
+    });
+    same_layout!(WeaponDef { energy_per_shot = energyPerShot, metal_per_shot = metalPerShot, reload_time = reloadTime });
+    // SAFETY: as in `same_layout`.
+    let (sim, order) = unsafe { (SimGlobals::at(0), Order::at(0)) };
+    assert_eq!(sim.order_table().addr(), layout::SimGlobals::g_missionOrderTableVec);
+    assert_eq!(order.link().addr(), layout::Order::link);
+    assert_eq!(order.link().addr() + 4, layout::Order::target);
+}
+
+#[test]
+fn the_computer_players_records_match_the_kits_layout() {
+    same_layout!(Game { unit_def_count = unitDefCount, max_units_setting = maxUnitsSetting });
+    same_layout!(SimGlobals { ai_commands_enabled = g_aiCommandsEnabled, player_ai = g_playerAI });
+    same_layout!(Player { ai = ai, squads = groups });
+    same_layout!(UnitDef {
+        side = side,
+        build_count = count,
+        energy_make = energymake,
+        extracts_metal = extractsMetal,
+        wind_generator = windgenerator,
+    });
+    same_layout!(PlayerAi as PlayerAI {
+        owner = owner,
+        index = index,
+        centre = centre,
+        map_centre = center,
+        builders = builders,
+        last_tick = lastTick,
+        land_spacing = spacing0,
+        land_offset = offset0,
+        land_margin = margin0,
+        water_spacing = spacing1,
+        water_offset = offset1,
+        water_margin = margin1,
+        search_radius = searchRadius,
+        cells = cells,
+        build_weights = vec_65,
+        counts = counts,
+        ratings = vec_8d,
+        weights = weights,
+        scales = vec_ad,
+        scales_fixed = vec_bd,
+        limits = values,
+        limits_fixed = locked,
+    });
+    same_layout!(SquadManager {
+        player = player,
+        index = index,
+        countdown = countdown,
+        next_action = nextAction,
+        timers = timers,
+        cursor = cursor,
+    });
+    same_layout!(Squad as Group { owner = player, id = id, units = units });
+    same_layout!(SquadTimer { owner = owner, squad = group, next = next, player = player });
+    same_layout!(AssaultTimer { minimum = minimum, maximum = maximum, limit = limit, kind = kind, attacking = attacking });
+    same_layout!(EscortTimer { other = other });
+    same_layout!(SpatialTimer { best = best, probe = probe, step = step, best_rating = bestRating });
+}
+
+#[test]
+fn the_units_match_the_kits_layout() {
+    same_layout!(Game {
+        unit_heads = f14353,
+        hot_units = list_1435f,
+        hot_radar = hotRadar,
+        focus_unit = focusUnitId,
+        auto_follow_flags = autoFollowFlags,
+        models = types,
+        unit_def_count = unitDefCount,
+        unit_def_count_bits = unitDefCountBits,
+        unit_defs_changed = unitDefEnumDirty,
+        orders_panel_flags = flags_37ebe,
+        max_units_setting = maxUnitsSetting,
+        units_load_progress = loadPctUnits,
+        build_list_count = buildListCount,
+        build_lists = buildLists,
+    });
+    same_layout!(SimGlobals { factory_index = g_factoryIndex });
+    same_layout!(Player { id = id, sync_tick = syncTick, first_index = firstIndex, last_index = lastIndex, share_vision = shareVision });
+    same_layout!(Unit {
+        bank = bank,
+        references = head,
+        hover_bob_phase = hoverBobPhase,
+        owner = owner,
+        health_percent = healthPercent,
+        previous_health_percent = prevHealthPercent,
+        unfinished_init_zero = unfinishedInitZero,
+        sfx_occupy = unknown_10a,
+        z_buffer_flag = zBufferFlag,
+    });
+    same_layout!(UnitDef {
+        name = name,
+        description = description,
+        object_name = objectname,
+        build_count = count,
+        build_ids = ids,
+        max_this_unit = maxThisUnit,
+        radius = radius,
+        max_slope_velocity = maxslopevelocity,
+        corpse = corpse,
+        economy = energymake,
+        energy_make = energymake,
+        energy_use = energyuse,
+        metal_make = metalmake,
+        extracts_metal = extractsMetal,
+        wind_generator = windgenerator,
+        tidal_generator = tidalgenerator,
+        cloak_cost = cloakcost,
+        cloak_cost_moving = cloakcostmoving,
+        energy_storage = energystorage,
+        metal_storage = metalstorage,
+        heal_time = healtime,
+        sound_category = soundcategory,
+        build_angle = buildangle,
+        sort_bias = sortbias,
+        id = id,
+        transport_capacity = transportcapacity,
+        build_menu_page_count = buildMenuPageCount,
+    });
+    same_layout!(MovementClass {
+        name = name,
+        footprint = footprintX,
+        max_water_depth = maxWaterDepth,
+        min_water_depth = minWaterDepth,
+        max_slope = maxSlope,
+        bad_slope = badSlope,
+        max_water_slope = maxWaterSlope,
+        bad_water_slope = badWaterSlope,
+    });
+    same_layout!(PathOrderAttach { owner = owner, next = next, value = value });
+    same_layout!(HotRadarSlot { unit_id = unitId, x = x, y = y });
+    same_layout!(FactoryIndexEntry { live = live, last_tick = lastTick });
+    same_layout!(BuildMenuPage { count = count });
+    same_layout!(BuildMenuEntry { type_id = typeId, page = page, slot = slot, name = name });
+    assert_eq!(FactoryIndex::SIZE, layout::FactoryIndex::SIZE);
+    // SAFETY: as in `same_layout`.
+    let (index, page) = unsafe { (FactoryIndex::at(0), BuildMenuPage::at(0)) };
+    assert_eq!(index.entry(PlayerId::SECOND).factories().addr(), layout::FactoryIndexEntry::SIZE + layout::FactoryIndexEntry::factories);
+    assert_eq!(page.entry(4).map(Record::addr), Some(layout::BuildMenuPage::entries + 4 * layout::BuildMenuEntry::SIZE));
+    assert!(page.entry(5).is_none());
 }
