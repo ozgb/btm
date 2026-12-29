@@ -24,13 +24,13 @@ the metal and player feature plot maps of the cells, and frees what it allocated
 | `CanBuildAt` | synchronous, from ai and the build interface; map's inbox is delivered first |
 | `CanPlaceUnitFootprint` | synchronous, from orders, ai, players and scripts; map's inbox is delivered first |
 | `BuildAllPassMaps` | once at match load, after the terrain and the features are loaded, outside the tick |
-| `FreePassMaps` | when a match shuts down; the engine's for now (below) |
+| `FreePassMaps` | when a match shuts down; the engine's (below) |
 | `LoadMetalPlotmap`, `LoadPlayerFeaturesPlotmap` | when a saved game is loaded |
 | `SaveMetalPlotmap`, `SavePlayerFeaturesPlotmap` | when a game is saved |
 | `SnapWorldPosToFootprint`, `CanPlaceFootprintAt`, `IsPadSlotFree` | queries, from orders |
 | `PickRandomReclaimableResourcesInRadius` | synchronous, from orders' patrol and repair orders; map's inbox is delivered first |
-| `AllocateBuckets` | at match load, when the terrain's derived layers are built, outside the tick; the engine's for now (below) |
-| `FreeBuckets` | when a match shuts down; the engine's for now (below) |
+| `AllocateBuckets` | at match load, when the terrain's derived layers are built, outside the tick (a setup slot: ABI section 18.9) |
+| `FreeBuckets` | when a match shuts down, with the other frees no trace row sees (ABI section 18.9) |
 | `GetGroundHeight` | a query, from almost every module |
 | `PassMapGet`, `PassMapInBounds` | queries, from pathfinding during a search |
 | `RefreshMovedUnits` | synchronous, at the start of a path search for a unit; map's inbox is delivered first |
@@ -38,15 +38,15 @@ the metal and player feature plot maps of the cells, and frees what it allocated
 | `WriteState` | from the harness, after each phase, to dump map's own state (record 45, `mapState`, dumped and never hashed: `kit:docs/trace-format.md`, section 8.28) |
 | `PathLockStamp` | a query, when a saved game is written, outside the tick |
 
-**The engine's slots.** The manifest's entry for map (`kit:wasm/modules.json`, `engine`) keeps nine slots in the engine:
-`FreePassMaps`, `AllocateBuckets` and `FreeBuckets` (load class), the four plot map slots `LoadMetalPlotmap`,
+**The engine's slots.** The manifest's entry for map (`kit:wasm/modules.json`, `engine`) keeps seven slots in the engine:
+`FreePassMaps` (load class), the four plot map slots `LoadMetalPlotmap`,
 `LoadPlayerFeaturesPlotmap`, `SaveMetalPlotmap` and `SavePlayerFeaturesPlotmap` (save class: their buffers are the
 engine's, `kit:docs/module-abi.md` section 13, "What stays in the engine"), `WriteState` (a dump query, called from the
 harness only; the engine writes map's state from the block, the same section) and `PathLockStamp` (a query of a saved
 game). The module doesn't export them, and the host calls the engine's native slot instead, with the module's state
-in the block (ABI section 6, "Engine slots"). Moving the load-class ones into the module is ozgb/btm#43. Their
-subsections in section 4 state what the engine's slot does with the block, which the module keeps or reads as block
-data: the bucket grid, the off-map bucket, the pass maps freed at shutdown, the plot maps, the dumped state and the
+in the block (ABI section 6, "Engine slots"). `AllocateBuckets` and `FreeBuckets` are the module's own: it exports
+them (ABI section 18.9). The subsections of the engine's slots in section 4 state what each does with the block, which
+the module keeps or reads as block data: the pass maps freed at shutdown, the plot maps, the dumped state and the
 stamps.
 
 ### The manifest entry
@@ -56,8 +56,8 @@ The kit's manifest (`kit:wasm/modules.json`) has map's entry. The module must ma
 - `name` and `interface`: `map`.
 - `exports`, in this order: `Apply`, `UnitsInRange`, `GetCellMeanHeight`, `CanBuildAt`, `CanPlaceUnitFootprint`,
   `BuildAllPassMaps`, `SnapWorldPosToFootprint`, `CanPlaceFootprintAt`, `IsPadSlotFree`,
-  `PickRandomReclaimableResourcesInRadius`, `GetGroundHeight`, `PassMapGet`, `PassMapInBounds`, `RefreshMovedUnits`,
-  `RefreshUnitIfStale`. The other nine slots are the engine's (above).
+  `PickRandomReclaimableResourcesInRadius`, `AllocateBuckets`, `FreeBuckets`, `GetGroundHeight`, `PassMapGet`,
+  `PassMapInBounds`, `RefreshMovedUnits`, `RefreshUnitIfStale`. The other seven slots are the engine's (above).
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2). The module reads `g_game`,
   `g_simGlobals` and `g_blockBase`.
 - `majors`: `map` 9, `los_radar` 5, `features` 5, `services` 4.
@@ -66,9 +66,8 @@ The kit's manifest (`kit:wasm/modules.json`) has map's entry. The module must ma
   a route carries from the calling module's outbox (ABI 9.3).
 - `data_base` 557056 and `table_base` 400: map's window of `window` (32768) bytes from 0x88000, and its 32 table
   entries from 400 (ABI 2.2).
-- `blocked`: the kit's entry is `"blocked": true`, and the kit has no map `.wasm` (ABI 4.2). At this spec's pin the entry
-  has no `fuel_budget` and no `size_budget`; at `interfaces-v237` it has `fuel_budget` 2147483647 and `size_budget`
-  44000, which the gate does not judge for a blocked entry.
+- `blocked`: the kit's entry is `"blocked": true`, and the kit has no map `.wasm` (ABI 4.2). The entry has
+  `fuel_budget` 2147483647 and `size_budget` 44000, which the gate does not judge for a blocked entry.
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`. The
   gate judges a module of a blocked entry without budgets (ABI section 15, "A blocked entry is judged without
   budgets"): its size is not judged, and it runs with the largest fuel budget of ABI 11.3.
@@ -95,11 +94,12 @@ The kit's manifest (`kit:wasm/modules.json`) has map's entry. The module must ma
 | `CanPlaceFootprintAt` | `[block, linear] -> int` |
 | `IsPadSlotFree` | `[block, int] -> int` |
 | `PickRandomReclaimableResourcesInRadius` | `[linear, int, linear, linear, linear, linear] -> int` |
+| `AllocateBuckets`, `FreeBuckets` | `[] -> void` |
 | `PassMapGet`, `PassMapInBounds` | `[int, int, int] -> int` |
-| `RefreshMovedUnits`, `RefreshUnitIfStale` | `[int, linear] -> void` |
+| `RefreshMovedUnits`, `RefreshUnitIfStale` | `[int, block] -> void` |
 
 The `short` argument `type` of `CanBuildAt` arrives sign-extended, and the `unsigned short` `otherTypeId` of
-`CanPlaceUnitFootprint` zero-extended (ABI 7). The unit of the two refreshes is the address of a `Unit` in the block.
+`CanPlaceUnitFootprint` zero-extended (ABI 7). The unit of the two refreshes is a `Unit` of the block, passed as its block offset (kind `block`).
 
 - Imports, as the entry lists them:
 
@@ -109,24 +109,24 @@ The `short` argument `type` of `CanBuildAt` arrives sign-extended, and the `unsi
 | `los_radar.GetMapCellAtPosition` | `[linear] -> block` | the cell under a point, in the reclaim pick |
 | `features.GetCellFeature` | `[block] -> int` | the feature on a cell, in the reclaim pick |
 | `services.RandomInt` | `[int] -> int` | the reclaim pick's draws |
-| `services.SimAlloc` | `[int] -> linear` | the pass map words, the scratch block of `BuildAllPassMaps`, the reclaim lists |
-| `services.SimFree` | `[linear] -> void` | the old pass map words, the scratch block, the reclaim lists |
+| `services.SimAlloc` | `[int] -> linear` | the pass map words, the scratch block of `BuildAllPassMaps`, the reclaim lists, the bucket grid and the off-map bucket |
+| `services.SimFree` | `[linear] -> void` | the old pass map words, the scratch block, the reclaim lists, the previous bucket grid, the grid and the off-map bucket of `FreeBuckets` |
 | `services.Emit` | `[linear, int] -> void` | publishing CELLS_CHANGED and CELL_HEIGHTS |
 
 - Hooks: every slot of `kit:interfaces/map.h` says "Hooks: none", and the module raises none.
 
 ### Kit gaps
 
-At `interfaces-v69` these are gaps in the kit, not in the module:
+At `interfaces-v268` these are gaps in the kit, not in the module:
 
 - **The budgets.** Map's entry is blocked, so its budgets are not judged, and the module's fuel and size are judged only
   once it is unblocked (above).
-- **The publish payloads.** The recordings carry a publish as a `services.SchedPublish` line, with 7 and the size (the
-  publisher, map, and the payload size; the payload's fields aren't recorded), which is `services.Emit` (ABI 9.3,
-  "Routes in the recordings"). The replay compares only the size of each publish (20 for CELL_HEIGHTS, 32 for
-  CELLS_CHANGED) and its order among the imports. The rectangle, classes and cause of a CELLS_CHANGED appear as the
-  arguments of pathfinding's `CellsChanged` calls in `kit:tests/replay/pathfinding/` (`orders-factory.txt`,
-  `orders-move-attack.txt`, `skirmish2.txt`); those of a CELL_HEIGHTS are checked by no recording, and the gate judges no scenario of a blocked entry.
+- **The publish payloads.** The recordings carry a publish as a `services.Emit` line: the kind, the payload's fields and
+  the payload's size (ABI 9.3, "Routes in the recordings"; `kit:docs/replay-format.md`), and the replay compares each
+  line with the module's call, in its place among the imports. A CELLS_CHANGED (kind 176, 32 bytes) is written with its
+  fields in order: the unit (null), the rectangle (left, top, right, bottom), the classes and the cause, as in
+  `i services.Emit (176,null,38,14,47,22,1,2) 32`. A CELL_HEIGHTS (kind 132, 20 bytes) is written with the first cell
+  and the size of the rectangle, as in `i services.Emit (132,9,8,7,7) 20`. The gate judges no scenario of a blocked entry.
 
 ### Arguments outside the block
 
@@ -152,7 +152,7 @@ None. No slot of this module records a sim event (kinds are listed in `kit:docs/
 ## 3. State
 
 Every `Ref` field is a block offset (`kit:docs/module-abi.md` section 7.1): the address is `g_blockBase` plus the offset,
-and 0 is null (X2). The unit flags this section names are those of `kit:docs/sim-events.md`, Terms.
+and 0 is null (X2). The unit flags and map flags this section names are those of `kit:docs/sim-events.md`, Terms.
 
 ### Owned
 
@@ -237,7 +237,7 @@ written by `Apply`; `progress_38d73` (unsigned char), written by `BuildAllPassMa
 - `Game`: `width`, `height` (int, the map in cells), `cells`, `units` (the unit table, `Unit` records of 280 bytes, the
   unit of id *n* at index *n*), `unitsEnd` (the last unit of the table), `ticks` (int), `baseX`, `baseY` (int, the map
   in world units), `seaLevel`, `featureCount` (int), `features` (`Feature` records of 256 bytes), `visibilityMask`
-  (one 16-bit word per element), `playerIndex` (unsigned char), `mapFlags` (only the bit of mask 2, map flag 2).
+  (one 16-bit word per element), `playerIndex` (unsigned char), `mapFlags` (only the bit of mask 2).
 - `Game.poolCount` (unsigned 16-bit), the number of unit slots in the table (`Game.unitsEnd` is the slot at index
   `poolCount` − 1). The recordings read it, and every `Unit#N.motion`, in each call that can walk the units; the behaviour reads only the units section 4 names (for `BuildAllPassMaps`, the
   motion of a unit that holds a cell).
@@ -262,8 +262,8 @@ written by `Apply`; `progress_38d73` (unsigned char), written by `BuildAllPassMa
 
 | Bits | Name here (`kit:layout.json`) | Meaning |
 | --- | --- | --- |
-| 0x20000000 (bit 29) | structure (`Unit.immobile`) | unit flag 0x20000000: the unit's cells follow its yard map |
-| 0x10000000 (bit 28) | alive (`Unit.alive`) | unit flag 0x10000000 |
+| 0x20000000 (bit 29) | structure (`Unit.immobile`) | structure bit 0x20000000 of `Unit.flags`: the unit's cells follow its yard map |
+| 0x10000000 (bit 28) | alive (`Unit.alive`) | alive bit 0x10000000 of `Unit.flags` |
 | 0x8000000 (bit 27) | claim pending (`Unit.f26_27`, high bit) | the unit has cells to take again: set when it lost a cell to another unit, and by SET_YARD and RECLAIM_FOOTPRINT; a claim clears it first |
 | 0x4000000 (bit 26) | overlapped (`Unit.f26_27`, low bit) | another unit is waiting for cells this unit holds; REMOVE_UNIT clears it and lets the overlapping units claim again |
 | 0x3 (bits 0 and 1) | layer (`Unit.mode`) | for a unit without the structure bit: 1 means the unit holds `Cell.unit`, 2 means it holds `Cell.unit2` |
@@ -474,7 +474,7 @@ every (x, y) of the clipped rectangle gets the footprint value of class k at (x,
 is written and nothing is imported. Each footprint value reads only the cells, so the order of these writes doesn't
 matter.
 
-**A report of class k over (cell, size) with cause c.** A publish (`Emit`; `SchedPublish 7 32` in the recordings) of
+**A report of class k over (cell, size) with cause c.** A publish (`Emit`; a `services.Emit` line of kind 176 in the recordings) of
 a 32-byte CELLS_CHANGED effect, the `MapCellsChanged` payload of `kit:interfaces/map.h`, with *cx*, *cy*, *sx*, *sy*, *fx*,
 *fz*, *W*, *H* as in the rebuild:
 
@@ -503,7 +503,7 @@ per defined class. With no defined class, nothing is written and nothing is publ
 | null | a rebuild and report of every defined class over (`Unit.cell`, `Unit.footprint`), cause 2 |
 | not null | let *s* be the unit's stamp before the event. The stamp becomes `Game.ticks`. Then, for each class index k from 0 to 31 in increasing order whose window is greater than *s* (unsigned): a rebuild of class k over (`Unit.cell`, `Unit.footprint`) and then a report of class k over the same, cause 2. This test doesn't read `PassMap.defined` (Q6). A class whose window isn't greater than *s* is neither rebuilt nor reported. |
 
-**A CELL_HEIGHTS publish over (cx, cy) and (sw, sh).** One publish (`Emit`; `SchedPublish 7 20` in the recordings) of
+**A CELL_HEIGHTS publish over (cx, cy) and (sw, sh).** One publish (`Emit`; a `services.Emit` line of kind 132 in the recordings) of
 a 20-byte `LosRadarCellHeights` (`kit:interfaces/los_radar.h`): `h.kind` = `LOS_RADAR_CELL_HEIGHTS` (132), `cell[0]` =
 cx, `cell[1]` = cy, `size[0]` = sw, `size[1]` = sh (X15). For a unit at (x, y) with footprint (w, h)
 it is over (x − 1, y − 1) and (w + 2, h + 2).
@@ -537,8 +537,8 @@ order. A result of 0 leaves the record as it is at that point (X24):
   compared as unsigned 32-bit (a negative *tx* or *ty* is outside).
 - The site's index is *i* = `Player.exploredWidth` × *ty* + *tx*, and its visibility word is element *i* of
   `Game.visibilityMask` (X29).
-- *S*, "the site is seen", is then: with map flag 2 set, 1 when byte *i* of `Player.explored` isn't 0, else 0; with
-  map flag 2 clear, 1.
+- *S*, "the site is seen", is then: with bit 1 of `Game.mapFlags` set, 1 when byte *i* of `Player.explored` isn't 0, else 0; with
+  bit 1 of `Game.mapFlags` clear, 1.
 
 With no player, *S* is 1 and there's no visibility test.
 
@@ -821,7 +821,7 @@ Imports, for each class k with `defined` 1, in class order, and nothing else:
 
 ### `FreePassMaps()`
 
-The engine's slot for now (section 2, ozgb/btm#43): the module doesn't export it. This subsection states what the engine's slot does, which the module sees as block data; its "imports" are the engine's calls of the services.
+The engine's slot (section 2): the module doesn't export it. This subsection states what the engine's slot does, which the module sees as block data; its "imports" are the engine's calls of the services.
 
 For each class k from 0 to 31, in order: when `cells` isn't 0, the free service with the words (their address). Then,
 for all 32 records, `width` and `height` become 0, `cells` 0 and `defined` 0. The limit fields and `lastTick` keep
@@ -994,7 +994,7 @@ The result is 1 when either list isn't empty, else 0. Nothing in the block chang
 
 ### `AllocateBuckets()`
 
-The engine's slot for now (section 2, ozgb/btm#43): the module doesn't export it. This subsection states what the engine's slot does, which the module sees as block data; its "imports" are the engine's calls of the services.
+The module exports it (ABI section 18.9: a setup slot, called inside the load of the terrain, with no arguments and no result). The allocation and free services below are `services.SimAlloc` and `services.SimFree`.
 
 Let *GW* = (`Game.baseX` × 65536 + 0x7fffff) arithmetic shift right by 23 and *GH* = (`Game.baseY` × 65536 + 0x7fffff)
 arithmetic shift right by 23, and let *N* = *GW* × *GH* rounded up to a multiple of 8 (X39).
@@ -1032,7 +1032,7 @@ When *N* is 0 while *GW* or *GH* isn't, the call isn't defined by this spec.
 
 ### `FreeBuckets()`
 
-The engine's slot for now (section 2, ozgb/btm#43): the module doesn't export it. This subsection states what the engine's slot does, which the module sees as block data; its "imports" are the engine's calls of the services.
+The module exports it (ABI section 18.9: called when the match ends, with no arguments and no result; no trace row sees what it frees). The allocation and free services below are `services.SimAlloc` and `services.SimFree`.
 
 - The free service with the address of the grid, when `Game.cells_1429f` isn't 0; then the free service with the
   address of the off-map bucket, when `Game.overflowBucket` isn't 0. Those are the imports, in that order. A 0 makes
@@ -1092,7 +1092,7 @@ to pathfinding is synchronous, `kit:docs/schedule.md`):
 1. When *p* < *o* (unsigned): a rebuild of class k over (`Unit.cell`, `Unit.footprint`) of the unit, then a report of
    class k over the same with cause 2.
 2. Then, when *s* ≠ *o*, for each unit *m* of the table from `Unit#1` to the unit `Game.unitsEnd` names, both included,
-   in index order, that is alive (unit flag 0x10000000), has a motion record, and whose stamp *q* satisfies *o* ≤ *q* <
+   in index order, that is alive (alive bit 0x10000000 of `Unit.flags`), has a motion record, and whose stamp *q* satisfies *o* ≤ *q* <
    *s* (unsigned): a rebuild of class k over (`Unit.cell`, `Unit.footprint`) of *m*, then a report of class k over the
    same with cause 2. The unit given as the argument is never one of these, since its stamp is `Game.ticks` ≥ *s*
    during the call.
@@ -1155,7 +1155,7 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
   offset, 0 for null. `WriteState` passes a `head` to `Handle` as the stored offset, unchanged.
 - **X3, what an allocation holds.** `services.SimAlloc` gives zeroed bytes (ABI 9.3). The module writes every bit
   of the pass map words (the full build, with 0 in the bits of rows `height` and up). The grid and the off-map bucket
-  are written by the engine's `AllocateBuckets` (section 2), and the module reads them as block data; section 4 states
+  are written by `AllocateBuckets`, which the module exports (section 2); section 4 states
   their bytes. The scratch block of `BuildAllPassMaps` and the two reclaim lists are freed in the call that allocates
   them, and their bytes aren't part of this spec.
 - **X4, the event size.** `size` is compared as an unsigned 32-bit integer, first with 8 and then with the
@@ -1360,7 +1360,7 @@ From the kit's `kit:tests/replay/`. Each example is recomputed from this spec's 
   `SpatialBucket#89`, `Unit#2.cargoNext` stays null (the old head), `SpatialBucket#89.head` becomes `Unit#2`.
 - 0x2f has 0x04 and 0x01: each of cells 22 × 224 + 38 = 4966 to 4969, 5190 to 5193, 5414 to 5417 and 5638 to 5641
   gets `Cell.unit` 2 (a take of a 0 field) and `Cell.flags` 80 OR 2 = 82.
-- Imports: `SchedPublish 7 20` (CELL_HEIGHTS over (37, 21) and (6, 6)), then 15 × `SchedPublish 7 32` (reports of
+- Imports: `services.Emit (132, ...) 20` (CELL_HEIGHTS over (37, 21) and (6, 6)), then 15 × `services.Emit (176, ...) 32` (reports of
   classes 0 to 14, cause 2). Outcome 1.
 
 **`MAP_REMOVE_UNIT` of a unit with motion, then `MAP_ADD_UNIT`**, `kit:tests/replay/map/orders-air.txt`, calls at tick
@@ -1369,7 +1369,7 @@ From the kit's `kit:tests/replay/`. Each example is recomputed from this spec's 
 bucket of the grid. The windows: class 2 is 1000, every other class 0.
 - REMOVE: cells 19 × 224 + 36 = 4292, 4293, 4516, 4517 held 1 and become 0. No re-claim (overlapped bit clear). The
   stamp: *s* = 944, the stamp becomes 1045; only class 2 has a window above 944 (1000 > 944, while 0 > 944 fails), so
-  one rebuild and one report: one `SchedPublish 7 32`. Outcome 1.
+  one rebuild and one report: one `services.Emit (176, ...) 32`. Outcome 1.
 - ADD at the same tick, with the cell now (37, 19): the stamp becomes 1045 (no change), the bucket is the same (no
   chain write), and cells 4293, 4294, 4517, 4518 take `Cell.unit` 1. No import. Outcome 1.
 
@@ -1380,15 +1380,15 @@ after the unit leaves its cells. Class 2: footprint 2 × 2, `maxWaterDepth` 100,
   whose motion is null, so 0. Columns 34 to 37 get 3; column 38 gets 1 (its grown block reaches column 40).
 - Words 258 to 261 (0xfffff557, 0xfffff407, 0xfffff407, 0xfffff407) become 0xffffffff; word 262 keeps 0xffffd555.
   This is the recorded `w PassMap#2.cells 258:ffff...`.
-- The report: rect (34, 17, 38, 21), `classes` 4, `cause` 2, recorded as a `SchedPublish 7 32` import line.
+- The report: rect (34, 17, 38, 21), `classes` 4, `cause` 2, recorded as a `services.Emit (176, ...) 32` import line.
 
 **`MAP_CLEAR_UNIT` of a structure**, `kit:tests/replay/map/orders-air-repair.txt`, call at tick 382 of `Apply`, kind 162,
 `Unit#3`. `Unit#3`: cell (38, 24), footprint (2, 2), flags 0xb0084121 (structure bit set, claim pending and overlapped
 clear), motion null, carrier null, `spatialBucket` `SpatialBucket#88`, `cargoNext` null, a yard map of 4 bytes of
 0x2f. The chain of `SpatialBucket#88` is `Unit#252`, then `Unit#3`. The off-map bucket is `OverflowBucket#1`.
 - Cells 24 × 224 + 38 = 5414, 5415, 5638, 5639: `Cell.unit` 3 becomes 0, and `Cell.flags` 82 AND 0xfd = 80.
-- Imports: `SchedPublish 7 20` (CELL_HEIGHTS over (37, 23) and (4, 4)); then, motion null, the rebuilds and the
-  reports of classes 0 to 14: 15 × `SchedPublish 7 32`.
+- Imports: `services.Emit (132, ...) 20` (CELL_HEIGHTS over (37, 23) and (4, 4)); then, motion null, the rebuilds and the
+  reports of classes 0 to 14: 15 × `services.Emit (176, ...) 32`.
 - The chain: the head is `Unit#252`, not `Unit#3`, so `Unit#252.cargoNext` becomes `Unit#3.cargoNext`, null.
   `Unit#3.cargoNext` stays null. `Unit#3.spatialBucket` becomes null. Outcome 1.
 
@@ -1403,7 +1403,7 @@ clear), motion null, carrier null, `spatialBucket` `SpatialBucket#88`, `cargoNex
   0x8000000 and the cell keeps 2. Bytes 0x2d lack 0x02: the cell held 2, so it becomes 0. Those are cells 3624 + row ×
   224 + col for rows 2 to 5, cols 1 to 5: 4073 to 4077, 4297 to 4301, 4521 to 4525, 4745 to 4749.
 - `Unit.flags` becomes 0x30e42321 OR 0x0c000000 = 0x3ce42321.
-- Imports: `los_radar.GetMapCell 40 16`, then 15 × `SchedPublish 7 32`.
+- Imports: `los_radar.GetMapCell 40 16`, then 15 × `services.Emit (176, ...) 32`.
 
 **`MAP_ADD_UNIT` of a mobile unit at the front of a chain, then `MAP_BUCKET_UNLINK`**,
 `kit:tests/replay/map/orders-air.txt`, calls at tick 1025 of `Apply`, kinds 160 and 165, `Unit#3`: cell (42, 19),
@@ -1577,10 +1577,8 @@ heights are 1, so *north* = *south* = 1 and the result is 1.
 No recording checks these, and the gate judges no scenario of a blocked entry (section 2), so no gate checks them
 at this kit.
 
-- **Slots never called:** of the module's, `PickRandomReclaimableResourcesInRadius` (its draws, Q22, Q23, Q21),
-  `RefreshMovedUnits` and `RefreshUnitIfStale` (the refreshes aren't recorded yet, `kit:docs/replay-format.md`). Of the
-  engine's (section 2), every one: `FreePassMaps`, `AllocateBuckets` and `FreeBuckets` (only their results in the
-  state, Q25, Q24, Q26), the four plot map slots (every outcome of the load tables, Q18, Q17), `WriteState` and
+- **Slots never called:** of the module's, `UnitsInRange`, `AllocateBuckets` (no recording has a call line: it appears only as an import of the load recording of `los_radar`, where the call's place is judged, and the scenarios judge what it writes: Q25, Q24) and `FreeBuckets` (Q26; no trace row sees it). The pick of reclaimable resources (its draws, Q22, Q23, Q21) and the two refreshes have call lines in a few recordings only. Of the
+  engine's (section 2), every one: `FreePassMaps`, the four plot map slots (every outcome of the load tables, Q18, Q17), `WriteState` and
   `PathLockStamp`.
 - **`Apply`:** `MAP_RECLAIM_FOOTPRINT`, `MAP_LOAD_PATH_LOCK_STAMP`, the refusal of `MAP_BUCKET_PREPEND`, every outcome
   0 (each size check, the null unit and the offset that is not a unit, the unknown kinds, a negative `MAP_PASS_MAPS` size, the two refusals of
@@ -1594,7 +1592,7 @@ at this kit.
   reaches.
 - **The features:** the values 0xfffb to 0xfffd, a feature number at or past `Game.featureCount`, and a 0xfffe cell
   whose origin is 0xfffb or above (Q1).
-- **`CanBuildAt` and the build test:** a player (the visibility test, map flag 2, Q7); yard bits 0x40 and 0x80
+- **`CanBuildAt` and the build test:** a player (the visibility test, bit 1 of `Game.mapFlags`, Q7); yard bits 0x40 and 0x80
   (cell test 4 and site test 1); site tests 2, 3 and 4 failing; cell test 2 failing alone; a ground level from the draft
   in a call that returns 1, so the byte truncation is never seen in `g_lastPlaceHeight`.
 - **`CanPlaceUnitFootprint`:** off the map (both `flags` cases), `flags` other than 1 and 2, move tests 1, 3, 4 and 5
@@ -1608,8 +1606,9 @@ at this kit.
 
 ## 8. Kit version
 
-Kit `interfaces-v69` and `reference-traces-v56` (both at commit 7311500c1330), the versions the gate
-judges against. Interface `map` 9.2. The imports are against `los_radar` 5.1, `features` 5.1 and `services` 4.3.
+Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against. Interface `map` 9.2. The
+imports are against the interface versions of the kit's entry (section 2). The entry exports `AllocateBuckets` and
+`FreeBuckets` from `interfaces-v266` (ABI section 18.9).
 
 The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
 canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
