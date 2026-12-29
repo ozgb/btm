@@ -1092,6 +1092,7 @@ fn replay_other(recording: &str, module_path: &str, sub: &str) -> Result<Vec<Vec
         l.tick();
         let res = l.call(sub, &c.slot, &args);
         l.store.data_mut().handles.clear();
+        l.store.data_mut().file_ids.clear();
         let r = match res {
             Ok(r) => r,
             Result::Err(e) => {
@@ -1262,6 +1263,7 @@ fn replay(recording: &str, module_path: &str, files_dir: Option<&str>) -> Result
         rp.l.store.data_mut().extra.clear();
         let res = rp.l.call(MODULE, &c.slot, &args);
         rp.l.store.data_mut().handles.clear();
+        rp.l.store.data_mut().file_ids.clear();
         if let Result::Err(e) = res {
             if let Some((class, text)) = rp.l.store.data_mut().refusal.take() {
                 return Result::Err(Err { class, modules: vec![MODULE.to_string()], message: Some(text) });

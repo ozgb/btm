@@ -869,3 +869,14 @@ Review of round 2 (`/srv/inbox/review.md`), by number:
 Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two known tests skipped: green. `sh build.sh` in /work/engine: exit 0.
 
 **Verdict, round 3.** req1 (the head bde04eb, core sha256 354eb698..., 29239696 bytes, static, built by `build_modules.sh` and `cargo build --release --target x86_64-unknown-linux-musl`): 1395 equal, 85 differ, 173 failed (1653), the round 2 counts; the 17 parser vectors equal; `play` per kind: commands 165 and setup 11 equal; display, sound and ui differ; events and trace failed only for the 10 `screen-*` vectors without files, as the baseline.
+
+## Round 4
+
+**What changed.** (1) CI: the whole test profile now gives every thread 64 MiB (`[env] RUST_MIN_STACK` in `core/.cargo/config.toml`, which cargo applies to `cargo test`; it does not touch the built executable), and `select_schema_reads_a_file_the_engine_module_parsed` also runs on its own 64 MiB thread. The module's recursion is unchanged; no answer of the gate changes. Own check, debug profile, `cargo test --target x86_64-unknown-linux-musl -- --skip ...campaign_mission_load_and_queries --skip ...size_tier_checksum_and_translation` (`--target` is needed here since the host default is musl and the static flags break the proc-macros): 0 failed.
+(2) Review of round 3:
+1. Fixed: `file_ids` is cleared with `handles` after each outermost call (`host.rs`, both call paths), so `file#N` counts per outermost call.
+2. Fixed: `engine_text` refuses (the slot answers 0) when a name or value does not lie in the module's memory, and stops when the collected text passes 64 MiB.
+3. Fixed: all address arithmetic of the walk is `checked_add`; an overflow means "not a file" (answer 0).
+4. Kept as in round 3 (documented departure: the re-parse loses values holding `;`, `{`, `}`, `=` or a newline; no spec rules on it). A test of a layout at another address or a cyclic file is not added.
+5. Nit, kept: a failure recorded in a call the module then swallows stays set to the next call (harmless today); `ReadAt` does not set `refusal` (harmless). `record_of(0)` giving `usize::MAX` is the intended result.
+The "debug profile" finding: the stack is now set for the whole test profile (above), not only by a per-test wrapper; the two skipped tests are the known ones failing on the stored game data absent here, not stack related.

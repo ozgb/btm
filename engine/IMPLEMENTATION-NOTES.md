@@ -112,3 +112,5 @@ The module is 70 exports; `manifest.json` is the kit's entry less its placement 
 ## Round 3
 
 `keep_field`: the dead `new != 0` guards are removed (review finding 6; `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`.
+
+Round 4: the module is unchanged. `sh build.sh` in /work/engine on the last commit: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`. Nothing new was unclear in specs/engine.md.

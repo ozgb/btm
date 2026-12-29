@@ -3,3 +3,7 @@
 # compiled runtime too, which cannot be built with them.
 [target.x86_64-unknown-linux-musl]
 rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
+
+# Every thread (the tests' included) gets room for the interpreter in a debug build, where a module's slot compiles on the native stack.
+[env]
+RUST_MIN_STACK = "67108864"

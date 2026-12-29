@@ -1122,35 +1122,43 @@ struct EngineTree {
 const ENGINE_WALK_DEPTH: u32 = 256;
 const ENGINE_WALK_STEPS: u32 = 1 << 22;
 
+/// The most text a walk over the module's memory collects (the memory is untrusted).
+const ENGINE_WALK_BYTES: usize = 1 << 26;
+
+/// `n` bytes at `a + off` of the module's memory, or `None` when the address overflows or leaves the memory.
+fn engine_bytes(h: &Host, a: u32, off: u32, n: u32) -> Option<Vec<u8>> {
+    let at = a.checked_add(off)?;
+    h.mem.ok(at, n as usize).then(|| h.mem.read(at, n as usize))
+}
+
 fn engine_text(h: &Host, rec: u32, top: bool, depth: u32, steps: &mut u32, out: &mut Vec<u8>) -> Option<()> {
     *steps += 1;
-    if depth > ENGINE_WALK_DEPTH || *steps > ENGINE_WALK_STEPS {
+    if depth > ENGINE_WALK_DEPTH || *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
         return None;
     }
-    let (child, fields) = (h.mem.r32(rec), h.mem.r32(rec + 8));
+    let (child, fields) = (h.mem.r32(rec), h.mem.r32(rec.checked_add(8)?));
     if !top {
-        let n = h.mem.r32(rec + 20) as usize;
         out.push(b'[');
-        out.extend(h.mem.read(rec + 24, n));
+        out.extend(engine_bytes(h, rec, 24, h.mem.r32(rec.checked_add(20)?))?);
         out.extend(b"]\n{\n");
     }
     let mut f = fields;
     while f != 0 {
         *steps += 1;
-        if *steps > ENGINE_WALK_STEPS {
+        if *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
             return None;
         }
-        let (nl, vl) = (h.mem.r32(f + 4) as usize, h.mem.r32(f + 8) as usize);
-        out.extend(h.mem.read(f + 12, nl));
+        let (nl, vl) = (h.mem.r32(f.checked_add(4)?), h.mem.r32(f.checked_add(8)?));
+        out.extend(engine_bytes(h, f, 12, nl)?);
         out.push(b'=');
-        out.extend(h.mem.read(f + 12 + nl as u32 + 1, vl));
+        out.extend(engine_bytes(h, f, nl.checked_add(13)?, vl)?);
         out.extend(b";\n");
         f = h.mem.r32(f);
     }
     let mut k = child;
     while k != 0 {
         engine_text(h, k, false, depth + 1, steps, out)?;
-        k = h.mem.r32(k + 4);
+        k = h.mem.r32(k.checked_add(4)?);
     }
     if !top {
         out.extend(b"}\n");
@@ -2266,23 +2274,26 @@ mod tests {
 
     #[test]
     fn select_schema_reads_a_file_the_engine_module_parsed() {
-        let mut r = rig("engschema");
-        write(&r.dir, "maps/m.ota", MAP);
-        let h = host(&mut r.store);
-        h.gw16(L::Game::numPlayers, 3);
-        let file = h.scratch_zero(12).unwrap();
-        let path = h.scratch_put(b"maps\\m.ota\0").unwrap();
-        let buf = h.scratch_zero(32).unwrap();
-        let mut res = [Val::I32(0)];
-        invoke_raw(&mut r.store, Module::Engine, "TdfFile_LoadFile", &[Val::I32(file as i32), Val::I32(path as i32)], &mut res).unwrap();
-        assert!(matches!(res[0], Val::I32(1)));
-        // the module's table holds handles, as `TdfFile_LoadFile`'s import leaves them
-        crate::play::services::layout_out(&mut r.store, file).unwrap();
-        assert!(host(&mut r.store).mem.r32(file) <= 32);
-        assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.cstr(buf, 31).unwrap(), b"Schema 1");
-        assert!(h.mem.r32(file + 4) != 0 && h.mem.r32(file + 4) <= 32);
+        // the module's slots compile on the native stack of the test thread in a debug build: give it room
+        std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+            let mut r = rig("engschema");
+            write(&r.dir, "maps/m.ota", MAP);
+            let h = host(&mut r.store);
+            h.gw16(L::Game::numPlayers, 3);
+            let file = h.scratch_zero(12).unwrap();
+            let path = h.scratch_put(b"maps\\m.ota\0").unwrap();
+            let buf = h.scratch_zero(32).unwrap();
+            let mut res = [Val::I32(0)];
+            invoke_raw(&mut r.store, Module::Engine, "TdfFile_LoadFile", &[Val::I32(file as i32), Val::I32(path as i32)], &mut res).unwrap();
+            assert!(matches!(res[0], Val::I32(1)));
+            // the module's table holds handles, as `TdfFile_LoadFile`'s import leaves them
+            crate::play::services::layout_out(&mut r.store, file).unwrap();
+            assert!(host(&mut r.store).mem.r32(file) <= 32);
+            assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);
+            let h = host(&mut r.store);
+            assert_eq!(h.mem.cstr(buf, 31).unwrap(), b"Schema 1");
+            assert!(h.mem.r32(file + 4) != 0 && h.mem.r32(file + 4) <= 32);
+        }).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
     }
 
     #[test]
