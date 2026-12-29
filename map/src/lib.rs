@@ -1698,7 +1698,11 @@ pub extern "C" fn AllocateBuckets() {
     let hf = by.wrapping_mul(65536);
     let gw = wf.wrapping_add(0x7f_ffff) >> 23;
     let gh = hf.wrapping_add(0x7f_ffff) >> 23;
-    let n = (gw.wrapping_mul(gh) as u32).wrapping_add(7) & !7;
+    let mut n = (gw.wrapping_mul(gh) as u32).wrapping_add(7) & !7;
+    // Outside the contract: a grid that does not fit is not allocated.
+    if gw <= 0 || gh <= 0 || n > 0x0fff_ffff {
+        n = 0;
+    }
     let over = unsafe { svc_alloc(10) };
     let prev = r32(g + G_GRID);
     if prev != 0 {
@@ -1708,7 +1712,7 @@ pub extern "C" fn AllocateBuckets() {
     w32(over, 0);
     w32(over + 4, 0);
     w16(over + 8, 0);
-    w32(over + 2, 0x1f);
+    w8(over + 2, 0x1f);
     w32(g + G_OVERFLOW, over.wrapping_sub(b));
     w32(g + G_GRID_WF, wf as u32);
     w32(g + G_GRID_HF, hf as u32);

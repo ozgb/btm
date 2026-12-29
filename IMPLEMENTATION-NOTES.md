@@ -153,3 +153,9 @@ native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 
 - Unclear in the spec/kit: no recording calls `AllocateBuckets` or `FreeBuckets`, so their imports and bytes are unconfirmed
   beyond the movement recordings' bucket bytes (see `map/NONCONFORMANT.md`). The task names a branch `spec-map`; the repository
   has `spec-map-buckets`, from which `impl/map` was cut.
+
+## map: fourth session (review of the bucket export)
+
+- Verdict: req1 `equal` on all 14 recordings (budgets, scenarios, view not judged). Kit interfaces-v268.
+- `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22048 -> 22048 bytes` (module 25165 bytes). `python3 -I tools/manifest.py check` exit 0.
+- Review answers are in `map/IMPLEMENTATION-NOTES.md`. Unclear: no recording calls `AllocateBuckets` or `FreeBuckets`; the bucket bytes follow the spec text.

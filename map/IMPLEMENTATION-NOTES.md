@@ -2,7 +2,7 @@
 
 ## What was built
 
-`src/lib.rs` is a `no_std` Rust crate (`cdylib`, `panic = "abort"`) that exports the 15 slots of the map manifest
+`src/lib.rs` is a `no_std` Rust crate (`cdylib`, `panic = "abort"`) that exports the 17 slots of the map manifest
 entry (the linker orders the export section by symbol, not by the manifest's list; the names are what the loader reads), the four data words (`g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`) and the two
 fuel functions. `build.sh` links it at `data_base` 557056 and `table_base` 400 with a 4096-byte stack, then runs the
 kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the linker lists it, and drops the `--stack-first`, `--allow-undefined` and `__heap_base`
@@ -16,7 +16,7 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
   the end, so the pass values and the synchronous subscribers see the spec's Q27 behaviour.
 - The reclaim pick writes its list entries past the end of an allocation when there are more qualifying features
   than the capacity, as Q22 describes.
-- The nine engine slots are not exported.
+- The seven engine slots are not exported.
 
 ## Verdicts, in order
 
@@ -68,9 +68,15 @@ kit's `wasm_fuel.py` (rule v1). `ld-wrap.sh` adds `--no-stack-first` when the li
 
 ## Update: AllocateBuckets and FreeBuckets exported (spec map-buckets)
 
-- `AllocateBuckets` and `FreeBuckets` are now exports (17 exports, manifest order). They follow section 4 of the spec;
+- `AllocateBuckets` and `FreeBuckets` are now exports (17 exports, in the linker's symbol order). They follow section 4 of the spec;
   the grid is filled in place (a, then the cell maxima, then flags and b).
 - `map/manifest.json` lists both slots. In the core, `AllocateBuckets` left `engine` and `signatures.map` of
   `core/manifest.json`, the native `allocate_buckets` and its tests left `eslots_misc.rs`, and `core/src/play/manifest.json`
   was regenerated with `tools/manifest.py combine`. The core's invoke falls to the module's export, so los_radar's import
   of `map.AllocateBuckets` reaches the module. Nothing in the core called `FreeBuckets`.
+
+## Fourth review answers
+
+1. `AllocateBuckets` treats a grid with GW or GH not above 0, or N above 0x0fffffff, as N = 0 (no grid allocated; outside the contract).
+2. The worked examples are not run as host tests: the grid code reads the module's block and imports, which `buildtest/` does not model. No call site of `FreeBuckets` is in the core; the host calls module exports by name at match end (ABI 18.9).
+3-5. Notes and docs corrected. 6. The off-map flags are one byte write.

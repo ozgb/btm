@@ -52,7 +52,7 @@ load, free, dump or menu queries, which no match reaches. The 27 that change a m
 | players | `SetupPlayerSlot`, `InitPlayerResources`, `RebuildAIFeatureCells`, `NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`, `LoadDefaultAIScript` | `eslots_players.rs`, `eslots_mission.rs` |
 | ai | `LoadProfiles`, `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` | `eslots_ai.rs` |
 | units | `UnitTypeSetAddTypeOrCategory`, `FindMissionUnit`, `ReloadUnitType`, `KillUnitsOfType`, `KillAllUnits` | `eslots_ai.rs`, `eslots_misc.rs` |
-| map | `AllocateBuckets`, `FreeBuckets` | `eslots_misc.rs` |
+| map | (none: `AllocateBuckets` and `FreeBuckets` are module exports) | |
 
 ### 3.2 The services group
 

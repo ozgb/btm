@@ -5,3 +5,4 @@
 - A pick scan whose step would wrap past `i32::MAX` stops instead of wrapping (the spec calls that case outside the contract).
 - A removal or clear of a unit with an off-map footprint skips the cells outside the map (the spec is silent).
 - The core no longer registers `map.AllocateBuckets` as an engine slot (the module exports it), and the core's native version and its tests are deleted; `core/` was not run against the oracle kit, only built and manifest-checked.
+- `AllocateBuckets` allocates no grid (N = 0, grid word 0) when *GW* or *GH* is not above 0 or *N* exceeds 0x0fffffff, such as `Game.baseX` of 32768 or more. The spec computes with 32-bit wrapping and does not exclude this; no recording reaches it.
