@@ -194,3 +194,6 @@ build.sh now runs `"$WASM_TOOLS" strip --delete name module.wasm -o module.wasm`
 Build exit status 0; last line of output: `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`.
 Two builds, one in /work/units and one in a copy of the tree at /tmp/cp2/units, are byte for byte equal (sha256 6ea8864ee41a304330817d645804701e847c8c2336ffa73cbfb2b3710b61a082). No `--remap-path-prefix` was needed.
 Verdict on this submission (req1, sha256 6ea8864e…): `equal` on all 9 recordings. `python3 -I tools/manifest.py check` exits 0.
+
+## Merge of origin/main (spec K16 / K10 wording)
+Merged origin/main (spec text only: K16 decided, no behaviour change). units/build.sh exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`. `python3 -I tools/manifest.py check` exit 0. New verdict req1: `equal` (all 9 recordings equal; scenarios/budgets not judged by this scope).
