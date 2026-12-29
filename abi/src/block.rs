@@ -1,4 +1,5 @@
 //! The records of the state block, at the offsets of `kit:layout.json`. A record has the fields that a module here uses.
+use crate::ai::{PlayerAi, Squad, SquadManager};
 use crate::conditions::MissionConditions;
 use crate::load::{Cursor, Face, Gaf, ModelNode, Sequence, Vertex};
 use crate::{record, BlockArray, BlockRef, LoadRef, ModelPiece, ModelState, OrderFx, PathGoal, PathOrderAttach, Record, Table, UnitScript};
@@ -127,6 +128,8 @@ record! {
         units: BlockRef<Unit> = 82775,
         /// The last unit of the pool.
         units_end: BlockRef<Unit> = 82779,
+        /// The unit types, the first of which is none.
+        unit_def_count: i32 = 82831,
         unit_defs: BlockRef<UnitDef> = 82843,
         /// What a piece makes that falls in water, and in lava.
         water_splash: LoadRef<Sequence> = 83947,
@@ -147,6 +150,7 @@ record! {
         wind_speed: i32 = 229082,
         wind_strength: f32 = 229086,
         wind_enabled: i32 = 229090,
+        max_units_setting: u16 = 229094,
         difficulty: i32 = 229102,
         commander_death: i32 = 229110,
         /// The setting of the mouse, 0 or 1.
@@ -165,6 +169,9 @@ record! {
     }
 
     pub struct SimGlobals: 49248 {
+        ai_commands_enabled: i32 = 0,
+        /// By player.
+        player_ai: [BlockRef<PlayerAi>; 10] = 12,
         exploded_pieces: [BlockRef<ExplodedPiece>; 100] = 140,
         meteor_next_strike_time: u32 = 564,
         meteor_weapon_name: [u8; 32] = 572,
@@ -205,6 +212,9 @@ record! {
         /// The last unit of the player's slice of the pool.
         units_end: BlockRef<Unit> = 107,
         controller: u8 = 115,
+        ai: BlockRef<SquadManager> = 116,
+        /// The layout's `groups`: the ten squads.
+        squads: BlockRef<Squad> = 120,
         /// `explored_size` bytes.
         explored: BlockArray<u8> = 124,
         explored_width: i32 = 128,
@@ -350,10 +360,13 @@ record! {
 
     pub struct UnitDef: 585 {
         unit_name: Name = 32,
+        side: [u8; 30] = 160,
         /// The columns and rows of the footprint.
         footprint: [i16; 2] = 330,
         /// A byte for each cell of the footprint.
         yardmap: BlockArray<u8> = 334,
+        /// The number of unit types that the type builds.
+        build_count: i32 = 338,
         /// The offset of the list of what the type builds, 0 for none.
         build_ids: u32 = 342,
         model_min_x: i32 = 350,
@@ -386,6 +399,9 @@ record! {
         min_water_depth: i16 = 448,
         /// The bits of the ten floats from `energymake` to `metalstorage`.
         economy: [u32; 10] = 450,
+        energy_make: f32 = 450,
+        extracts_metal: f32 = 462,
+        wind_generator: f32 = 466,
         build_time: i32 = 490,
         weapons: [BlockRef<WeaponDef>; 3] = 494,
         max_health: u32 = 506,

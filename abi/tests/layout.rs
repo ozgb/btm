@@ -817,3 +817,54 @@ fn the_records_of_orders_match_the_kits_layout() {
     assert_eq!(order.link().addr(), layout::Order::link);
     assert_eq!(order.link().addr() + 4, layout::Order::target);
 }
+
+#[test]
+fn the_computer_players_records_match_the_kits_layout() {
+    same_layout!(Game { unit_def_count = unitDefCount, max_units_setting = maxUnitsSetting });
+    same_layout!(SimGlobals { ai_commands_enabled = g_aiCommandsEnabled, player_ai = g_playerAI });
+    same_layout!(Player { ai = ai, squads = groups });
+    same_layout!(UnitDef {
+        side = side,
+        build_count = count,
+        energy_make = energymake,
+        extracts_metal = extractsMetal,
+        wind_generator = windgenerator,
+    });
+    same_layout!(PlayerAi as PlayerAI {
+        owner = owner,
+        index = index,
+        centre = centre,
+        map_centre = center,
+        builders = builders,
+        last_tick = lastTick,
+        land_spacing = spacing0,
+        land_offset = offset0,
+        land_margin = margin0,
+        water_spacing = spacing1,
+        water_offset = offset1,
+        water_margin = margin1,
+        search_radius = searchRadius,
+        cells = cells,
+        build_weights = vec_65,
+        counts = counts,
+        ratings = vec_8d,
+        weights = weights,
+        scales = vec_ad,
+        scales_fixed = vec_bd,
+        limits = values,
+        limits_fixed = locked,
+    });
+    same_layout!(SquadManager {
+        player = player,
+        index = index,
+        countdown = countdown,
+        next_action = nextAction,
+        timers = timers,
+        cursor = cursor,
+    });
+    same_layout!(Squad as Group { owner = player, id = id, units = units });
+    same_layout!(SquadTimer { owner = owner, squad = group, next = next, player = player });
+    same_layout!(AssaultTimer { minimum = minimum, maximum = maximum, limit = limit, kind = kind, attacking = attacking });
+    same_layout!(EscortTimer { other = other });
+    same_layout!(SpatialTimer { best = best, probe = probe, step = step, best_rating = bestRating });
+}
