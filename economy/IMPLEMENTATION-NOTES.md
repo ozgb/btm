@@ -64,3 +64,14 @@ here; the gate accepted the module. The gate does not judge budgets for a blocke
 The three non-findings of the review (capacity through memory, `#[used]` RecordSimEvent, import order) need no change.
 
 Verdict req2 (after the review fixes): `equal` on all 9 recordings; module 8850 bytes.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records
+of `../abi` (`btm-abi`), so a build of `economy/` needs `abi/` beside it. No behaviour changed, and no spec.
+- The records' offsets are checked against `core/src/play/layout_gen.rs` by `cargo test` in `abi/`.
+- `src/lib.rs` has the slots, `world.rs` the imports and their buffers, `account.rs` the accounts and the players' fields, and
+  `settle.rs` and `share.rs` the two updates.
+- The walk of `UpdatePlayerEconomy` is a function that takes a closure and not an iterator: the iterator's state left a nested loop in
+  the module, which nearly doubled the fuel of the slot.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 3,000,000 random slot calls each:
+  the results, the imports with their arguments, the block and region at every `Emit` and at the end of the call are the same.

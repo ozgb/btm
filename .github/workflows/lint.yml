@@ -126,6 +126,9 @@ jobs:
         with:
           name: modules
           path: core/modules
+      - name: Test the modules' records against the layout
+        working-directory: abi
+        run: cargo test --locked
       - name: Test
         working-directory: core
         env:
