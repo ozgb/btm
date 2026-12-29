@@ -139,3 +139,4 @@ Update (round 3, second review): the module is unchanged (19553 bytes). build.sh
 - Finding 4 (nit): kept. The spec lists the three imports and the table entry and says they are never called.
 - Finding 1: kept. Spec section 7 Edges: a `UnitsPerPlayer` of 0 is outside the contract, and the division traps (ABI 13).
 - Findings 2 and 3: kept, no clamp. Spec "Init" gives the recordings' case (game grid equals `map`). A `PathMapInfo` with negative, huge or mismatched sizes is outside the contract. A clamp would invent a behaviour the spec doesn't state.
+req9: equal on all five recordings.
