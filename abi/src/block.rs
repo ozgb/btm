@@ -12,6 +12,9 @@ const SIDES: u32 = 229181;
 const SIDE_COUNT: u32 = 5;
 const PASS_MAPS: u32 = 48188;
 const PASS_MAP_COUNT: u32 = 32;
+const LOS_TABLES: u32 = 48152;
+const INDEX_VISIBLE: u32 = 12;
+const INDEX_KNOWN: u32 = 28;
 
 /// A name of up to 32 characters, which a NUL ends when it is shorter.
 pub type Name = [u8; 32];
@@ -52,6 +55,9 @@ record! {
         local_player: u8 = 10818,
         /// The player whose view is shown.
         viewed_player: u8 = 10819,
+        net_game_flags: u8 = 10820,
+        projectile_count: i32 = 82419,
+        projectiles: BlockRef<Projectile> = 82423,
         /// The offset of the pathfinding module's region, 0 while there is none.
         pathfinder: u32 = 82439,
         base_x: i32 = 82467,
@@ -64,12 +70,21 @@ record! {
         wind_speed_min: i32 = 82523,
         wind_speed_max: i32 = 82527,
         gravity: i32 = 82531,
+        tidal: f32 = 82535,
         features: BlockRef<Feature> = 82543,
         visibility_mask: BlockArray<u16> = 82547,
+        eye_count: i32 = 82551,
+        /// The eyeballs, `eye_count` of the table's 20.
+        eyes: BlockRef<Eye> = 82555,
         sea_level: u8 = 82559,
         map_flags: u16 = 82561,
         /// The cells of the map, row by row.
         cells: BlockRef<Cell> = 82567,
+        /// The height grid, row by row: a cell for each two by two of the map.
+        heights: BlockRef<HeightCell> = 82575,
+        height_columns: u32 = 82579,
+        height_rows: u32 = 82583,
+        height_count: u32 = 82587,
         /// The grid of buckets, row by row.
         buckets: BlockRef<Bucket> = 82591,
         bucket_columns: u32 = 82595,
@@ -79,12 +94,15 @@ record! {
         bucket_height_fixed: i32 = 82611,
         /// The bucket of the units off the map.
         overflow_bucket: BlockRef<Bucket> = 82615,
+        view_dirty_flags: u16 = 82673,
         pool_count: u16 = 82769,
         /// The unit pool, `pool_count` of `Unit`.
         units: BlockRef<Unit> = 82775,
         /// The last unit of the pool.
         units_end: BlockRef<Unit> = 82779,
         unit_defs: BlockRef<UnitDef> = 82843,
+        /// The linear address of the table of sight masks.
+        sight_masks: u32 = 84059,
         wind_counter: u32 = 229060,
         wind_speed_denominator: i32 = 229064,
         wind_x: i32 = 229068,
@@ -95,6 +113,8 @@ record! {
         wind_enabled: i32 = 229090,
         commander_death: i32 = 229110,
         ui_option_flags: u16 = 229167,
+        /// The high byte of `ui_option_flags`.
+        match_flags: u8 = 229168,
         ticks: u32 = 232007,
         /// The progress of the load, of 100.
         load_progress: u8 = 232819,
@@ -123,6 +143,7 @@ record! {
         economy_packet_tick: u32 = 48140,
         last_place_height: i32 = 48144,
         last_place_metal_sum: i32 = 48148,
+        unit_index: BlockRef<UnitIndex> = 48184,
         /// The quirk `skipEmptyYardmap`.
         skip_empty_yardmap: i32 = 49220,
         /// The quirk `rankCompactionPerTick`.
@@ -176,6 +197,8 @@ record! {
         allied: [u8; 11] = 264,
         /// By player: whether it holds this one an ally.
         allied_by: [u8; 11] = 275,
+        /// By player: whether this one shares its sight with it.
+        share_los: [u8; 11] = 286,
         units_created: i32 = 320,
         unit_count: u16 = 324,
         index: u8 = 326,
@@ -186,7 +209,9 @@ record! {
     pub struct PlayerInfo: 185 {
         kind: u8 = 148,
         side: u8 = 149,
+        color: u8 = 150,
         flags_97: u8 = 151,
+        flags_97_wide: u16 = 151,
         flags_9b: u8 = 155,
         flags_9d: u8 = 157,
         energy: u16 = 161,
@@ -221,9 +246,11 @@ record! {
         player: BlockRef<Player> = 150,
         def_index: u16 = 166,
         id: u16 = 168,
+        work_time: u32 = 176,
         kill_count: u16 = 184,
         net_dirty_flags: u16 = 186,
         transport_piece: i8 = 249,
+        recently_damaged: u8 = 250,
         post_transfer_holdoff: i32 = 251,
         player_index: u8 = 255,
         build_left: f32 = 260,
@@ -239,6 +266,7 @@ record! {
         /// The z of a target on the ground, or -32768.
         target_z: i16 = 2,
         weapon: BlockRef<WeaponDef> = 12,
+        stockpile: u8 = 26,
         flags: u8 = 27,
     }
 
@@ -263,6 +291,11 @@ record! {
         footprint: [i16; 2] = 330,
         /// A byte for each cell of the footprint.
         yardmap: BlockArray<u8> = 334,
+        model_min_x: i32 = 350,
+        model_min_z: i32 = 358,
+        model_max_y: i32 = 366,
+        /// `modelSizeX`, `modelSizeY` and `modelSizeZ`.
+        model_size: [i32; 3] = 374,
         max_velocity: i32 = 402,
         brake_rate: i32 = 410,
         acceleration: i32 = 414,
@@ -276,6 +309,11 @@ record! {
         max_water_depth: i16 = 446,
         min_water_depth: i16 = 448,
         range: i16 = 514,
+        radar_distance: i16 = 516,
+        sonar_distance: i16 = 518,
+        min_cloak_distance: i16 = 520,
+        radar_jam_distance: i16 = 522,
+        sonar_jam_distance: i16 = 524,
         altitude: i16 = 540,
         max_slope: u8 = 552,
         max_water_slope: u8 = 553,
@@ -284,6 +322,7 @@ record! {
         weapon_categories: [BlockRef<UnitTypeSet>; 3] = 561,
         categories: BlockRef<UnitTypeSet> = 573,
         flags1: u32 = 577,
+        flags2: u32 = 581,
     }
 
     pub struct UnitTypeSet: 64 {
@@ -293,7 +332,59 @@ record! {
     pub struct WeaponDef: 277 {
         speed: i32 = 104,
         range: i32 = 220,
+        coverage: i32 = 224,
         flags: u32 = 273,
+    }
+
+    pub struct Projectile: 107 {
+        weapon: BlockRef<WeaponDef> = 0,
+        pos: [i32; 3] = 4,
+        attacker: BlockRef<Unit> = 82,
+        owner: u8 = 102,
+    }
+
+    /// An eyeball: a sight of a player that lasts until a tick.
+    pub struct Eye: 36 {
+        player: BlockRef<Player> = 0,
+        /// The offset in the block of the eye's own `cell`.
+        cell_ref: u32 = 4,
+        sight_distance: i16 = 8,
+        eye_height: u8 = 10,
+        frame: u8 = 11,
+        /// The offset in the block of the eye's own `frame`.
+        frame_ref: u32 = 12,
+        pos: [i32; 3] = 16,
+        expires: u32 = 28,
+        /// The cell at which the sight is on the map.
+        cell: [i16; 2] = 32,
+    }
+
+    /// A `BlockVector`: the offsets of the first element, of the end of those in use and of the end of the room.
+    pub struct BlockVector: 16 {
+        first: u32 = 4,
+        last: u32 = 8,
+        end: u32 = 12,
+    }
+
+    pub struct LosStep: 4 {
+        x: u16 = 0,
+        y: u16 = 2,
+    }
+
+    /// The upper and the lower height that a cell of the height grid has.
+    pub struct HeightCell: 2 {
+        upper: u8 = 0,
+        lower: u8 = 1,
+    }
+
+    /// The `LosUnitIndex`: an entry for each of the 10 players.
+    pub struct UnitIndex: 440 {}
+
+    /// The units of other players that a player sees or knows of.
+    pub struct UnitIndexEntry: 44 {
+        live: i32 = 0,
+        last_tick: u32 = 4,
+        has_special: i32 = 8,
     }
 
     pub struct Mission: 3780 {
@@ -427,6 +518,13 @@ impl Game {
         self.addr().wrapping_add(PLAYERS + Player::SIZE * index as u32)
     }
 
+    /// The number of a player of the game's table, or `None` for a record elsewhere.
+    #[inline]
+    pub fn player_id(self, player: Player) -> Option<PlayerId> {
+        let offset = player.addr().wrapping_sub(self.player_addr(0));
+        (offset < PlayerId::COUNT as u32 * Player::SIZE).then_some(PlayerId((offset / Player::SIZE) as u8))
+    }
+
     /// The number of a weapon of the game's table, or `None` for a definition elsewhere.
     #[inline]
     pub fn weapon_id(self, weapon: WeaponDef) -> Option<u32> {
@@ -468,6 +566,39 @@ impl BlockRef<UnitDef> {
     #[inline]
     pub fn nth(self, index: u32) -> Self {
         Self::new(self.offset().wrapping_add(UnitDef::SIZE.wrapping_mul(index)))
+    }
+}
+
+impl SimGlobals {
+    /// The tables of the true line of sight: a vector of tables, which are vectors of lines, which are vectors of `LosStep`.
+    #[inline]
+    pub fn los_tables(self) -> BlockVector {
+        // SAFETY: the vector lies in the record.
+        unsafe { BlockVector::at(self.addr().wrapping_add(LOS_TABLES)) }
+    }
+}
+
+impl UnitIndex {
+    #[inline]
+    pub fn entry(self, player: PlayerId) -> UnitIndexEntry {
+        // SAFETY: the ten entries lie in the record.
+        unsafe { UnitIndexEntry::at(self.addr().wrapping_add(UnitIndexEntry::SIZE * player.index() as u32)) }
+    }
+}
+
+impl UnitIndexEntry {
+    /// The units the player sees.
+    #[inline]
+    pub fn visible(self) -> BlockVector {
+        // SAFETY: the vector lies in the record.
+        unsafe { BlockVector::at(self.addr().wrapping_add(INDEX_VISIBLE)) }
+    }
+
+    /// The units on the player's radar.
+    #[inline]
+    pub fn known(self) -> BlockVector {
+        // SAFETY: as in `visible`.
+        unsafe { BlockVector::at(self.addr().wrapping_add(INDEX_KNOWN)) }
     }
 }
 
