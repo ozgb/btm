@@ -55,6 +55,16 @@ impl<T: Pod> Field<T> {
     }
 }
 
+impl<T: Pod, const N: usize> Field<[T; N]> {
+    /// The element `index` of an array that has one.
+    #[inline]
+    pub fn item(self, index: usize) -> Field<T> {
+        assert!(index < N);
+        // SAFETY: the element lies in the array, whose address was promised to `at`.
+        unsafe { Field::at(self.addr.wrapping_add((index * size_of::<T>()) as u32)) }
+    }
+}
+
 impl Field<f32> {
     #[inline]
     pub fn add(self, value: f32) {
