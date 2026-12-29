@@ -3,6 +3,7 @@
 #![cfg(test)]
 #[path = "../../src/passbuild.rs"]
 mod passbuild;
+use passbuild::Pass;
 
 struct Rng(u64);
 impl Rng {
@@ -18,16 +19,16 @@ impl Rng {
 }
 
 /// The value the spec gives (x, y), from the pass values of the map.
-fn defined(pass: &[u32], (w, h): (i32, i32), (fx, fz): (i32, i32), x: i32, y: i32) -> u32 {
-    let all = |x0: i32, y0: i32, x1: i32, y1: i32, ok: fn(u32) -> bool| {
+fn defined(pass: &[Pass], (w, h): (i32, i32), (fx, fz): (i32, i32), x: i32, y: i32) -> Pass {
+    let all = |x0: i32, y0: i32, x1: i32, y1: i32, ok: fn(Pass) -> bool| {
         (y0..y1).all(|yy| (x0..x1).all(|xx| xx >= 0 && xx < w && yy >= 0 && yy < h && ok(pass[(yy * w + xx) as usize])))
     };
-    if !all(x, y, x + fx, y + fz, |v| v != 0) {
-        0
-    } else if all(x - 1, y - 1, x + fx + 1, y + fz + 1, |v| v == 3) {
-        3
+    if !all(x, y, x + fx, y + fz, |v| v != Pass::Closed) {
+        Pass::Closed
+    } else if all(x - 1, y - 1, x + fx + 1, y + fz + 1, |v| v == Pass::Open) {
+        Pass::Open
     } else {
-        1
+        Pass::Costly
     }
 }
 
@@ -36,19 +37,19 @@ fn full_builds() {
     let mut r = Rng(0x1234_5678_9abc_def1);
     for round in 0..60_000 {
         let (w, h) = (r.to(40), r.to(40));
-        let (fx, fz) = if round % 4 == 0 { (1 + r.to(20), 1 + r.to(passbuild::MAX_FZ as u64)) } else { (1 + r.to(5), 1 + r.to(5)) };
+        let (fx, fz) = if round % 4 == 0 { (1 + r.to(20), 1 + r.to(passbuild::MAX_ROWS as u64)) } else { (1 + r.to(5), 1 + r.to(5)) };
         // from all open to mostly closed
         let (closed, edge) = (r.to(100) * r.to(100) / 100, r.to(100) * r.to(100) / 200);
-        let pass: Vec<u32> = (0..w * h)
+        let pass: Vec<Pass> = (0..w * h)
             .map(|_| match r.to(100) {
-                v if v < closed => 0,
-                v if v < closed + edge => 1,
-                _ => 3,
+                v if v < closed => Pass::Closed,
+                v if v < closed + edge => Pass::Costly,
+                _ => Pass::Open,
             })
             .collect();
         // the scratch starts dirty, and holds one byte for each column
         let runs = std::cell::RefCell::new(vec![0xa5u8; w as usize]);
-        let mut got = vec![0u32; (w * h) as usize];
+        let mut got = vec![Pass::Closed; (w * h) as usize];
         passbuild::build(
             (w, h),
             (fx, fz),
@@ -56,11 +57,11 @@ fn full_builds() {
                 assert!(x >= 0 && x < w && y >= 0 && y < h);
                 pass[(y * w + x) as usize]
             },
-            |x| runs.borrow()[x as usize] as u32,
-            |x, v| runs.borrow_mut()[x as usize] = u8::try_from(v).unwrap(),
+            |x| runs.borrow()[x as usize],
+            |x, v| runs.borrow_mut()[x as usize] = v,
             |x, y, v| {
                 let at = &mut got[(y * w + x) as usize];
-                assert!(*at == 0 && x < w && x >= 0);
+                assert!(*at == Pass::Closed && x < w && x >= 0);
                 *at = v;
             },
         );

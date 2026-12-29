@@ -56,6 +56,20 @@ fn the_records_match_the_kits_layout() {
         conditions = list_391ed,
         end_flags = endGameFlags,
         end_victory = endGameVictory,
+        map_width = mapWidth,
+        map_height = mapHeight,
+        feature_count = featureCount,
+        features = features,
+        visibility_mask = visibilityMask,
+        cells = cells,
+        buckets = cells_1429f,
+        bucket_columns = width_142a3,
+        bucket_rows = height_142a7,
+        bucket_count = pad_142ab,
+        bucket_width_fixed = field_142af,
+        bucket_height_fixed = field_142b3,
+        overflow_bucket = overflowBucket,
+        load_progress = progress_38d73,
     });
     same_layout!(SimGlobals { economy_packet_tick = g_economyPacketTick });
     // SAFETY: as in `same_layout`.
@@ -138,6 +152,10 @@ fn the_records_match_the_kits_layout() {
         pos = pos,
         cell = cell,
         carrier = carrier,
+        footprint = footprint,
+        bucket = spatialBucket,
+        cargo = cargo,
+        cargo_next = cargoNext,
         def = def,
         player = player,
         def_index = unitDefIndex,
@@ -145,14 +163,69 @@ fn the_records_match_the_kits_layout() {
         kill_count = killCount,
         net_dirty_flags = netDirtyFlags,
         post_transfer_holdoff = postTransferHoldoff,
+        transport_piece = transportPiece,
         player_index = playerIndex,
         build_left = buildLeft,
         activate_flags = activateFlags,
+        cob_state_flags = cobStateFlags,
         flags = flags,
     });
-    same_layout!(UnitMotion { velocity = velocity });
-    same_layout!(UnitDef { unit_name = unitname, range = range, weapon_categories = weaponCategories, categories = categories, flags1 = flags1 });
+    same_layout!(UnitMotion { velocity = velocity, path_lock_stamp = pathLockStamp });
+    same_layout!(UnitDef {
+        unit_name = unitname,
+        footprint = footprintx,
+        yardmap = yardmap,
+        max_water_depth = maxwaterdepth,
+        min_water_depth = minwaterdepth,
+        range = range,
+        max_slope = maxslope,
+        max_water_slope = maxwaterslope,
+        draft = draft,
+        mobile = mobile,
+        weapon_categories = weaponCategories,
+        categories = categories,
+        flags1 = flags1,
+    });
     same_layout!(UnitTypeSet { bits = bits });
+    same_layout!(Cell {
+        unit = unit,
+        unit2 = unit2,
+        height = height,
+        high = high,
+        low = low,
+        metal = metal,
+        feature = feature,
+        offset_y = offsetY,
+        offset_x = offsetX,
+        flags = flags,
+    });
+    same_layout!(Feature { energy = energy, metal = metal, flags = flags16 });
+    same_layout!(PassMap {
+        footprint = footprintX,
+        max_water_depth = maxWaterDepth,
+        min_water_depth = minWaterDepth,
+        max_slope = maxSlope,
+        bad_slope = badSlope,
+        max_water_slope = maxWaterSlope,
+        bad_water_slope = badWaterSlope,
+        defined = defined,
+        width = width,
+        height = height,
+        words = cells,
+        last_tick = lastTick,
+    });
+    same_layout!(SimGlobals { last_place_height = g_lastPlaceHeight, last_place_metal_sum = g_lastPlaceMetalSum });
+    // SAFETY: as in `same_layout`.
+    let (sim, bucket) = unsafe { (SimGlobals::at(0), Bucket::at(0)) };
+    assert_eq!(sim.skip_empty_yardmap().addr(), layout::SimGlobals::g_quirks + layout::Quirks::skipEmptyYardmap);
+    assert!(sim.pass_maps().all(|(class, map)| map.addr() == layout::SimGlobals::g_passMaps + layout::PassMap::SIZE * class));
+    assert_eq!(sim.pass_maps().count(), 32);
+    // The kit has two records of the bytes of a bucket.
+    assert_eq!([Bucket::SIZE, layout::Rec::SIZE], [layout::SpatialBucket::SIZE; 2]);
+    assert_eq!(bucket.highest().addr(), layout::Rec::a);
+    assert_eq!(bucket.highest_near().addr(), layout::Rec::b);
+    assert_eq!(bucket.flags().addr(), layout::Rec::flags);
+    assert_eq!(bucket.head().addr(), layout::SpatialBucket::head);
     same_layout!(WeaponDef { speed = speed, flags = flags });
     assert_eq!(WeaponSlot::SIZE, layout::UnitWeaponSlot::SIZE);
     // SAFETY: as in `same_layout`.
