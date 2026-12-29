@@ -326,6 +326,11 @@ happens at the same tick and the same call on every machine, so the trace up to 
 recovers from one of these and plays on does not conform. A run that is playing (not in test mode) counts an
 event that does not fit instead of ending (section 5), and drops a snapshot that does not fit with its event.
 
+The limit of 65536 orders or effects belongs to the numbering that the hash of the world row uses (`kit:docs/trace-format.md`,
+section 5: the run fails when more are met), so it applies to `trace.txt` as well as to the dump. No stored run reaches it.
+What happens after the limit, the failure, is free; that a core numbers orders and effects as the section says to hash the
+world row is not.
+
 Which modules an error names, by its class, and the class `table` of a call through an index at or past
 `table_size`, are `kit:docs/core-gate.md`, "loader and fuel".
 
@@ -352,6 +357,27 @@ details of how the core and its modules meet.
 - **owner-only state:** what a module keeps that no other module reads, beyond what the trace hashes;
 - **the recordings:** `kit:tests/replay/` and replaying them;
 - **saving and loading a game:** the save file, and the reseeding of the streams at a load.
+
+**Details the scenario mode does not judge.** The scenario mode (`CORE play`) does not judge these:
+
+- **The setting of the fuel and the check for hidden state:** the scenario mode does not judge that the host sets a
+  module's fuel before each tick (`kit:docs/module-abi.md`, section 11.2); while the port lasts the `fuel` group judges
+  the setting, and once the port is done it is free. No group of the core gate runs a module over ticks with its statics
+  hashed, so a core's own check that a module keeps nothing between ticks (section 12), and its error text, are judged
+  only by the scenario mode (`kit:docs/core-gate.md`, "Known limits"). No stored scenario module keeps state between
+  ticks, so no stored run reaches the check, and a core that skips it passes every stored run today.
+- **The shared memory:** the memory of a scenario mode run has at least the manifest's `memory_pages` pages
+  (`kit:docs/module-abi.md`, section 2.1), and no recording reads past them. A core that gives more is not wrong for the
+  modules of the kit, which declare no maximum; a module that declares one of exactly `memory_pages` is in no vector of
+  the scenario mode. The `loader` group judges the memory its own vectors create, at exactly the size they ask for, and
+  the `instantiate` refusal below for a memory import whose limits do not fit (vector `instantiate_bad_max`) with it.
+- **The extremes of the runtime:** the order in which a `qsort` ends equal elements (the logic has no `qsort` call), a `sprintf` width or precision above 4096 and a `shuffle` of more than 2^24 elements
+  may be refused or written as the core likes (section 4.7). No vector reaches either
+  (`kit:runtime/vectors/README.md`, "Left out").
+- **The manifest a module carries:** no vector gives a module whose own manifest differs from the one the core carries
+  (`kit:docs/module-abi.md`, section 4.3, "The layout version"), so in the scenario mode a core may check a module against
+  the manifest it was built with and refuse a mismatch, or ignore it. The loader refuses no module for its own manifest,
+  and no class or place in the order of refusals is given for such a refusal.
 
 **The canonical-NaN refusal** is part of the contract, and stays when the port is done. The loader refuses a module
 whose code, as the module's file holds it, breaks the canonical-NaN rule of `kit:docs/module-abi.md`, section 3.3:
@@ -584,10 +610,12 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v267` and `reference-traces-v128` (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v267` and `reference-traces-v128` for most of this spec, and `interfaces-v268` for the two passages named below (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
-of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Every other statement was written against
+of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Two more are stated at `interfaces-v268` and
+`reference-traces-v128`: the sentence of section 4.8 on the limit of the trace dump, and the paragraph "Details the scenario mode
+does not judge" of section 4.9. Every other statement was written against
 `interfaces-v64` and `reference-traces-v54`, and has not been checked again at this pair.
 
 The majors of `services`, `rand_stream`, `state_writer`, `sim_events` and `files`, and what those headers mean (the
