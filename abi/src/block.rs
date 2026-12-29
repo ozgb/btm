@@ -5,6 +5,8 @@ const PLAYERS: u32 = 7011;
 const WEAPONS: u32 = 11507;
 const WEAPON_COUNT: u32 = 256;
 const UNIT_WEAPONS: u32 = 4;
+const MISSION_NAMES: u32 = 260;
+const MISSION_NAME: u32 = 2580;
 
 /// The number of a player, 0 to 9.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,11 +32,43 @@ impl PlayerId {
 
 record! {
     pub struct Game: 234062 {
+        width: i32 = 82483,
+        height: i32 = 82487,
+        wind_speed_min: i32 = 82523,
+        wind_speed_max: i32 = 82527,
         sea_level: u8 = 82559,
         pool_count: u16 = 82769,
         /// The unit pool, `pool_count` of `Unit`.
         units: BlockRef<Unit> = 82775,
+        wind_counter: u32 = 229060,
+        wind_speed_denominator: i32 = 229064,
+        wind_x: i32 = 229068,
+        wind_z: i32 = 229076,
+        wind_direction: u16 = 229080,
+        wind_speed: i32 = 229082,
+        wind_strength: f32 = 229086,
+        wind_enabled: i32 = 229090,
         ui_option_flags: u16 = 229167,
+        ticks: u32 = 232007,
+        net: BlockRef<Mission> = 233961,
+    }
+
+    pub struct SimGlobals: 49248 {
+        meteor_next_strike_time: u32 = 564,
+        meteor_weapon_name: [u8; 32] = 572,
+        meteor_spawn_magnitude: i32 = 604,
+        meteor_spawn_interval: i32 = 608,
+        meteor_active: i32 = 612,
+        meteor_strike_end_time: u32 = 616,
+        meteor_origin_x: i16 = 620,
+        meteor_origin_z: i16 = 622,
+        meteor_shower_duration: i32 = 624,
+        meteor_weapon: BlockRef<WeaponDef> = 628,
+        meteors_enabled: i32 = 632,
+        meteor_next_hit_time: u32 = 636,
+        meteor_target_x: i16 = 640,
+        meteor_target_z: i16 = 642,
+        meteor_schedule_gap: i32 = 644,
     }
 
     pub struct Player: 331 {
@@ -113,6 +147,43 @@ record! {
         speed: i32 = 104,
         flags: u32 = 273,
     }
+
+    pub struct Mission: 3780 {
+        game_type: i32 = 0,
+        mission_index: i32 = 3096,
+        /// The map's figures, from `surfaceMetal` to the end of `startEnergy`.
+        figures: [u32; 31] = 3376,
+        units: BlockRef<MissionUnit> = 3500,
+        unit_count: i32 = 3504,
+        rules: BlockRef<MissionRule> = 3508,
+        rule_count: i32 = 3512,
+        features: BlockRef<MissionFeature> = 3516,
+        feature_count: i32 = 3520,
+    }
+
+    pub struct MissionRule: 12 {
+        kind: i32 = 0,
+        id: i32 = 4,
+        x: i16 = 8,
+        z: i16 = 10,
+    }
+
+    pub struct MissionUnit: 36 {
+        /// `name`, `ident` and `initialMission`.
+        texts: [BlockRef<Text>; 3] = 0,
+        /// The fields from `x` to `flags`.
+        placement: [u8; 24] = 12,
+    }
+
+    pub struct MissionFeature: 136 {
+        x: i32 = 128,
+        y: i32 = 132,
+    }
+
+    /// A NUL-terminated text, of which this is the first byte.
+    pub struct Text: 1 {
+        first: u8 = 0,
+    }
 }
 
 impl Game {
@@ -126,6 +197,12 @@ impl Game {
     #[inline]
     pub fn player_ref(self, index: u8, block_base: u32) -> BlockRef<Player> {
         BlockRef::new(self.player_addr(index).wrapping_sub(block_base))
+    }
+
+    #[inline]
+    pub fn weapon(self, id: u8) -> WeaponDef {
+        // SAFETY: the table has an entry for each `u8`, and lies in the record.
+        unsafe { WeaponDef::at(self.addr().wrapping_add(WEAPONS + WeaponDef::SIZE * id as u32)) }
     }
 
     #[inline]
@@ -176,5 +253,38 @@ impl UnitTypeSet {
     pub fn contains(self, unit_type: u16) -> bool {
         // SAFETY: the byte is in the set, which has a bit for each of 512 types.
         unit_type < 512 && unsafe { crate::Field::<u8>::at(self.addr() + unit_type as u32 / 8) }.get() >> (unit_type % 8) & 1 != 0
+    }
+}
+
+impl Mission {
+    pub const NAME_COUNT: u32 = 9;
+    const TEXT_SIZE: u32 = 256;
+
+    /// The file name in slot `index`, or `None` for one the record doesn't have.
+    #[inline]
+    pub fn file_name(self, index: u32) -> Option<Text> {
+        // SAFETY: the nine names lie in the record.
+        (index < Self::NAME_COUNT).then(|| unsafe { Text::at(self.addr().wrapping_add(MISSION_NAMES + Self::TEXT_SIZE * index)) })
+    }
+
+    #[inline]
+    pub fn mission_name(self) -> Text {
+        // SAFETY: the name lies in the record.
+        unsafe { Text::at(self.addr().wrapping_add(MISSION_NAME)) }
+    }
+}
+
+impl MissionFeature {
+    #[inline]
+    pub fn name(self) -> Text {
+        // SAFETY: the name begins the record.
+        unsafe { Text::at(self.addr()) }
+    }
+}
+
+impl Text {
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        self.first().get() == 0
     }
 }
