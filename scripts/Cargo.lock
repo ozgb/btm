@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "btm-abi"
+version = "0.5.4"
+
+[[package]]
 name = "scripts"
 version = "0.5.4"
+dependencies = [
+ "btm-abi",
+]
