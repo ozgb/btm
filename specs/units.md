@@ -1589,8 +1589,10 @@ this order:
    address of the path text in the module's memory, with the `unitname` as step 2 left it; the result is not used. It is made
    when the file *p* exists, whether or not it has a `UNITINFO` section.
 
-The slot writes the fields that the FBI rules write and no other: it leaves `id`, `flags1` bit 23 and bit 31 (`gui`),
-`modelMinY`, `modelMaxY`, `modelMaxYLow`, `modelMaxYHigh`, `modelSizeY`, `buildMenuPageCount`, `count` and `ids` as they are, and
+Of the model fields the slot writes `modelMinX`, `modelMinZ`, `modelMaxX` and `modelMaxZ` from the footprint, `modelSizeX`, `modelSizeY` and
+`modelSizeZ` as the differences of `modelMax` and `modelMin` (`modelSizeY` from `modelMaxY` and `modelMinY` as they stand, so it keeps its value), and `radius`
+("The model's size" of the FBI rules); it reads nothing from the model. The slot writes the fields that the FBI rules write and no other: it leaves `id`, `flags1` bit 23 and bit 31 (`gui`),
+`modelMinY`, `modelMaxY`, `modelMaxYLow`, `modelMaxYHigh`, `buildMenuPageCount`, `count` and `ids` as they are, and
 it changes no other record, no `Game.types` word, no `Game.unitDefCount`, no `Game.loadPctUnits`, no `Game.unitDefEnumDirty`,
 no movement class and no download menu. A mask that holds the type's bit keeps it, whatever the new category words are; it
 gains the type's bit for each new word and for `ALL`. It makes no `services.SimFree` call, and the yard map it makes is a new allocation. It touches no custom key (section 4, "The custom keys").
