@@ -127,3 +127,6 @@ Code review applied (see `features/IMPLEMENTATION-NOTES.md`); req1 `equal` on al
 
 ## features, fifteenth session
 Second code review applied (see `features/IMPLEMENTATION-NOTES.md`); `features/build.sh` exit 0, last line `metered target/raw.wasm: 30718 -> 32461 bytes`.
+
+## pathfinding: SetSearchScale
+The module exports `SetSearchScale` as its ninth export (see `pathfinding/IMPLEMENTATION-NOTES.md`). Local replay is equal on all five recordings; req1 to req3 returned `host-runtime` (a host fault), so there is no gate verdict yet.
