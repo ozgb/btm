@@ -439,6 +439,8 @@ struct Mod {
     /// How long they took in the last frame that was timed, while they are in use.
     took: Option<Duration>,
     slow: Slow,
+    /// The view of the last frame is drawn again.
+    again: bool,
     /// The player had one of them switched on in the last frame.
     used: bool,
     /// It was too slow. The next match, or the player's switch off and on, starts it again.
@@ -457,7 +459,8 @@ impl Mod {
     }
 
     fn running_at(&self, at: At) -> impl Iterator<Item = &Loaded> {
-        self.running().filter(move |s| s.at == at)
+        // a picture that is kept goes on by the game's frames, not by those in between
+        self.running().filter(move |s| s.at == at && !(self.again && s.into.is_some_and(|p| self.pictures[p as usize].keep)))
     }
 
     /// Finds the shaders that read a picture which would show them only the zeros of a step that is missing: one that is switched on and draws
@@ -1038,6 +1041,7 @@ impl GpuRenderer {
                 m.took = None;
             }
             m.used = used && !m.off;
+            m.again = false;
             for (i, p) in m.pictures.iter_mut().enumerate() {
                 let used = !m.off && m.shaders.iter().any(|s| s.works() && s.pictures().any(|q| q == i));
                 match p.keep {
@@ -1089,7 +1093,7 @@ impl GpuRenderer {
             let (pipes, reads) = made.ok().map_or((None, Reads::default()), |(p, reads)| (Some(p), reads));
             shaders.push(Loaded { name: s.name.to_string(), text: s.text.clone(), at: s.at, draws: s.draws, into: s.into, from: s.from, pipes, reads, data: Vec::new(), shapes: 0, sent: None, on: false, misled: false, told: false });
         }
-        Mod { name: m.name.to_string(), shaders, pictures, settings: Vec::new(), timer: scoped(&self.device, || Timer::new(&self.device)).ok().flatten(), took: None, slow: Slow::default(), used: false, off: false }
+        Mod { name: m.name.to_string(), shaders, pictures, settings: Vec::new(), timer: scoped(&self.device, || Timer::new(&self.device)).ok().flatten(), took: None, slow: Slow::default(), again: false, used: false, off: false }
     }
 
     fn ready_for(&mut self, reads: Reads) -> Result<(), String> {
@@ -1101,6 +1105,19 @@ impl GpuRenderer {
 
     /// The adapter can't draw the heights, or what else comes with them: the shaders that read any are off, also those not in use, as they
     /// aren't made again.
+    /// The view of the last frame is about to be drawn again: what the shaders have for one frame alone is blank. Whether any run.
+    pub fn effects_again(&mut self) -> bool {
+        self.shows = super::Shows::Other;
+        if let Some(h) = &mut self.heights {
+            h.blank = true;
+        }
+        for m in self.effects.iter_mut().flat_map(|fx| &mut fx.mods) {
+            m.again = true;
+            m.pictures.iter_mut().filter(|p| !p.keep).for_each(Own::clear);
+        }
+        self.has_effects()
+    }
+
     pub(super) fn drop_heights(&mut self, e: &str) {
         (self.reads, self.heights) = (Reads { world: self.reads.world, map: self.reads.map, ..Reads::default() }, None);
         if let Some(fx) = &mut self.effects {

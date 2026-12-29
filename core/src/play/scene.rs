@@ -44,17 +44,24 @@ pub enum Kind {
     Nano,
     /// Wakes and bubbles.
     Wake,
+    /// The hit point bar and the group number of a unit, of that unit's `id`.
+    Bar,
+    /// The box of the build site, and that of the drag, whose one corner follows the pointer. They are over the fog and on the map.
+    Site,
+    Drag,
 }
 
 impl Kind {
-    pub(super) const ALL: [Kind; 11] =
-        [Kind::Unit, Kind::Selection, Kind::Feature, Kind::Shot, Kind::Blast, Kind::Shard, Kind::Piece, Kind::Smoke, Kind::Flame, Kind::Nano, Kind::Wake];
+    pub(super) const ALL: [Kind; 14] =
+        [Kind::Unit, Kind::Selection, Kind::Feature, Kind::Shot, Kind::Blast, Kind::Shard, Kind::Piece, Kind::Smoke, Kind::Flame, Kind::Nano, Kind::Wake, Kind::Bar, Kind::Site, Kind::Drag];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thing {
     /// Its operations in `Packet::ops`, never none. One thing may have several entries.
     pub ops: Range<usize>,
+    /// Those of them that a script drew for a `Selection`: as the layers of the scripts, they are drawn as if the view had no room round it.
+    pub script: Range<usize>,
     pub kind: Kind,
     /// Only its shadow. A model draws its own shadow and has no entry for it.
     pub shadow: bool,
@@ -79,6 +86,9 @@ pub struct View {
     /// x0, y0, x1, y1, the last two exclusive.
     pub rect: [i32; 4],
     pub camera: (i32, i32),
+    /// How much of `rect` on each side is room round what the screen shows, for a picture from a little further back. The layers of the
+    /// scripts and of the interface are drawn as if there were none, their places this much to the left and up.
+    pub margin: i32,
 }
 
 /// How a renderer is to draw a unit or a feature in place of the game's way, as client scripts have it (`specs/client-lua.md`, section

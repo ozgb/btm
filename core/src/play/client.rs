@@ -4,7 +4,7 @@
 //! input array and the records the group's calls are given.
 use super::host::{Host, VIEW_BASE};
 use super::layout_gen as L;
-use super::client_kind::{MIDDLE_DOWN, MIDDLE_UP, WHEEL};
+use super::client_kind::{MIDDLE_DOWN, MIDDLE_UP, SHOWN, WHEEL};
 use super::machine::{ai32, au32, host, invoke_raw, ret_i32, Native};
 use super::mem::Mem;
 use super::present::set_fuel;
@@ -17,6 +17,7 @@ use crate::wasm::{AsContextMut, Engine, Error, Extern, Func, Store, Val};
 use lua::{Arg, Enc, Failed, Inst};
 use files::gaf::{GafLimits, GafSource};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -103,6 +104,10 @@ const KEEP_PANEL: i32 = 8;
 /// The action of a line for the message log (`Client.message`).
 const MESSAGE: i32 = 9;
 const STATE_WORDS: usize = 42;
+/// The actions of the room round the view and of the scroll that the player saw, and that room: as far as the view goes back at most.
+const MARGIN: i32 = 10;
+const SAW: i32 = 11;
+const ROOM: i32 = 64;
 /// The surface of a scaled battle view, whose view is at 128, 32 as the screen's is.
 pub const VIEW_TARGET: &str = "BATTLEVIEW";
 const TYPING: i32 = 1;
@@ -257,6 +262,10 @@ pub struct Client {
     chat: Vec<(i32, Vec<u8>)>,
     /// The presentation was last told to keep the panel (action 8).
     keeps_panel: bool,
+    /// The least pictures a second that the player wants the battle shown with, or 0 for the game's own frames.
+    frame_rate: u32,
+    /// The room round the view that the presentation was last told to draw.
+    margin: i32,
     covered: bool,
     /// By action, `SCALE` and `ZOOM`: the mod that gave the scale last.
     scaled_by: [Option<usize>; 2],
@@ -295,6 +304,19 @@ pub struct Client {
 /// Whether the live session's machines have the client side: it has script mods, or mod folders, which may get scripts.
 pub fn wanted() -> bool {
     session::has_script_mods() || session::has_folders()
+}
+
+static FRAME_RATE: AtomicU32 = AtomicU32::new(0);
+
+/// The machines made from here on show the battle with at least so many pictures a second, or with 0 at the game's own frames
+/// (`specs/client-lua.md`, section 4.20).
+pub fn set_frame_rate(n: u32) {
+    FRAME_RATE.store(n, Ordering::Relaxed);
+}
+
+/// Whether the player wants more pictures than the game's frames, which only the mods build of the presentation has the room for.
+pub fn wants_pictures() -> bool {
+    FRAME_RATE.load(Ordering::Relaxed) > 0
 }
 
 /// What the core declares of the group, as `netlobby::declare` does: only for a machine that loads a mods build of the
@@ -471,7 +493,7 @@ impl Client {
             screen: [0; 2],
             eat_chars: false,
             eaten: [false; 4],
-            actions: VecDeque::new(), keeps_panel: false,
+            actions: VecDeque::new(), keeps_panel: false, frame_rate: FRAME_RATE.load(Ordering::Relaxed), margin: 0,
             chat: Vec::new(),
             covered: false,
             scaled_by: [None; 2],
@@ -540,7 +562,7 @@ pub fn end_match(h: &mut Host) {
     cl.colors = [None; COLORS];
     cl.actions.clear();
     cl.chat.clear();
-    cl.keeps_panel = false;
+    (cl.keeps_panel, cl.margin) = (false, 0);
     cl.held = [false; 256];
     cl.eaten = [false; 4];
     cl.eat_chars = false;
@@ -820,6 +842,13 @@ pub fn input<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, events: u32, n
 
 /// Offers an event to the mods; whether it is taken out of the frame's input.
 fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Result<bool, Error> {
+    if kind == SHOWN {
+        let cl = client(c);
+        if cl.margin > 0 {
+            cl.actions.push_back(vec![SAW, 2, a, b]);
+        }
+        return Ok(true);
+    }
     let cl = client(c);
     let (typing, dialog) = (cl.state.flag(TYPING), cl.state.flag(DIALOG));
     let key = (a as usize).min(255);
@@ -896,14 +925,28 @@ fn offer<C: AsContextMut<Data = Host>>(c: &mut C, [kind, a, b]: [i32; 3]) -> Res
     Ok(taken || super::client_kind::is(kind))
 }
 
+/// The least pictures a second that the battle is shown with: 0 for the game's own frames, also while the renderer can't show more.
+fn rate(cl: &Client) -> u32 {
+    if cl.looked.get() == ShaderState::On { cl.frame_rate } else { 0 }
+}
+
+/// The same for the frame that is over, which has the room that the pictures in between need.
+pub fn frame_rate(h: &Host) -> u32 {
+    h.client.as_deref().filter(|cl| cl.margin > 0).map_or(0, rate)
+}
+
 /// `client.Actions`: the next action at `buffer`, and its length in bytes, or 0.
 fn action(h: &mut Host, buffer: u32, size: i32) -> i32 {
     let Some(cl) = h.client.as_deref_mut() else { return 0 };
     // no script queues this one: it goes when what the mods want together changes, so a match where none asks has none
     let keep = cl.mods.iter().any(|m| m.keep_panel);
+    let margin = if rate(cl) > 0 { ROOM } else { 0 };
     let next = if keep != cl.keeps_panel {
         cl.keeps_panel = keep;
         Some(vec![KEEP_PANEL, 1, keep as i32])
+    } else if margin != cl.margin {
+        cl.margin = margin;
+        Some(vec![MARGIN, 1, margin])
     } else {
         cl.actions.pop_front()
     };
@@ -937,6 +980,7 @@ pub fn sound_lines(h: &mut Host) -> Vec<String> {
 /// `client.View`: the battle is drawn on a surface of that size from here on; or, with a size of 0, it is drawn and the screen
 /// shows it in its battle rect.
 fn view(h: &mut Host, w: i32, d: i32) {
+    let margin = scene::margin(h);
     let Some(p) = h.present.as_deref_mut() else { return };
     let on = (1..=8192).contains(&w) && (1..=8192).contains(&d);
     if let Some(cl) = h.client.as_deref_mut() {
@@ -945,7 +989,7 @@ fn view(h: &mut Host, w: i32, d: i32) {
     if on {
         p.disp.view_create(VIEW_TARGET, w, d);
     } else {
-        p.disp.view_show();
+        p.disp.view_show(margin);
     }
 }
 
@@ -961,6 +1005,8 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
         _ => return Ok(()),
     };
     let rect = if whole { [0, 0, cl.state.w[word::SCREEN], cl.state.w[word::SCREEN + 1]] } else { cl.state.rect() };
+    // what they draw on the map goes on in the room round the view
+    let rect = roomy(rect, if layer > 2 { scene::margin(h) } else { 0 });
     let mut nothing = Enc::default();
     nothing.nil();
     let mut order: Vec<usize> = (0..count(c)).collect();
@@ -968,6 +1014,10 @@ fn draw_layer<C: AsContextMut<Data = Host>>(c: &mut C, state: u32, layer: i32) -
         order[..=at].rotate_right(1);
     }
     draw_each(c, &order, rect, event, &nothing).map(|_| ())
+}
+
+fn roomy(r: [i32; 4], room: i32) -> [i32; 4] {
+    [r[0] - room, r[1] - room, r[2] + room, r[3] + room]
 }
 
 /// Calls the mods' drawing callback, each with a target and a clip of its own. Whether one of them returned `true`.
@@ -979,6 +1029,9 @@ fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i3
         if let (Some(p), Some(cl)) = (h.present.as_deref_mut(), h.client.as_deref_mut()) {
             p.disp.target(if cl.scaled && event != DRAWSCREEN { VIEW_TARGET.as_bytes() } else { b"screen" });
             p.disp.set_clip(rect[0], rect[1], rect[2], rect[3]);
+            if rect[1] < 32 && event != DRAWSCREEN {
+                p.disp.clip = rect;
+            }
             cl.layer = Some(p.disp.clip);
         }
         match raise(c, i, event, value) {
@@ -1004,20 +1057,26 @@ fn draw_each<C: AsContextMut<Data = Host>>(c: &mut C, order: &[usize], rect: [i3
 fn selection<C: AsContextMut<Data = Host>>(c: &mut C, record: u32) -> Result<bool, Error> {
     let h = host(c);
     let mem = h.mem;
+    let (room, start) = (scene::margin(h), scene::so_far(h));
     let Some(cl) = h.client.as_deref_mut().filter(|cl| cl.started) else { return Ok(false) };
     let order: Vec<usize> = (0..cl.mods.len()).filter(|i| !cl.mods[*i].selection_failed && cl.mods[*i].inst.as_ref().is_some_and(|x| x.has(SELECTION))).collect();
     if order.is_empty() {
         return Ok(false);
     }
-    let rect = cl.state.rect();
-    let p: [i32; 8] = std::array::from_fn(|i| mem.r32(record + 4 + 4 * i as u32) as i32);
+    let rect = roomy(cl.state.rect(), room);
+    // the presentation has the corners on the surface with the room, and a script as without it
+    let p: [i32; 8] = std::array::from_fn(|i| mem.r32(record + 4 + 4 * i as u32) as i32 - room);
     let mean = |k: usize| (0..4).map(|i| p[2 * i + k] as f64).sum::<f64>() / 4.0;
     let (x, y) = (mean(0), mean(1));
     let radius = (0..4).map(|i| (p[2 * i] as f64 - x).hypot(p[2 * i + 1] as f64 - y)).fold(0.0, f64::max);
     let mut t = Enc::default();
     t.map(5).key("unit").int(mem.r32(record));
     t.key("x").int(x.round() as i32).key("y").int(y.round() as i32).key("radius").int(radius.round() as i32).key("corners").ints(&p);
-    draw_each(c, &order, rect, SELECTION, &t)
+    let stands = draw_each(c, &order, rect, SELECTION, &t);
+    if let Some(start) = start {
+        scene::drew(host(c), start);
+    }
+    stands
 }
 
 /// `client.Nano`: the colour to draw nano particles of a colour of theirs in.
