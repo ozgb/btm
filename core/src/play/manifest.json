@@ -2231,6 +2231,12 @@
      "int"
     ],
     "int"
+   ],
+   "SetSearchScale": [
+    [
+     "int"
+    ],
+    "void"
    ]
   },
   "pathworld": {
@@ -4945,7 +4951,8 @@
     "Cancel",
     "CellsChanged",
     "Step",
-    "Poll"
+    "Poll",
+    "SetSearchScale"
    ],
    "data": [
     "g_game",
@@ -5008,6 +5015,12 @@
       "int"
      ],
      "int"
+    ],
+    "SetSearchScale": [
+     [
+      "int"
+     ],
+     "void"
     ]
    },
    "imports": {
@@ -5133,7 +5146,6 @@
    "blocked": true,
    "engine": {
     "WriteState": "a dump query, called from the harness only",
-    "SetSearchScale": "optional, null for an implementation without it; called by a console command",
     "DebugCell": "optional, null for an implementation without it; called by the debug overlay"
    }
   },

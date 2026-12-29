@@ -76,3 +76,23 @@ Q-probe-1 is resolved and removed. The module's logic is unchanged; the last ver
 - Nit 2 (pool and items offsets hard-coded): kept. Spec section 3 fixes both by formula from *N* and the head's
   `pool`/`items` references are computed from them. The settings words 260 and 264 hold the same values, so the two
   styles agree on every input of the contract. The module is unchanged since req12, whose verdict is `equal`.
+
+## SetSearchScale change (spec at interfaces-v268)
+- Added the ninth export `SetSearchScale(scale: i32)`: when `Game.pathfinder` is 0 nothing happens, else `baseScale` (header +84) at
+  `g_blockBase` + `Game.pathfinder` is set to `scale`. It never reads `g_region`. `manifest.json` lists it in `exports` and `slots`.
+- build.sh: exit status 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. module.wasm is 19553 bytes (budget 38000);
+  its exports and imports match the kit's entry.
+- Local replay (tools/pfreplay.js): all five recordings equal.
+- Verdicts: req1, req2, req3: no result, `host-runtime` ("wine or the wasmtime runtime did not start (a fault of the host)").
+  There is no gate verdict on this change yet, so no hand-over bundle was made.
+- req4, req5 (same module.wasm, build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`): again `host-runtime`
+  (wine or wasmtime did not start). Still no gate verdict; not handed over.
+- req6 (same module.wasm, host directory fixed): `equal` on all five recordings (orders-air, orders-factory, orders-move-attack,
+  orders-tier2-core, skirmish2). build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`. Handed over.
+
+## Round 2: code review
+- Findings 1 and 2 (core): `SetSearchScale` is no longer a core engine slot (removed from `core/manifest.json` and `eslots_misc.rs`; ENGINE-DUTIES updated); the SET_SEARCH handler (`pathfinding_event`) calls the module's export when `hasScale` is nonzero and the module has the slot. `tools/manifest.py combine` regenerated the combined manifest; `check` exits 0. `cargo test` in /work/core could not run: no offline `blake3` crate, so the core change is not compiled or tested here (reviewed by hand against `invoke` and `routes::field`; the unit-test lines that called the removed native slot were removed).
+- Finding 3: the entry about the scale moved here. `SetSearchScale` writes the unclamped 32-bit scale at `Game.pathfinder` + 84 and does nothing when `Game.pathfinder` is 0, as spec section 4 says; no recording tells it from a no-op (spec section 7).
+- Finding 4: no vector or test exercises non-0x18000 values; the module is unchanged and I added none (no_std crate without a harness here). Open.
+- build.sh exit 0, last line `wrapped target/pf-raw.wasm: 17934 -> 17934 bytes`.
+- Verdict: req8 `equal` on all five recordings (same module as req7).

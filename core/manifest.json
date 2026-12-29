@@ -409,7 +409,6 @@
       "blocked": true,
       "engine": {
         "WriteState": "a dump query, called from the harness only",
-        "SetSearchScale": "optional, null for an implementation without it; called by a console command",
         "DebugCell": "optional, null for an implementation without it; called by the debug overlay"
       }
     },
