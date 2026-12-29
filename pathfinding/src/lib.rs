@@ -1295,3 +1295,11 @@ pub extern "C" fn Poll(out: u32, size: u32, points: u32, capacity: i32) -> i32 {
 fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
 }
+
+#[no_mangle]
+pub extern "C" fn SetSearchScale(scale: i32) {
+    let r = r32(game() + GAME_PATHFINDER) as u32;
+    if r != 0 {
+        w32(block_base().wrapping_add(r).wrapping_add(H_BASE), scale);
+    }
+}
