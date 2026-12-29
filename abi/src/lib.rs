@@ -8,10 +8,22 @@
 //! and a slot that takes a record as its argument has the host's word for it.
 #![no_std]
 
+mod ai;
 mod block;
+mod conditions;
+mod hooks;
+mod load;
 mod mem;
+mod movement;
+mod script;
 mod word;
 
-pub use block::{Game, Player, PlayerId, Unit, UnitResources};
-pub use mem::{BlockRef, Field, Pod, Record};
-pub use word::Word;
+pub use ai::*;
+pub use block::*;
+pub use conditions::*;
+pub use hooks::hook_wanted;
+pub use load::*;
+pub use mem::{address_or_null, fits, Array, BlockArray, BlockRef, Field, LoadRef, Pod, Record, Table};
+pub use movement::*;
+pub use script::*;
+pub use word::{Static, Word};

@@ -33,3 +33,14 @@ Verdict of the review: 0 bug, 2 risk, 5 nit. Only the build command and this fil
 Section 4 now orders the clearing of a slot (TargetX = 0, TargetZ = -32768) before the import that publishes CLEARED, so a synchronous subscriber sees the slot cleared. `publish_cleared` is now called after `clear_slot` in both places that publish it (the `Apply` event 98 and the lead query's dead-target path). Nothing else changed.
 
 Verdict: req2 `equal` on all 9 recordings (recordings scope; the other parts not judged). This replaces the earlier "Emit before the slot is cleared" answer in review round 1, item 6.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `targeting/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it:
+a null `Unit.def` finds no target, a null weapon definition does not lead, and a null candidate is passed over, where the module read
+from address 0 before.
+- `src/lib.rs` has the slots, `block.rs` the data words and a slot's target, `aim.rs` `GetWeaponTargetPos`, `search.rs` the search, and
+  `hooks.rs` both hooks.
+- The candidate list and the hook's chunk area are still zeroed after each search.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 200,000 random slot calls each:
+  the results, the imports with what they were given, and the block at every `Emit` and at the end of the call are the same.

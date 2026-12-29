@@ -40,3 +40,11 @@ and `g_blockBase`, using the offsets of `layout.json`. The engine's slots are no
 5. Nit, `TABLE_ANCHOR`: the refusal came from the gate's loader ("has no data segment, so its data and stack cannot be placed", req1), and req2 refused a missing table import. Whether the anchor itself is needed beyond the data segment is untested; kept because it is harmless.
 6. Nit, start function zeroing the bss: kept; it does not read the data words and the loader zeroes the window anyway (ABI 2.2, 3).
 7. req17: equal on console-ilose and long/mission-build-unit.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads the record through `../abi` (`btm-abi`), so a build of
+`mission/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it: a null `rules`, `units` or `features`
+with a count above 0 is an empty table, where the module read from the start of the block before.
+- `TABLE_ANCHOR` is `TABLE_IMPORT`, as in the other modules.
+- Not judged by the gate yet. It was compared with the module before the change on 400,000 random slot calls: the results, the block and the
+  out structs at the end of the call, and the fuel are the same.

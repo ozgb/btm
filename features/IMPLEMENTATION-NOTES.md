@@ -185,3 +185,22 @@ Verdict: req1 (32,461 bytes) `equal` on all six recordings.
 3. (nit) Fourteenth-session item 5 corrected.
 `build.sh`: exit status 0, last line `metered target/raw.wasm: 30718 -> 32461 bytes`.
 Verdict: req1 (32,461 bytes) `equal` on all six recordings.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory, the GAFs and the models
+through the records of `../abi` (`btm-abi`), so a build of `features/` needs `abi/` beside it. No behaviour changed inside the contract, and
+no spec. Outside it: a burn weapon that is not one of `Game.weapons` publishes no AREA_DAMAGE, a viewed player with a null `info` or a
+number above 9 is not the host, and the heads and links of the spot lists count as their low 16 bits.
+- `src/lib.rs` has the slots, `block.rs` the data words, the cells and the types, `pool.rs` the spots and their lists, `placing.rs` D1 to
+  D9, `felling.rs` how a hit or a reclaim ends a feature, `fire.rs` fires, `update.rs` the phase, `event.rs` `Apply` and `Place`,
+  `setup.rs` the pool, the mission's features and the metal, `hooks.rs` the raise, and `import.rs` the imports with their payloads.
+- `src/load/` takes the place of `load.rs`: `files.rs` the file list and the index of records, `tdf.rs` the text, `number.rs` numbers,
+  `gaf.rs`, `model.rs`, and `types.rs` the table of types. It asks for the same allocations in the same order, and leaves the same bytes in
+  them.
+- A record's key is found by a `match` and no longer by a walk over the names: `LoadFeatureType` and `ResolveFeatureLinks` take about 0.6
+  of the fuel. `LoadFeatureFileList` takes 1.04 of it.
+- The table import is kept by a `#[used]` static, no longer by a read in `FreeFeatureFileList`.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 320,000 random slot calls each, with
+  made-up TDF, GAF and model files: the results, the imports with what they were given, the block at the imports that others read it in, and
+  the block and the load region at the end of the call are the same. The module is 50,552 bytes, and 51,212 with `mods` (45,457 and 46,068
+  before).
