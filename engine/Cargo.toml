@@ -7,6 +7,9 @@ license = "MIT"
 [lib]
 crate-type = ["cdylib"]
 
+[dependencies]
+btm-abi = { path = "../abi" }
+
 [profile.release]
 panic = "abort"
 opt-level = 3

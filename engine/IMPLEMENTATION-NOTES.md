@@ -54,7 +54,7 @@ The 26 slots after `LoadEnd` read the block through the offsets of the table in 
 ## After the review of the first session
 
 - Fragmentation (review 4): `alloc` runs `defrag` once when no free chunk and no bump space holds a request; a block with room in pieces now holds what it has room for. Other calls are as before. The large list is still scanned linearly per miss (first fit); that cost is the module's own and not judged.
-- `LoadBegin`'s volatile read of `KEEP` (review 11) is kept: it keeps the table import and the element segment that ABI 9.1 requires, and a change of the module for no behaviour has its own risk with the fuel pass.
+- `LoadBegin`'s volatile read of `KEEP` (review 11) kept the table import and the element segment that ABI 9.1 requires. The `#[used]` static `TABLE_IMPORT` in `lib.rs` does so now, with no read in a slot; the built module has both, and the fuel pass takes it.
 
 ## Unclear in specs/engine.md (the world views)
 
@@ -114,3 +114,20 @@ The module is 70 exports; `manifest.json` is the kit's entry less its placement 
 `keep_field`: the dead `new != 0` guards are removed (review finding 6; `alloc` ends the run first). `sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`.
 
 Round 4: the module is unchanged. `sh build.sh` in /work/engine on the last commit: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 24708 -> 24158 bytes`. Nothing new was unclear in specs/engine.md.
+
+## Typed access through `btm-abi`
+
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `engine/` needs `abi/` beside it. The sections above name functions and constants of the module as it
+was before (`G_*`, `at`, `defrag`, `keep_field`, `free_tree`); what they say of the behaviour and of the bytes in the block still holds.
+
+- `src/lib.rs` has the panic handler and the table import, `block.rs` the data words and the block's head, `alloc.rs` the allocator
+  (`defrag` is `merge_free`), `random.rs`, `load.rs`, `events.rs` and `network.rs` the slots of 4.1, 4.2 and 4.6 to 4.8, `fail.rs` the end of
+  a run, `world.rs` and `sight.rs` the world views, `text.rs`, `tdf.rs`, `number.rs` and `gaf.rs` the parsers.
+- The records of a parse are linked by linear addresses (`Link`), not by block offsets, as the host reads them.
+- `fail` never returns: the code after a `Fail`, which the host never came back to, is gone, and a trap stands in its place.
+- No behaviour changed inside the contract, and no spec. Outside it: `Allied` answers 0 for a `to` above 10, where it read the byte after
+  the array before, and a panic traps, where it looped for ever.
+- Not judged by the gate yet. It was compared with the module before the change on 400,000 random slot calls: the results, the imports
+  with what they were given, the messages of `Fail`, the shared memory at each `Fail` and `ReadAt` and at the end of the call, and the first and
+  last bytes of the load region are the same. An allocator call came after up to 50 random calls, and a parser call after the parse of a random text.
