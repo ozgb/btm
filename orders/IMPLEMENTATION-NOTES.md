@@ -214,3 +214,28 @@ Merged `spec-load-orders` (180242e: `scripts` major 4 in both places; `maxHealth
 - `g_extTdf` carries a comment (exported for the manifest, unused).
 - The verdict line "req2 (the first verified one)" meant: the inbox held no earlier verdict file when the load slot was first verified, so the number is only that session's request id. The re-submission after these fixes is below.
 - Re-submission (req1 of this session, after the fixes): `equal` on all 20 recordings, including `orders-reclaim-feature`; size 78261 bytes.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `orders/` needs `abi/` beside it. No behaviour changed, and no spec. The files named above this section
+are those before the change.
+- `src/lib.rs` has the slots, `block.rs` the data words and the facts of units, `import.rs` the imports, `effect.rs` one function for each
+  publish, `event.rs` the sim events, `scratch.rs` the lists that are zeroed after a call.
+- `kind.rs` finds a kind in the order type table, `otable.rs` has the kinds (generated from the spec by `tools/gen_otable.py`, which now
+  makes the enum too), and `register.rs` is `RegisterAllOrderTypes`.
+- `list.rs` makes orders and has the two lists, `run.rs` the frame that runs them, with the results as an enum, `apply.rs` `Apply`,
+  `group.rs` `ExpandGroupCommand`, and `order_type.rs` `GetOrderType`.
+- `goal.rs` has the targets given to movement, `own.rs` the orders that a unit gives itself, `find.rs` the lists of units around, and
+  `kinds/` the run of each kind, by subject.
+- `hooks.rs` has the raises of the `mods` build. `nohooks.rs` takes its place in the plain build, with the engine's own answers.
+- `math.rs` and `vector.rs` have the arithmetic, with the same expressions, order and widths.
+- What is read through a reference that is null is as it was: the record at address 0 for most, and the record at the block's start where
+  the spec has it so (`or_block_start`, `record_at`).
+- With the player number 10, which `Game.playerIndex` and `Game.localPlayer` have in a match between people, `GetOrderType` tests bit 10
+  of the visibility mask and finds no unit to be the local player's, as before.
+- The one place outside the contract that differs: the hooks are raised with -1 for a weapon definition outside `Game.weapons`, where
+  they had the quotient of the addresses.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 350,000 random slot calls each and on
+  10,000 more for each of the 68 kinds as the first order: the results, the imports with what they were given, and the block at the
+  imports and at the end of the call are the same. An import of the comparison may change the units and orders, so what is read before
+  and after it is the same too. The module is 131,024 bytes, and 143,141 with `mods` (134,641 and 148,158 before).

@@ -345,3 +345,36 @@ stopped at the manifest's layout and are changed:
 - `kmath::launch_angle` needs of each `acos` only two comparisons and the whole number it is cut to. `atan2` lies within
   2^-50 of the kit's arctangent and decides them, unless one is closer than 2^-40 (the whole number: 2^-20); then `acos`
   does. The low solution is worked out only when the high one doesn't win. `mathtest/` compares it with the whole rule.
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory, the GAFs and the models
+through the records of `../abi` (`btm-abi`), so a build of `weapons/` needs `abi/` beside it. The sections above name functions and files
+that are no longer there. No behaviour changed inside the contract, and no spec.
+Outside the contract:
+- The readers and writers no longer check an address against the ends of the memory (`MEM_LIMIT`, `in_extension`, `wok`, `ldok`). An
+  address past the memory traps, where a read gave 0 and a write was dropped.
+- A damaged GAF still loads: a reference that lies outside its file or leads out of it isn't followed, a sequence that would be there isn't
+  found, and no more sequences count than fit in the file. The faces of a shattering piece and their indices, which come from a model's
+  file, are checked as before.
+- A null `Unit.def`, `Unit.player`, `PlayerInfo` or `Projectile.weapon` reads the start of the block, where it read address 0.
+- A slot that has the bit for a weapon and a null `weapon` does nothing. In the queries such a slot has no flags and the range 0.
+- A weapon that is not one of `Game.weapons` has the number -1.
+- An owner above 10 reads the record past the tenth player, as 10 does. For 10 nothing changed: the entry after the tenth player is not
+  active, so the detonation of a projectile without a unit deals its damage.
+Where things are:
+- `src/lib.rs` has the slots, `block.rs` the data words and the flags, `import.rs` the imports with their payloads, `math.rs` and `kmath.rs`
+  the maths, `projectile.rs` the table of projectiles, `flight.rs` their update, `detonate.rs` detonations and sweeps, `damage.rs` the damage
+  rule, `explosion.rs` the update of the debris, `debris.rs` the explode operation and the debris cache, `fire.rs` the weapon slots, `reach.rs`
+  the queries, `event.rs` `Apply`, and `hooks.rs` the hooks of both builds (it takes the place of `nohooks.rs`).
+- `src/load/` takes the place of `load.rs`. It asks for the same allocations in the same order, and leaves the same bytes in them. What it
+  keeps between the files is in a `Loader` on the stack, no longer in statics.
+- A collision reads the entry's weapon again: a detonation in the same step can end in an `Apply` that moves the entries.
+- The levels of the sweeps are in a static as before (`Sweeps`, 304 of them, zeroed when they end). The other static is the numbers of the
+  projectiles, with `mods`.
+- `BuildDataPath` and the table import are kept by a `#[used]` static, no longer by a volatile read.
+- Neither crate has a clippy exemption. `kmath::PI` is written by its bits, since 3.14159265358979 is not the double nearest to pi.
+- Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 350,000 random slot calls each, with
+  made-up TDF and GAF files and models: the results, the imports with what they were given, the block at the imports that others read it in,
+  and the block and the load region at the end of the call are the same. The one place not compared is what is left past the NUL in the
+  buffer of the paths. The module is 89,442 bytes, and 100,512 with `mods` (132,482 and 148,228 before). The stack goes no deeper: 1,980
+  bytes at most of its 4,096, against 2,012.

@@ -33,6 +33,8 @@ record! {
         height: u16 = 2,
         x_offset: u16 = 4,
         y_offset: u16 = 6,
+        /// The layout's `transparency`: the color of the pixels that aren't drawn.
+        transparent: u8 = 8,
         /// The number of frames that make up this one, or 0 for a frame with pixels of its own.
         layers: u8 = 10,
         /// The pixels, or `layers` of `FrameRef`.
@@ -73,12 +75,17 @@ record! {
     /// A `PieceFrame`.
     pub struct Face: 32 {
         whole: [u32; 8] = 0,
+        /// The layout's `fillColor`.
+        fill: i32 = 0,
         vertex_count: i32 = 4,
         unknown_8: u32 = 8,
         /// The address of `vertex_count` of `VertexIndex`.
         indices: u32 = 12,
         /// The address of the texture's name.
         texture: u32 = 16,
+        /// The three words of a loaded texture: the picture it shows, then its sequence last.
+        tex: [u32; 3] = 16,
+        flags: u32 = 28,
     }
 
     pub struct VertexIndex: 2 {
@@ -88,6 +95,7 @@ record! {
     /// A `Vec3`.
     pub struct Vertex: 12 {
         x: i32 = 0,
+        xyz: [i32; 3] = 0,
         y: i32 = 4,
         z: i32 = 8,
     }

@@ -127,3 +127,24 @@
 - Review 2 (nit, `build.sh`): fixed. The module is printed once and the check matches `(import "mission" "GetNameSlot"` and `(import "env" "__indirect_function_table"` exactly.
 - Module is 26108 bytes. Verdicts: see below.
 - Verdict: req1 `equal` (all five recordings, every scenario, budgets judged; 26108 bytes, kit interfaces-v124).
+
+## Typed access through `btm-abi`
+The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
+`../abi` (`btm-abi`), so a build of `ai/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it:
+- A player argument outside 0 to 9 does nothing in `CreatePlayerAI`, `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells` and
+  `UpdateSquads`, where the module used the bytes past the arrays before.
+- A unit whose player index is above 10 is no one's ally, where the bytes past `Player.allied` said so before.
+- A mod region without the section of the played players gives no AI, where the search went on past the directory if it had no entries.
+- A Rust panic traps, where it was an endless loop.
+
+Files of `src/`:
+- `lib.rs` has the slots, `event.rs` the events of `Apply`, and `setup.rs` what is made and freed around a match.
+- `tables.rs` has the tables by unit type and `UpdatePlayerAI`, `build.rs` the build choice, and `place.rs` with `heap.rs` the build position.
+- `squad.rs` has the squads, `assign.rs` the assignment pass, `aim.rs` the cursor pass, and `timer/` a file for each class of timer that does
+  something.
+- `block.rs` has the data words and the flag bits, `vector.rs` the block's vectors, `work.rs` the work area (`BUF` above), `import.rs` the
+  imports, `effect.rs` what is published, and `hooks.rs` the hooks, for which `nohooks.rs` stands in without `mods`.
+
+Not judged by the gate yet, and `tools/unit.js` and `tools/replay.js`, which need the kit, were not run. It was compared with the module before
+the change, plain and `mods`, on 400,000 random slot calls each: the results, the imports with what they were given, and the block at every
+`Emit` and at the end of the call are the same. The work area is all zero after each call, as before.
