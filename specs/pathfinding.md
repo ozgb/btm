@@ -107,7 +107,7 @@ hands back, never follows, and never an ABI handle (section 8.1).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
   (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
-  there. `SetSearchScale` has no recording (it is `unrecorded`), so the `recordings` route does not judge it, and its `scenarios` is `not_judged`: the traces of `console-units` judge the slot (ABI section 18.9; section 4, `SetSearchScale`). Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
+  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. The one scenario that reaches the slot is `console-units`, in the core gate (ABI section 18.9; section 4, `SetSearchScale`). Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
 ### Arguments outside the block
@@ -150,7 +150,7 @@ of this spec are the module's own path events (`PathEventKind`), polled through 
 
 - **`Game.pathfinder`** (`kit:layout.json`: byte 82439 of `Game`, unaligned): the block offset of the region, *R*, from `Init` until `Shutdown`, which sets it
   to 0. The module reaches the region through the data word `g_region` (its address, ABI section 8.2); the
-  engine slots and `SetSearchScale` reach it through `Game.pathfinder`. While `Game.pathfinder` is 0, `Submit`, `Cancel` and `Step`
+  engine slots and `SetSearchScale` reach it through `Game.pathfinder`. When it is nonzero, `Submit`, `Cancel`, `Step` and `Poll` work on the region at `g_blockBase` plus *R*, which is the address `g_region` holds from `Init` on. While `Game.pathfinder` is 0, `Submit`, `Cancel` and `Step`
   do nothing and `Poll` returns 0.
 - **The region**, every byte of it, compared byte for byte at the end of every recorded call (the pseudo-field
   `region` of `kit:docs/replay-format.md`, "A module's region and world view"). It is zero when `Init` starts.
@@ -461,7 +461,7 @@ When the node taken is in a goal cell, the search has found its route. `found_x`
 cell. The route is traced back from it: with *dir* the found cell's dir (read as signed 8-bit), the list
 starts with the found cell; at each cell *k* from the found cell, until the start cell: when *k*'s dir
 differs from *dir*, *dir* becomes *k*'s dir and *k* is added to the list; then *k* moves back one step,
-against *dir*. The start cell is added last, so a found cell that is the start gives the list [start,
+against *dir*. The walk always reaches the start cell: the dir of every cell the search has reached points along the way it was reached from, so each step goes back towards the start. The start cell is added last, so a found cell that is the start gives the list [start,
 start] and a route of two points. With *n* the list's length, the route is the list's last 64
 entries (all of them when *n* ≤ 64) in reverse order: the start first, then the corners towards the found
 cell, which is last when *n* ≤ 64.
@@ -628,7 +628,7 @@ Otherwise `baseScale` becomes `scale`, and nothing else is written. Both the tes
 The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
 step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
 nonzero, is passed to this slot. The module has no inbox and takes no effect. No recording has a `SetSearchScale` call:
-the slot is `unrecorded`, and the gate judges it through the traces of the scenarios that reach it: `console-units` calls
+the slot is `unrecorded`, and no recording has it, and the scenario that reaches it is `console-units`, which calls
 it at tick 100 (ABI section 18.9). That scenario passes 0x18000 (1.5 in 16.16), which is the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. Other values, such as 0, a negative number or a large one, are in no scenario and no vector: they follow from this section and the 32-bit rules of section 5.
 
 ### The engine slots
@@ -754,7 +754,7 @@ call ends with 666 for players 0 and 1 (`w region 364:9a0200 368:9a0200`).
 **Not in any recording:** these are stated by this spec alone, and no recording checks them. The gate's
 verdict is on the recordings alone (section 2, "The gate"); the scenarios that would reach more of them are
 judged in the final validation, once the modules are in.
-- The slots `Shutdown`, `WriteState`, `SetSearchScale` (judged by `console-units` in the core gate, not by a recording) and `DebugCell`, and `CellsChanged` with the cause 1
+- The slots `Shutdown`, `WriteState`, `SetSearchScale` (reached only by `console-units` in the core gate, which cannot tell it from a call that does nothing) and `DebugCell`, and `CellsChanged` with the cause 1
   (with the cause 2 it is recorded, and does nothing).
 - An event PROGRESS, and the outcomes PARTIAL and FAILED.
 - A start in the goal area or off the grid, and a probe at or above *H*(start).
