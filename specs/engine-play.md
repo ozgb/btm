@@ -864,12 +864,12 @@ The requests are taken when the module makes them, inside `Frame`, outside any t
   `kit:docs/display-log.md`, "Names", writes it (so a second live target of one name is `NAME#n`, the `#` itself written as `%23`
   in a name that has one), *W* and *H* the width and height of the call's area, and the hash of the pixels row by row; the
   `picture` line before the first such item gives that name, offsets 0 0 and transparent index 0.
-  The string of a `text` item is written as a name of `kit:docs/display-log.md`, "Names": every `,` and every `#` of the string is
-  written `%2C` and `%23`, whether or not the module passed it bare, and each other byte by the rule of the Names section, whatever spelling the module passed (a space
-  is `%20`, a `%` is `%25`). So the string `yet, the` of a mission briefing's text is `yet%2C%20the` on the line. This holds for the string only: the
-  comma that separates the two offsets of a picture's name (`<xoffset>,<yoffset>`) and the `#` of the number of a second target of
-  one name stay as they are. The
-  `set` and `ordered` forms hash the written line, so a bare `,` makes every frame that holds the item differ. The digests of
+  The names and strings of the item lines are written by the rule of `kit:docs/display-log.md`, "Names", the string of a `text` item
+  included: every `,` and every `#` of the string is `%2C` and `%23`, every `%` is `%25`, and every byte below 0x21 or above 0x7e is
+  `%` and two uppercase hexadecimal digits, so the string `yet, the` of a mission briefing's text is `yet%2C%20the` on the line.
+  An empty string is `-`, and the string `-` is `%2D`. What a line form holds besides names is not a name and stays as it is: the comma
+  that separates the two offsets of a picture's name (`<xoffset>,<yoffset>`, the form "Names" shows), the commas of a `model` item's
+  list of pieces, and the `#` of the number of a second target of one name. The digests of
   `kit:reference/display/frontend-endmission.txt` (frames 98 to 159) and `frontend-side0-after-core.txt` (frames 174 to 235) are
   those of the lines with `%2C`, and so are the digests of `frontend-krogoth-glamour.txt` up to its frame 232.
 - **`sound.txt`.** A line for each sound call, with the name as `kit:docs/sound-log.md`, "Format", the field `name`, says (the

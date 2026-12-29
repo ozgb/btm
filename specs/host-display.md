@@ -661,7 +661,7 @@ the game draws from pictures (GAF fonts), which the list shows as `sprite` items
 
 A `text` line is `text <target> <x0> <y0> <x1> <y1> <font> <fore> <back> <key> <x> <y> <text>`. `font` is a font's name
 (below), `fore`, `back` and `key` are palette indices, `x y` is the pen position, `text` is a name
-(`kit:docs/display-log.md`, "Names") whose bytes, with every `%XX` decoded, are the string, and which is written with every `,` and `#` of the string as `%2C` and `%23` (the line of a briefing's text that holds `yet, the` is `yet%2C%20the`); the comma of the offsets of a picture's name is not a part of a string and stays bare. The string ends at the first
+(`kit:docs/display-log.md`, "Names") whose bytes, with every `%XX` decoded, are the string, and which is written with every `,` and `#` of the string as `%2C` and `%23`, as every other byte by the same rule (`yet, the` is `yet%2C%20the`). The string ends at the first
 byte 0 or the first byte 10 (a line feed); nothing after it is measured or drawn. An empty name `-` is the empty string.
 Every string of the stored lists is on the target `screen`; the rules hold on every target.
 
