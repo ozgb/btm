@@ -186,3 +186,6 @@ Review answers (review.md):
 5. Noted only (the spec defines the value that way).
 
 Unclear: K16 (hash of the category table across a reload), K18, K19, and the model-size fields in the reload.
+
+## Spec merge (spec-units-slots, model fields of ReloadUnitType)
+Merged `spec-units-slots`: the spec now says the reload writes the model's X/Z min/max, the three sizes and `radius`, and leaves `modelSizeY` from the stored `modelMaxY`/`modelMinY`; the code already did exactly that. Verdict: req1 `equal` on all nine recordings (scope recordings). `units/build.sh` exit 0, last line is that of `wasm_nan.py module.wasm --check`. `tools/manifest.py check` exit 0.

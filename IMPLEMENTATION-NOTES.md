@@ -144,3 +144,6 @@ Update (round 3, second review): the module is unchanged (19553 bytes). build.sh
 - Finding 1: kept. Spec section 7 Edges: a `UnitsPerPlayer` of 0 is outside the contract, and the division traps (ABI 13).
 - Findings 2 and 3: kept, no clamp. Spec "Init" gives the recordings' case (game grid equals `map`). A `PathMapInfo` with negative, huge or mismatched sizes is outside the contract. A clamp would invent a behaviour the spec doesn't state.
 req9: equal on all five recordings.
+
+## units: five setup slots, spec merge
+Verdicts: req1 `equal` on all nine units recordings after merging `spec-units-slots`. `units/build.sh` exit 0; `python3 -I tools/manifest.py check` exit 0. The core change is read, not compiled (no offline crates).
