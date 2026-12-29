@@ -880,3 +880,5 @@ Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two 
 4. Kept as in round 3 (documented departure: the re-parse loses values holding `;`, `{`, `}`, `=` or a newline; no spec rules on it). A test of a layout at another address or a cyclic file is not added.
 5. Nit, kept: a failure recorded in a call the module then swallows stays set to the next call (harmless today); `ReadAt` does not set `refusal` (harmless). `record_of(0)` giving `usize::MAX` is the intended result.
 The "debug profile" finding: the stack is now set for the whole test profile (above), not only by a per-test wrapper; the two skipped tests are the known ones failing on the stored game data absent here, not stack related.
+
+**Verdict of round 4 (req1, the head before this note).** 1395 equal, 85 differ, 173 failed, the same as round 3 (play 957 equal, 49 differ, 10 failed; host 123 with the parser vectors equal; no group or scenario worse). Baseline of this round: round 3's 1395 / 85 / 173.
