@@ -74,8 +74,8 @@ const _: () = assert!(core::mem::size_of::<A>() <= R_B - R_A);
 const SPEED_PENDING: usize = 64;
 const SPEED_STALE_TICKS: i32 = 300;
 
-const MAX_ROWS: usize = ((crate::screen::MAX_H - 64) / 16 + 32) as usize;
-const MAX_SLOTS: usize = ((crate::screen::MAX_W - 128) / 16 + 12) as usize;
+const MAX_ROWS: usize = ((crate::screen::MAX_H - 64 + 2 * crate::screen::MARGIN) / 16 + 32) as usize;
+const MAX_SLOTS: usize = ((crate::screen::MAX_W - 128 + 2 * crate::screen::MARGIN) / 16 + 12) as usize;
 
 /// The view's height in cells plus 32, and its width in cells plus 12 (4.A.2.1): 58 and 44 at 640 by 480.
 pub fn unit_rows() -> i32 {
@@ -252,7 +252,7 @@ pub unsafe fn overlay_mode() -> i32 {
 /// True when the unit with this id was in the visible list of the latest frame that drew (4.A.2.1): the events of a frame are
 /// acted on before its own drawing makes the new list, so the list held is the one of the frame before.
 pub unsafe fn was_visible(id: u32) -> bool {
-    is_visible_now(id)
+    #[cfg(feature = "mods")] if !crate::mods::was_shown(id) { return false; } is_visible_now(id)
 }
 
 /// True when the unit is in the visible list of the frame being drawn.
@@ -687,7 +687,7 @@ pub unsafe fn make_visible() {
             continue;
         }
         if (s.vis_n as usize) < s.vis.len() {
-            s.vis[s.vis_n as usize] = r16(u + U_ID) as u16;
+            s.vis[s.vis_n as usize] = r16(u + U_ID) as u16; #[cfg(feature = "mods")] crate::mods::note_shown(s.vis_n as usize, [left, top, right, bottom]);
             s.vis_n += 1;
         }
         let row = (uz - sy) / 16 + 16;
@@ -822,7 +822,7 @@ unsafe fn unit_items(u: usize) {
 #[inline(never)]
 unsafe fn drag_box() {
     // the interface part keeps the box and the build site (4.9)
-    if let Some((xa, ya, xb, yb, col)) = crate::ui::placement() {
+    if let Some((xa, ya, xb, yb, col)) = crate::ui::placement() { #[cfg(feature = "mods")] crate::mods::mark(crate::mods::SITE);
         display::Outline(xa, ya, xb, yb, col);
         display::Outline(xa + 1, ya + 1, xb - 1, yb - 1, col);
         return;
@@ -830,7 +830,7 @@ unsafe fn drag_box() {
     if crate::ui::order_mode() == 14 || !crate::ui::drag_active() {
         return;
     }
-    let (xa, ya, xb, yb) = crate::ui::box_corners();
+    let (xa, ya, xb, yb) = crate::ui::box_corners(); #[cfg(feature = "mods")] crate::mods::mark(crate::mods::DRAG);
     display::Outline(xa, ya, xb, yb, UI[15] as i32);
     display::Outline(xa + 1, ya + 1, xb - 1, yb - 1, UI[0] as i32);
 }
@@ -843,7 +843,7 @@ unsafe fn drag_box() {
 pub unsafe fn draw_frame() {
     let s = st();
     let gg = g();
-    let (sw, sh) = (crate::screen::w(), crate::screen::h()); let (bw, bh) = (crate::screen::bw(), crate::screen::bh());
+    let (sw, sh) = (crate::screen::w(), crate::screen::h()); #[cfg(feature = "mods")] crate::mods::widen(true); let (bw, bh) = (crate::screen::bw(), crate::screen::bh());
     display::Target(cs(b"screen")); #[cfg(feature = "mods")] { crate::mods::view_start(); crate::mods::scene_start(); }
     display::Clip(128, 32, bw, bh - 32); #[cfg(feature = "mods")] if crate::mods::covered() { return draw_covered(sw, sh); }
     let sx = e::scroll_x();
@@ -919,7 +919,7 @@ pub unsafe fn draw_frame() {
     d::draw_layer(9); #[cfg(feature = "mods")] crate::mods::draw(4);
     // 17. the fog
     b::stage_fog();
-    off_map(bw, bh); #[cfg(feature = "mods")] crate::mods::layer(crate::mods::INTERFACE);
+    off_map(bw, bh); #[cfg(feature = "mods")] { crate::mods::widen(false); crate::mods::layer(crate::mods::INTERFACE); display::Clip(128, 32, crate::screen::bw(), crate::screen::bh() - 32); }
     // 18. the drag box
     drag_box();
     #[cfg(feature = "mods")]
@@ -977,7 +977,7 @@ unsafe fn draw_over(sw: i32, sh: i32) {
 #[inline(never)]
 unsafe fn off_map(sw: i32, sh: i32) {
     let (mw, mh) = e::map_size();
-    if mw < crate::screen::vw() {
+    #[cfg(feature = "mods")] let (mw, mh) = (mw + crate::mods::wide(), mh + crate::mods::wide()); if mw < crate::screen::vw() {
         display::Fill(128 + mw, 32, sw, sh - 32, 0);
     }
     if mh < crate::screen::vh() {

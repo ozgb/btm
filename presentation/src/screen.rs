@@ -8,7 +8,7 @@ pub const MENU_W: i32 = 640;
 pub const MENU_H: i32 = 480;
 /// The largest screen a match is shown at: the arrays of the unit rows and of the fog's tiles hold a view of this size.
 pub const MAX_W: i32 = 3840;
-pub const MAX_H: i32 = 2160;
+pub const MAX_H: i32 = 2160; /** The most room round the view that the world is drawn in (`mods::wide`). */ pub const MARGIN: i32 = if cfg!(feature = "mods") { 64 } else { 0 };
 
 #[inline]
 pub fn w() -> i32 {
