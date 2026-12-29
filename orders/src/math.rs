@@ -1,25 +1,16 @@
-//! The kit runtime's arithmetic: scaled sine and cosine, the angle of a vector, hypot, sqrt and ftol.
-
+//! The arithmetic of the kit's runtime: the scaled sine and cosine, the angle of a vector, `hypot`, `sqrt` and `ftol`.
 use crate::tables::*;
 
-#[inline(always)]
-pub fn scaled_sin(a: i32, s: i32) -> i32 {
+pub fn scaled_sine(a: i32, s: i32) -> i32 {
     let a = (a as u32) & 0xffff;
     let e = SIN[(((a + 32) >> 7) & 511) as usize] as i64;
     ((e * (s as i64) + 4096) >> 13) as i32
 }
 
-#[inline(always)]
-pub fn scaled_cos(a: i32, s: i32) -> i32 {
+pub fn scaled_cosine(a: i32, s: i32) -> i32 {
     let a = (a as u32) & 0xffff;
     let e = SIN[(((a + 0x4020) >> 7) & 511) as usize] as i64;
     ((e * (s as i64) + 4096) >> 13) as i32
-}
-
-/// Step(a, s) = (-S(a, s), 0, -C(a, s)), each negation wrapping.
-#[inline(always)]
-pub fn step(a: i32, s: i32) -> (i32, i32, i32) {
-    (scaled_sin(a, s).wrapping_neg(), 0, scaled_cos(a, s).wrapping_neg())
 }
 
 pub fn ftol(x: f64) -> i32 {
@@ -27,7 +18,7 @@ pub fn ftol(x: f64) -> i32 {
     let lo = b as u32;
     let hi = (b >> 32) as u32;
     let e = ((hi >> 20) & 0x7ff) as i32;
-    if e < 1023 || e >= 1023 + 63 {
+    if !(1023..1023 + 63).contains(&e) {
         return 0;
     }
     let mhi = (hi & 0xfffff) | 0x100000;
@@ -44,7 +35,7 @@ pub fn ftol(x: f64) -> i32 {
     (if hi >> 31 != 0 { 0u32.wrapping_sub(low) } else { low }) as i32
 }
 
-const MANT: u64 = 0xFFFFF_FFFF_FFFF;
+const MANT: u64 = 0xF_FFFF_FFFF_FFFF;
 const TOP: u64 = 1 << 63;
 
 pub fn sqrt(x: f64) -> f64 {
@@ -197,8 +188,7 @@ pub fn double_of_ext(x: Ext) -> f64 {
         q += 1;
     }
     let mut lead = lead;
-    let bits;
-    if lead >= -1022 {
+    let bits = if lead >= -1022 {
         if q == 1 << 53 {
             q >>= 1;
             lead += 1;
@@ -206,10 +196,10 @@ pub fn double_of_ext(x: Ext) -> f64 {
         if lead > 1023 {
             return f64::from_bits(0x7FF0_0000_0000_0000);
         }
-        bits = (((lead + 1023) as u64) << 52) | (q & MANT);
+        (((lead + 1023) as u64) << 52) | (q & MANT)
     } else {
-        bits = q;
-    }
+        q
+    };
     f64::from_bits(bits)
 }
 
@@ -229,9 +219,7 @@ pub fn ext_add(mut a: Ext, mut b: Ext) -> Ext {
         return a;
     }
     if b.e > a.e {
-        let t = a;
-        a = b;
-        b = t;
+        core::mem::swap(&mut a, &mut b);
     }
     let d = a.e - b.e;
     let mut sticky = false;
@@ -333,7 +321,7 @@ pub fn ext_sqrt(a: Ext) -> Ext {
     while i < 65 {
         let pos = 128 - 2 * i;
         let mut pair = 0u64;
-        if pos - shift >= 0 && pos - shift < 64 {
+        if (0..64).contains(&(pos - shift)) {
             pair = (a.m >> (pos - shift)) & 3;
         } else if pos - shift == -1 {
             pair = (a.m << 1) & 3;
@@ -367,16 +355,16 @@ pub fn ext64_to_double(m: u64, e: i32) -> f64 {
 }
 
 /// The kit's hypot of two finite doubles.
-#[allow(clippy::eq_op)] pub fn hypot(x: f64, y: f64) -> f64 {
+fn hypot(x: f64, y: f64) -> f64 {
     let ax = f64::from_bits(x.to_bits() & 0x7FFF_FFFF_FFFF_FFFF);
     let ay = f64::from_bits(y.to_bits() & 0x7FFF_FFFF_FFFF_FFFF);
     if ax == f64::INFINITY || ay == f64::INFINITY {
         return f64::INFINITY;
     }
-    if ax != ax {
+    if ax.is_nan() {
         return x;
     }
-    if ay != ay {
+    if ay.is_nan() {
         return y;
     }
     if ax == 0.0 && ay == 0.0 {
@@ -393,8 +381,8 @@ pub fn ext64_to_double(m: u64, e: i32) -> f64 {
     double_of_ext(ext_mul(ext_of_double(root), eb))
 }
 
-/// hyp(x, y): the kit's hypot of two ints converted to double.
-pub fn hyp(x: i32, y: i32) -> f64 {
+/// The length of the vector (x, y).
+pub fn length(x: i32, y: i32) -> f64 {
     hypot(x as f64, y as f64)
 }
 
@@ -506,18 +494,12 @@ fn dd_atan2_nonneg(s: f64, x: f64) -> Dd {
     if s == 0.0 && ax == 0.0 {
         return dd_from(0.0);
     }
-    let mut a;
-    if s <= ax {
-        a = dd_atan_ratio(s, ax);
-    } else {
-        let c = dd_const(&PI_HALF, 1);
-        a = dd_add(c, dd_neg(dd_atan_ratio(ax, s)));
-    }
+    let a = if s <= ax { dd_atan_ratio(s, ax) } else { dd_add(dd_const(&PI_HALF, 1), dd_neg(dd_atan_ratio(ax, s))) };
     if x < 0.0 {
-        let c = dd_const(&PI_HALF, 0);
-        a = dd_add(c, dd_neg(a));
+        dd_add(dd_const(&PI_HALF, 0), dd_neg(a))
+    } else {
+        a
     }
-    a
 }
 
 fn round_shift(v: u64, shift: i32) -> u64 {
@@ -583,18 +565,15 @@ fn round_to_int(v: f64) -> i32 {
     } else if f < -0.5 || (f == -0.5 && (t & 1) != 0) {
         t -= 1;
     }
-    if t > 2147483647 || t < -2147483648 {
-        return i32::MIN;
-    }
-    t as i32
+    i32::try_from(t).unwrap_or(i32::MIN)
 }
 
-/// A(x, z): the angle of a vector, kept as a signed 32-bit value (callers take the low 16 bits).
+/// The angle of the vector (x, z), whose low 16 bits count.
 pub fn angle(x: i32, z: i32) -> i32 {
     if x == 0 && z == 0 {
         return 0;
     }
-    let a = dd_to_x87_double(dd_atan2_nonneg(if x < 0 { (x as f64) * -1.0 } else { x as f64 }, z as f64));
+    let a = dd_to_x87_double(dd_atan2_nonneg((x as f64).abs(), z as f64));
     let r = round_to_int(a * 10430.37835047);
     if x < 0 {
         r.wrapping_neg()
