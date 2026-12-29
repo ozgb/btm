@@ -32,7 +32,7 @@ the engine allocates at match load.
 `WriteState` and `DebugCell` are the entry's `engine` slots (below): the module does not export them, and the host calls
 the engine's native slot instead, with the module's state in the block as the native slot reads it (ABI
 section 6, "Engine slots"). Section 4 states what each does to the region, so that the module's region is
-the one they read and write. `SetSearchScale` is the ninth export of the module (ABI section 18.9).
+the one they read and write. `SetSearchScale` is the ninth export of the module (the kit's `wasm/modules.json`; ABI section 18.9).
 
 ### The manifest entry
 
@@ -107,7 +107,7 @@ hands back, never follows, and never an ABI handle (section 8.1).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
   (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
-  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. The one scenario that reaches the slot is `console-units`, in the core gate (ABI section 18.9; section 4, `SetSearchScale`). Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
+  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. The one scenario that reaches the slot is `console-units`, in the core gate (ABI section 18.9; section 4, `SetSearchScale`). The oracle's result for this entry has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
 ### Arguments outside the block
@@ -627,7 +627,7 @@ Otherwise `baseScale` becomes `scale`, and nothing else is written. Both the tes
 
 The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
 step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
-nonzero, is passed to this slot. The module has no inbox and takes no effect. No recording has a `SetSearchScale` call:
+nonzero, is passed to this slot. The module has no inbox. No recording has a `SetSearchScale` call:
 the slot is `unrecorded`, and no recording has it, and the scenario that reaches it is `console-units`, which calls
 it at tick 100 (ABI section 18.9). That scenario passes 0x18000 (1.5 in 16.16), which is the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. Other values, such as 0, a negative number or a large one, are in no scenario and no vector: they follow from this section and the 32-bit rules of section 5.
 
