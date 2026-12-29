@@ -189,3 +189,10 @@ Unclear: K16 (hash of the category table across a reload), K18, K19, and the mod
 
 ## Spec merge (spec-units-slots, model fields of ReloadUnitType)
 Merged `spec-units-slots`: the spec now says the reload writes the model's X/Z min/max, the three sizes and `radius`, and leaves `modelSizeY` from the stored `modelMaxY`/`modelMinY`; the code already did exactly that. Verdict: req1 `equal` on all nine recordings (scope recordings). `units/build.sh` exit 0, last line is that of `wasm_nan.py module.wasm --check`. `tools/manifest.py check` exit 0.
+
+## Review round (review.md)
+1. Fixed: `FindMissionUnit` zeroes its `MU` scratch before it returns.
+2. Kept: `WORK` saves and restores the whole working statics because `fbi()` and the TDF reader dirty most of them; the redundant last write is removed. The size (79,569 bytes) is inside the budget.
+3. Fixed: the note in NONCONFORMANT.md now says a 0 `name` answers 0 without a `GetMissionUnit` call.
+4. Fixed: `UnitTypeSetAddTypeOrCategory` bounds `set`, `text` and `out` with `mem_ok`.
+Verdict req1 (answered as req3 by the gate): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/units.wasm: 77099 -> 75996 bytes`. `python3 -I tools/manifest.py check` exit 0.

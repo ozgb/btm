@@ -1240,7 +1240,7 @@ mod tests;
 
 #[no_mangle]
 pub unsafe extern "C" fn UnitTypeSetAddTypeOrCategory(set: u32, text: u32, out: u32) {
-    if set == 0 || text == 0 || out == 0 {
+    if set == 0 || text == 0 || out == 0 || !mem_ok(set, 64) || !mem_ok(text, 1) || !mem_ok(out, 4) {
         return;
     }
     let v = FindUnitTypeId(text);
@@ -1327,7 +1327,6 @@ pub unsafe extern "C" fn ReloadUnitType(id: i32) {
     DEPTH = (*w).depth;
     // the saved copy is zero again when the call returns
     core::ptr::write_bytes(w as *mut u8, 0, core::mem::size_of::<Work>());
-    (*w).idx = [(NOR, NOR); 256];
 }
 
 /// Reads the type's FBI file again (specs/units.md, "`ReloadUnitType(id)`").
@@ -1360,6 +1359,13 @@ static mut MU: [u8; 36] = [0; 36];
 
 #[no_mangle]
 pub unsafe extern "C" fn FindMissionUnit(name: u32, units: u32, count: i32, after: u32) -> u32 {
+    let r = find_mission_unit(name, units, count, after);
+    // the scratch is zero again when the call returns (ABI 12 hashes the statics)
+    MU = [0; 36];
+    r
+}
+
+unsafe fn find_mission_unit(name: u32, units: u32, count: i32, after: u32) -> u32 {
     let n = mission_count_mission_units();
     let c = if count > n { n } else { count };
     if c <= 0 {
