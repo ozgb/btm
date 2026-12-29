@@ -820,3 +820,5 @@ req2: `display` of frontend-endmission and frontend-side0-after-core equal; fron
 ## Session: text names
 
 Changed `text_field` (`src/play/present/display.rs`): the string of a `text` item is no longer decoded and re-escaped; it is carried as the module spelled it, with only `,` and `#` written `%2C` and `%23` (empty `-`, `-` as `%2D`). The clip width still uses the decoded bytes. Own check: no game data here, so only the unit tests (two `eslots_mission` tests fail on `main` too, not touched). Verdicts: see below.
+
+Verdict req1: `frontend-endmission` and `frontend-side0-after-core` display `equal`; `frontend-krogoth-glamour` display first differs at line 234 (as expected, another cause). Display differs in 16 scenarios (baseline 17); every other group and kind as on the baseline.
