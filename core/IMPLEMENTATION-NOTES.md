@@ -798,3 +798,7 @@ message is `function 0: <the instruction's own name>`, so a swapped name fails. 
 25, first half (the `Emit` note at line 76 of this file): outside this change (it concerns an earlier session's `host.rs` work).
 Finding 13 (`WasmFeatures::all()`) and 14 (`table_size` → `layout`): outside this change — `git diff f371ba5 -- src/loader.rs` is one comment line; the validation and table code are as `main` has them.
 Findings 1–12, 15–24: outside this change. Only a test and notes changed since the req2 verdict (loader 186 of 186 equal), so no new submission was made.
+
+## Display names (branch impl/core-text-names)
+
+Changed `src/play/present/display.rs`, `dispimp.rs`, `client/draw.rs`: `name_field` now escapes per engine-play.md (display.txt Outputs) and display-log.md "Names"; `picture_field` keeps a picture's `:x,y` offsets; a `text` item's string is decoded then escaped; surface names are escaped before the `#n` suffix. Verdicts: see below (filled in after the gate).

@@ -30,15 +30,25 @@ pub fn fnv1a(data: &[u8]) -> u64 {
     h
 }
 
+/// `s` appended to `out` as a name's bytes: every byte below 0x21 or above 0x7e and every `%`, `,` and `#` is `%` and two uppercase
+/// hexadecimal digits.
+fn push_escaped(out: &mut String, s: &[u8]) {
+    for &b in s {
+        if b < 0x21 || b > 0x7e || b == b'%' || b == b',' || b == b'#' {
+            out.push('%');
+            out.push(char::from(b"0123456789ABCDEF"[(b >> 4) as usize]));
+            out.push(char::from(b"0123456789ABCDEF"[(b & 15) as usize]));
+        } else {
+            out.push(b as char);
+        }
+    }
+}
+
 /// A name as the log spells it for a field that may be empty: `-` for the empty name, `%2D` for the name `-`.
 pub fn name_field(s: &[u8]) -> String {
-    if s.is_empty() {
-        return "-".to_string();
-    }
-    if s == b"-" {
-        return "%2D".to_string();
-    }
-    s.iter().map(|b| *b as char).collect()
+    let mut out = String::with_capacity(s.len());
+    push_name_field(&mut out, s);
+    out
 }
 
 /// `name_field` appended to `out`.
@@ -46,8 +56,37 @@ pub fn push_name_field(out: &mut String, s: &[u8]) {
     match s {
         [] => out.push('-'),
         b"-" => out.push_str("%2D"),
-        _ => out.extend(s.iter().map(|b| *b as char)),
+        _ => push_escaped(out, s),
     }
+}
+
+/// The length of a trailing `:<xoffset>,<yoffset>` of a picture's name, which keeps its comma.
+fn offsets_len(s: &[u8]) -> usize {
+    let num = |t: &[u8]| {
+        let d = t.strip_prefix(b"-").unwrap_or(t);
+        !d.is_empty() && d.iter().all(u8::is_ascii_digit)
+    };
+    let Some(colon) = s.iter().rposition(|b| *b == b':') else { return 0 };
+    match s[colon + 1..].iter().position(|b| *b == b',') {
+        Some(c) if num(&s[colon + 1..colon + 1 + c]) && num(&s[colon + 2 + c..]) => s.len() - colon,
+        _ => 0,
+    }
+}
+
+/// A picture's name as the log spells it: `name_field`, but the offsets of a picture drawn with other offsets are written as they are.
+pub fn push_picture_field(out: &mut String, s: &[u8]) {
+    let k = offsets_len(s);
+    if k == 0 {
+        return push_name_field(out, s);
+    }
+    push_escaped(out, &s[..s.len() - k]);
+    out.extend(s[s.len() - k..].iter().map(|b| *b as char));
+}
+
+pub fn picture_field(s: &[u8]) -> String {
+    let mut out = String::with_capacity(s.len());
+    push_picture_field(&mut out, s);
+    out
 }
 
 /// `v` in decimal appended to `out`, as `write!` of a `{}` does. A frame has thousands of these, and the general formatter costs more than
@@ -214,7 +253,7 @@ fn widen_fill(line: &mut String, surface: &str, [x0, y0, x1, y1]: Rect, colour: 
 
 /// The names the list may give a made picture.
 pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
-    let n = name_field(name);
+    let n = picture_field(name);
     let long = format!("@{n}:{}x{}:{:016x}", p.w, p.h, p.hash);
     vec![n, long]
 }
@@ -288,12 +327,8 @@ impl Display {
             s.h = s.h.max(h);
             return;
         }
-        let nm: String = name.iter().map(|b| *b as char).collect();
-        let suffixed = match nm.rfind('#') {
-            Some(p) => p + 1 < nm.len() && nm[p + 1..].bytes().all(|b| b.is_ascii_digit()),
-            None => false,
-        };
-        let log = if suffixed || !self.taken_name(&nm) {
+        let nm = name_field(name);
+        let log = if !self.taken_name(&nm) {
             nm
         } else {
             let mut n = 2;
@@ -440,7 +475,7 @@ impl Display {
             out.push_str(&shown);
             return (r, reads);
         }
-        push_name_field(out, name);
+        push_picture_field(out, name);
         (self.gaf_rect(files, name), None)
     }
 
@@ -452,9 +487,9 @@ impl Display {
                 let s = &self.surfaces[i];
                 return (Some([0, 0, s.w, s.h]), format!("target:{}", s.log), Some(s.log.clone()));
             }
-            return (None, name_field(name), None);
+            return (None, picture_field(name), None);
         }
-        let shown = name_field(name);
+        let shown = picture_field(name);
         if name.first() == Some(&b'@') || name.first() == Some(&b'?') {
             if let Some(p) = self.pictures.get(name) {
                 return (Some([-p.xo, -p.yo, p.w - p.xo, p.h - p.yo]), shown, None);
@@ -566,7 +601,7 @@ impl Display {
         if !inside {
             return;
         }
-        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), name_field(text));
+        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), name_field(&raw));
         self.add("text", [x, y, x1, y1], &f, None);
     }
 
