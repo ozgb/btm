@@ -500,6 +500,8 @@ The final head adds only this section; its core binary is the one of req1 (same 
 ## Console lines of the chat take the pointer's ground point (engine-play 4.12 `Console(line)`)
 
 Changed `src/play/cmds.rs` and `src/play/session.rs`. The session keeps the position of the last mouse event delivered
+
+Verdicts: req1 (`%` of every name written `%25`): `display` differed at line 4 in all 165 scenarios, worse than the baseline; req2 keeps `%XX` triplets of names as the module spelled them (SPEC-QUESTIONS.md).
 (`mouse`, `0 0` at first) and the scroll of the module's `Scroll` requests (`scroll`; a `Console` of the same frame sees the
 scroll of the frames before). `cmds::pointer_point` makes the point of 4.E.8 (clamp to the view, clamp to the map, the row
 search and the 16.16 `z`, the height from `GetGroundHeight` raised to the sea level). While a chat line runs `cmds::CURSOR`
@@ -802,3 +804,5 @@ Findings 1–12, 15–24: outside this change. Only a test and notes changed sin
 ## Display names (branch impl/core-text-names)
 
 Changed `src/play/present/display.rs`, `dispimp.rs`, `client/draw.rs`: `name_field` now escapes per engine-play.md (display.txt Outputs) and display-log.md "Names"; `picture_field` keeps a picture's `:x,y` offsets; a `text` item's string is decoded then escaped; surface names are escaped before the `#n` suffix. Verdicts: see below (filled in after the gate).
+
+Verdicts: req1 (`%` of every name written `%25`): `display` differed at line 4 in all 165 scenarios, worse than the baseline; req2 keeps `%XX` triplets of names as the module spelled them (SPEC-QUESTIONS.md).

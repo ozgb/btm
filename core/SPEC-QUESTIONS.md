@@ -150,3 +150,6 @@ the number of archive mounts before the load) without a change. Is there a field
 does not say how the core finds the mission. The core plays the first mission of the campaign file (mission index 0, `A Hero Returns`, `AC01`), which is what the
 stored run plays; and it mounts the remaining archives when the menu asks for a mission file that is not mounted (`maps\AC01.OTA`), because
 the ten-archives-a-mount limit leaves it unmounted when the campaign menu reads it. Is that the reference's order of mounts?
+
+## Q: `%` in the names of display lines
+engine-play.md (display.txt) says a `%` in a name other than a `text` string is written `%25`. With that, req1 differed at line 4 of `display` in all 165 scenarios (baseline: 148 equal): the module passes names with `%20` already spelled (the surface `SAVE UNDER`). The core now keeps a `%` followed by two hex digits in such names and escapes only the other bytes. Is the module meant to spell its names, or should the spec's `%25` hold with another reading?

@@ -32,8 +32,18 @@ pub fn fnv1a(data: &[u8]) -> u64 {
 
 /// `s` appended to `out` as a name's bytes: every byte below 0x21 or above 0x7e and every `%`, `,` and `#` is `%` and two uppercase
 /// hexadecimal digits.
-fn push_escaped(out: &mut String, s: &[u8]) {
-    for &b in s {
+fn push_escaped(out: &mut String, s: &[u8], keep: bool) {
+    let mut i = 0;
+    while i < s.len() {
+        let b = s[i];
+        // the module spells the bytes of a name it passes (a space as `%20`): such a triplet is already written
+        if keep && b == b'%' && s.len() > i + 2 && s[i + 1].is_ascii_hexdigit() && s[i + 2].is_ascii_hexdigit() {
+            out.push('%');
+            out.push((s[i + 1] as char).to_ascii_uppercase());
+            out.push((s[i + 2] as char).to_ascii_uppercase());
+            i += 3;
+            continue;
+        }
         if b < 0x21 || b > 0x7e || b == b'%' || b == b',' || b == b'#' {
             out.push('%');
             out.push(char::from(b"0123456789ABCDEF"[(b >> 4) as usize]));
@@ -41,7 +51,21 @@ fn push_escaped(out: &mut String, s: &[u8]) {
         } else {
             out.push(b as char);
         }
+        i += 1;
     }
+}
+
+/// The string of a `text` item, already decoded, as a name: every `%` is `%25`.
+fn text_field(s: &[u8]) -> String {
+    if s.is_empty() {
+        return "-".to_string();
+    }
+    if s == b"-" {
+        return "%2D".to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    push_escaped(&mut out, s, false);
+    out
 }
 
 /// A name as the log spells it for a field that may be empty: `-` for the empty name, `%2D` for the name `-`.
@@ -56,7 +80,7 @@ pub fn push_name_field(out: &mut String, s: &[u8]) {
     match s {
         [] => out.push('-'),
         b"-" => out.push_str("%2D"),
-        _ => push_escaped(out, s),
+        _ => push_escaped(out, s, true),
     }
 }
 
@@ -79,7 +103,7 @@ pub fn push_picture_field(out: &mut String, s: &[u8]) {
     if k == 0 {
         return push_name_field(out, s);
     }
-    push_escaped(out, &s[..s.len() - k]);
+    push_escaped(out, &s[..s.len() - k], true);
     out.extend(s[s.len() - k..].iter().map(|b| *b as char));
 }
 
@@ -601,7 +625,7 @@ impl Display {
         if !inside {
             return;
         }
-        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), name_field(&raw));
+        let f = format!("{} {fore} {back} {key} {x} {y} {}", name_field(font), text_field(&raw));
         self.add("text", [x, y, x1, y1], &f, None);
     }
 
