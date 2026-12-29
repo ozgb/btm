@@ -1,1 +1,0 @@
-- `SetSearchScale` is not covered by any recording and `console-units` cannot tell it from a no-op (it passes 0x18000). It writes the 32-bit `scale` to `baseScale` at `g_blockBase` + `Game.pathfinder` + 84, with no clamp, and does nothing when `Game.pathfinder` is 0, as spec section 4 states.

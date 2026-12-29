@@ -827,6 +827,13 @@ fn pathfinding_event<C: AsContextMut<Data = Host>>(c: &mut C, ev: &[u8]) -> Resu
         // the block header's word of the search steps (0x1c): the host's, which `pathworld.SearchStepLimit` returns
         host(c).set_head(eng::HEAD_STEPS, steps);
     }
+    // the scale goes to the module's SetSearchScale when hasScale is nonzero (specs/pathfinding.md, section 4)
+    let (hs, _) = routes::field(kind, "hasScale").unwrap_or((12, 4));
+    let (sc, _) = routes::field(kind, "scale").unwrap_or((16, 4));
+    let word = |at: usize| ev.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
+    if word(hs) != 0 && slot_of(host(c), Module::Pathfinding, "SetSearchScale").is_some() {
+        invoke(c, Module::Pathfinding, "SetSearchScale", &[Val::I32(word(sc) as i32)], &mut [])?;
+    }
     Ok(1)
 }
 

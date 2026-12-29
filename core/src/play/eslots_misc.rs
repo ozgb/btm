@@ -8,7 +8,6 @@ use super::layout_gen as L;
 engine_slots! {
     (Map, "AllocateBuckets", allocate_buckets),
     (Units, "FindMissionUnit", find_mission_unit),
-    (Pathfinding, "SetSearchScale", set_search_scale),
     (Pathfinding, "DebugCell", debug_cell),
     (LosRadar, "SightCache", sight_cache),
 }
@@ -144,16 +143,6 @@ fn find_mission_unit<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut
         }
     }
     ret_i32(r, out as i32);
-    Ok(())
-}
-
-/// `pathfinding.SetSearchScale(scale)`: `baseScale` (region byte 84) becomes `scale`; nothing while `Game.pathfinder` is 0.
-fn set_search_scale<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let h = host(c);
-    let p = h.g32(L::Game::pathfinder);
-    if p != 0 {
-        h.mem.w32(h.blk(p) + 84, au32(a, 0));
-    }
     Ok(())
 }
 
@@ -320,8 +309,6 @@ mod tests {
     fn pathfinding_slots_and_sight_cache() {
         let mut mem = vec![0u8; 0x1800_0000];
         let mut st = fixture(&mut mem);
-        // no region: nothing happens
-        set_search_scale(&mut st, &[Val::I32(77)], &mut []).unwrap();
         let reg = sim_alloc(&mut st, 1000).unwrap();
         let h2 = host(&mut st);
         h2.gw32(L::Game::pathfinder, h2.off(reg));
@@ -330,9 +317,7 @@ mod tests {
         h2.mem.w32(reg + 28, h2.off(cells));
         h2.mem.w32(reg + 32, 4);
         h2.mem.write(cells + 4 * (4 * 2 + 3), &[0x85, 6, 0, 0]);
-        set_search_scale(&mut st, &[Val::I32(0x18000)], &mut []).unwrap();
         let h2 = host(&mut st);
-        assert_eq!(h2.mem.r32(reg + 84), 0x18000);
         let (pf, pd) = (h2.scratch_zero(8).unwrap(), h2.scratch_zero(8).unwrap());
         debug_cell(&mut st, &[Val::I32(3), Val::I32(2), Val::I32(pf as i32), Val::I32(pd as i32)], &mut []).unwrap();
         let h2 = host(&mut st);
