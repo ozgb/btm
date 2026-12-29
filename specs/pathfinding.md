@@ -41,6 +41,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and th
 
 - `name` and `interface`: `pathfinding`.
 - `majors`: `pathfinding` 4 and `pathworld` 4 (the world view's major is its header's, ABI section 4.2).
+- `layout` 1 (ABI section 4.3).
 - `data_base` 327680 (0x50000) and `table_base` 176, within the window of `window` (32768) bytes and the
   table range of ABI sections 2.2 and 2.3.
 - `exports`, in this order: `RegionSize`, `Init`, `Shutdown`, `Submit`, `Cancel`, `CellsChanged`, `Step`,
@@ -53,6 +54,7 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry `pathfinding`, and th
   and `size_budget` 38000, which the gate does not judge for a blocked entry. The gate judges a module of it without budgets (ABI
   section 15, "A blocked entry is judged without budgets"): its size is not judged, and it runs with the
   largest fuel budget of ABI section 11.3.
+- `slots`: the nine exports' kinds, as in the table below (`signatures.pathfinding`).
 - Slot kinds (`signatures.pathfinding`):
 
 | Slot | Kinds |
@@ -105,7 +107,7 @@ hands back, never follows, and never an ABI handle (section 8.1).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
   (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
-  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
+  there. `SetSearchScale` has no recording (it is `unrecorded`), so the `recordings` route does not judge it, and its `scenarios` is `not_judged`: the traces of `console-units` judge the slot (ABI section 18.9; section 4, `SetSearchScale`). Its result has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
 ### Arguments outside the block
@@ -620,14 +622,14 @@ payload's size, whatever `size` is. No imports.
 ### `SetSearchScale(scale)`
 
 The argument is `scale`, a signed 32-bit int in 16.16 fixed point. When the block's `Game.pathfinder` is 0, nothing happens.
-Otherwise `baseScale` becomes `scale`, and nothing else is written. It changes the weights at the next refresh
+Otherwise `baseScale` becomes `scale`, and nothing else is written. Both the test and the address use `Game.pathfinder`: the region is at `g_blockBase` plus that block offset. The slot never reads `g_region`, which the host leaves at the address of the region `Init` was given, also after `Shutdown`. It changes the weights at the next refresh
 (`Step`, step 4). No imports.
 
 The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
 step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
 nonzero, is passed to this slot. The module has no inbox and takes no effect. No recording has a `SetSearchScale` call:
 the slot is `unrecorded`, and the gate judges it through the traces of the scenarios that reach it: `console-units` calls
-it at tick 100 (ABI section 18.9).
+it at tick 100 (ABI section 18.9). That scenario passes 0x18000 (1.5 in 16.16), which is the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. Other values, such as 0, a negative number or a large one, are in no scenario and no vector: they follow from this section and the 32-bit rules of section 5.
 
 ### The engine slots
 
