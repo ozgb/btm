@@ -1910,38 +1910,150 @@ fn tok_is(t: &[u8], word: &[u8]) -> bool {
     true
 }
 
+const BIG: usize = 132;
+static mut DIG: [u8; 770] = [0; 770];
+static mut BIG_A: [u32; BIG] = [0; BIG];
+static mut BIG_B: [u32; BIG] = [0; BIG];
+
+fn big_mul_add(a: &mut [u32; BIG], m: u32, add: u32) {
+    let mut carry = add as u64;
+    let mut i = 0;
+    while i < BIG {
+        let v = a[i] as u64 * m as u64 + carry;
+        a[i] = v as u32;
+        carry = v >> 32;
+        i += 1;
+    }
+}
+
+fn big_bits(a: &[u32; BIG]) -> i32 {
+    let mut i = BIG;
+    while i > 0 {
+        i -= 1;
+        if a[i] != 0 {
+            return (i as i32) * 32 + 32 - a[i].leading_zeros() as i32;
+        }
+    }
+    0
+}
+
+fn big_shl(a: &mut [u32; BIG], n: i32) {
+    let w = (n / 32) as usize;
+    let b = (n % 32) as u32;
+    let mut i = BIG;
+    while i > 0 {
+        i -= 1;
+        let lo = if i >= w { a[i - w] } else { 0 };
+        let lower = if i > w { a[i - w - 1] } else { 0 };
+        a[i] = if b == 0 { lo } else { (lo << b) | (lower >> (32 - b)) };
+    }
+}
+
+fn big_shr1(a: &mut [u32; BIG]) {
+    let mut i = 0;
+    while i < BIG {
+        let hi = if i + 1 < BIG { a[i + 1] } else { 0 };
+        a[i] = (a[i] >> 1) | (hi << 31);
+        i += 1;
+    }
+}
+
+fn big_ge(a: &[u32; BIG], b: &[u32; BIG]) -> bool {
+    let mut i = BIG;
+    while i > 0 {
+        i -= 1;
+        if a[i] != b[i] {
+            return a[i] > b[i];
+        }
+    }
+    true
+}
+
+fn big_sub(a: &mut [u32; BIG], b: &[u32; BIG]) {
+    let mut borrow = 0u64;
+    let mut i = 0;
+    while i < BIG {
+        let v = (a[i] as u64).wrapping_sub(b[i] as u64).wrapping_sub(borrow);
+        a[i] = v as u32;
+        borrow = (v >> 63) & 1;
+        i += 1;
+    }
+}
+
+fn big_zero(a: &[u32; BIG]) -> bool {
+    let mut i = 0;
+    while i < BIG {
+        if a[i] != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// 2^k as a double (past the range of a double it is 0 or infinity).
+fn pow2(k: i32) -> f64 {
+    let mut v = 1.0f64;
+    let mut k = k;
+    while k > 0 {
+        let s = if k > 512 { 512 } else { k };
+        v *= f64::from_bits(((1023 + s) as u64) << 52);
+        k -= s;
+    }
+    while k < 0 {
+        let s = if k < -512 { 512 } else { -k };
+        v *= f64::from_bits(((1023 - s) as u64) << 52);
+        k += s;
+    }
+    v
+}
+
 /// The C library's strtod on a token: sign, digits with an optional point, optional exponent; 0 without a digit.
+/// The result is the decimal value correctly rounded to the nearest double (to even on a tie).
 fn read_double(t: &[u8]) -> f64 {
+    let dig = unsafe { &mut *core::ptr::addr_of_mut!(DIG) };
     let mut i = 0;
     let mut neg = false;
     if i < t.len() && (t[i] == b'-' || t[i] == b'+') {
         neg = t[i] == b'-';
         i += 1;
     }
-    let mut mant: u64 = 0;
+    let mut nd = 0usize;
     let mut exp: i32 = 0;
-    let mut digits = 0;
-    while i < t.len() && t[i].is_ascii_digit() {
-        digits += 1;
-        if mant < 100_000_000_000_000_000 {
-            mant = mant * 10 + (t[i] - b'0') as u64;
-        } else {
-            exp += 1;
-        }
-        i += 1;
-    }
-    if i < t.len() && t[i] == b'.' {
-        i += 1;
-        while i < t.len() && t[i].is_ascii_digit() {
-            digits += 1;
-            if mant < 100_000_000_000_000_000 {
-                mant = mant * 10 + (t[i] - b'0') as u64;
-                exp -= 1;
+    let mut any = false;
+    let mut sticky = false;
+    let mut frac = false;
+    while i < t.len() {
+        let c = t[i];
+        if c == b'.' && !frac {
+            frac = true;
+        } else if c.is_ascii_digit() {
+            any = true;
+            let d = c - b'0';
+            if nd == 0 && d == 0 {
+                if frac {
+                    exp -= 1;
+                }
+            } else if nd < 768 {
+                dig[nd] = d;
+                nd += 1;
+                if frac {
+                    exp -= 1;
+                }
+            } else {
+                if d != 0 {
+                    sticky = true;
+                }
+                if !frac {
+                    exp += 1;
+                }
             }
-            i += 1;
+        } else {
+            break;
         }
+        i += 1;
     }
-    if digits == 0 {
+    if !any {
         return 0.0;
     }
     if i < t.len() && (t[i] == b'e' || t[i] == b'E') {
@@ -1962,29 +2074,88 @@ fn read_double(t: &[u8]) -> f64 {
             exp += if eneg { -e } else { e };
         }
     }
-    let mut v = mant as f64;
-    // 10^22 is exact in a double, so a division by one power is correctly rounded
-    let mut k = if exp < 0 { -exp } else { exp };
-    while k > 0 {
-        let step = if k > 22 { 22 } else { k };
-        let mut p = 1.0;
+    let r = if nd == 0 {
+        0.0
+    } else {
+        if sticky {
+            dig[nd] = 1;
+            nd += 1;
+            exp -= 1;
+        }
+        decimal_to_double(&dig[..nd], exp)
+    };
+    if neg {
+        -r
+    } else {
+        r
+    }
+}
+
+/// digits (no leading zero) x 10^exp, correctly rounded; below the double's normal range it gives a value that is 0 as a float.
+fn decimal_to_double(digs: &[u8], exp: i32) -> f64 {
+    let nd = digs.len() as i32;
+    if nd <= 15 && exp.abs() <= 22 {
+        let mut m: u64 = 0;
+        for d in digs {
+            m = m * 10 + *d as u64;
+        }
+        let mut p = 1.0f64;
         let mut j = 0;
-        while j < step {
+        while j < exp.abs() {
             p *= 10.0;
             j += 1;
         }
-        if exp < 0 {
-            v /= p;
-        } else {
-            v *= p;
+        return if exp < 0 { m as f64 / p } else { m as f64 * p };
+    }
+    let mag = nd + exp;
+    if mag > 310 {
+        return f64::INFINITY;
+    }
+    if mag < -330 {
+        return 0.0;
+    }
+    let a = unsafe { &mut *core::ptr::addr_of_mut!(BIG_A) };
+    let b = unsafe { &mut *core::ptr::addr_of_mut!(BIG_B) };
+    *a = [0; BIG];
+    *b = [0; BIG];
+    b[0] = 1;
+    for d in digs {
+        big_mul_add(a, 10, *d as u32);
+    }
+    let mut k = 0;
+    while k < exp.abs() {
+        big_mul_add(if exp > 0 { a } else { b }, 10, 0);
+        k += 1;
+    }
+    // shift so that the quotient has 66 or 67 bits
+    let s = 66 + big_bits(b) - big_bits(a);
+    if s > 0 {
+        big_shl(a, s);
+    } else if s < 0 {
+        big_shl(b, -s);
+    }
+    big_shl(b, 67);
+    let mut q: u128 = 0;
+    let mut bit = 0;
+    while bit <= 67 {
+        q <<= 1;
+        if big_ge(a, b) {
+            big_sub(a, b);
+            q |= 1;
         }
-        k -= step;
+        big_shr1(b);
+        bit += 1;
     }
-    if neg {
-        -v
-    } else {
-        v
+    let sticky = !big_zero(a);
+    let m = 128 - q.leading_zeros() as i32;
+    let r = m - 53;
+    let low = q & ((1u128 << r) - 1);
+    let half = 1u128 << (r - 1);
+    let mut mant = (q >> r) as u64;
+    if low > half || (low == half && (sticky || mant & 1 == 1)) {
+        mant += 1;
     }
+    mant as f64 * pow2(r - s)
 }
 
 /// The C library's atoi on a token: sign and digits, wrapping at 32 bits.
@@ -2112,6 +2283,9 @@ fn read_script(name: *const u8) -> Option<(u32, u32)> {
         return None;
     }
     let buf = alloc(size as u32);
+    if buf == 0 {
+        return None;
+    }
     if unsafe { read_at(name, buf, 0, size) } == 0 {
         free(buf);
         return None;

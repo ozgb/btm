@@ -20,7 +20,7 @@ engine, economy, units, orders, players, features, weapons, map, wind_meteors, t
   `RandomInt` is `SimGlobals.g_randomSeed` (48172)), `Game.ticks`, the sim event queue + radar arena, the route table and inboxes,
   the whole **mission loader** (22 engine slots of `mission`), the **player setup** (`SetupPlayerSlot`, `NewConditions`,
   `RegisterConditions`, `InitPlayerResources`, `RebuildAIFeatureCells`), the **table of unit files** (`Game.defs`), `Game.sideDefs`,
-  `ai.LoadProfiles` and its three siblings, `map.FreePassMaps`, `units.FindMissionUnit`,
+  `ai.ResetAIPlayers` (`ai.LoadProfiles` and its two siblings are module exports), `map.FreePassMaps`, `units.FindMissionUnit`,
   `units.UnitTypeSetAddTypeOrCategory`, the unit-type reload, the handler of `PATHFINDING_SET_SEARCH`, the world views
   (`econworld`, `pathworld`), the `network` seam, the services of `services.h`, `players.UpdateBlink`, the viewed player's `displayTimer`,
   the loop/frames/files of EP, and the presentation module's host side.
@@ -94,7 +94,7 @@ Everything marked *engine* is NOT a module slot. Module steps are slot calls wit
 | 9 | - | *engine* | `Game.ticks` 0, owed-tick remainder 0 (`Game.carry` 232003? [A]), pass streak 0 (`Game.streak` 232015), type 3: `gameSpeed`(232011)=`effectiveGameSpeed`(232013)=10. Both speeds default 10 [S] |
 | 10 | 15-17 | module calls | `mission.GetGameType()`, `wind_meteors.InitMeteors()`, `los_radar.InitRadar()` |
 | 11 | 18-21 | **RegionSize x4** | engine builds the arg struct, calls the slot, **allocates a zeroed block region of the returned size** (grow the block if needed), remembers it. Order and structs in section 7 |
-| 12 | 22-27 | module calls | `economy.Init(map*, world, region, size)`, `los_radar.Init(map*, region, size)`, `players.Init(info*, region, size)`, `players.InitPlayers()` (engine answers its imports incl. native `ai.LoadProfiles()`, section 6), `pathfinding.Init(map*, region, size)`, `weapons.InitExplosions()` (391,606 draws of `GameRand(1)`) |
+| 12 | 22-27 | module calls | `economy.Init(map*, world, region, size)`, `los_radar.Init(map*, region, size)`, `players.Init(info*, region, size)`, `players.InitPlayers()` (`players.InitPlayers` calls the module's `ai.LoadProfiles()`), `pathfinding.Init(map*, region, size)`, `weapons.InitExplosions()` (391,606 draws of `GameRand(1)`) |
 | 13 | - | *engine* | "the command tables are registered" [A: which tables? presumably console command table/classes of CMD 3-4 and the order of `docs/commands.md`; nothing else in any spec]; `Player.unitsCreated` (320) = 0 for slots 0-9 [H]; end-of-game state cleared: `Game.endGameVictory` (234061)=0, `Game.endGameFlags` (234043) = 0 (hash masks bits 0,1) |
 | 14 | - | *engine* **start units** | section 4 below |
 | 15 | - | *engine* | publish `LOS_RADAR_RECALCULATE` (kind 133, `reset` 1, 8 B) from the engine outbox -> los_radar fills `visibilityMask` (0 if `mapFlags` bit0 else 0xFF), `explored` (0 if bit1 else 1), places sights, records `RADAR_MAPPED`/`RADAR_UNITS` (sim events 34/35, tick 0). This is "los_radar recalculates visibility for the engine's publisher" [S: EP row 15; los_radar.md 560-570] |
@@ -157,7 +157,7 @@ engine handler (section 6); `ORDERS_GROUP_COMMAND`/`GROUP_BUILD` -> `orders.Expa
 | B2 | Interface commands: presentation `Send(event,size)` publishes at once to the engine outbox, applied with `Game.ticks` unchanged, before scripted lines of the next tick; PLAYERS_LEAVE_GAME ends the run | EP 4.9; CMD 1-2 [S] |
 | B3 | `Speed(n)` clamp 1..20 sets `gameSpeed` and `effectiveGameSpeed`; `RestoreSpeed(n)` sets both; `Pause(0/1)`; `Console(line)` (+ prefix, <=79 chars, <=20 words, classes always/skirmish/cheat/ai) | EP 4.9; CMD 3-4 [S] |
 | B4 | **`UNITS_RELOAD_TYPE`** (console `reload`): units' `Apply` kills the units of the type, then "the type's reload, which is the engine's" (engine slots `units.ReloadUnitType`/`RefreshUnitInfo`/`KillUnitsOfType`): re-read the unit file into `Game.defs[type]` as `LoadUnitTypes` does for one type, reload its script/model, call `features.FindOrLoadFeatureType`, `scripts.LoadScript`; applied whole (ABI 18.6 bracket: `LoadAlloc` legal, host reseals after) | units.md 282-283, 772; ABI 18.6 [A/M: no behaviour spec, K8] |
-| B5 | **`AI_RELOAD_PROFILES`**: ai's `Apply` resets unit tables of active computer players; the engine then calls `ai.LoadProfiles()` between the same two ticks (a load bracket) | ABI 18.6; ai.md 291-293, 306-309 [S] |
+| B5 | **`AI_RELOAD_PROFILES`**: ai's `Apply` resets unit tables of active computer players; the engine then calls the module's `ai.LoadProfiles()` between the same two ticks (a load bracket) | ABI 18.6; ai.md 291-293, 306-309 [S] |
 | B6 | **`PATHFINDING_SET_SEARCH`** (448; payload `steps` unsigned, `hasScale`, `scale` 16.16): nonzero `steps` sets the match's search step limit returned by `pathworld.SearchStepLimit()`; when `hasScale` is nonzero, call the module's export `pathfinding.SetSearchScale(scale)` (writes region `baseScale`) | SCH 1696-1698; pathfinding.md 610-626 [S; SetSearchScale is the module's: A11] |
 | B7 | Sim event drain points; radar arena emptied by every drain and at match start | EC 4.5, 5 |
 | B8 | Network phase / packets: never in test mode; modules' `network.*` imports must exist (section 7) | EP 4.4 |
@@ -172,7 +172,7 @@ Only those that can run in a played match are detailed; save/dump ones are marke
 |------|-------------|-----------------|------|
 | `map.AllocateBuckets()` | row 6, imported by `LoadTntMap`, after the height ranges | `GW=(baseX*65536+0x7fffff)>>23`, `GH` likewise with `baseY`, `N = GW*GH` rounded up to a multiple of 8. Imports in order: SimAlloc(10) (off-map bucket), SimFree(old grid) iff `Game.cells_1429f`!=0, SimAlloc(N*10) iff N!=0. Writes: `Game.overflowBucket` (82615) = block offset, 10 bytes zero except `flags`(bytes 2-5)=0x1f; `spatialGrid` (82591..): width GW, height GH, count N, cells, `widthFixed`=`baseX<<16`, `heightFixed`=`baseY<<16`; each bucket (x,z): flags edge bits (1 top, 2 bottom, 4 left, 8 right, ORed), *a* = max(`seaLevel`, `Cell.high` of its 8x8 cells), *b* = max *a* of itself and 8 neighbours (0 if GW==1 or GH==1), head 0; padding buckets a=`seaLevel`,b=0,flags 0 | map.md 988-1024 [S] |
 | `map.FreePassMaps` (`FreeBuckets` is a module export, called by the host at match end) | match end (live) | free the pass map words, class by class (the grid and the off-map bucket are `FreeBuckets`', not this slot's); zero widths/cells/`defined` (limits and `lastTick` stay) | map.md 815-821, 1026-1034 [S] |
-| `ai.LoadProfiles()` | called by `players.InitPlayers` (its import, last call, even with no slot set up) and after `AI_RELOAD_PROFILES` | read `names[7]` (`ai\...txt`, else `ai\default.txt`) below data dir; run profile lines (`plan`,`weight`,`limit`; `#` comments, <=20 tokens, 126 chars) via the same logic as `AI_PLAN/WEIGHT/LIMIT`; then for each active type-2 slot 0-9 run `ParseDownloadableAiWeightScripts(p)` and `ReparseAiWeightScriptsIfLimitNotSticky(p)` (set `g_aiCommandsEnabled`=1, parse each downloadable type's `aiWeight` text as profile lines when `vec_bd`/`locked` entry != 1). Needs a name->type-set lookup | ai.md 311-348 [S]; category-name table K10: A13 |
+| `ai.LoadProfiles()` (module export, ABI 18.9; the row is the module's contract) | called by `players.InitPlayers` (its import, last call, even with no slot set up) and after `AI_RELOAD_PROFILES` | read `names[7]` (`ai\...txt`, else `ai\default.txt`) below data dir; run profile lines (`plan`,`weight`,`limit`; `#` comments, <=20 tokens, 126 chars) via the same logic as `AI_PLAN/WEIGHT/LIMIT`; then for each active type-2 slot 0-9 run `ParseDownloadableAiWeightScripts(p)` and `ReparseAiWeightScriptsIfLimitNotSticky(p)` (set `g_aiCommandsEnabled`=1, parse each downloadable type's `aiWeight` text as profile lines when `vec_bd`/`locked` entry != 1). Needs a name->type-set lookup | ai.md 311-348 [S]; category-name table K10: A13 |
 | `units.UnitTypeSetAddTypeOrCategory(...)` | `ai.LoadProfiles`, console `weight`/`limit` | name -> set of type ids (exact type name, or category name; console also `*`/`?` wildcards); `fix` = number of types matched | units.md 76-77, 286-290, CMD 4.2 [A: category names are not published (K10)] |
 | `units.FindMissionUnit(name)` | row 16 | see 3.1 | units.md 81 [A] |
 | `mission.*` engine slots (22) | setup / end | section 2 S10; `mission.AdvanceMission` not called in a match | mission.md 38-52 |
@@ -295,7 +295,7 @@ orders/scripts run locally [S: network.h]. In a scenario with a remote slot the 
 | | `MissionTypeFromName(linear)->int` | initial missions, console `assign` | |
 | **ai** | `CreatePlayerAI/CreateSquads/CreateSquadManager` | called by `players.InitPlayers` | |
 | | `RebuildFeatureCells(int)` | row 20 | slot |
-| | engine slots `LoadProfiles`, ... | section 6 | |
+| | engine slot `ResetAIPlayers` | section 6 | |
 | **scripts / targeting / movement** | none called by the engine in a test match (`scripts.QueryScript/GetPiece*` etc. only from imports and presentation poses; `movement.HasNetState/WriteNetState` are network step 2 of `UpdateAllUnits`, inactive when `netGameFlags` bit 0 clear) | | |
 | **presentation** | `Load(linear)->int`, `Frame(linear)->int`, `Shutdown()` | EP 4.1, 4.6 | |
 
@@ -349,7 +349,7 @@ Player field is in the hash (`Player` table, section 6 of the trace). Fields **n
 
 ### 10.3 `SimGlobals` fields the engine initialises
 
-`g_quirks` (P7), `g_randomSeed` (seed at load, row 1), `g_packetHandlers/Sizes/Modes/g_packetManager` (network; not hashed -> may stay zero in test mode [A]), `g_missionOrderTableVec` (P8 by orders), `g_debrisMemCache` (weapons `InitExplosions`), `g_passMaps` (map), `g_movementClasses` (units load), `g_aiCommandsEnabled` (ai; engine's `LoadProfiles` sets 1 via `ParseDownloadable...`), `g_economyPacketTick` (players), `g_lastPlace*` (map), `g_losTables`/`g_losUnitIndex` (los_radar), `g_factoryIndex` (units). The engine writes none of them directly except via the native slots in section 6.
+`g_quirks` (P7), `g_randomSeed` (seed at load, row 1), `g_packetHandlers/Sizes/Modes/g_packetManager` (network; not hashed -> may stay zero in test mode [A]), `g_missionOrderTableVec` (P8 by orders), `g_debrisMemCache` (weapons `InitExplosions`), `g_passMaps` (map), `g_movementClasses` (units load), `g_aiCommandsEnabled` (ai; the module's `LoadProfiles` sets 1 via `ParseDownloadable...`), `g_economyPacketTick` (players), `g_lastPlace*` (map), `g_losTables`/`g_losUnitIndex` (los_radar), `g_factoryIndex` (units). The engine writes none of them directly except via the native slots in section 6.
 
 ---------------------------------------------------------------------------------------------------------------------------------
 ## 11. WHAT THE ENGINE DOES NOT DO (explicit non-duties found in the specs)
@@ -450,7 +450,7 @@ load:     seed RandomInt(game_seed) and load stream(crt_seed); apply game-type s
  21 los_radar.RegionSize(LosRadarMapInfo*)   ENGINE: allocate four zeroed regions
  22 economy.Init   23 los_radar.Init   24 players.Init
  25 players.InitPlayers {ai.CreateSquads/CreateSquadManager/CreatePlayerAI, los_radar.CreateUnitIndex, units.CreateFactoryIndex;
-                         ENGINE ai.LoadProfiles last}
+                         ai.LoadProfiles (module) last}
     ENGINE: allocate pathfinding region
  26 pathfinding.Init    27 weapons.InitExplosions
     ENGINE: command tables; unitsCreated=0 (0..9); endGame state clear

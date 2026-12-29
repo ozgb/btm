@@ -137,3 +137,10 @@
 - Verdicts, in order: req1 `equal` on all 6 recordings of `ai` and all 58 scenarios (digest and view equal), module 42937 bytes.
 - `ai/build.sh`: exit status 0 on the last commit; last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
 - Unclear: the task names a branch `spec-ai`; the repository has `spec-ai-slots`, from which `impl/ai` was cut. No recording holds a call or import of the three new slots or the file calls, so they are judged only by the scenario traces (tick 1 and `console-sight` from tick 110); see `ai/NONCONFORMANT.md`.
+
+### Session on /srv/inbox/review.md (profile slots)
+- Review 1 (risk, `read_double`): fixed. The reader is now exact: a fast path for up to 15 digits and an exponent within ±22, else a bignum division giving a correctly rounded double (ties to even). Tested natively against Rust's parser on 200000 random decimals.
+- Review 2 (nit, unchecked `alloc`): fixed; a 0 from `SimAlloc` is a missing file.
+- Review 3 (nit, docs): `docs/engine-in-wasm.md` and `core/ENGINE-DUTIES.md` now name only `ResetAIPlayers` as the engine's ai slot.
+- Review 4 (nit, `reset_ai_players`): kept. The spec (section 2) says the engine keeps its native default of the slot and nothing calls it; the native reset and the call of `LoadProfiles` are that default. Not reachable in a match.
+- `build.sh`: exit status 0 on the last commit; last line is the `wasm_nan.py --check` output (see the final run).
