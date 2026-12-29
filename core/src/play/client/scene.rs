@@ -204,7 +204,18 @@ fn view(h: &mut Host, rect: [i32; 4], camera: (i32, i32)) {
     let (target, steps) = (d.cur_name(), d.frame.steps as i64);
     let Some((s, m, _)) = scenes(h) else { return };
     s.ids.see(&m, steps);
-    s.now = Some(Box::new(Scene { view: View { target, rect, camera }, layers: Vec::new(), things: Vec::new(), shaders: Vec::new(), looks: Vec::new(), shadows: true, looked: Status::default() }));
+    s.now = Some(Box::new(Scene { view: View { target, rect, camera, margin: 0 }, layers: Vec::new(), things: Vec::new(), shaders: Vec::new(), looks: Vec::new(), shadows: true, looked: Status::default() }));
+}
+
+fn set_margin(h: &mut Host, margin: i32) {
+    if let Some((Scenes { now: Some(s), .. }, ..)) = scenes(h) {
+        s.view.margin = margin;
+    }
+}
+
+/// The room round the view of the frame that is being drawn.
+pub fn margin(h: &mut Host) -> i32 {
+    scenes(h).and_then(|(s, ..)| s.now.as_ref()).map_or(0, |s| s.view.margin)
 }
 
 /// Ends what is open at the operation `at`, and leaves out what drew nothing.
@@ -261,11 +272,25 @@ fn thing(h: &mut Host, kind: i32, key: i32, flags: i32, at: Place) {
         }),
         Kind::Blast | Kind::Shard => known(&ids.debris),
         Kind::Piece => known(&ids.pieces).inspect(|_| of = Some(m.r16(row(PV::explodedPieces, VE::SIZE) + VE::unitDefIndex as u32))),
-        Kind::Smoke | Kind::Flame | Kind::Nano | Kind::Wake => Some(PARTICLE | key as u32 as u64),
+        Kind::Bar => ids.units.get(i).filter(|u| u.0 == ids.frame).map(|u| u.3),
+        Kind::Smoke | Kind::Flame | Kind::Nano | Kind::Wake | Kind::Site | Kind::Drag => Some(PARTICLE | key as u32 as u64),
     };
     if let Some(id) = id {
-        s.things.push(Thing { ops: start..usize::MAX, kind, shadow: flags & SHADOW != 0, seen: flags & SEEN != 0, id, of, unit, at, from });
+        s.things.push(Thing { ops: start..usize::MAX, script: 0..0, kind, shadow: flags & SHADOW != 0, seen: flags & SEEN != 0, id, of, unit, at, from });
     }
+}
+
+/// What a script drew for the thing that is being drawn, from the operation `start` on.
+pub fn drew(h: &mut Host, start: usize) {
+    let Some((Scenes { now: Some(s), .. }, _, at)) = scenes(h) else { return };
+    if let Some(t) = s.things.last_mut().filter(|t| t.ops.end == usize::MAX) {
+        t.script = start..at;
+    }
+}
+
+/// How many operations the frame has so far, in a frame with a scene.
+pub fn so_far(h: &mut Host) -> Option<usize> {
+    scenes(h).map(|(_, _, at)| at)
 }
 
 /// The scene of the frame that is over, before its operations are taken.
@@ -287,6 +312,7 @@ pub fn call(h: &mut Host, name: &str, a: &[i32]) {
     match name {
         "View" => view(h, [a[0], a[1], a[2], a[3]], (a[4], a[5])),
         "Layer" => layer(h, a[0]),
+        "Margin" => set_margin(h, a[0]),
         _ => thing(h, a[0], a[1], a[2], [a[3], a[4], a[5]]),
     }
 }
@@ -297,6 +323,7 @@ pub fn declare(core: &mut serde_json::Value) {
         "View": [["int", "int", "int", "int", "int", "int"], "void"],
         "Layer": [["int"], "void"],
         "Thing": [["int", "int", "int", "int", "int", "int"], "void"],
+        "Margin": [["int"], "void"],
     });
 }
 
@@ -308,6 +335,10 @@ pub fn resolve(name: &str) -> Option<Native> {
         },
         "Layer" => |c, p, _| {
             layer(host(c), ai32(p, 0));
+            Ok(())
+        },
+        "Margin" => |c, p, _| {
+            set_margin(host(c), ai32(p, 0));
             Ok(())
         },
         "Thing" => |c, p, _| {

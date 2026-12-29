@@ -50,6 +50,9 @@ and so does an error it reports later, which has the rasteriser draw that frame 
 `mods/dusk/` is an example). It is off by default: btm checks a shader, times it and switches it off when it stays slow, but one that never ends hangs the adapter, and
 btm doesn't survive a lost one. On a PC with two adapters btm runs on the one that shows the screen; `--graphics-card fast`, or `graphics_card = "fast"`, takes the faster one. With no such shader the renderer does the same work and draws the same picture as without the setting.
 
+`--frame-rate 60` or `display`, or `frame_rate` in the settings file, shows battles with pictures between the game's 30 frames a second
+(`specs/client-lua.md`, section 4.20). It needs a build with mods too, as the mods build of the presentation draws the room round the view that they take.
+
 With `--headless`, the shots are the renderer's own pixels, and `BTM_GPU_SCALE=N` draws them N times the frame's size. Headless runs and the tests take
 wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a part of the adapter's name) too.
 
