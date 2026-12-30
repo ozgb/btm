@@ -63,3 +63,4 @@ Checks: `build.sh` exit 0 (last line `wrapped target/wasm32-unknown-unknown/rele
 9. Answered: the entry is blocked, its `size_budget` of 7000 is provisional and not judged (ABI 4.2); the module is 23 KB.
 
 Checks on the last commit: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 23183 -> 21893 bytes`; two builds in two directories (`/work` and a `git worktree` of the commit) are byte for byte equal (sha256 f9f77453…8576); `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --target x86_64-unknown-linux-musl --locked --all-targets -- -D warnings` clean; core unit tests 147 passed, 2 failed (the two above, finding 3).
+Verdict: req2 `equal` on `mission/console-ilose` and `mission/long/mission-build-unit` (recordings route; budgets and scenarios not judged).
