@@ -223,3 +223,6 @@ Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` e
 - Module unchanged: sha256 6ea8864e… (85463 bytes). `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83636 -> 82467 bytes`; it drops only the `name` section. `python3 -I tools/manifest.py check` exit 0.
 - Core: `cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. `cargo test --locked` (after `build_modules.sh`, with the CI's two skips) all pass with default features; the `--no-default-features` run was not repeated. No test failed, so none to compare with main.
 - Verdicts (kit /data is interfaces-v269): req1 and req2 `equal` on all 9 recordings. The verdict files report `"kit": interfaces-v268`, not v269, so the gate had not moved to v269 when they ran. The spec is still the v268 text; not edited.
+
+## units: gate at kit interfaces-v269
+Module unchanged (sha256 6ea8864e…, 85463 bytes); `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83636 -> 82467 bytes`. Verdict (req1): `equal` on all 9 recordings, `kit` field `interfaces-v269` (reference_traces `reference-traces-v128`). Budgets, digest, scenarios and view not judged by this scope.
