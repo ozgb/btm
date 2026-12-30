@@ -41,7 +41,14 @@ While watching you see the whole map and every unit. You give no orders, you can
 
 ## Saved games
 
-btm can't save games yet. **Save Game**, in the F2 menu and on the screen after a campaign mission, says so and writes nothing. **Load Game** therefore finds no saved games, and it doesn't load those of the original game either.
+**Save Game** is in the F2 menu and on the screen after a campaign mission. Type a name and press **OK**; a saved game with the same name is replaced. After a mission it saves the start of the mission selected in the list.
+
+**Load Game** is in the single player menu, the F2 menu and the screen after a mission. **Delete Game** is on the save screen.
+
+- A match between people can't be saved.
+- A game saved during a match loads only with the btm version, the mods and the game files it was saved with: an update of btm can leave it unloadable. One saved after a mission, for the next one, stays good.
+- btm's saved games are its own: it doesn't load those of the original game.
+- The files are in the folder `saves` beside your [settings file](#settings-file). `--saves DIR` names another.
 
 ## Settings file
 

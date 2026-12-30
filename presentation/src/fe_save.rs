@@ -3182,7 +3182,7 @@ unsafe fn limit_selected(l: &mut Layer, gi: usize, save: bool) -> bool {
 /// has no list (G-Gap 4): a load opens the message box and closes the layer; a save shows an empty list.
 #[inline(never)]
 unsafe fn open_game_screen(save: bool) {
-    let s = st(); #[cfg(feature = "mp")] if save { return msg(t!("btm can't save games yet. Your game was not saved."), 320); } // no game is written, so no screen asks for its name (4.G.8, btm's own rule)
+    let s = st(); #[cfg(feature = "mp")] if saves::open(save) { return; } // btm's saved games (4.G.8), in place of the screen with no list
     let ok = if save {
         gui::open(t!("LOADGAME.GUI"), gui::M_DIM | gui::M_NOBG, gui::LK_FE)
     } else {
@@ -3234,7 +3234,7 @@ pub unsafe fn open_save() {
 /// The selected gadget of `LOADGAME.GUI` (4.G.8). True when the layer stays.
 #[inline(never)]
 unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
-    let s = st();
+    let s = st(); #[cfg(feature = "mp")] if let Some(stays) = saves::selected(l, gi) { return stays; }
     let name = gad(l, gi).name();
     if name == t!("CANCEL") {
         play(t!("PREVIOUS"));
@@ -3421,13 +3421,13 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
     } else if l.is(t!("SAVELIST.GUI")) || l.is(t!("LOADLIST.GUI")) {
         st().list_open = 0;
     }
-    free_backing(l);
+    free_backing(l); #[cfg(feature = "mp")] if l.is(t!("LOADGAME.GUI")) { map_free(); }
     true
 }
 
 /// Before a selected gadget of the top layer is handled (the update's step 9): a key may have changed the selected row of a list.
 #[inline(never)]
-pub unsafe fn hook_select(l: &mut Layer) {
+pub unsafe fn hook_select(l: &mut Layer) { #[cfg(feature = "mp")] saves::check(l);
     if l.is(t!("SELMAP.GUI")) {
         sel_check(l);
     } else if l.is(t!("SAVELIST.GUI")) || l.is(t!("LOADLIST.GUI")) {
@@ -3484,3 +3484,7 @@ pub unsafe fn pend(p: i32) -> bool {
         false
     }
 }
+
+#[cfg(feature = "mp")]
+#[path = "fe_saves.rs"]
+pub mod saves;

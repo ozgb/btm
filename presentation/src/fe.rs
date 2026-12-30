@@ -926,6 +926,6 @@ pub unsafe fn start_match(rec: usize) {
         crate::music::match_started();
     }
     // the menus' state of a leave ends at this call (4.F.1)
-    g().left = 0;
+    g().left = 0; #[cfg(feature = "mp")] { g().from_save = 0; }
 }
 

@@ -1898,3 +1898,15 @@ unsafe fn brief_selected(l: &mut Layer, gi: usize) -> bool {
 pub unsafe fn hook_select(_l: &mut Layer) {}
 /// A click changed the selection of a list.
 pub unsafe fn list_changed(_l: &mut Layer, _gi: usize) {}
+
+/// The record of the match that runs, for a saved game (fe_saves.rs).
+#[cfg(feature = "mp")]
+pub unsafe fn kept_record() -> Option<usize> {
+    record()
+}
+
+/// A loaded game that keeps no record has none.
+#[cfg(feature = "mp")]
+pub unsafe fn forget_record() {
+    s().kept = 0;
+}

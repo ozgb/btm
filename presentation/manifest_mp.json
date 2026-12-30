@@ -1,6 +1,7 @@
 {
   "majors": {
-    "netlobby": 1
+    "netlobby": 1,
+    "saves": 1
   },
   "imports": {
     "netlobby": {
@@ -12,6 +13,17 @@
       "MusicKept": [["linear", "int"], "int"],
       "Say": [["linear", "int"], "int"],
       "Heard": [["linear", "int"], "int"]
+    },
+    "saves": {
+      "List": [["linear", "int"], "int"],
+      "Save": [["linear", "int", "int", "int", "int"], "int"],
+      "Load": [["linear", "int"], "int"],
+      "Delete": [["linear", "int"], "int"],
+      "Loaded": [["linear", "int"], "int"],
+      "Can": [[], "int"],
+      "Keep": [["linear", "int"], "int"],
+      "Kept": [["linear", "int"], "int"],
+      "Why": [["linear", "int"], "int"]
     }
   }
 }
