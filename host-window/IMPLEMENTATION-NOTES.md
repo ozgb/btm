@@ -138,11 +138,14 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
   (this machine) the audio thread writes one line to the log and runs the mixer from a clock at 44100 Hz.
 - A lost device (4.7). Of `cpal` 0.18.2's stream errors, `Xrun`, `DeviceChanged` and `RealtimeDenied` leave the stream playing;
   every other one drops it, and the default output is opened again (after 200 ms, then each second; after 1 s when the device had
-  not played for a second, so that one that fails as it opens is not reopened in a loop). Following a new default output: on
+  not played for a second, so that one that fails as it opens is not reopened in a loop). On Linux the wait doubles from 1 s to
+  30 s while tries go on failing, as an ALSA plugin may leak file descriptors at a failed open. While a device opens, a scoped
+  thread runs the clock. A panic of the open is a failed try, and on Linux the host is asked for by id, as `default_host` panics
+  when ALSA cannot be set up. Following a new default output: on
   Windows `cpal` reports it as `StreamInvalidated`, so the same path opens the new one; on macOS `cpal`'s default-output unit moves
   by itself (`DeviceChanged`); on Linux it is ALSA's `default` device, and a sound server behind it moves the stream. With plain ALSA
   nothing tells of a changed default, and the old device goes on until it fails. On Linux, alsa-lib may write to stderr at each try
-  that finds no usable device.
+  that finds no usable device; the longer waits make that rare.
 - The audio thread's steps (`Session`, `audio.rs`) take the devices and the time through a trait, which the unit tests fake.
 - A `HOST_EVENT_MOUSE_MOVE` that follows a move at the tail of the queue replaces it (the spec lets the host drop it).
 - A sound that is started while a table entry has all four voices playing restarts the one that has played furthest; a new voice

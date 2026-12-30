@@ -19,6 +19,14 @@ const RETRY: Duration = Duration::from_secs(1);
 /// The time to the first try after a device that had played for a while is lost: the system may still be moving its default.
 const FIRST_RETRY: Duration = Duration::from_millis(200);
 
+/// What the time between tries grows to while they go on failing, doubled after each. On Linux an ALSA plugin may leak file
+/// descriptors at a failed open, and alsa-lib writes to stderr at each; elsewhere the time stays at `RETRY`.
+const LONGEST_RETRY: Duration = if cfg!(target_os = "linux") {
+    Duration::from_secs(30)
+} else {
+    RETRY
+};
+
 pub struct Audio {
     pub mixer: Arc<Mutex<Mixer>>,
     stop: Arc<AtomicBool>,
@@ -69,8 +77,6 @@ trait Output {
     type Device: Playing;
     /// The system's default output, ready to play the mixer. The mixer is not held while it opens.
     fn open(&mut self) -> Result<Self::Device, String>;
-    /// The time since the thread started.
-    fn now(&mut self) -> Duration;
     fn log(&mut self, line: &str);
 }
 
@@ -83,11 +89,13 @@ trait Playing {
     fn failure(&self) -> Option<String>;
 }
 
+/// The time since the thread started.
+type Now = Arc<dyn Fn() -> Duration + Send + Sync>;
+
 /// The devices of the system, through `cpal`.
 struct System {
     mixer: Arc<Mutex<Mixer>>,
     on_end: OnMusicEnd,
-    started: Instant,
 }
 
 struct Device {
@@ -127,16 +135,16 @@ impl Output for System {
         open_device(&self.mixer, &self.on_end)
     }
 
-    fn now(&mut self) -> Duration {
-        self.started.elapsed()
-    }
-
     fn log(&mut self, line: &str) {
         crate::state::log_line(line);
     }
 }
 
 fn open_device(mixer: &Arc<Mutex<Mixer>>, on_end: &OnMusicEnd) -> Result<Device, String> {
+    // `default_host` panics when ALSA cannot be set up.
+    #[cfg(target_os = "linux")]
+    let host = cpal::host_from_id(cpal::HostId::Alsa).map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "linux"))]
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -249,6 +257,7 @@ impl Clock {
 /// The audio thread's state. `mixer.rate` is written here only: a device's when it starts, and kept when it is lost.
 struct Session<O: Output> {
     output: O,
+    now: Now,
     mixer: Arc<Mutex<Mixer>>,
     on_end: OnMusicEnd,
     stop: Arc<AtomicBool>,
@@ -257,21 +266,33 @@ struct Session<O: Output> {
     /// `None` while a device plays, and before the first try.
     clock: Option<Clock>,
     next_try: Duration,
+    /// The time to the try after the next one that fails, and what it grows to.
+    wait: Duration,
+    longest_wait: Duration,
     /// The log says that there is no sound: no more is said until a device has stayed.
     told: bool,
     scratch: Vec<i16>,
 }
 
 impl<O: Output> Session<O> {
-    fn new(output: O, mixer: Arc<Mutex<Mixer>>, on_end: OnMusicEnd, stop: Arc<AtomicBool>) -> Self {
+    fn new(
+        output: O,
+        now: Now,
+        mixer: Arc<Mutex<Mixer>>,
+        on_end: OnMusicEnd,
+        stop: Arc<AtomicBool>,
+    ) -> Self {
         Session {
             output,
+            now,
             mixer,
             on_end,
             stop,
             device: None,
             clock: None,
             next_try: Duration::ZERO,
+            wait: RETRY,
+            longest_wait: LONGEST_RETRY,
             told: false,
             scratch: Vec::new(),
         }
@@ -288,14 +309,24 @@ impl<O: Output> Session<O> {
         }
     }
 
+    /// The time to the next try after a failed one.
+    fn back_off(&mut self) -> Duration {
+        let wait = self.wait;
+        self.wait = (wait * 2).min(self.longest_wait);
+        wait
+    }
+
     fn step(&mut self) {
-        let now = self.output.now();
+        let now = (self.now)();
         if let Some((device, since)) = &self.device {
             let up = now.saturating_sub(*since);
             let Some(why) = device.failure() else {
-                if self.told && up >= RETRY {
-                    self.output.log("the sound is back");
-                    self.told = false;
+                if up >= RETRY {
+                    self.wait = RETRY;
+                    if self.told {
+                        self.output.log("the sound is back");
+                        self.told = false;
+                    }
                 }
                 return;
             };
@@ -309,7 +340,13 @@ impl<O: Output> Session<O> {
             let rate = lock(&self.mixer).rate;
             self.clock = Some(Clock::new(rate, now));
             // A device that fails as soon as it opens is not tried again at once.
-            self.next_try = now + if up >= RETRY { FIRST_RETRY } else { RETRY };
+            self.next_try = now
+                + if up >= RETRY {
+                    self.wait = RETRY;
+                    FIRST_RETRY
+                } else {
+                    self.back_off()
+                };
         }
         if now >= self.next_try {
             self.try_open();
@@ -318,9 +355,8 @@ impl<O: Output> Session<O> {
     }
 
     fn try_open(&mut self) {
-        let tried = self.output.now();
-        let opened = self.output.open().and_then(|mut device| {
-            // The clock makes up the time the open took, and the device goes on from there.
+        let opened = self.open_beside_the_clock().and_then(|mut device| {
+            // The clock is brought up to date, and the device goes on from there.
             self.run_clock();
             if self.stopped() {
                 return Ok(None);
@@ -332,7 +368,7 @@ impl<O: Output> Session<O> {
             }
             Ok(Some(device))
         });
-        let now = self.output.now();
+        let now = (self.now)();
         match opened {
             Ok(Some(device)) => {
                 self.device = Some((device, now));
@@ -346,29 +382,82 @@ impl<O: Output> Session<O> {
                 }
                 if self.clock.is_none() {
                     let rate = lock(&self.mixer).rate;
-                    self.clock = Some(Clock::new(rate, tried));
+                    // From here: what was asked for while the first try ran is still to be played.
+                    self.clock = Some(Clock::new(rate, now));
                 }
-                self.next_try = now + RETRY;
+                self.next_try = now + self.back_off();
             }
         }
     }
 
-    /// Render what the clock owes, if it runs; the output is discarded.
-    fn run_clock(&mut self) {
-        let now = self.output.now();
-        let Some(clock) = &mut self.clock else {
-            return;
+    /// Open a device. A clock that runs goes on meanwhile, on a thread of its own: an open may take seconds. A panic of the
+    /// open is a failed try, not the end of this thread and its clock.
+    fn open_beside_the_clock(&mut self) -> Result<O::Device, String> {
+        let Session {
+            output,
+            now,
+            mixer,
+            on_end,
+            stop,
+            clock,
+            scratch,
+            ..
+        } = self;
+        let mut open = || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| output.open()))
+                .unwrap_or_else(|_| Err("the device's open panicked".into()))
         };
-        let due = (now.saturating_sub(clock.from).as_secs_f64() * clock.rate as f64) as u64;
-        while clock.done < due && !self.stop.load(Ordering::SeqCst) {
-            let frames = pass_frames(due - clock.done, clock.rate);
-            clock.done += frames as u64;
-            self.scratch.resize(frames * 2, 0);
-            render_into(&self.mixer, &mut self.scratch, &self.on_end);
-            // The mixer lock is not fair: a long catch-up leaves it between passes, so that the slots that take it get in.
-            if clock.done < due {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+        let Some(clock) = clock else {
+            return open();
+        };
+        let opened = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !opened.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
+                    advance(clock, now(), mixer, on_end, stop, scratch);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            });
+            let device = open();
+            opened.store(true, Ordering::SeqCst);
+            device
+        })
+    }
+
+    /// Render what the clock owes, if it runs.
+    fn run_clock(&mut self) {
+        if let Some(clock) = &mut self.clock {
+            let now = (self.now)();
+            advance(
+                clock,
+                now,
+                &self.mixer,
+                &self.on_end,
+                &self.stop,
+                &mut self.scratch,
+            );
+        }
+    }
+}
+
+/// Render what `clock` owes at `now`; the output is discarded.
+fn advance(
+    clock: &mut Clock,
+    now: Duration,
+    mixer: &Mutex<Mixer>,
+    on_end: &OnMusicEnd,
+    stop: &AtomicBool,
+    scratch: &mut Vec<i16>,
+) {
+    let due = (now.saturating_sub(clock.from).as_secs_f64() * clock.rate as f64) as u64;
+    while clock.done < due && !stop.load(Ordering::SeqCst) {
+        let frames = pass_frames(due - clock.done, clock.rate);
+        clock.done += frames as u64;
+        scratch.resize(frames * 2, 0);
+        render_into(mixer, scratch, on_end);
+        // The mixer lock is not fair: a long catch-up leaves it between passes, so that the slots that take it get in.
+        if clock.done < due {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -380,9 +469,10 @@ fn audio_thread(tx: mpsc::Sender<Arc<Mutex<Mixer>>>, stop: Arc<AtomicBool>, on_e
     let system = System {
         mixer: mixer.clone(),
         on_end: on_end.clone(),
-        started: Instant::now(),
     };
-    Session::new(system, mixer, on_end, stop).run();
+    let started = Instant::now();
+    let now: Now = Arc::new(move || started.elapsed());
+    Session::new(system, now, mixer, on_end, stop).run();
 }
 
 /// Opens the next track of a music play before the mixer reaches it, with the mixer released while it opens.
@@ -445,9 +535,39 @@ mod tests {
         log: Vec<String>,
         /// The audio is stopped while the device opens.
         stop_in_open: Option<Arc<AtomicBool>>,
+        /// The time an open takes, in milliseconds.
+        open_takes: u64,
+        /// An open that takes time waits, at each 100 ms of it, for the music to get there; the positions it saw.
+        watched: Option<Vec<i32>>,
+        /// An open panics.
+        panics: bool,
     }
 
-    struct Fake(Arc<Mutex<World>>);
+    struct Fake(Arc<Mutex<World>>, Arc<Mutex<Mixer>>);
+
+    impl Fake {
+        fn take_time(&self) {
+            let (takes, watch) = {
+                let w = self.0.lock().unwrap();
+                (w.open_takes, w.watched.is_some())
+            };
+            if !watch {
+                self.0.lock().unwrap().now += Duration::from_millis(takes);
+                return;
+            }
+            for _ in 0..takes / 100 {
+                let before = lock(&self.1).music.position();
+                self.0.lock().unwrap().now += Duration::from_millis(100);
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let mut at = before;
+                while at < before + 90 && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(2));
+                    at = lock(&self.1).music.position();
+                }
+                self.0.lock().unwrap().watched.as_mut().unwrap().push(at);
+            }
+        }
+    }
 
     struct FakeDevice {
         rate: u32,
@@ -459,6 +579,12 @@ mod tests {
         type Device = FakeDevice;
 
         fn open(&mut self) -> Result<FakeDevice, String> {
+            self.take_time();
+            let panics = self.0.lock().unwrap().panics;
+            if panics {
+                self.0.lock().unwrap().tries += 1;
+                panic!("the fake open panics, as the test asks");
+            }
             let mut w = self.0.lock().unwrap();
             w.tries += 1;
             if let Some(stop) = &w.stop_in_open {
@@ -471,10 +597,6 @@ mod tests {
                 failure: w.failure.clone(),
                 world: self.0.clone(),
             })
-        }
-
-        fn now(&mut self) -> Duration {
-            self.0.lock().unwrap().now
         }
 
         fn log(&mut self, line: &str) {
@@ -518,12 +640,17 @@ mod tests {
             let on_end: OnMusicEnd = Arc::new(move || {
                 e2.fetch_add(1, Ordering::SeqCst);
             });
-            let session = Session::new(
-                Fake(world.clone()),
-                Arc::new(Mutex::new(Mixer::new(SILENT_RATE))),
+            let mixer = Arc::new(Mutex::new(Mixer::new(SILENT_RATE)));
+            let w2 = world.clone();
+            let mut session = Session::new(
+                Fake(world.clone(), mixer.clone()),
+                Arc::new(move || w2.lock().unwrap().now),
+                mixer,
                 on_end,
                 Arc::new(AtomicBool::new(false)),
             );
+            // The same on every system; the longer waits of Linux have their own test.
+            session.longest_wait = RETRY;
             Rig {
                 session,
                 world,
@@ -689,6 +816,88 @@ mod tests {
         );
         rig.pass(100);
         assert!(!rig.playing());
+    }
+
+    #[test]
+    fn the_clock_goes_on_while_a_device_opens_after_a_loss() {
+        let mut rig = Rig::new(Some(44100));
+        rig.session.step();
+        rig.play_track(10);
+        rig.pass(2000);
+        rig.lose();
+        {
+            let mut w = rig.world();
+            w.open_takes = 3000;
+            w.watched = Some(Vec::new());
+        }
+        rig.pass(300);
+        assert!(rig.playing());
+        let watched = rig.world().watched.clone().unwrap();
+        assert_eq!(watched.len(), 30, "{watched:?}");
+        assert!(
+            watched
+                .windows(2)
+                .all(|w| (90..=110).contains(&(w[1] - w[0]))),
+            "{watched:?}"
+        );
+        assert!(
+            (5100..=5400).contains(&rig.position()),
+            "{}",
+            rig.position()
+        );
+    }
+
+    #[test]
+    fn what_was_asked_for_during_a_slow_first_open_that_failed_is_not_skipped() {
+        let mut rig = Rig::new(None);
+        rig.play_track(3);
+        rig.world().open_takes = 5000;
+        rig.session.step();
+        assert_eq!(rig.position(), 0);
+        assert_eq!(rig.ends.load(Ordering::SeqCst), 0);
+        rig.pass(500);
+        assert!((450..=550).contains(&rig.position()), "{}", rig.position());
+    }
+
+    #[test]
+    fn an_open_that_panics_is_a_failed_try() {
+        let mut rig = Rig::new(Some(44100));
+        rig.world().panics = true;
+        rig.session.step();
+        rig.play_track(10);
+        rig.pass(3000);
+        assert!(!rig.playing());
+        assert!(
+            (2950..=3050).contains(&rig.position()),
+            "{}",
+            rig.position()
+        );
+        assert_eq!(rig.world().log, ["no sound: the device's open panicked"]);
+        rig.world().panics = false;
+        rig.pass(2500);
+        assert!(rig.playing());
+        let tries = rig.world().tries;
+        assert!((4..=6).contains(&tries), "{tries}");
+    }
+
+    #[test]
+    fn tries_that_go_on_failing_come_further_apart_until_a_device_plays_again() {
+        let mut rig = Rig::new(None);
+        rig.session.longest_wait = Duration::from_secs(30);
+        rig.session.step();
+        // At 0, 1, 3, 7, 15, 31, 61 and 91 s.
+        rig.pass(100_000);
+        assert_eq!(rig.world().tries, 8);
+        rig.world().device = Some(44100);
+        rig.pass(22_000);
+        assert!(rig.playing());
+
+        // It played: the next loss is tried for after 200 ms, then 1 s and 2 s later.
+        rig.world().device = None;
+        rig.lose();
+        let before = rig.world().tries;
+        rig.pass(3500);
+        assert_eq!(rig.world().tries - before, 3);
     }
 
     #[test]
