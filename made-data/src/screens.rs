@@ -116,6 +116,10 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     out.push(gui("YESORNO", [120, 190, 400, 100], "", &question));
     let message = [("TITLE", Label, [10, 10, 300, 40], "", ""), ("OK", Button, [112, 60, 96, 20], "OK", "")];
     out.push(gui("MSGBOX", [160, 190, 320, 100], "crdefault=OK escdefault=OK", &message));
+    // the options of the single player menu: the panel, and one page of it
+    let panel_buttons = [("SPEEDS", "Speeds"), ("PREV", "OK"), ("CANCEL", "Cancel")];
+    out.push(gui("STARTOPT", full, "crdefault=PREV escdefault=CANCEL", &column([20, 60], NARROW, &panel_buttons)));
+    out.push(gui("SPEEDS", full, "", &[("LEFTCLICK", Button, [300, 100, 120, 20], "Left|Right", "stages=2")]));
     // the end of a match, whose handler sets the button's height on the screen
     out.push(gui("ENDMSN", full, "escdefault=MainMenu", &[("MainMenu", Button, [260, 416, 120, 20], "Main Menu", "")]));
     pictures(out);
