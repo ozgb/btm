@@ -20,7 +20,7 @@ use crate::gpu::{Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
 use crate::platform::{self, HiddenPointer};
-use crate::state::{lock, log_line, now_ms, push_simple, shared};
+use crate::state::{lock, log_error, log_line, now_ms, push_simple, shared};
 
 /// What the window holds. The surface goes before the window in the drop order.
 pub struct Win {
@@ -250,10 +250,12 @@ pub fn resize_frame(width: u32, height: u32) {
     redraw();
 }
 
-/// Fail as section 4.9 says: log, write to standard error and end the program with status 1.
+/// Fail as section 4.9 says: log, write to standard error, tell the player in the program's box if it has one, and end the
+/// program with status 1. A window that is open is hidden by the caller first.
 fn die(cause: &str) -> ! {
-    log_line(cause);
+    log_error(cause);
     eprintln!("{cause}");
+    crate::errorbox::fatal(cause);
     crate::slots::end_program(1)
 }
 
@@ -303,7 +305,10 @@ pub fn open(title: &str) -> bool {
     set_inner(size.width, size.height);
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
         Ok(x) => x,
-        Err(e) => die(&e.to_string()),
+        Err(e) => {
+            window.set_visible(false);
+            die(&e.to_string())
+        }
     };
     *lock(&OWNER) = Some(std::thread::current().id());
     *win() = Some(Win {
@@ -446,7 +451,10 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     for _ in 0..tries {
         match w.screen.show(&mut w.gpu, true, from_present) {
             Shown::Again => continue,
-            Shown::Dead(why) => die(&format!("the graphics adapter is lost: {why}")),
+            Shown::Dead(why) => {
+                w.window.set_visible(false);
+                die(&format!("the graphics adapter is lost: {why}"))
+            }
             Shown::Done | Shown::Skipped => {
                 done = true;
                 break;
@@ -464,6 +472,7 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
         ))
     };
     if let Some(why) = crate::gpu::take_failure() {
+        w.window.set_visible(false);
         die(&format!("the graphics adapter is lost: {why}"));
     }
 }

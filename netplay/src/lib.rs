@@ -3288,6 +3288,15 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 }, pacing: PacingLog::open() }, net, shared, player_colors, slot, hash_every })))
 }
 
+/// Where the line of the crash report also goes, such as a log file.
+#[cfg_attr(not(windows), allow(dead_code))]
+static CRASH_NOTE: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Gives each crash report's line to `note` too.
+pub fn note_crashes(note: fn(&str)) {
+    let _ = CRASH_NOTE.set(note);
+}
+
 /// Says where the program died when it dies of a fault the system raises (an access violation, a stack overflow): the fault, its
 /// address, the program's base, the address touched and the thread, on stderr. Without it such an end leaves only an exit status.
 #[cfg(windows)]
@@ -3322,13 +3331,17 @@ pub fn install_crash_report() {
                 1 => "writing",
                 _ => "running",
             };
-            eprintln!(
+            let line = format!(
                 "crash: fault {:#x} at {at:#x} (the program is at {base:#x}: offset {:#x}), {what} address {:#x}, on thread {:?}",
                 r.code,
                 at.wrapping_sub(base),
                 r.info[1],
                 std::thread::current().name().unwrap_or("unnamed")
             );
+            eprintln!("{line}");
+            if let Some(note) = CRASH_NOTE.get() {
+                note(&line);
+            }
         }
         // let the system go on as it would have
         0

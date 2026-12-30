@@ -5,7 +5,8 @@ use std::process::{Command, Stdio};
 /// The error of a run that stops at its arguments: --host with no map, once the game directory is found.
 fn error(home: &Path, ta_dir: Option<&Path>, args: &[&str]) -> String {
     let mut c = Command::new(env!("CARGO_BIN_EXE_btm-playtest"));
-    c.env("HOME", home).env_remove("TA_DIR").stdin(Stdio::null());
+    // the log: not the user's own
+    c.env("HOME", home).env("BTM_HOST_LOG", home.join("btm.log")).env_remove("TA_DIR").stdin(Stdio::null());
     if let Some(d) = ta_dir {
         c.env("TA_DIR", d);
     }

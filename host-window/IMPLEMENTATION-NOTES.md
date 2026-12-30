@@ -131,7 +131,9 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
 
 ## Behaviour that the spec leaves to the host, and what was chosen
 
-- The log is kept in memory (`log_lines()`), and appended to the file named by `BTM_HOST_LOG` when that is set.
+- The log is kept in memory (`log_lines()`), and written to the run's log file (`src/logfile.rs`, spec 4.9) once the program has started one with `logfile::start`; `BTM_HOST_LOG` names the file in its place. A log is a program's for as long as it holds a lock on its `.lock` file (`File::try_lock`).
+- The message box (`src/errorbox.rs`, spec 4.9) is the program's: `die` and `host_fatal` show one only when the program gave `errorbox::on_fatal` a text, which the smoke check does not. The box runs on a thread of its own, so its message loop never calls into the window's handlers; it lets the pointer go (`ClipCursor`) and makes the mixer's output silent. A thread that would end the program while another thread's box is up waits (`end_program`).
+- A fault that the system raises shows its box from `SetUnhandledExceptionFilter`, with the text made at the start and on a new thread, so that it allocates nothing. A panic that reaches a function it may not pass through (the `extern "C"` slots) aborts, and `btm-playtest` shows the box from its panic hook.
 - The gate host's executable is static; the window host is a dynamic musl program (see above).
 - The pump waits in slices of 5 ms of the window system, so a post from another thread or the audio thread is seen within 5 ms.
 - The audio device is opened when the audio is first used (a request, a mixer line or the music), not at start. With no device

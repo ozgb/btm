@@ -12,6 +12,7 @@ pub mod gpu;
 pub mod input;
 pub mod keys;
 pub mod listplayer;
+pub mod logfile;
 pub mod mixer;
 pub mod music;
 pub mod platform;
@@ -28,5 +29,5 @@ pub mod state;
 mod vblank;
 pub mod winsys;
 
-pub use state::{log_line, log_lines};
+pub use state::{log_error, log_line, log_lines};
 pub use winsys::hooks;
