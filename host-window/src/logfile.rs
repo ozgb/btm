@@ -79,53 +79,164 @@ impl LogFile {
         self.written += line.len();
         let _ = self.file.write_all(line.as_bytes());
     }
+
+    /// Writes a line of the program's own, as it is, with nothing allocated.
+    fn write_crash(&mut self, text: &str) {
+        if self.written + text.len() < MAX + RESERVE {
+            self.written += text.len() + 1;
+            let _ = self.file.write_all(text.as_bytes());
+            let _ = self.file.write_all(b"\n");
+        }
+    }
 }
 
 /// The line without invite and reply codes, secrets and IPv4 addresses, and not longer than `LINE`.
 pub fn clean(text: &str) -> String {
-    let mut out = String::new();
-    let mut secret = false;
-    for (i, word) in text.split(' ').enumerate() {
-        if i > 0 {
-            out.push(' ');
+    let mut out = without_addresses(&without_secrets(&without_codes(text)));
+    if out.len() > LINE {
+        let mut end = LINE;
+        while !out.is_char_boundary(end) {
+            end -= 1;
         }
-        if secret && !word.is_empty() && word.chars().all(|c| c.is_ascii_hexdigit()) {
-            out.push_str("[hidden]");
-        } else {
-            clean_word(word, &mut out);
-        }
-        secret = word == "--secret";
-        if out.len() > LINE {
-            let mut end = LINE;
-            while !out.is_char_boundary(end) {
-                end -= 1;
-            }
-            out.truncate(end);
-            break;
-        }
+        out.truncate(end);
     }
     out
 }
 
-fn clean_word(word: &str, out: &mut String) {
-    // a code is `BTM-` and groups of letters and digits, 20 or more in all
-    if let Some(at) = word.find("BTM-") {
-        let code = &word[at + 4..];
-        let end = code.find(|c: char| !c.is_ascii_alphanumeric() && c != '-').unwrap_or(code.len());
-        if code[..end].bytes().filter(|b| *b != b'-').count() >= 20 {
-            out.push_str(&word[..at]);
-            out.push_str("BTM-[hidden]");
-            clean_word(&code[end..], out);
-            return;
+/// The characters of a code after `BTM`, and the alphabet they are of (`btm-net`'s `invite.rs`, which this crate does not use).
+const CODE: usize = 20;
+const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// Whether these upper-case characters are a code that is read as one: 100 bits, the version 1 first and a check of 8 last.
+fn is_code(body: &[u8]) -> bool {
+    if body.len() != CODE {
+        return false;
+    }
+    let mut v: u128 = 0;
+    for c in body {
+        let c = match c {
+            b'O' => b'0',
+            b'I' | b'L' => b'1',
+            c => *c,
+        };
+        let Some(d) = ALPHABET.iter().position(|a| *a == c) else {
+            return false;
+        };
+        v = v << 5 | d as u128;
+    }
+    let mut crc = 0u8;
+    for i in (8..100).rev() {
+        let top = (crc >> 7) ^ ((v >> i) & 1) as u8;
+        crc <<= 1;
+        if top != 0 {
+            crc ^= 0x07;
         }
     }
-    let part = |c: char| c.is_ascii_digit() || c == '.';
-    let mut rest = word;
+    v >> 98 == 1 && crc == v as u8
+}
+
+/// The line with every code hidden. A code is hidden in every form that is read as one: either case, with or without `BTM`, with
+/// any dashes and spaces in it. One that was mistyped or is of the earlier form is hidden where it still looks like a code: after
+/// `BTM-`, or after `btm` in the printed groups of four or in one piece.
+fn without_codes(text: &str) -> String {
+    let mut hide: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("BTM-").map(|at| at + from) {
+        let code = &text[at + 4..];
+        let end = code.find(|c: char| !c.is_ascii_alphanumeric() && c != '-').unwrap_or(code.len());
+        if code[..end].bytes().filter(|b| *b != b'-').count() >= CODE {
+            hide.push((at, at + 4 + end));
+        }
+        from = at + 4;
+    }
+    // the runs of letters and digits, and whether only dashes and white space part one from the one before it
+    let mut groups: Vec<(usize, usize, bool)> = Vec::new();
+    let mut start = None;
+    let mut joined = false;
+    for (i, c) in text.char_indices().chain([(text.len(), '.')]) {
+        if c.is_ascii_alphanumeric() {
+            start.get_or_insert(i);
+            continue;
+        }
+        if let Some(s) = start.take() {
+            groups.push((s, i, joined));
+            joined = true;
+        }
+        joined &= c == '-' || c.is_whitespace();
+    }
+    let upper = |g: &(usize, usize, bool)| text[g.0..g.1].to_ascii_uppercase().into_bytes();
+    for (i, first) in groups.iter().enumerate() {
+        let word = upper(first);
+        let prefixed = word.starts_with(b"BTM");
+        if prefixed && word.len() >= 3 + CODE && word.iter().any(u8::is_ascii_digit) {
+            hide.push((first.0, first.1));
+        }
+        let fours = &groups[i + 1..];
+        if word == b"BTM" && fours.len() >= 5 && fours[..5].iter().all(|g| g.2 && g.1 - g.0 == 4) {
+            hide.push((first.0, fours[4].1));
+        }
+        let mut chars = Vec::new();
+        for (j, g) in groups[i..].iter().enumerate() {
+            if j > 0 && !g.2 {
+                break;
+            }
+            chars.extend(upper(g));
+            if chars.len() > 3 + CODE {
+                break;
+            }
+            if is_code(&chars) || chars.starts_with(b"BTM") && is_code(&chars[3..]) {
+                hide.push((first.0, g.1));
+            }
+        }
+    }
+    hide.sort_unstable();
+    let mut out = String::new();
+    let mut done = 0;
+    for (start, end) in hide {
+        if start >= done {
+            out.push_str(&text[done..start]);
+            out.push_str("BTM-[hidden]");
+        }
+        done = done.max(end);
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
+/// The line with what follows `--secret` hidden, whatever it is made of.
+fn without_secrets(text: &str) -> String {
+    let mut out = String::new();
+    let mut follows = false;
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end_matches(char::is_whitespace);
+        let space = &piece[word.len()..];
+        if word.is_empty() {
+            out.push_str(space);
+            continue;
+        }
+        // btm's own messages go on with these, and `-` says where the secret comes from: none of them is one
+        if follows && !matches!(word, "-" | "-:" | "is" | "needs") {
+            out.push_str("[hidden]");
+        } else if let Some(at) = word.find("--secret=") {
+            out.push_str(&word[..at]);
+            out.push_str("--secret=[hidden]");
+        } else {
+            out.push_str(word);
+        }
+        follows = word.ends_with("--secret");
+        out.push_str(space);
+    }
+    out
+}
+
+fn without_addresses(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
     while !rest.is_empty() {
         let start = rest.find(|c: char| c.is_ascii_digit()).unwrap_or(rest.len());
         out.push_str(&rest[..start]);
         rest = &rest[start..];
-        let end = rest.find(|c| !part(c)).unwrap_or(rest.len());
+        let end = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
         let number = rest[..end].trim_end_matches('.');
         if number.parse::<std::net::Ipv4Addr>().is_ok() {
             out.push_str("[address]");
@@ -135,10 +246,13 @@ fn clean_word(word: &str, out: &mut String) {
         out.push_str(&rest[number.len()..end]);
         rest = &rest[end..];
     }
+    out
 }
 
 /// The log's file, apart from the log so that naming it waits for nothing, and the log.
 static LOG: OnceLock<(PathBuf, Mutex<LogFile>)> = OnceLock::new();
+/// The file `BTM_HOST_LOG` names, open from `start` on, for the line of a fault.
+static NAMED: OnceLock<File> = OnceLock::new();
 
 fn named() -> Option<PathBuf> {
     std::env::var_os("BTM_HOST_LOG").filter(|v| !v.is_empty()).map(PathBuf::from)
@@ -148,7 +262,9 @@ fn named() -> Option<PathBuf> {
 /// that is no error.
 pub fn start(dir: Option<PathBuf>) -> Option<PathBuf> {
     if let Some(p) = named() {
-        return OpenOptions::new().create(true).append(true).open(&p).is_ok().then_some(p);
+        let file = OpenOptions::new().create(true).append(true).open(&p).ok()?;
+        let _ = NAMED.set(file);
+        return Some(p);
     }
     if LOG.get().is_none() {
         let log = LogFile::open(&dir?)?;
@@ -176,12 +292,14 @@ pub(crate) fn write(text: &str, error: bool) {
     }
 }
 
-/// The line of a fault, from inside the handler of it: the log is not waited for, as the faulting thread may hold it.
+/// The line of a fault, from inside the handler of it: nothing is allocated, and the log is not waited for, as the faulting
+/// thread may hold it. The line is the program's own, with nothing to leave out of it.
 pub fn crash(text: &str) {
-    if let Some(p) = named() {
-        to_named(&p, text);
+    if let Some(mut f) = NAMED.get() {
+        let _ = f.write_all(text.as_bytes());
+        let _ = f.write_all(b"\n");
     } else if let Some(Ok(mut l)) = LOG.get().map(|(_, l)| l.try_lock()) {
-        l.write(text, true);
+        l.write_crash(text);
     }
 }
 
@@ -259,9 +377,19 @@ mod tests {
     fn codes_secrets_and_addresses_are_left_out() {
         for (text, want) in [
             ("join BTM-25ZG-0001-XT3P-MHTP-ZXSX.", "join BTM-[hidden]."),
+            // mistyped or of the earlier form
+            ("BTM-25ZG-0001-XT3P-MHTP-ZXSX-SGR8-AZZP-PG0C", "BTM-[hidden]"),
+            ("btm 9zzz zzzz zzzz zzzz zzzz!", "BTM-[hidden]!"),
+            ("btm9zzzzzzzzzzzzzzzzzzz", "BTM-[hidden]"),
+            ("BTM-short BTM-25ZG0001XT3PMHTPZXSX", "BTM-short BTM-[hidden]"),
+            ("btm could not open the window of the game", "btm could not open the window of the game"),
+            ("C:/t/btm-playtest-errors-14068/no-such-game", "C:/t/btm-playtest-errors-14068/no-such-game"),
             ("BTM-short stays", "BTM-short stays"),
             ("cannot reach 192.168.1.7:4000, or 8.8.8.8.", "cannot reach [address]:4000, or [address]."),
             ("unknown argument --secret 00ff00ff00", "unknown argument --secret [hidden]"),
+            ("--secret  not-hex! and on", "--secret  [hidden] and on"),
+            ("unknown argument --secret=Zz!9 x", "unknown argument --secret=[hidden] x"),
+            ("netplay: --secret is 10 hex digits", "netplay: --secret is 10 hex digits"),
             ("btm 0.6.1, driver 31.0.101.5333, é 1.2", "btm 0.6.1, driver 31.0.101.5333, é 1.2"),
         ] {
             assert_eq!(clean(text), want);

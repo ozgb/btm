@@ -1,9 +1,10 @@
 //! Why a run ended, told to a player who sees no terminal (specs/host-window.md, section 4.9): the message box and the log file.
 
 use host_window::{errorbox, logfile};
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 /// What tells whether anybody is there to read a box, and whether another way tells them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,6 +44,17 @@ fn reason(error: &str) -> &str {
     error.split("\nusage:").next().unwrap_or(error).trim()
 }
 
+/// Whether the reason of a match between people says that the player ended it.
+fn chosen(why: &str) -> bool {
+    why.starts_with("lockstep: the player ") || why.starts_with("lockstep: ended before tick 1: left")
+}
+
+/// Whether Rust ends the program at once after a panic with this message: one that reaches a function it may not pass through, one
+/// in a destructor while another unwinds, or a broken promise of unsafe code. (`PanicHookInfo::can_unwind` is not stable.)
+fn ends_here(message: &str) -> bool {
+    matches!(message, "panic in a function that cannot unwind" | "panic in a destructor during cleanup") || message.starts_with("unsafe precondition")
+}
+
 impl Run {
     /// Whether a box may be shown at all.
     pub fn may_show(&self) -> bool {
@@ -62,6 +74,8 @@ impl Run {
             ),
             End::Error(e) if e.starts_with("no game directory") => ("btm can't find your Total Annihilation folder.", e, String::new()),
             End::Error(e) => ("btm stopped because of an error.", e, String::new()),
+            // closing the window or leaving is no news to the player; a match out of step is
+            End::Status(code, why) if code != 4 && chosen(why) => return None,
             End::Status(code, why) => (
                 match code {
                     2 => "The match did not start.",
@@ -116,8 +130,10 @@ impl Run {
 static RUN: OnceLock<Run> = OnceLock::new();
 static GPU: AtomicBool = AtomicBool::new(false);
 static SHADERS: AtomicBool = AtomicBool::new(false);
-/// The last panic, for the box of one that ends the program on the spot.
-static PANIC: Mutex<String> = Mutex::new(String::new());
+thread_local! {
+    /// The thread's last two panics, the last one last: for the box of one that ends the program on the spot.
+    static BEFORE: RefCell<[String; 2]> = const { RefCell::new([String::new(), String::new()]) };
+}
 static PANICS: AtomicU32 = AtomicU32::new(0);
 /// A panic that goes on being caught, such as one for each frame, is logged this many times.
 const PANICS_LOGGED: u32 = 50;
@@ -133,8 +149,21 @@ fn who() -> (bool, bool) {
 fn stderr_kept() -> bool {
     use std::io::IsTerminal;
     use std::os::windows::io::AsRawHandle;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileType(file: *mut std::ffi::c_void) -> u32;
+    }
     let e = std::io::stderr();
-    !e.as_raw_handle().is_null() && !e.is_terminal()
+    // SAFETY: the call takes any handle, a null one too
+    let kind = unsafe { GetFileType(e.as_raw_handle().cast()) };
+    keeps(e.is_terminal(), kind)
+}
+
+/// Whether what goes to a handle of this type stays: a file (1) or a pipe (3), and no terminal (which some have as a pipe).
+/// The null device is a character device (2).
+#[cfg(any(windows, test))]
+fn keeps(terminal: bool, file_type: u32) -> bool {
+    !terminal && matches!(file_type, 1 | 3)
 }
 
 /// There is a box on Windows only.
@@ -188,6 +217,7 @@ pub fn start(argv: &[String]) {
     });
     if let Some(t) = text(End::Crash) {
         errorbox::on_crash("btm", &t);
+        errorbox::on_abort(aborted);
     }
 }
 
@@ -201,30 +231,44 @@ pub fn graphics(gpu_renderer: bool, mod_shaders: bool) {
     }
 }
 
+/// The C runtime is aborting the program. While a panic unwinds that is a second one in a destructor, and the first is told.
+fn aborted() {
+    let messages = BEFORE.try_with(|b| b.try_borrow().map(|b| b.clone()).unwrap_or_default()).unwrap_or_default();
+    let [before, last] = &messages;
+    let end = if std::thread::panicking() { End::Panic(if before.is_empty() { last } else { before }) } else { End::Crash };
+    if let Some(t) = text(end) {
+        if errorbox::claim() {
+            errorbox::show("btm", &t);
+        }
+    }
+}
+
 fn hook_panics() {
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         usual(info);
         let what = info.payload_as_str().unwrap_or("no message");
-        // Rust ends the program at once after this one: a panic has reached a function it may not pass through
-        let ends_here = what == "panic in a function that cannot unwind";
-        if ends_here || PANICS.fetch_add(1, Ordering::Relaxed) < PANICS_LOGGED {
+        let ends = ends_here(what);
+        if ends || PANICS.fetch_add(1, Ordering::Relaxed) < PANICS_LOGGED {
             let thread = std::thread::current();
             let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
             host_window::log_error(&format!("panic on thread {:?}{at}: {what}", thread.name().unwrap_or("unnamed")));
         }
-        // nothing is waited for here: the panic may come with any lock held
-        if let Ok(mut last) = PANIC.try_lock() {
-            if ends_here {
-                if let Some(t) = text(End::Panic(last.as_str())) {
-                    if errorbox::claim() {
-                        errorbox::show("btm", &t);
-                    }
-                }
-            } else {
-                *last = what.to_string();
+        let _ = BEFORE.try_with(|b| {
+            let Ok(mut b) = b.try_borrow_mut() else { return };
+            if !ends {
+                b.swap(0, 1);
+                b[1] = what.to_string();
+                return;
             }
-        }
+            // a destructor's panic comes on top of the one that was unwinding, which is the one to tell
+            let first = if what == "panic in a destructor during cleanup" && !b[0].is_empty() { &b[0] } else { &b[1] };
+            if let Some(t) = text(End::Panic(first)) {
+                if errorbox::claim() {
+                    errorbox::show("btm", &t);
+                }
+            }
+        });
     }));
 }
 
@@ -240,9 +284,7 @@ pub fn ended(end: End) {
         // taken already: a failure of the host has its box up, and that thread ends the program
         if errorbox::claim() {
             // the sound stops and the window goes first: nothing draws it while the box is up
-            if host_window::state::shared().audio.get().is_some() {
-                host_window::slots::close_program();
-            }
+            host_window::slots::close_program();
             errorbox::show("btm", &t);
         }
     }
@@ -284,6 +326,94 @@ mod tests {
         assert!(PERSON.box_text(End::Crash, None).unwrap().ends_with("No log file could be written."));
         let long = of(End::Error(&"é".repeat(5000)));
         assert!(long.chars().count() < 1100 && long.contains("é...\n"));
+    }
+
+    #[test]
+    fn an_end_the_player_chose_gets_no_box() {
+        for why in ["lockstep: the player closed the match; 0 ticks", "lockstep: the player left the match; x", "lockstep: ended before tick 1: left"] {
+            assert!(PERSON.box_text(End::Status(2, why), None).is_none() && PERSON.box_text(End::Status(3, why), None).is_none(), "{why}");
+            assert!(PERSON.box_text(End::Status(4, why), None).is_some());
+        }
+        assert!(PERSON.box_text(End::Status(2, "lockstep: ended before tick 1: the host is gone"), None).is_some());
+    }
+
+    #[test]
+    fn standard_error_is_kept_by_a_file_or_a_pipe() {
+        assert!(keeps(false, 1) && keeps(false, 3));
+        assert!(!keeps(false, 2) && !keeps(false, 0) && !keeps(true, 3));
+    }
+
+    /// Codes as the program makes them, in the forms they are read in, are in no log.
+    #[test]
+    fn no_form_of_a_code_is_logged() {
+        use btm_net::invite::Invite;
+        let mut n = 0x9E37_79B9_7F4A_7C15u64;
+        for i in 0..200u32 {
+            n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let secret: [u8; 5] = n.to_be_bytes()[..5].try_into().unwrap();
+            let invite = Invite { addr: std::net::Ipv4Addr::new(10, (n >> 8) as u8, (n >> 16) as u8, 1), port: 1 + (n >> 32) as u16 % 60000, secret, symmetric: i & 1 != 0, mapped: i & 2 != 0 };
+            let code = invite.encode();
+            let body = code[4..].replace('-', "");
+            let alike = body.replace('0', "o").replace('1', "l");
+            let spaced: Vec<String> = body.chars().map(String::from).collect();
+            for form in [code.clone(), code.to_lowercase(), code.replace('-', ""), code.replace('-', " "), code[4..].to_string(), body.clone(), body.to_lowercase(), body.replace('1', "I"), alike, spaced.join(" "), format!("BTM {body}")] {
+                assert_eq!(Invite::decode(&form), Ok(invite.clone()), "{form}");
+                for line in [form.clone(), format!("unknown argument {form}"), format!("join \"{form}\", then"), format!("x\n{form}\nand")] {
+                    let left = host_window::logfile::clean(&line);
+                    assert!(left.contains("BTM-[hidden]") && !left.to_ascii_uppercase().replace([' ', '-'], "").contains(&body[4..16]), "{line} -> {left}");
+                }
+            }
+        }
+    }
+
+    /// The test runs itself again to be the program that ends on the spot, with a file for the box.
+    #[test]
+    fn a_panic_that_cannot_unwind_is_told_with_the_first_message() {
+        const NAME: &str = "report::tests::a_panic_that_cannot_unwind_is_told_with_the_first_message";
+        if let Ok(how) = std::env::var("BTM_TEST_ABORT") {
+            #[cfg(windows)]
+            {
+                #[link(name = "kernel32")]
+                extern "system" {
+                    fn SetErrorMode(mode: u32) -> u32;
+                }
+                // SAFETY: the system shows nothing of its own for this process
+                unsafe { SetErrorMode(3) };
+            }
+            start(&[]);
+            struct Again;
+            impl Drop for Again {
+                fn drop(&mut self) {
+                    panic!("second");
+                }
+            }
+            extern "C" fn no_way_out() {
+                panic!("first");
+            }
+            if how == "destructor" {
+                let _again = Again;
+                panic!("first");
+            }
+            no_way_out();
+        }
+        for how in ["destructor", "extern"] {
+            let file = |n: &str| std::env::temp_dir().join(format!("btm-abort-{n}-{how}-{}.txt", std::process::id()));
+            let (boxed, log) = (file("box"), file("log"));
+            let _ = std::fs::remove_file(&boxed);
+            let _ = std::fs::remove_file(&log);
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([NAME, "--exact"])
+                .env("BTM_TEST_ABORT", how)
+                .env("BTM_ERROR_BOX_FILE", &boxed)
+                .env("BTM_HOST_LOG", &log)
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{how}");
+            let want = format!("btm\nbtm stopped because of a fault in the program. This is a bug: please report it.\n\nfirst\n\nThe log of this run, to send when you report a problem:\n{}\n", log.display());
+            assert_eq!(std::fs::read_to_string(&boxed).unwrap_or_default(), want, "{how}");
+            let _ = std::fs::remove_file(&boxed);
+            let _ = std::fs::remove_file(&log);
+        }
     }
 
     #[test]

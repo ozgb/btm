@@ -3288,7 +3288,38 @@ pub fn connect(a: &Args) -> Result<Start, String> {
     Ok(Start::Connected(Box::new(Connected { hook: NetHook { inner, record: Some(record), last: 0, backlog: Default::default(), max_backlog: if large { MAX_BACKLOG } else { 0 }, pacing: PacingLog::open() }, net, shared, player_colors, slot, hash_every })))
 }
 
-/// Where the line of the crash report also goes, such as a log file.
+/// A line made where nothing may be allocated: what does not fit is left out.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Fixed {
+    text: [u8; 384],
+    len: usize,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Fixed {
+    fn new() -> Fixed {
+        Fixed { text: [0; 384], len: 0 }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.text[..self.len]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Write for Fixed {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        // one byte stays for the line's end
+        let mut n = s.len().min(self.text.len() - 1 - self.len);
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.text[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+/// Where the line of the crash report also goes, such as a log file. It is called from inside the fault's handler.
 #[cfg_attr(not(windows), allow(dead_code))]
 static CRASH_NOTE: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
@@ -3319,11 +3350,24 @@ pub fn install_crash_report() {
     extern "system" {
         fn AddVectoredExceptionHandler(first: u32, handler: unsafe extern "system" fn(*mut Pointers) -> i32) -> *mut c_void;
         fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn WriteFile(file: *mut c_void, bytes: *const u8, count: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
+    }
+    /// Standard error with no lock of the program's and nothing allocated.
+    unsafe fn to_stderr(bytes: &[u8]) {
+        const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+        let mut written = 0;
+        WriteFile(GetStdHandle(STD_ERROR_HANDLE), bytes.as_ptr(), bytes.len() as u32, &mut written, std::ptr::null_mut());
+    }
+    std::thread_local! {
+        /// The thread is in the report of a fault: a fault in the report is not reported.
+        static REPORTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
     unsafe extern "system" fn handler(p: *mut Pointers) -> i32 {
         let r = &*(*p).record;
         // the faults that end a program; anything else is somebody's ordinary exception
-        if matches!(r.code, 0xC000_0005 | 0xC000_00FD | 0xC000_001D | 0xC000_0409 | 0xC000_0006) {
+        if matches!(r.code, 0xC000_0005 | 0xC000_00FD | 0xC000_001D | 0xC000_0409 | 0xC000_0006) && !REPORTING.replace(true) {
+            use std::fmt::Write;
             let base = GetModuleHandleW(std::ptr::null()) as usize;
             let at = r.address as usize;
             let what = match r.info[0] {
@@ -3331,17 +3375,25 @@ pub fn install_crash_report() {
                 1 => "writing",
                 _ => "running",
             };
-            let line = format!(
-                "crash: fault {:#x} at {at:#x} (the program is at {base:#x}: offset {:#x}), {what} address {:#x}, on thread {:?}",
+            let mut line = Fixed::new();
+            let _ = write!(
+                line,
+                "crash: fault {:#x} at {at:#x} (the program is at {base:#x}: offset {:#x}), {what} address {:#x}",
                 r.code,
                 at.wrapping_sub(base),
-                r.info[1],
-                std::thread::current().name().unwrap_or("unnamed")
+                r.info[1]
             );
-            eprintln!("{line}");
+            // what is known goes out first: naming the thread may allocate, for a thread that is not Rust's
+            to_stderr(line.as_str().as_bytes());
+            let said = line.len;
+            let thread = std::thread::current();
+            let _ = write!(line, ", on thread {:?}", thread.name().unwrap_or("unnamed"));
+            to_stderr(&line.as_str().as_bytes()[said..]);
+            to_stderr(b"\n");
             if let Some(note) = CRASH_NOTE.get() {
-                note(&line);
+                note(line.as_str());
             }
+            REPORTING.set(false);
         }
         // let the system go on as it would have
         0
@@ -3357,6 +3409,48 @@ pub fn install_crash_report() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_of_a_fixed_size_is_cut_at_a_character() {
+        use std::fmt::Write;
+        let mut line = Fixed::new();
+        let _ = write!(line, "crash: {:#x}", 0xC000_0005u32);
+        assert_eq!(line.as_str(), "crash: 0xc0000005");
+        let _ = write!(line, "{}", "é".repeat(400));
+        assert!(line.as_str().len() <= 383 && line.as_str().ends_with('é'));
+    }
+
+    /// The test runs itself again to be the program that faults.
+    #[cfg(windows)]
+    #[test]
+    fn a_fault_is_reported_on_standard_error_and_to_the_note() {
+        const NAME: &str = "tests::a_fault_is_reported_on_standard_error_and_to_the_note";
+        if let Ok(file) = std::env::var("BTM_TEST_FAULT") {
+            static FILE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let _ = FILE.set(file);
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn SetErrorMode(mode: u32) -> u32;
+            }
+            install_crash_report();
+            note_crashes(|line| {
+                let _ = std::fs::write(FILE.get().unwrap(), line);
+            });
+            // SAFETY: the system shows nothing of its own for this process; the write faults, which is the test
+            unsafe {
+                SetErrorMode(3);
+                std::ptr::write_volatile(std::hint::black_box(8usize) as *mut u8, 0);
+            }
+        }
+        let file = std::env::temp_dir().join(format!("btm-fault-{}.txt", std::process::id()));
+        let out = std::process::Command::new(std::env::current_exe().unwrap()).args([NAME, "--exact", "--nocapture"]).env("BTM_TEST_FAULT", &file).output().unwrap();
+        let noted = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        assert!(!out.status.success());
+        assert!(noted.starts_with("crash: fault 0xc0000005 at 0x") && noted.contains("writing address 0x8, on thread \""), "{noted}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(&format!("{noted}\n")), "{err}");
+    }
 
     #[test]
     fn a_match_of_the_flags_is_made_again_for_the_people_present() {

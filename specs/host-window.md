@@ -511,8 +511,9 @@ line to its log. A device that fails while playing is treated the same way from 
   system raises and nothing handles. One box at most in a run. The window goes and the sound stops first (at a fault that the system raises the
   window may stay, frozen, behind the box). The box says what happened in plain words, then the reason, then where the log is. For a lost or
   missing graphics adapter it names what may help, among it turning mod shaders and the GPU renderer off where they are on.
-- **When there is none.** A run with `--headless` or `--net-out`; a run whose standard error goes into a file or a pipe, since whoever started
-  the program keeps what it said; and an error of the command line where other programs share the console, since the terminal stays. A game
+- **When there is none.** An end that the player chose: closing the window or leaving a match between people, also while it still loads (the
+  exit status stays as it is; a match out of step has its box all the same). A run with `--headless` or `--net-out`; a run whose standard error goes into a file or a pipe, since whoever started
+  the program keeps what it said (the null device keeps nothing); and an error of the command line where other programs share the console, since the terminal stays. A game
   directory that is missing or not there is no error of the command line.
 - **The log.** A run that is not `--headless` writes `btm.log` in the directory `btm` of the user's local data directory: its version and
   system, the lines of the host's log, its errors, panics and the line of a fault, each as it happens. The log of the run before is kept as

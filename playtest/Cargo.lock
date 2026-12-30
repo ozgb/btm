@@ -294,6 +294,7 @@ dependencies = [
  "btm-files",
  "btm-host-window",
  "btm-made-data",
+ "btm-net",
  "btm-netplay",
  "core",
  "dirs",

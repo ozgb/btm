@@ -35,9 +35,13 @@ pub fn claim() -> bool {
 }
 
 /// Waits without end while another thread has a box up, so that ending the program does not take the box away: that thread ends
-/// the program when the box is closed.
+/// the program when the box is closed. The thread's window messages go on being taken on Windows: the window that is to be hidden
+/// may be this thread's.
 pub(crate) fn wait_for_box() {
     if CLAIM.get().is_some_and(|t| *t != std::thread::current().id()) {
+        #[cfg(windows)]
+        win::pump_for_ever();
+        #[cfg(not(windows))]
         loop {
             std::thread::park();
         }
@@ -91,6 +95,26 @@ pub fn on_crash(title: &str, text: &str) {
     let _ = (title, text);
 }
 
+/// Calls `told` when the C runtime aborts the program, on the aborting thread: that is how Windows ends one whose destructor
+/// panics while another panic unwinds, without telling the panic hook. Only on Windows.
+pub fn on_abort(told: fn()) {
+    #[cfg(windows)]
+    {
+        static TOLD: OnceLock<fn()> = OnceLock::new();
+        extern "C" fn aborting(_: libc::c_int) {
+            if let Some(f) = TOLD.get() {
+                f();
+            }
+        }
+        if TOLD.set(told).is_ok() {
+            // SAFETY: the handler is a function of this program and stays; the abort goes on when it returns
+            unsafe { libc::signal(libc::SIGABRT, aborting as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = told;
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
@@ -119,6 +143,37 @@ mod win {
             id: *mut u32,
         ) -> *mut c_void;
         fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+    }
+
+    #[repr(C)]
+    struct Message {
+        window: *mut c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        time: u32,
+        point: [i32; 2],
+        private: u32,
+    }
+
+    /// Takes and dispatches this thread's messages until the program ends.
+    pub fn pump_for_ever() -> ! {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetMessageW(message: *mut Message, window: *mut c_void, first: u32, last: u32) -> i32;
+            fn DispatchMessageW(message: *const Message) -> isize;
+        }
+        loop {
+            let mut m = Message { window: std::ptr::null_mut(), message: 0, wparam: 0, lparam: 0, time: 0, point: [0; 2], private: 0 };
+            // SAFETY: the message is this function's own, and is dispatched only when it was filled
+            unsafe {
+                if GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+                    DispatchMessageW(&m);
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        }
     }
 
     /// Both strings end in a NUL.

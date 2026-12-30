@@ -19,6 +19,8 @@ serde_json = "1"
 # the game data of tests/menus.rs
 [dev-dependencies]
 btm-made-data = { path = "../made-data" }
+# the codes that the log's test hides
+btm-net = { path = "../net" }
 
 [features]
 default = ["jit"]

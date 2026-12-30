@@ -391,7 +391,17 @@ fn redraw_from(from_present: bool) {
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
     let snap = w.snapshot();
-    show(w, snap, from_present, 0);
+    let lost = show(w, snap, from_present, 0);
+    die_unheld(guard, lost);
+}
+
+/// `die` with the window let go of, where `show` found the adapter lost: the box stays up a long while, and the thread that pumps
+/// the window's messages (which hide it) must not wait for the window meanwhile.
+fn die_unheld(guard: MutexGuard<'_, Option<Win>>, lost: Option<String>) {
+    drop(guard);
+    if let Some(why) = lost {
+        die(&format!("the graphics adapter is lost: {why}"));
+    }
 }
 
 /// The least time from a picture to one that only moves the cursor. The game's next frame waits for such a picture, so one for
@@ -419,11 +429,13 @@ fn retry_surface() {
     };
     let Some(w) = guard.as_mut() else { return };
     let snap = w.snapshot();
-    show(w, snap, false, round);
+    let lost = show(w, snap, false, round);
+    die_unheld(guard, lost);
 }
 
-/// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
-fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
+/// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try). Gives why the adapter is lost, if it
+/// is: the window is hidden then, and the caller ends the program.
+fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) -> Option<String> {
     if w.cursor_visible != snap.windowed {
         platform::show_pointer(&w.window, &w.hidden_pointer, snap.windowed);
         w.cursor_visible = snap.windowed;
@@ -453,7 +465,7 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
             Shown::Again => continue,
             Shown::Dead(why) => {
                 w.window.set_visible(false);
-                die(&format!("the graphics adapter is lost: {why}"))
+                return Some(why.to_string());
             }
             Shown::Done | Shown::Skipped => {
                 done = true;
@@ -471,10 +483,11 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
             Instant::now() + Duration::from_millis(wait),
         ))
     };
-    if let Some(why) = crate::gpu::take_failure() {
+    let lost = crate::gpu::take_failure();
+    if lost.is_some() {
         w.window.set_visible(false);
-        die(&format!("the graphics adapter is lost: {why}"));
     }
+    lost.map(|why| why.to_string())
 }
 
 fn grab(w: &mut Win) {

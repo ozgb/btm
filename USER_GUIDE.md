@@ -567,5 +567,5 @@ programs that run at the same time write a log each, the second as `btm-2.log`.
 When you report a problem, send the log and say what you were doing. Its first line says which version you run, as `--version`
 prints it. The log holds no invite codes and no IP addresses, but it can hold the names of your folders, your user name among them.
 
-There is no box when btm-lobby started btm (the lobby says what happened itself), with `--headless` or `--net-out`, or with btm's error
+There is no box when you closed the window or left the match yourself, when btm-lobby started btm (the lobby says what happened itself), with `--headless` or `--net-out`, or with btm's error
 output sent to a file.
