@@ -9,8 +9,8 @@ at the same time: edit only the files your task names, and if a build error is i
 * All modules share ONE linear memory (docs/module-abi.md section 2). `host::Host` (the wasmi store's data) keeps `mem: Mem` (`mem.rs`: `r8 r16
   r32 r64 rf32 w8 w16 w32 w64 wf32 read write fill copy cstr field_str ok`, addresses are linear `u32`; an address outside the memory reads 0 and
   writes nothing). Never hold a slice across a call into a module.
-* The state block starts at `host::BLOCK_BASE` (1048576). A pointer STORED in a record of the block (a `Ref`) is a block OFFSET (linear address =
-  `BLOCK_BASE + offset`, 0 is null); a pointer ARGUMENT of a slot or an import is a linear address (docs/module-abi.md 7.1). `Host::blk(off)` and
+* The state block starts at `host::BLOCK_BASE` (1048576). A pointer STORED in a record of the block as a `Ref` is a block OFFSET (linear address =
+  `BLOCK_BASE + offset`, 0 is null); a raw (non-`Ref`) pointer field (`Game.options`, `Game.fogGrid`, `Mission.mapList`) holds a LINEAR address (0 is null); a pointer ARGUMENT of a slot or an import is a linear address (docs/module-abi.md 7.1). `Host::blk(off)` and
   `Host::off(addr)` convert. Pointers into the load-data region (`LOAD_BASE`..) are absolute linear addresses.
 * `host.game` is the linear address of the `Game` record, `host.sim` the `SimGlobals` record. Field offsets of every record of the kit's
   `layout.json` are constants in `layout_gen.rs`: `layout_gen::Game::players`, `layout_gen::Player::SIZE`, `layout_gen::Player::type_` (Rust keywords get a

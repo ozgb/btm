@@ -10,10 +10,12 @@ engine_slots! {
     (Players, "UpdateBlink", update_blink),
 }
 
-/// The table `Game.options` points at (a block offset): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
+/// The table `Game.options` points at (a linear address): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
 /// them, of which the module reads the metal and the energy.
 pub mod opt {
     pub const SIZE: u32 = 24;
+    /// The size of the whole `SkirmishOptionsTable` record (`layout.json`): eleven entries, then the flags, the map name and the difficulty.
+    pub const TABLE_SIZE: u32 = 556;
     pub const CONTROLLER: u32 = 0; // 0 open, 1 human, 2 computer
     pub const SIDE: u32 = 4;
     pub const TEAM: u32 = 8; // 5 none

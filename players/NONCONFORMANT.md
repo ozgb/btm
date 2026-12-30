@@ -3,10 +3,11 @@
 The setup slots (`SetupPlayerSlot`, `InitPlayerResources`, `RebuildAIFeatureCells`, `NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`) have no recording (spec K14), so the gate cannot confirm any of them; each follows the spec text.
 
 - **Null and out-of-range arguments are passed over.** `SetupPlayerSlot` ignores a slot above 10; `RegisterConditions` and `FreeConditions` do nothing for a null object, and `RegisterConditions` for a null file; `NewConditions` returns 0 and writes nothing when `SimAlloc` gives null. The spec puts these outside the contract (K16 and the slot texts).
-- **A null `info` record in `SetupPlayerSlot`** skips the writes to `info` (`kind`, `bit5`), and a type-2 name then reads side 0 (`Arm`). The spec does not define a slot without `info`.
+- **A null `info` record in `SetupPlayerSlot`** skips the writes to `info` (`kind`, `bit5`), and a type-2 name is then `Core` (only a present `info` with side 0 gives `Arm`). The spec does not define a slot without `info`.
 - **A null `Game.options` in `InitPlayerResources` (game type 2)** writes nothing for the player (the spec says the case is outside the contract, K11). In game type 3 a host without `info` writes nothing either.
 - **`SetupPlayerSlot` compares the argument `type` with 3 as the full sign-extended int**, not its low byte; the two agree for every value a caller passes.
 - **Text keys of `RegisterConditions` are parsed leniently.** A comma that is missing is skipped (the next field is read from where the text stands, so `CORFAV 8000 4700 400` gives x 8000, z 4700, radius 400) and an integer that is missing reads as 0; a name of 32 characters or more is cut to 31 and a NUL (K16 leaves both undefined). A list is capped at 16 conditions (a 17th is not added; no mission has more than 18 keys).
+- **Choices the spec leaves open:** `Respawn` does nothing for a player whose side is 5 or more (K10, no commander). `PLAYERS_SET_WATCHING` for a seat without `info`, or not active, is refused (outcome 0). `SET_TYPE` with a null `info` skips the `info` writes. A unit definition that is null (`Game.unitDefs` entry) makes the respawn return without a commander. A null result of `SimAlloc` for `explored` (which the spec says never happens) is stored as a bogus offset, not skipped.
 - **`PlayerInfo.memory` is not written** (K13): no import gives the machine's memory.
 - **The names `Player`, `Arm` and `Core` are the English texts** (K12).
 - **`InitPlayers` frees a non-null `explored` before it allocates** (K9); no recording holds that case.

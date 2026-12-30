@@ -38,7 +38,7 @@ pub struct Setup {
     pub max_units: u32,
 }
 
-/// The block offset of the array of eleven `PlayerInfo` records and of the skirmish options, allocated once.
+/// The array of eleven `PlayerInfo` records (block offsets) and the skirmish options table (`Game.options`, a linear address), allocated once.
 pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let mut first = 0;
     for i in 0..11u32 {
@@ -51,7 +51,7 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
         h.mem.w32(h.game + L::Game::players + L::Player::SIZE * i + L::Player::info, h.off(a));
     }
     let _ = first;
-    let o = sim_alloc(c, opt::SIZE * 10)?;
+    let o = sim_alloc(c, opt::TABLE_SIZE)?;
     let h = host(c);
     h.gw32(L::Game::options, o);
     Ok(())
