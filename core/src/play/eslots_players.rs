@@ -42,7 +42,7 @@ fn opt_addr(h: &Host, i: u32) -> u32 {
     if o == 0 {
         0
     } else {
-        h.blk(o) + opt::SIZE * i
+        o + opt::SIZE * i
     }
 }
 
@@ -232,7 +232,7 @@ mod tests {
         let h = host(&mut st);
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));
-        h.gw32(L::Game::options, h.off(o));
+        h.gw32(L::Game::options, o);
         st
     }
 

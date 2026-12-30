@@ -53,7 +53,7 @@ pub fn alloc_records<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), Stri
     let _ = first;
     let o = sim_alloc(c, opt::SIZE * 10)?;
     let h = host(c);
-    h.gw32(L::Game::options, h.off(o));
+    h.gw32(L::Game::options, o);
     Ok(())
 }
 
@@ -147,7 +147,7 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     st.num_players = num_players;
     let h = host(c);
     // the options table
-    let opt = h.blk(h.g32(L::Game::options));
+    let opt = h.g32(L::Game::options);
     for i in 0..10u32 {
         let o = opt + opt::SIZE * i;
         h.mem.fill(o, opt::SIZE as usize, 0);

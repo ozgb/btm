@@ -869,7 +869,7 @@ fn match_players(h: &Host, ty: i32) -> i32 {
             }
         }
         2 => {
-            let opts = h.blk(h.g32(L::Game::options));
+            let opts = h.g32(L::Game::options);
             if opts != 0 {
                 for i in (0..10u32).rev() {
                     if h.mem.r32(opts + super::eslots_players::opt::SIZE * i + super::eslots_players::opt::CONTROLLER) != 0 {
@@ -2134,7 +2134,7 @@ mod tests {
         let opts = sim_alloc(&mut r.store, 240).unwrap();
         let h = host(&mut r.store);
         h.mem.w32(opts + 48, 2);
-        h.gw32(L::Game::options, h.off(opts));
+        h.gw32(L::Game::options, opts);
         assert_eq!(match_players(h, 2), 3);
     }
 }

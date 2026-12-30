@@ -72,7 +72,7 @@ impl PlayerId {
 
 record! {
     pub struct Game: 234062 {
-        /// The skirmish's options table, as a block offset.
+        /// The skirmish's options table, as a linear address (0 for null).
         options: u32 = 10656,
         player_count: u16 = 10812,
         local_player: u8 = 10818,

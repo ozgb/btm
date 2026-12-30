@@ -155,7 +155,7 @@ pub fn init_resources() {
             GameType::Skirmish => {
                 let table = game().options().get();
                 if table != 0 {
-                    let entry = g_blockBase.get().wrapping_add(table).wrapping_add(24 * id.index() as u32);
+                    let entry = table.wrapping_add(24 * id.index() as u32);
                     // SAFETY: the options table has an entry of six ints for each player.
                     let (metal, energy) = unsafe { (Field::<i32>::at(entry + 12).get(), Field::<i32>::at(entry + 16).get()) };
                     player.energy().set(energy as f32);
