@@ -1,3 +1,29 @@
+# mission implementation notes
+
+The mission module is updated to `specs/mission.md` (kit `interfaces-v268`): the seven setup slots are exports now, with the manifest entry's new imports and publishes.
+Details are in `mission/IMPLEMENTATION-NOTES.md` and `mission/NONCONFORMANT.md`.
+
+## What was built
+- **Module** (`mission/`): the TDF reader and the load in `no_std` Rust over raw block access, the 12 queries kept, `build.sh` with the NaN and fuel passes and the name section dropped.
+- **Core** (`core/`): the natives of the seven slots, the native mission loader, the schema choice, the map list and the meteor publish are removed. `load_match_mission`, the scenario setup and
+  `AdvanceMission` call the module's exports; `Emit` of kinds 64, 65 and 66 by the mission module is published from the engine outbox (ABI 18.3); `core/manifest.json` leaves the seven slots out of
+  mission's `engine` list and declares `signatures.players` for the three conditions slots the module imports (players' entry still keeps them in `engine`); the combined manifest is regenerated.
+  The tests of the native loader run against the module.
+
+## Verdicts, in order
+1. req1: `equal` (both recordings of `mission`, recordings route, budgets not judged).
+
+## Checks before the hand-over
+- `sh mission/build.sh`: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21182 -> 20006 bytes`.
+- `python3 -I tools/manifest.py check`: exit 0.
+- `cargo clippy --target x86_64-unknown-linux-musl --locked --all-targets -- -D warnings` in `core/`: clean (the host's default target fails on this machine's proc-macro build, so the musl target is used).
+- `cargo test --target x86_64-unknown-linux-musl --locked` in `core/`: 148 passed, 1 failed: `the_multiplayer_presentation_fits`, because `core/modules/presentation_mp.wasm` is an empty placeholder in this checkout (the presentation variants were not built here); it does not involve mission.
+
+## Where the spec or kit was unclear
+- No recording holds a setup slot (K1): the slots are checked only by the core's tests above, which come from the old native loader's expectations.
+- The ABI 18.9 row of `players` lists the conditions slots as the module's exports, while the repository's players module (judged at an older pin) keeps them in `engine`: the core answers them natively and the mission module's imports of them need `signatures.players` in the core manifest.
+- K4, K5, K9, K10 as in `mission/NONCONFORMANT.md`.
+
 # wind_meteors implementation notes
 
 ## What was built
