@@ -147,8 +147,8 @@ pub unsafe fn sparks_step(l: &mut Layer) {
     let m = mm();
     // D is the backdrop with what is drawn over it since the redraw; the stored run meets nothing but the marks of this step
     copy(D_ADDR, B_ADDR, PIX);
-    for i in 0..100 {
-        let mut s = m.sparks[i];
+    for spark in &mut m.sparks {
+        let mut s = *spark;
         if s.active != 0 {
             let p = (s.x as i32 + 640 * s.y as i32) as usize;
             if p < PIX {
@@ -195,7 +195,7 @@ pub unsafe fn sparks_step(l: &mut Layer) {
                 }
             }
         }
-        m.sparks[i] = s;
+        *spark = s;
     }
     l.dirty = 1;
 }

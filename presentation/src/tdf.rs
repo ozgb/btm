@@ -51,7 +51,7 @@ impl Cur {
     unsafe fn skip_ws(&mut self) -> i32 {
         loop {
             let c = self.get();
-            if c < 0 || c > 32 {
+            if !(0..=32).contains(&c) {
                 return c;
             }
         }
@@ -170,9 +170,7 @@ unsafe fn run(cur: &mut Cur, nodes: usize, emit: bool) -> usize {
                 }
             }
             b'}' => {
-                if depth > 0 {
-                    depth -= 1;
-                }
+                depth = depth.saturating_sub(1);
             }
             b';' => {}
             _ => {
@@ -292,7 +290,7 @@ impl Tdf {
 /// Reads a TDF file into the permanent arena and parses it.
 pub unsafe fn load_perm(path: &[u8]) -> Option<Tdf> {
     // the text and the node table (at most 32 bytes a byte of text) must fit, else the file counts as unreadable
-    if crate::fs::length(path) as usize > crate::mem::perm_left() / 34 {
+    if crate::fs::length(path) > crate::mem::perm_left() / 34 {
         return None;
     }
     let (p, n) = crate::fs::read_perm(path)?;
@@ -301,7 +299,7 @@ pub unsafe fn load_perm(path: &[u8]) -> Option<Tdf> {
 
 /// Reads a TDF file into the temporary arena and parses it (release with `tmp_release`).
 pub unsafe fn load_tmp(path: &[u8]) -> Option<Tdf> {
-    if crate::fs::length(path) as usize > crate::mem::tmp_left() / 34 {
+    if crate::fs::length(path) > crate::mem::tmp_left() / 34 {
         return None;
     }
     let (p, n) = crate::fs::read_tmp(path)?;

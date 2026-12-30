@@ -141,7 +141,7 @@ pub unsafe fn first_view() {
     s.seen = alloc(V_ORDER_ROWS * 8 + V_ORDER_ROWS + 8) as u32;
     let mw = r32(v + V_MAP_WIDTH) as usize;
     let mh = r32(v + V_MAP_HEIGHT) as usize;
-    if mw == 0 || mh == 0 || mw.checked_mul(mh).map_or(true, |c| c > crate::defs::MAP_CELLS_MAX) {
+    if mw == 0 || mh == 0 || mw.checked_mul(mh).is_none_or(|c| c > crate::defs::MAP_CELLS_MAX) {
         return;
     }
     let n = mw * mh;
@@ -259,12 +259,7 @@ pub unsafe fn was_visible(id: u32) -> bool {
 #[inline(never)]
 pub unsafe fn is_visible_now(id: u32) -> bool {
     let s = st();
-    for i in 0..s.vis_n as usize {
-        if s.vis[i] as u32 == id {
-            return true;
-        }
-    }
-    false
+    s.vis.iter().take(s.vis_n as usize).any(|&seen| seen as u32 == id)
 }
 
 /// The frame's `SIM_EVENT_*` kinds that write the message log.
@@ -769,7 +764,7 @@ unsafe fn model_box(def: u32) -> Option<([i32; 3], [i32; 3])> {
 #[inline(never)]
 pub unsafe fn hull_points(u: usize) -> Option<[(i32, i32); 4]> {
     let def = r16(u + U_UNIT_DEF_INDEX);
-    let (lo, hi) = model_box(def as u32)?;
+    let (lo, hi) = model_box(def)?;
     let (lo, hi) = ((lo[0], lo[1], lo[2]), (hi[0], hi[1], hi[2]));
     let corners = [(lo.0, lo.1, lo.2), (hi.0, lo.1, lo.2), (hi.0, lo.1, hi.2), (lo.0, lo.1, hi.2)];
     let bank = ri16(u + U_BANK);
@@ -898,8 +893,8 @@ pub unsafe fn draw_frame() {
     d::draw_explosions();
     d::draw_layer(7);
     // 12. the other units
-    for r in 0..unit_rows() as usize {
-        for k in 0..s.row_n[r] as usize {
+    for (r, &count) in s.row_n.iter().enumerate().take(unit_rows() as usize) {
+        for k in 0..count as usize {
             let Some(u) = row_unit(r, k) else { break };
             if r8(u + U_GROUND) == 0 {
                 unit_items(u);

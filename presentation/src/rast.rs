@@ -242,7 +242,7 @@ pub unsafe fn texture(name: &[u8], colour: i32) -> Result<Option<Tex>, ()> {
     let frame = if frames == 1 {
         0
     } else if frames == 10 && logos {
-        if colour < 0 || colour >= 10 {
+        if !(0..10).contains(&colour) {
             return Ok(None);
         }
         colour as usize
@@ -291,9 +291,20 @@ struct Vals {
     v: i32,
 }
 
+/// The `n` corners of a polygon: each one's place, shade and place in the texture.
+pub struct Corners<'a> {
+    pub n: usize,
+    pub x: &'a [i32],
+    pub y: &'a [i32],
+    pub z: &'a [i32],
+    pub s: &'a [i32],
+    pub u: &'a [i32],
+    pub v: &'a [i32],
+}
+
 /// The values of one side at row `r` (None when no edge of the side has the row).
 #[inline(never)]
-unsafe fn side(left: bool, imin: usize, imax: usize, n: usize, r: i32, x: &[i32], y: &[i32], z: &[i32], s: &[i32], u: &[i32], v: &[i32]) -> Option<Vals> {
+unsafe fn side(left: bool, (imin, imax): (usize, usize), r: i32, &Corners { n, x, y, z, s, u, v }: &Corners) -> Option<Vals> {
     let mut i = imin;
     let mut guard = 0;
     loop {
@@ -327,7 +338,8 @@ unsafe fn side(left: bool, imin: usize, imax: usize, n: usize, r: i32, x: &[i32]
 
 /// One convex polygon into the picture (the edges and the spans of 4.7), with the colour of `fill` at each pixel.
 #[inline(never)]
-pub unsafe fn fill_poly(pic: &Pic, n: usize, x: &[i32], y: &[i32], z: &[i32], s: &[i32], u: &[i32], v: &[i32], fill: Fill, shade: usize) {
+pub unsafe fn fill_poly(pic: &Pic, corners: &Corners, fill: Fill, shade: usize) {
+    let &Corners { n, x, y, .. } = corners;
     if n < 3 {
         return;
     }
@@ -355,7 +367,7 @@ pub unsafe fn fill_poly(pic: &Pic, n: usize, x: &[i32], y: &[i32], z: &[i32], s:
         return;
     }
     for r in y0..y1 {
-        let (lv, rv) = match (side(true, imin, imax, n, r, x, y, z, s, u, v), side(false, imin, imax, n, r, x, y, z, s, u, v)) {
+        let (lv, rv) = match (side(true, (imin, imax), r, corners), side(false, (imin, imax), r, corners)) {
             (Some(a), Some(b)) => (a, b),
             _ => continue,
         };
@@ -430,7 +442,7 @@ pub unsafe fn order_prims(pc: &Piece, out: usize) -> usize {
         w16(out + sel as usize * 2, a);
     }
     // a primitive's number has 16 bits here
-    if np < 3 || np > 0x10000 {
+    if !(3..=0x10000).contains(&np) {
         return np;
     }
     // heights, by the file's order of primitives
@@ -470,18 +482,17 @@ unsafe fn higher(a: usize, b: usize) -> bool {
 }
 
 /// The shade row of every vertex of a piece with the lit bit: `rows` gets one byte for each vertex. `pv` holds the posed vertices as
-/// 16.16 words (x, y, z), `faces` the primitive order (u16 each, `nf` of them, the first being the selection primitive when `skip`).
+/// 16.16 words (x, y, z), `faces` the primitives in order, without the selection
+/// primitive.
 #[inline(never)]
-pub unsafe fn vertex_rows(pc: &Piece, vc: usize, pv: usize, faces: usize, nf: usize, skip: bool, light: (f32, f32, f32), rows: usize, tmp: usize) {
+pub unsafe fn vertex_rows(pc: &Piece, vc: usize, pv: usize, faces: impl Iterator<Item = usize>, light: (f32, f32, f32), rows: usize, tmp: usize) {
     // tmp: vc * 4 f32 (sum x, y, z and the count)
     for i in 0..vc {
         for k in 0..4 {
             w32(tmp + (i * 4 + k) * 4, 0);
         }
     }
-    let start = if skip { 1 } else { 0 };
-    for fi in start..nf {
-        let k = r16(faces + fi * 2) as usize;
+    for k in faces {
         let (n, idx, _) = pc.prim(k);
         if n <= 0 || idx == 0 || n > 64 {
             continue;

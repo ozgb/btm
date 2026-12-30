@@ -48,7 +48,7 @@ unsafe fn set_own(i: usize, o: u32) {
 /// rounded up to a multiple of 4096.
 pub fn memory_size(w: i32, h: i32) -> u32 {
     let b = (w as f64 * h as f64 * 2.0 * 1.3) as u64 * 5;
-    (((b + 4095) / 4096) * 4096) as u32
+    (b.div_ceil(4096) * 4096) as u32
 }
 
 /// The memory as a match starts (or as the console lines of 4.C.9 leave it): one stretch holding none, `c` 0.
@@ -182,18 +182,17 @@ pub unsafe fn make(rec: usize, n: u32, shadow: bool) {
         }
     }
     let mut c = r32(P_C);
-    let s;
-    if c + n > m {
+    let s = if c + n > m {
         // every picture in the stretches from `c` to the end of the memory is lost
         if let Some(i0) = find(c) {
             for i in i0..cnt() {
                 lose(i);
             }
         }
-        s = 0;
+        0
     } else {
-        s = c;
-    }
+        c
+    };
     // 3. the stretches from `s` on are taken until their lengths add up to `T >= n`, and every picture in them is lost
     let i0 = match find(s) {
         Some(i) => i,
@@ -549,7 +548,7 @@ unsafe fn texture_scan(name: &[u8]) -> bool {
 /// Draws the faces of the item's pieces into `mask`: those pieces whose flags have all the bits of `need`, polygon corners made by
 /// `corner(px, py, pz)`.
 #[inline(never)]
-unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: usize, w: i32, h: i32, corner: &dyn Fn(i32, i32, i32) -> (i32, i32)) {
+unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: usize, (w, h): (i32, i32), corner: &dyn Fn(i32, i32, i32) -> (i32, i32)) {
     let room = chain_room();
     for q in 0..p.n {
         let fl = r32(p.it + I_SIZE + q * PC + 32);
@@ -616,7 +615,7 @@ unsafe fn draw_faces(p: &Posed, par: usize, need: u32, any_visible: bool, mask: 
 /// arena, 1 where the pixel is not the key; None when the palette's tables are not there.
 #[inline(never)]
 unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: i32, build: bool) -> Option<usize> {
-    use crate::rast::{fill_poly, order_prims, texture, vertex_rows, Fill, Pic, Tex};
+    use crate::rast::{Corners, fill_poly, order_prims, texture, vertex_rows, Fill, Pic, Tex};
     let (blend, shade) = crate::rast::tables()?;
     let (bw, bh) = (2 * wk, 2 * hk);
     let col = tmp_alloc((bw * bh) as usize);
@@ -663,7 +662,8 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: 
         let rows = tmp_alloc(vc + 1);
         if fl & 4 != 0 {
             let t = tmp_alloc(vc * 16 + 16);
-            vertex_rows(&piece, vc, pvf, ord, nf, skip, light, rows, t);
+            let faces = (if skip { 1 } else { 0 })..nf;
+            vertex_rows(&piece, vc, pvf, faces.map(|face| r16(ord + face * 2) as usize), light, rows, t);
         } else {
             for v in 0..vc {
                 w8(rows + v, 15);
@@ -718,7 +718,7 @@ unsafe fn kept_nonkey(p: &Posed, par: usize, wk: i32, hk: i32, xo_k: i32, yo_k: 
                 }
             }
             if good {
-                fill_poly(&pic, n, &x, &y, &z, &s, &u, &v, fill, shade);
+                fill_poly(&pic, &Corners { n, x: &x, y: &y, z: &z, s: &s, u: &u, v: &v }, fill, shade);
             }
         }
         tmp_release(tm);
@@ -749,7 +749,7 @@ pub unsafe fn kept_mask(p: &Posed) -> usize {
 static mut FREE_MASKS: [usize; 256] = [0; 256];
 
 fn mask_bytes(w: i32, h: i32) -> usize {
-    ((w as usize) * (h as usize) + 7) / 8
+    ((w as usize) * (h as usize)).div_ceil(8)
 }
 
 /// A mask block is no longer used by its record.
@@ -845,7 +845,7 @@ pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
     // the shadow: every face of the pieces that are visible and kept, flat, into the picture of the shadow measure
     let sm = tmp_alloc((ws * hs) as usize);
     zero(sm, (ws * hs) as usize);
-    draw_faces(p, par, 3, false, sm, ws, hs, &|px, py, pz| (px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s));
+    draw_faces(p, par, 3, false, sm, (ws, hs), &|px, py, pz| (px + (py >> 2) + xo_s, pz - (py >> 2) + yo_s));
     // the kept picture, at twice the size and shrunk: from the colours when the palette's tables are there, else a pixel is not the key
     // where any of its four big pixels was written
     let exact = if blk != 0 {
@@ -859,7 +859,7 @@ pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
     let bm = if exact.is_none() && blk == 0 { tmp_alloc((bw * bh) as usize) } else { 0 };
     if exact.is_none() && blk == 0 {
         zero(bm, (bw * bh) as usize);
-        draw_faces(p, par, 3, build, bm, bw, bh, &|px, py, pz| (2 * px + 2 * xo_k, 2 * pz - ((2 * py) >> 1) + 2 * yo_k));
+        draw_faces(p, par, 3, build, bm, (bw, bh), &|px, py, pz| (2 * px + 2 * xo_k, 2 * pz - ((2 * py) >> 1) + 2 * yo_k));
     }
     // the cut
     let dx = 5 + xo_k - xo_s;
@@ -923,7 +923,7 @@ pub unsafe fn shadow_len(p: &Posed, blk: usize) -> u32 {
                 c += 1;
             }
             if v {
-                l += 2 * ((m as u32 + 63) / 64);
+                l += 2 * (m as u32).div_ceil(64);
             } else {
                 l += 2 * (m as u32 / 128) + (m % 128 != 0) as u32;
             }

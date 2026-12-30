@@ -117,9 +117,7 @@ unsafe fn read_prefixes() {
             }
             if let Some(p) = sd.get(sec, b"nameprefix") {
                 let n = p.len().min(7);
-                for k in 0..n {
-                    t.prefix[i as usize][k] = p[k];
-                }
+                t.prefix[i as usize][..n].copy_from_slice(&p[..n]);
             }
         }
     }
@@ -359,8 +357,7 @@ unsafe fn compute_bits(units: &[usize], n: usize) {
     t.onoff = 3;
     t.cloak = 3;
     t.can = [0; 10];
-    for k in 0..n {
-        let ur = units[k];
+    for &ur in units.iter().take(n) {
         let d = match ordercur::def_of(ur) {
             Some(d) => d,
             None => continue,
@@ -681,10 +678,8 @@ pub unsafe fn refresh() {
                 let mut nb = Sb::new();
                 nb.s(defs::unit(def).map(|d| type_name(d)).unwrap_or(b"")).i(p).s(b".GUI");
                 let same = gui::top_is(nb.bytes()) && s0.focus_unit == id as i32;
-                if !same {
-                    if back_to_main() {
-                        open_build_page(p, ur);
-                    }
+                if !same && back_to_main() {
+                    open_build_page(p, ur);
                 }
                 return;
             }
@@ -912,7 +907,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     }
     let send_std = |ty: i32, p0: i32| {
         let target = ui::hover_unit();
-        send::group_command(send::ORDERS_GROUP_COMMAND, 0, ty, shift as i32, target, None, p0, 0);
+        send::group_command(send::ORDERS_GROUP_COMMAND, 0, ty, shift as i32, target, None, [p0, 0]);
     };
     if contains(t, b"MOVEORD") {
         let new = match st.mv {
@@ -1138,21 +1133,19 @@ pub unsafe fn page_key(code: u32) {
             u().refresh = 1;
         }
         sound(b"nextbuildmenu");
-    } else if (b'1' as u32..=b'9' as u32).contains(&code) {
-        if ur != 0 {
-            let def = r16(ur + U_UNIT_DEF_INDEX);
-            let n = code as i32 - b'1' as i32;
-            if n < page_count(def) {
-                let id = r16(ur + U_ID) as usize;
-                if id < NID {
-                    t.page_open[id] = (n > 0) as u8;
-                    if n > 0 {
-                        t.page[id] = n as u8;
-                    }
+    } else if (b'1' as u32..=b'9' as u32).contains(&code) && ur != 0 {
+        let def = r16(ur + U_UNIT_DEF_INDEX);
+        let n = code as i32 - b'1' as i32;
+        if n < page_count(def) {
+            let id = r16(ur + U_ID) as usize;
+            if id < NID {
+                t.page_open[id] = (n > 0) as u8;
+                if n > 0 {
+                    t.page[id] = n as u8;
                 }
-                u().refresh = 1;
-                sound(b"nextbuildmenu");
             }
+            u().refresh = 1;
+            sound(b"nextbuildmenu");
         }
     }
 }

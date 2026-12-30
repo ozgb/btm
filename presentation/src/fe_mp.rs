@@ -588,8 +588,8 @@ unsafe fn prov_pic() {
     }
     if let Some(i) = named(l, text!("DPLAY")) {
         let n = s.n_prov as usize;
-        for k in 0..n {
-            put_row(SL_PROV, k, cstr_of(&s.prov[k].name));
+        for (k, provider) in s.prov.iter().enumerate().take(n) {
+            put_row(SL_PROV, k, cstr_of(&provider.name));
         }
         set_rows(l, i, SL_PROV, n);
     }
@@ -831,7 +831,7 @@ unsafe fn apply_serial(l: &Layer) {
     }
     if let Some(i) = named(l, text!("SPEEDS")) {
         let v = gad(l, i).sel;
-        if v >= 0 && v < 6 {
+        if (0..6).contains(&v) {
             s.speed = speed_of(v);
         }
     }
@@ -1150,8 +1150,7 @@ unsafe fn refresh_ask() {
 unsafe fn fill_columns(l: &mut Layer) {
     let s = st();
     let n = s.n_games as usize;
-    for i in 0..n {
-        let e = s.games[i];
+    for (i, e) in s.games.iter().enumerate().take(n) {
         let v8 = e.version & 0xff;
         let fl = e.flags;
         put_row(0, i, cstr_of(&e.field[..16]));
@@ -1814,11 +1813,9 @@ unsafe fn list_rule(l: &mut Layer, gi: usize) {
         selection_rule(l, gi);
     } else if l.is(text!("SERIAL.GUI")) {
         apply_serial(l);
-    } else if l.is(text!("MODEM.GUI")) {
-        if gad(l, gi).name() == text!("ACCOUNTS") {
+    } else if l.is(text!("MODEM.GUI")) && gad(l, gi).name() == text!("ACCOUNTS") {
             show_account(l);
         }
-    }
 }
 
 /// A click changed the selection of a list.

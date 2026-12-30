@@ -98,9 +98,9 @@ unsafe fn air_unit_at(x: i32, y: i32, mw: i32, mh: i32) -> u32 {
 
 unsafe fn polygon(col: u32, p: &[(i32, i32); 4]) {
     let a = tmp_alloc(32);
-    for k in 0..4 {
-        wi32(a + k * 8, p[k].0);
-        wi32(a + k * 8 + 4, p[k].1);
+    for (k, corner) in p.iter().enumerate() {
+        wi32(a + k * 8, corner.0);
+        wi32(a + k * 8 + 4, corner.1);
     }
     display::Polygon(col as i32, a as i32, 4);
 }

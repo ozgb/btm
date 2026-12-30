@@ -229,7 +229,7 @@ pub unsafe fn minimap_rect() -> (i32, i32, i32, i32) {
 
 unsafe fn over_minimap(x: i32, y: i32) -> bool {
     let (px, py, rw, rh) = minimap_rect();
-    x >= px && x <= px + rw - 1 && y >= py && y <= py + rh - 1
+    x >= px && x < px + rw && y >= py && y < py + rh
 }
 
 /// `Place(x, y)` (4.E.7): `scroll = Clamp(x, y)`, `target = scroll`.

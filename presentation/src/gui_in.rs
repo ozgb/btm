@@ -44,7 +44,7 @@ pub struct Out {
 }
 
 unsafe fn inside_layer(l: &Layer, x: i32, y: i32) -> bool {
-    x >= l.x && x <= l.x + l.w - 1 && y >= l.y && y <= l.y + l.h - 1
+    x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h
 }
 
 /// Releases the other pressed buttons of the group of gadget `i` (drawn).
@@ -320,7 +320,7 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
     let msg = ww.point_msg.get();
     let down = msg == 2 || msg == 4;
     // a quick key (4.3.11): not while debug mode is on, no text input holds the focus unless Alt is held
-    if g.grayed == 0 && ww.focus.get() != i as i32 && g.quick != 0 && !ui::debug_mode() && !is_end(&g) {
+    if g.grayed == 0 && ww.focus.get() != i as i32 && g.quick != 0 && !ui::debug_mode() && !is_end(g) {
         let typing = ww.focus.get() > 0 && gad(l, ww.focus.get() as usize).kind == K_INPUT;
         if !typing || ui::alt_held() {
             // with the mode on the key was removed already; with it off the matching key is removed now
@@ -331,7 +331,7 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
                     ui::key_pop();
                     *key = None;
                     let gg = gad(l, i);
-                    match press_kind(&g) {
+                    match press_kind(g) {
                         2 => {
                             gg.status = if gg.status != 0 { 0 } else { 1 };
                             draw_button(l, i);
@@ -354,11 +354,11 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
     if g.grayed != 0 {
         return Act::None;
     }
-    let kind = press_kind(&g);
+    let kind = press_kind(g);
     if ww.focus.get() == i as i32 {
         if ww.held.get() != 0 {
             // the button is held
-            if is_end(&g) {
+            if is_end(g) {
                 // an end button stays pressed wherever the pointer goes; counting passes step the slider
                 if !ww.hold_valid.get() || ww.hold_clock.get() != ww.clock.get() {
                     ww.hold_valid.set(true);
@@ -384,7 +384,7 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
         }
         // the release
         ww.focus.set(-1);
-        if is_end(&g) {
+        if is_end(g) {
             let gg = gad(l, i);
             gg.status = 0;
             draw_button(l, i);
@@ -417,14 +417,12 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
                 gg.status = st;
                 draw_button(l, i);
             }
-            3 => {
-                if inside {
-                    let gg = gad(l, i);
-                    gg.status = if gg.status != 0 { 0 } else { 1 };
-                    release_group(l, i);
-                    draw_button(l, i);
-                    return Act::Selected;
-                }
+            3 if inside => {
+                let gg = gad(l, i);
+                gg.status = if gg.status != 0 { 0 } else { 1 };
+                release_group(l, i);
+                draw_button(l, i);
+                return Act::Selected;
             }
             _ => {}
         }
@@ -454,7 +452,7 @@ unsafe fn button_act(l: &mut Layer, i: usize, px: i32, py: i32, key: &mut Option
         }
         ww.focus.set(i as i32);
         ww.press_state.set(g.status);
-        if is_end(&g) {
+        if is_end(g) {
             ww.hold_n.set(0);
             let gg = gad(l, i);
             gg.status = 1;
@@ -491,7 +489,7 @@ unsafe fn slider_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
     let down = msg == 2 || msg == 4;
     let horiz = g.attribs & 1 != 0;
     let along = if horiz { px } else { py };
-    let (k0, k1, k2, k3) = knob_rect(&g);
+    let (k0, k1, k2, k3) = knob_rect(g);
     if ww.focus.get() == i as i32 {
         if ww.held.get() != 0 {
             // dragging, or stepping toward the pointer
@@ -557,7 +555,7 @@ unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
     let msg = ww.point_msg.get();
     let down = msg == 2 || msg == 4;
     if ww.focus.get() != i as i32 {
-        if down && list_hit(&g, px, py) {
+        if down && list_hit(g, px, py) {
             ww.focus.set(i as i32);
         } else {
             return Act::None;
@@ -582,7 +580,7 @@ unsafe fn list_act(l: &mut Layer, i: usize, px: i32, py: i32) -> Act {
         if row < g.first_row {
             row = g.first_row;
         }
-        if g.nrows > 0 && !(g.attribs & 0x200 != 0 && row_text(&g, row as usize).starts_with(b"&G")) && row != g.sel {
+        if g.nrows > 0 && !(g.attribs & 0x200 != 0 && row_text(g, row as usize).starts_with(b"&G")) && row != g.sel {
             // the selection is copied to the other lists of the group
             let assoc = g.assoc;
             for j in 1..l.ngad as usize {
@@ -943,7 +941,7 @@ unsafe fn space(l: &mut Layer, key: &mut Option<u32>) -> Option<usize> {
         K_BUTTON if g.grayed == 0 => {
             *key = None;
             let gg = gad(l, i);
-            if press_kind(&g) == 1 {
+            if press_kind(g) == 1 {
                 gg.status = 1;
                 release_group(l, i);
                 draw_button(l, i);
@@ -1105,7 +1103,7 @@ pub unsafe fn update<const BOX: bool>(clock: i32, head: Option<MouseEv>, cur: Mo
         crate::fe::hook_before_select(lidx);
     }
     // the unit information dialog's picture (4.8.8), unless the pass selected `DONE` first
-    if l.owner == crate::gui::LK_UINFO && !selected.map_or(false, |s| gad(l, s).name() == crate::text!("DONE")) {
+    if l.owner == crate::gui::LK_UINFO && !selected.is_some_and(|s| gad(l, s).name() == crate::text!("DONE")) {
         crate::uinfo::draw_picture(l, lidx);
     }
     // 9. a selected gadget

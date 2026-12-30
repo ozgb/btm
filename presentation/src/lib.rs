@@ -5,7 +5,7 @@
 //! files) and draws the battle view of every frame that has a view. It imports every call of its manifest entry, as the ABI asks
 //! (docs/module-abi.md, sections 9.1 and 17); the calls of the other parts of the module are linked by `keep_all` only.
 #![no_std]
-#![allow(static_mut_refs, non_snake_case, non_upper_case_globals, clippy::missing_safety_doc)]
+#![allow(static_mut_refs, non_snake_case, non_upper_case_globals)]
 
 use core::ptr::{read_unaligned, read_volatile};
 
@@ -131,9 +131,10 @@ import_group!(dispraw, "display", {
 
 /// The display calls as the rest of the module makes them: a name or a text goes to the host spelled (spec section 2:
 /// a byte below 0x21 or above 0x7e, and `%`, as `%` and two upper-case hexadecimal digits), whatever its source.
-pub mod display {
+#[expect(clippy::too_many_arguments, reason = "the calls take what the host's do")]
+mod display {
     use crate::dispraw as r;
-    pub use crate::dispraw::{Circle, CircleDashed, Cursor as CursorRaw, FrameBegin, FrameEnd, Palette, Pixel, Polygon};
+    pub use crate::dispraw::{Circle, CircleDashed, FrameBegin, FrameEnd, Palette, Pixel, Polygon};
     use crate::cap;
     /// The spelled copy of the NUL-ended string at `p` (the string itself when it needs none).
     pub unsafe fn sp(p: i32) -> i32 {
@@ -152,7 +153,7 @@ pub mod display {
             let mut i = 0;
             while i < 32 && *((p + i) as *const u8) != 0 {
                 let c = *((p + i) as *const u8);
-                if c < 0x21 || c > 0x7e || c == b'%' {
+                if !(0x21..=0x7e).contains(&c) || c == b'%' {
                     plain = false;
                 }
                 i += 1;
@@ -200,19 +201,15 @@ pub mod display {
     pub unsafe fn Cursor(a: i32, b: i32, c: i32) { r::Cursor(if a == 0 { 0 } else { sp(a) }, b, c) }
     pub unsafe fn Sprite_now(a: i32, b: i32, c: i32) { r::Sprite(sp(a), b, c) }
     pub unsafe fn Sprite(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } Sprite_now(a, b, c) }
-    pub unsafe fn SpriteOpaque(a: i32, b: i32, c: i32) { r::SpriteOpaque(sp(a), b, c) }
     pub unsafe fn SpriteBlend(a: i32, b: i32, c: i32) { r::SpriteBlend(sp(a), b, c) }
-    pub unsafe fn SpriteGray(a: i32, b: i32, c: i32) { r::SpriteGray(sp(a), b, c) }
     pub unsafe fn SpriteShadow(a: i32, b: i32, c: i32) { r::SpriteShadow(sp(a), b, c) }
     pub unsafe fn SpriteLit_now(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } SpriteLit_now(a, b, c, d) }
-    pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
     // The same calls for a name the caller knows needs no spelling (`sp` would give it back as it is), without `sp`'s scan of it.
     pub unsafe fn Sprite_plain(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Sprite(a, b, c) }
     pub unsafe fn SpriteBlend_plain(a: i32, b: i32, c: i32) { r::SpriteBlend(a, b, c) }
     pub unsafe fn SpriteGray_plain(a: i32, b: i32, c: i32) { r::SpriteGray(a, b, c) }
     pub unsafe fn SpriteErase_plain(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(a, b, c, d) }
-    pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
     pub unsafe fn Quad_now(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
     pub unsafe fn Quad(a: i32, b: i32, c: i32) {
         if cap::on() {
@@ -566,7 +563,7 @@ unsafe fn pc() -> i32 {
 unsafe fn skip_ws() -> i32 {
     loop {
         let c = pc();
-        if c < 0 || c > 32 {
+        if !(0..=32).contains(&c) {
             return c;
         }
     }
@@ -987,7 +984,6 @@ static mut CACHE_NEXT: usize = 0;
 static mut DEFCAT: [u16; UD_MAX + 1] = [0; UD_MAX + 1];
 static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
-
 /// Byte offset of `PresentationLoad.map` (seven ints before it, interfaces/presentation.h).
 const LOAD_MAP_OFFSET: usize = 28;
 const UD_MAX: usize = crate::defs::MAX_DEFS;
@@ -1212,10 +1208,8 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
     if tick < COOLDOWN[k] {
         return;
     }
-    for i in 0..QLEN {
-        if QUEUE[i].kind == kind {
-            return;
-        }
+    if QUEUE.iter().take(QLEN).any(|line| line.kind == kind) {
+        return;
     }
     if QLEN == 8 {
         let last = QUEUE[7];
@@ -1223,13 +1217,7 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
         play_line(last, false, tick);
     }
     let prio = PRIO[k];
-    let mut at = QLEN;
-    for i in 0..QLEN {
-        if QUEUE[i].prio < prio {
-            at = i;
-            break;
-        }
-    }
+    let at = QUEUE.iter().take(QLEN).position(|line| line.prio < prio).unwrap_or(QLEN);
     let mut i = QLEN;
     while i > at {
         QUEUE[i] = QUEUE[i - 1];
@@ -1241,9 +1229,9 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
 
 unsafe fn remove_unit(unit: u32) {
     let mut w = 0;
-    for i in 0..QLEN {
-        if QUEUE[i].unit != unit {
-            QUEUE[w] = QUEUE[i];
+    for line in QUEUE.into_iter().take(QLEN) {
+        if line.unit != unit {
+            QUEUE[w] = line;
             w += 1;
         }
     }
@@ -1322,13 +1310,7 @@ static mut SCAN_SEEN: bool = false;
 static mut CLICK_ADDS: [u32; 8] = [0; 8];
 
 unsafe fn note_click_add(tick: u32) {
-    let mut at = 0;
-    for i in 0..CLICK_ADDS.len() {
-        if CLICK_ADDS[i] == 0 {
-            at = i;
-            break;
-        }
-    }
+    let at = CLICK_ADDS.iter().position(|&added| added == 0).unwrap_or(0);
     CLICK_ADDS[at] = tick + 1;
 }
 
@@ -1351,10 +1333,10 @@ unsafe fn new_build_orders(view: u32, tick: u32) {
             continue;
         }
         let mut explained = false;
-        for k in 0..CLICK_ADDS.len() {
-            let t = CLICK_ADDS[k];
-            if t != 0 && t + 2 >= created + 1 && t <= created + 3 {
-                CLICK_ADDS[k] = 0;
+        for added in &mut CLICK_ADDS {
+            let t = *added;
+            if t != 0 && t + 2 > created && t <= created + 3 {
+                *added = 0;
                 explained = true;
                 break;
             }
@@ -1363,9 +1345,9 @@ unsafe fn new_build_orders(view: u32, tick: u32) {
             request_named(b"addbuild", -585);
         }
     }
-    for k in 0..CLICK_ADDS.len() {
-        if CLICK_ADDS[k] != 0 && CLICK_ADDS[k] + 6 < tick {
-            CLICK_ADDS[k] = 0;
+    for added in &mut CLICK_ADDS {
+        if *added != 0 && *added + 6 < tick {
+            *added = 0;
         }
     }
 }
@@ -1579,6 +1561,9 @@ pub(crate) unsafe fn speech_and_inputs() {
     music::ends_late();
 }
 
+/// # Safety
+///
+/// `load` is a `PresentationLoad`, with the arrays it points at.
 #[no_mangle]
 pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_EFFECTS = 27;
@@ -1644,6 +1629,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     0
 }
 
+/// # Safety
+///
+/// `inp` is a `PresentationFrameInput`, with the arrays it points at.
 #[no_mangle]
 pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     let p = inp as u32;
@@ -1695,6 +1683,9 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     (ui::quitting() || fe::quitting()) as i32
 }
 
+/// # Safety
+///
+/// It is called once, after the last frame.
 #[no_mangle]
 pub unsafe extern "C" fn Shutdown() {
     music::shutdown();

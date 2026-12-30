@@ -304,7 +304,7 @@ pub unsafe fn make_ctab_with(bp: usize) {
     let m = tmp_mark();
     if let Some((ap, an)) = crate::fs::read_tmp(b"palettes/guipal.pal") {
         if an >= 1024 {
-            for i in 0..256usize {
+            for (i, entry) in ww.ctab.iter().enumerate() {
                 let (r, g, bl) = (r8(ap + i * 4) as i32, r8(ap + i * 4 + 1) as i32, r8(ap + i * 4 + 2) as i32);
                 let mut best = i32::MAX;
                 let mut bj = 0usize;
@@ -315,7 +315,7 @@ pub unsafe fn make_ctab_with(bp: usize) {
                         bj = j;
                     }
                 }
-                ww.ctab[i].set(bj as u8);
+                entry.set(bj as u8);
             }
             ww.ctab_ok.set(true);
         }
@@ -696,15 +696,10 @@ unsafe fn set_names(l: &mut Layer, file: &[u8]) {
     l.name = [0; 20];
     l.name[..n].copy_from_slice(&f[..n]);
     l.nlen = n as i32;
-    let mut e = n;
-    for i in 0..n {
-        if f[i] == b'.' {
-            e = i;
-        }
-    }
+    let e = f[..n].iter().rposition(|&c| c == b'.').unwrap_or(n);
     l.stem = [0; 20];
-    for i in 0..e {
-        l.stem[i] = lc(f[i]);
+    for (to, &c) in l.stem.iter_mut().zip(&f[..e]) {
+        *to = lc(c);
     }
 }
 
@@ -1402,7 +1397,7 @@ unsafe fn fh(g: &Gadget, f: usize) -> i32 {
 
 /// The nine-part tiling of 4.3.6 of the entry `ent` over the rectangle with corner (cx, cy) and size (rw, rh).
 #[inline(never)]
-unsafe fn tile(l: &Layer, src: i32, gaf: &Gaf, ent: &GafEntry, zero: bool, cx: i32, cy: i32, rw: i32, rh: i32) {
+unsafe fn tile(l: &Layer, src: i32, gaf: &Gaf, ent: &GafEntry, zero: bool, (cx, cy): (i32, i32), (rw, rh): (i32, i32)) {
     let (tw, th) = match ent.frame(gaf, 0) {
         Some(f) => (f.0, f.1),
         None => return,
@@ -1447,8 +1442,8 @@ pub unsafe fn draw_background(l: &Layer, sub: Option<usize>) {
                 None => (-3, -3, l.w + 6, l.h + 6),
             };
             if e.frames > 1 {
-                tile(l, 2, &g, &e, true, cx, cy, rw, rh);
-            } else if let Some(_) = e.frame(&g, 0) {
+                tile(l, 2, &g, &e, true, (cx, cy), (rw, rh));
+            } else if e.frame(&g, 0).is_some() {
                 let nm = pic_name(2, &l.stem[..stem_len(l)], &g, &e, 0, true);
                 display::Sprite(nm.ptr(), 0, 0);
             }
@@ -1463,7 +1458,7 @@ pub unsafe fn draw_background(l: &Layer, sub: Option<usize>) {
         None => (0, 0, l.w, l.h),
     };
     if l.bg_ent.frames > 1 {
-        tile(l, l.bg_src, &l.bg_gaf, &l.bg_ent, l.bg_zero != 0, cx, cy, rw, rh);
+        tile(l, l.bg_src, &l.bg_gaf, &l.bg_ent, l.bg_zero != 0, (cx, cy), (rw, rh));
     } else if l.bg_ent.frame(&l.bg_gaf, 0).is_some() {
         // QW1: a one-frame entry is drawn at the layer's (0, 0), for a sub-panel too
         let nm = pic_name(l.bg_src, &l.stem[..stem_len(l)], &l.bg_gaf, &l.bg_ent, 0, l.bg_zero != 0);
@@ -1583,8 +1578,8 @@ pub unsafe fn draw_button(l: &mut Layer, i: usize) {
             (if nn > 0 { k } else { b }, false)
         };
         let f = f.max(0).min(n - 1) as usize;
-        draw_pic(l, &g, f, g.x, g.y, if g.flash > 0 { g.flash } else { 0 });
-        button_text(&g);
+        draw_pic(l, g, f, g.x, g.y, if g.flash > 0 { g.flash } else { 0 });
+        button_text(g);
         if border {
             display::Gray(g.x, g.y, g.x + g.w, g.y + g.h);
             display::Fade(g.x, g.y, g.x + g.w, g.y + g.h, -20);
@@ -1594,7 +1589,7 @@ pub unsafe fn draw_button(l: &mut Layer, i: usize) {
         let (fill, light, dark, df) = if g.grayed != 0 { (19, 0, 19, false) } else if s != 0 { (20, 0, 17, false) } else { (20, 0, 17, true) };
         display::Fill(g.x, g.y, g.x + g.w, g.y + g.h, c(fill));
         bevel(g.x, g.y, g.right(), g.bottom(), c(light), c(dark), df);
-        button_text(&g);
+        button_text(g);
         if g.grayed != 0 {
             display::Gray(g.x, g.y, g.x + g.w, g.y + g.h);
             display::Fade(g.x, g.y, g.x + g.w, g.y + g.h, -20);
@@ -1623,8 +1618,8 @@ pub unsafe fn draw_wrapped(font: &GFont, x: i32, y: i32, wd: i32, ht: i32, text:
                 e += 1;
             }
             let mut width = 0;
-            for k in pos..e {
-                width += font.glyph_width(text[k]);
+            for &c in &text[pos..e] {
+                width += font.glyph_width(c);
             }
             if width > wd {
                 match last {
@@ -1737,7 +1732,7 @@ unsafe fn draw_picture_gadget(l: &mut Layer, i: usize) {
     if g.pic_src == 0 || g.nframes == 0 {
         return;
     }
-    draw_pic(l, &g, 0, g.x, g.y, g.flash.max(0));
+    draw_pic(l, g, 0, g.x, g.y, g.flash.max(0));
     if g.grayed != 0 {
         display::Fade(g.x, g.y, g.x + g.w, g.y + g.h, -28);
     }
@@ -1845,7 +1840,7 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
     } else if l.has_bd != 0 {
         display::Copy(cs(cstr_at(l.backdrop.as_ptr() as usize)), g.x, g.y, g.x + g.w - 1, g.y + g.h - 1, g.x, g.y);
     } else if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
-        tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);
+        tile(l, 2, &ge, &e, true, (g.x - 3, g.y - 3), (g.w + 6, g.h + 6));
     }
     let t = g.text();
     font.draw(g.x, g.y + 3, t, Some(g.w - 1), g.flash.max(0));
@@ -1939,7 +1934,7 @@ unsafe fn draw_list(l: &mut Layer, i: usize) {
         display::Copy(cs(cstr_at(l.backdrop.as_ptr() as usize)), g.x, g.y, g.x + g.w - 1, g.y + g.h - 1, g.x, g.y);
     } else if l.modes & M_NOBG == 0 {
         if let Some((ge, e)) = find_entry(b"anims/commongui.gaf", b"LISTBOX") {
-            tile(l, 2, &ge, &e, true, g.x - 3, g.y - 3, g.w + 6, g.h + 6);
+            tile(l, 2, &ge, &e, true, (g.x - 3, g.y - 3), (g.w + 6, g.h + 6));
         }
     }
     let step = g.itemh.max(1);
@@ -1949,7 +1944,7 @@ unsafe fn draw_list(l: &mut Layer, i: usize) {
         if row >= g.nrows || g.h - 2 - n * step < lh {
             break;
         }
-        let txt = row_text(&g, row as usize);
+        let txt = row_text(g, row as usize);
         let top = g.y + 2 + n * step;
         let (mut s, gray) = (txt, txt.len() >= 2 && txt[0] == b'&' && txt[1] == b'G');
         if gray {
@@ -2009,39 +2004,39 @@ unsafe fn draw_slider(l: &mut Layer, i: usize) {
     let s = g.style.max(0) as usize;
     if g.w > g.h {
         let limit = g.x + g.w - 1;
-        sprite_at(l, &g, s, g.x, g.y);
-        let mut tx = g.x + fw(&g, s);
-        let w1 = fw(&g, s + 1).max(1);
+        sprite_at(l, g, s, g.x, g.y);
+        let mut tx = g.x + fw(g, s);
+        let w1 = fw(g, s + 1).max(1);
         while tx + w1 - 1 <= limit {
-            sprite_at(l, &g, s + 1, tx, g.y);
+            sprite_at(l, g, s + 1, tx, g.y);
             tx += w1;
         }
-        sprite_at(l, &g, s + 2, limit - fw(&g, s + 2) + 1, g.y);
-        let kx = (g.knob + g.x + 3).min(limit - fw(&g, s + 3) - 2);
-        let ky = g.y + fh(&g, s + 2) / 2 - fh(&g, s + 3) / 2;
-        sprite_at(l, &g, s + 3, kx, ky);
+        sprite_at(l, g, s + 2, limit - fw(g, s + 2) + 1, g.y);
+        let kx = (g.knob + g.x + 3).min(limit - fw(g, s + 3) - 2);
+        let ky = g.y + fh(g, s + 2) / 2 - fh(g, s + 3) / 2;
+        sprite_at(l, g, s + 3, kx, ky);
     } else {
         let limit = g.y + g.h - 1;
-        sprite_at(l, &g, s, g.x, g.y);
-        let mut ty = g.y + fh(&g, s);
-        let h1 = fh(&g, s + 1).max(1);
+        sprite_at(l, g, s, g.x, g.y);
+        let mut ty = g.y + fh(g, s);
+        let h1 = fh(g, s + 1).max(1);
         while ty + h1 - 1 <= limit {
-            sprite_at(l, &g, s + 1, g.x, ty);
+            sprite_at(l, g, s + 1, g.x, ty);
             ty += h1;
         }
-        sprite_at(l, &g, s + 2, g.x, limit - fh(&g, s + 2) + 1);
+        sprite_at(l, g, s + 2, g.x, limit - fh(g, s + 2) + 1);
         let nlen = (g.h - 6).min(g.knobsize);
         let y0 = (g.knob + g.y + 3).min(limit - nlen - 2);
         let kx = g.x + 3;
-        sprite_at(l, &g, s + 3, kx, y0);
-        let h4 = fh(&g, s + 4).max(1);
+        sprite_at(l, g, s + 3, kx, y0);
+        let h4 = fh(g, s + 4).max(1);
         let mut yy = y0 + 1;
-        while yy + h4 <= y0 + nlen - 1 {
-            sprite_at(l, &g, s + 4, kx, yy);
+        while yy + h4 < y0 + nlen {
+            sprite_at(l, g, s + 4, kx, yy);
             yy += 3;
         }
-        sprite_at(l, &g, s + 4, kx, y0 + nlen - 4);
-        sprite_at(l, &g, s + 5, kx, y0 + nlen - 1);
+        sprite_at(l, g, s + 4, kx, y0 + nlen - 4);
+        sprite_at(l, g, s + 5, kx, y0 + nlen - 1);
     }
     if g.attribs & 0x10 != 0 || g.locked != 0 {
         display::Gray(g.x, g.y, g.x + g.w, g.y + g.h);
@@ -2068,11 +2063,7 @@ pub unsafe fn draw_gadget(l: &mut Layer, i: usize, full: bool) {
         K_LABEL => draw_label(l, i),
         K_HOT => draw_hotspot(l, i),
         K_PROGRESS => draw_progress(l, i),
-        K_LINE => {
-            if full {
-                draw_line(l, i)
-            }
-        }
+        K_LINE if full => draw_line(l, i),
         _ => {}
     }
 }
@@ -2333,7 +2324,7 @@ pub unsafe fn blit_layers() {
         if l.has_tgt == 0 {
             continue;
         }
-        let overlaps = l.x < crate::screen::w() && l.x + l.w - 1 >= 128 && l.y < crate::screen::h() - 32 && l.y + l.h - 1 >= 32;
+        let overlaps = l.x < crate::screen::w() && l.x + l.w > 128 && l.y < crate::screen::h() - 32 && l.y + l.h > 32;
         if l.dirty != 0 || overlaps {
             if !any {
                 target_screen();
@@ -2382,12 +2373,7 @@ pub unsafe fn find(l: &Layer, s: &[u8]) -> Option<usize> {
 /// The first gadget whose name is exactly `s`.
 #[inline(never)]
 pub unsafe fn find_exact(l: &Layer, s: &[u8]) -> Option<usize> {
-    for i in 1..l.ngad as usize {
-        if gad(l, i).name() == s {
-            return Some(i);
-        }
-    }
-    None
+    (1..l.ngad as usize).find(|&i| gad(l, i).name() == s)
 }
 
 #[inline(never)]
@@ -2445,12 +2431,7 @@ pub unsafe fn set_active(l: &Layer, i: usize, a: bool) {
 #[inline(never)]
 pub unsafe fn find_layer(n: &[u8]) -> Option<usize> {
     let ww = window();
-    for i in (0..ww.n.get() as usize).rev() {
-        if layer(i).is(n) {
-            return Some(i);
-        }
-    }
-    None
+    (0..ww.n.get() as usize).rev().find(|&i| layer(i).is(n))
 }
 
 /// True when the top layer is named `n`.

@@ -281,7 +281,7 @@ pub unsafe fn draw() {
         }
         let id = r16(u + U_ID);
         let sel = crate::sel_has(id);
-        let special = [followed, primary, hovered].iter().any(|x| *x == Some(id));
+        let special = [followed, primary, hovered].contains(&Some(id));
         let (mask, tr) = if special {
             (0x1f, true)
         } else if sel {
@@ -336,8 +336,8 @@ pub unsafe fn draw_bars() {
     let s = st();
     let n = s.vis_n as usize;
     let viewer = r8(v + V_VIEWER);
-    for i in 0..n {
-        let u = find_unit(s.vis[i] as u32);
+    for &id in s.vis.iter().take(n) {
+        let u = find_unit(id as u32);
         if u == 0 || r8(u + U_OWNER) != viewer {
             continue;
         }

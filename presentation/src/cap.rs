@@ -150,18 +150,18 @@ pub unsafe fn rec(op: u8, a: [i32; 8], strmask: u32) {
         }
         let e = st().snd as usize + st().sn as usize * 32;
         w32(e, op as u32);
-        for k in 0..6 {
-            wi32(e + 4 + 4 * k, a[k]);
+        for (k, &arg) in a.iter().enumerate().take(6) {
+            wi32(e + 4 + 4 * k, arg);
         }
         st().sn += 1;
         return;
     }
     let mut lens = [0usize; 8];
     let mut need = 0usize;
-    for k in 0..8 {
+    for (k, len) in lens.iter_mut().enumerate() {
         if strmask & (1 << k) != 0 && a[k] != 0 {
-            lens[k] = cstr_at(a[k] as usize).len();
-            need += lens[k] + 1;
+            *len = cstr_at(a[k] as usize).len();
+            need += *len + 1;
         }
     }
     // a quad's three entries are kept together by `reserve`, called by Quad before the first; QUADB and QUADC carry no string
@@ -234,9 +234,9 @@ unsafe fn flush(to_screen: bool) {
         let op = r32(e) as u8;
         let mask = r32(e + 36);
         let mut a = [0i32; 8];
-        for k in 0..8 {
+        for (k, arg) in a.iter_mut().enumerate() {
             let v = ri32(e + 4 + 4 * k);
-            a[k] = if mask & (1 << k) != 0 {
+            *arg = if mask & (1 << k) != 0 {
                 if v == 0 { 0 } else { (st().strs as usize + (v as usize - 1)) as i32 }
             } else {
                 v
@@ -288,8 +288,8 @@ unsafe fn flush(to_screen: bool) {
 /// The quad's numbers in the temporary arena, for the call (the kept calls are made at the start of a frame).
 unsafe fn alloc_tmp_quad(q: &[i32; 16]) -> usize {
     let p = tmp_alloc(64);
-    for k in 0..16 {
-        wi32(p + 4 * k, q[k]);
+    for (k, &number) in q.iter().enumerate() {
+        wi32(p + 4 * k, number);
     }
     p
 }

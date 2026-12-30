@@ -28,7 +28,7 @@ pub unsafe fn key() {
         if ur == 0 {
             return;
         }
-        r16(ur + U_UNIT_DEF_INDEX) as u32
+        r16(ur + U_UNIT_DEF_INDEX)
     };
     if def != 0 {
         open(def);
@@ -58,7 +58,7 @@ unsafe fn open(def: u32) {
     ww.changed.set(true);
 }
 
-/// 1. The hot spot's picture: `unitpics/<UnitName>.PCX` decoded without the picture cache and without a `pixels` item, into the target
+/// The hot spot's picture: `unitpics/<UnitName>.PCX` decoded without the picture cache and without a `pixels` item, into the target
 /// `unitpics\<UnitName>.PCX`. A missing file makes no picture.
 #[inline(never)]
 unsafe fn make_picture(ud: &defs::UnitDef, idx: usize) {
@@ -150,7 +150,7 @@ unsafe fn value(ud: &defs::UnitDef, k: i32, sb: &mut Sb) {
             }
             let key: &[u8] = if k == 5 { b"maxvelocity" } else { b"acceleration" };
             let v = (crate::panels::parse_f64(ud.key(key).unwrap_or(b"")) * 65536.0) as i32;
-            let s = v as f32 * 1.52587890625e-05f32;
+            let s = v as f32 * (1.0 / 65536.0);
             let a = 30.0f64 * s as f64 * 0.4f64;
             if k == 5 {
                 fixed(a, 1, sb);

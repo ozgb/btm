@@ -79,8 +79,8 @@ pub unsafe fn load() {
     s.st.los_type = 1;
     s.st.fixed = 1;
     s.st.diff = 1;
-    for i in 0..10 {
-        s.st.slots[i] = Slot { kind: 0, side: (i % 2) as i32, color: i as i32, team: 5, metal: 1000, energy: 1000 };
+    for (i, slot) in s.st.slots.iter_mut().enumerate() {
+        *slot = Slot { kind: 0, side: (i % 2) as i32, color: i as i32, team: 5, metal: 1000, energy: 1000 };
     }
     s.op = s.st;
 }
@@ -184,8 +184,8 @@ unsafe fn make_list(first_only: bool) {
     }
     // the sorted list: a stable insertion sort by the bytes folded to lower case
     let cnt = s.n_names as usize;
-    for i in 0..cnt {
-        s.order[i] = i as u16;
+    for (i, place) in s.order.iter_mut().enumerate().take(cnt) {
+        *place = i as u16;
     }
     for i in 1..cnt {
         let v = s.order[i];
@@ -504,12 +504,7 @@ unsafe fn set_ally_icons(l: &Layer) {
     let n = s.op.n as usize;
     for i in 0..n {
         let t = s.op.slots[i].team;
-        let mut c = 0;
-        for j in 0..n {
-            if s.op.slots[j].team == t && s.op.slots[j].kind != 0 {
-                c += 1;
-            }
-        }
+        let c = s.op.slots.iter().take(n).filter(|slot| slot.team == t && slot.kind != 0).count();
         let f = if c == 0 {
             10
         } else if c == 1 {
@@ -533,8 +528,7 @@ unsafe fn set_controls(l: &mut Layer) {
         s.op.slots[0].kind = 2;
         s.op.slots[1].kind = 1;
     }
-    for i in 0..n {
-        let sl = s.op.slots[i];
+    for (i, sl) in s.op.slots.iter().enumerate().take(n) {
         let ii = i as i32;
         if let Some(k) = find_row(l, b"Player", ii) {
             gui::set_text(l, k, kind_text(sl.kind), true);
@@ -941,8 +935,8 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
     }
     let mut hi = 0;
     // all ten slots of the options are looked at, the ones at or above N too (4.C.5, "The schema choice")
-    for i in 0..10 {
-        if s.op.slots[i].kind != 0 {
+    for (i, slot) in s.op.slots.iter().enumerate() {
+        if slot.kind != 0 {
             hi = i as i32 + 1;
         }
     }
@@ -954,11 +948,11 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
     // every non-open slot in one team, which is not 5
     let mut team = -1;
     let mut same = true;
-    for i in 0..n {
-        if s.op.slots[i].kind != 0 {
+    for slot in s.op.slots.iter().take(n) {
+        if slot.kind != 0 {
             if team == -1 {
-                team = s.op.slots[i].team;
-            } else if s.op.slots[i].team != team {
+                team = slot.team;
+            } else if slot.team != team {
                 same = false;
             }
         }
@@ -1001,16 +995,15 @@ pub unsafe fn start_frame() {
     wi32(rec + 32, if s.op.fixed != 0 { 0 } else { 1 });
     wi32(rec + 36, n as i32);
     let mut local = 0;
-    for i in 0..n {
-        if s.op.slots[i].kind == 2 {
+    for (i, slot) in s.op.slots.iter().enumerate().take(n) {
+        if slot.kind == 2 {
             local = i;
         }
     }
     wi32(rec + 40, local as i32);
     let m = tmp_mark();
     let sd = tdf::load_tmp(b"gamedata/sidedata.tdf");
-    for i in 0..n {
-        let sl = s.op.slots[i];
+    for (i, sl) in s.op.slots.iter().enumerate().take(n) {
         let p = rec + 44 + i * 24;
         wi32(p, sl.kind);
         // the side's name as the side data spells it

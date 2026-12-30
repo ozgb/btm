@@ -436,7 +436,7 @@ unsafe fn slider_value(g: &gui::Gadget) -> i32 {
 unsafe fn knob_from_value(g: &mut gui::Gadget, v: i32, top: i32) {
     g.top = top;
     let v = v.min(top).max(0);
-    let r = (1.0f32 / top as f32) as f32;
+    let r = 1.0f32 / top as f32;
     let f = (v as f32) * ((g.range - 1) as f32) * r;
     let mut k = f as i32;
     if f != (k as f32) {
@@ -704,7 +704,7 @@ pub unsafe fn music_mode(l: &Layer, stage: i32) {
 pub unsafe fn slider_changed(l: &Layer, i: usize) {
     let g = &*gui::gad(l, i);
     let name = g.name();
-    let v = slider_value(&g);
+    let v = slider_value(g);
     let t = d();
     let a = crate::a::st();
     if name == b"GAME" {
@@ -736,7 +736,7 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
 #[inline(never)]
 unsafe fn game_speed_rule(v: i32) {
     {
-        let s = v.max(1).min(20);
+        let s = v.clamp(1, 20);
         interface::Speed(s);
         crate::a::speed_asked(s);
         if v >= 21 {
@@ -1389,8 +1389,8 @@ pub unsafe fn open_share() {
         let g = gui::gad(l, i);
         g.rows = rows;
         g.nrows = t.share_n;
-        for k in 0..t.share_n as usize {
-            let p = t.share_player[k] as usize;
+        for (k, &player) in t.share_player.iter().enumerate().take(t.share_n as usize) {
+            let p = player as usize;
             let nm = cstr_at(v + V_PLAYER_NAMES + p * 32);
             for (j, &ch) in nm.iter().take(31).enumerate() {
                 w8(rows as usize + k * 32 + j, ch as u32);
@@ -1414,7 +1414,7 @@ unsafe fn share_slider(l: &Layer, i: usize) {
     let g = &*gui::gad(l, i);
     let nm: &[u8] = if g.name() == b"METAL" { b"METAL#" } else { b"ENERGY#" };
     if let Some(j) = gui::find_exact(l, nm) {
-        let v = slider_value(&g);
+        let v = slider_value(g);
         let mut sb = Sb::new();
         sb.i(v);
         gui::set_text(l, j, sb.bytes(), false);
@@ -1687,7 +1687,7 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     let ht = 25 * count as i32 + okh + 40;
     // 4. a label for each line
     let mut y = 20;
-    for k in 0..count {
+    for &(a, b) in starts.iter().take(count) {
         let at = l.ngad as usize;
         if at >= gui::MAX_GAD {
             break;
@@ -1703,7 +1703,6 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
         gd.colorf = 15;
         gd.attribs = 2;
         gd.active = 1;
-        let (a, b) = starts[k];
         gd.text[..b - a].copy_from_slice(&buf[a..b]);
         gd.tlen = (b - a) as i32;
         l.ngad += 1;
