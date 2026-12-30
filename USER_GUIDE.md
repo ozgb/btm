@@ -359,6 +359,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Glow](mods/glow/README.md) | `--client-mod` | Puts light around shots, explosions, flames and the brightest places of units, with shaders. How strong it is is in the [mod menu](#the-mod-menu). It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
+| [Finish Moves](mods/finish-moves/README.md) | `--mod-set` | A move order ends when its unit has stood still close to the goal for a while, so units that friends keep off their spot don't go on looking for a way to it for the rest of the match. Every player's units, computers' too |
 | [Rivals](mods/examples/rivals/main.lua) | `--mod-set` | Two AIs for computer players, `settler` and `raider`, to choose with [`--computers`](#matches-between-people) |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 

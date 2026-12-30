@@ -876,13 +876,26 @@ client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer s
 
 ### 4.18 The reference mods
 
-Six mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+Seven mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
 in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, one of a higher unit limit, in
 `mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, one that finds units with
-the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`), and one of two AIs that play computer players, in `mods/examples/rivals/`. They are not part of the
-base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
-here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
-key, or with a value that has no meaning below, gets the engine's rule.
+the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`), one of two AIs that play computer players, in `mods/examples/rivals/`,
+and **Finish Moves**, in `mods/finish-moves/`. They are not part of the base set and play only when a session's list names them. What the
+Finish Moves and TADR keys mods do is observable, so it is stated here.
+
+**Finish Moves** ends move orders that stopped friends keep a unit from finishing. It has two settings of scope `synced`, both `int`:
+`reach`, the number of cells of 16 world pixels, 1 to 32, 6 by default; and `patience`, in ticks, 30 to 900, 300 by default. In every
+tick whose number is 0, 10 or 20 modulo 30 (the `GameFrame` hook, filtered to these subjects) it looks at every unit, in the order
+`Read.units` gives them. A unit **stands near its goal** while its first order is of kind 26, `Move_Ground`, and its `x` and `z` are
+within `reach` cells of that order's `x` and `z`, by the straight distance. It keeps standing from one look to the next while the
+order's `x`, `z` and `created` are the same and the unit's `x` and `z` are each within 2 world pixels of those at the look at which the
+stand began; otherwise a new stand begins, so an order that is given again to the same place has its full `patience`. At a look at which the stand has lasted `patience` ticks or more and the unit has no second order, the
+mod sends `ORDERS_CANCEL` (`specs/orders.md`) for the unit with type 26, and the unit's stand is over; when the tick's limit of effects
+refuses the send, the stand is kept for the next look. It sends nothing else. A unit with a second order, one with a first order of
+another kind, and one farther than `reach` from its goal keep their orders.
+
+**TADR keys** gives keys of units and weapons their effect. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number
+other than 0. A weapon or unit type without a key, or with a value that has no meaning below, gets the engine's rule.
 
 | Key | On the hook | Rule |
 | --- | --- | --- |

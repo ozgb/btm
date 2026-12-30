@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "Finish Moves",
+  "version": "1",
+  "requires": {"hooks": 1, "lua": 1},
+  "parts": [
+    {"kind": "lua", "name": "main.lua", "digest": "fff5503444e7b9a053262a6daa66261fdb692667da4c30de17eb23022e10ec4d"}
+  ],
+  "hooks": [
+    {"hook": "GameFrame", "part": "main.lua"}
+  ],
+  "sends": ["ORDERS_CANCEL"],
+  "settings": [
+    {"name": "reach", "type": "int", "default": 6, "min": 1, "max": 32},
+    {"name": "patience", "type": "int", "default": 300, "min": 30, "max": 900}
+  ]
+}
