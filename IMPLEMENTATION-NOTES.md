@@ -201,6 +201,28 @@ native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 
 ## map: fifth session (second review)
 req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; manifest check exit 0. Answers in `map/IMPLEMENTATION-NOTES.md`.
 
+# players: the setup slots become the module's (branch `impl/players`)
+
+Details are in `players/IMPLEMENTATION-NOTES.md` ("The seven setup slots") and `players/NONCONFORMANT.md`.
+
+- **Module:** 19 exports, 44 imports as the kit's entry for players lists them; 37720 bytes; two builds in two directories are byte for byte
+  equal. `players/build.sh`: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38045 -> 36440 bytes`.
+- **Verdicts, in order:** req1 `equal` (12 recordings), req2 `equal` (same bytes).
+- **Core:** the seven slots are not registered by the core any more; `python3 -I tools/manifest.py check` passes; `cargo clippy --all-targets
+  -- -D warnings` of the core (musl target) and `tools/lint.sh players abi` are clean. Core unit tests (`cargo test --target
+  x86_64-unknown-linux-musl --no-fail-fast`, with CI's two skips): all pass but `the_multiplayer_presentation_fits`, `net_chat` and `net_music`,
+  which fail here only because my local `presentation_mp.wasm` was built without the manifest merge of `core/build_modules.sh` (they report
+  `netlobby.Act` as undeclared); they do not touch players. Scenarios against the stored traces could not be run (no game data here), so the
+  core's play mode is judged by unit tests only.
+- **Unclear:** K11 (the options table is not in the layout), K14 (no recording of any setup slot), and the handle of the mission file (ABI 18.3
+  names the TDF services for `RegisterConditions` but the core parses the mission file itself).
+
+## players: review round (setup slots)
+- Review findings 1 to 7 fixed in `278af6f9`: `register_conditions` takes the scratch before it sets `reg_section`; `TdfRecord_GetFieldString` refuses a size of 0 or less; `RegisterConditions` checks the list count before it allocates; `new_conditions` fails on 0; `setup_player` returns its `Result` (and sign-extends `type` to a byte), propagated through `setup_players_from_options`; the options entry size and field offsets use `eslots_players::opt`. Finding 4: the code is kept (a missing comma is skipped) and `NONCONFORMANT.md` now says so.
+- Verdict: req1 `equal` on all 12 recordings (module 37742 bytes, kit interfaces-v268; budgets, scenarios, digest and view not judged: blocked entry).
+- `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes`. Two builds in `/tmp/b1/work` and `/tmp/b2/work` are byte for byte equal (sha256 0e41cc83...).
+- `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --locked --all-targets -- -D warnings` clean (built with `RUSTFLAGS=-C target-feature=-crt-static`, this host being musl). Core unit tests: 153 pass, 3 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` (known, fail on main) and `the_multiplayer_presentation_fits` (presentation binary imports `netlobby.Act`; not touched by this change). `cargo fmt --check` differs in `core/build.rs`, a file this change does not touch.
+
 ## ai: profile slots exported (spec-ai-slots)
 `LoadProfiles`, `ParseDownloadableAiWeightScripts` and `ReparseAiWeightScriptsIfLimitNotSticky` are exports of the ai module; the core no longer registers them (`python3 -I tools/manifest.py check` exits 0). Details in `ai/IMPLEMENTATION-NOTES.md`.
 - Verdicts: req1 `equal` on all 6 ai recordings and all 58 scenarios (kit interfaces-v268).
@@ -213,3 +235,20 @@ Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` e
 
 ## ai: name section dropped
 `ai/build.sh` now runs `wasm-tools strip --delete "^name$" module.wasm -o module.wasm` after the fuel pass, before the manifest embed. The producers and target_features sections stay. Build exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41384 -> 41538 bytes`. A clean build in /work/ai and one in a copy of the tree at /tmp/cp (tools, abi, ai, core) give byte-identical modules, sha256 4fa493ce...be546 (43801 bytes), so no path remap was needed. Verdict req1 `equal` on all 6 recordings and all scenarios.
+
+## players: merge of origin/main (release 0.6.1)
+Merge commit `Merge: Bring main into impl/players`; the only conflict was this file, resolved by keeping both sides' notes. Nothing else changed.
+- `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes` (module 37742 bytes, same sha256 0e41cc83... as before the merge).
+- `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --locked --all-targets -- -D warnings` exit 0 (`RUSTFLAGS=-C target-feature=-crt-static`, musl host).
+- Core unit tests: 153 pass, 2 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`. The same two failed on main before this merge (noted in the earlier players round); I did not rerun a clean checkout of main now. The first run failed many tests ("nothing provides ai.LoadProfiles") only because my local `core/modules/*.wasm` were stale; `core/build_modules.sh` fixed that.
+- Verdicts, in order: req1 `refused` (my mistake: `build_modules.sh` had left the mods build, with `hooks.Raise` and the extra data words, in `players/module.wasm`; I submitted that file), req2 `equal` on all 12 recordings after `build.sh` rebuilt the plain module (budgets, scenarios, digest, view not judged: blocked entry).
+- Unclear: nothing new. Note that `core/build_modules.sh` overwrites `players/module.wasm` with the mods build.
+
+## mission: merge of spec-mission and origin/main, review round, test-mode campaign load
+- **Merges.** `spec-mission` (one commit, `specs/mission.md` only): K10 now reads `Game.options` as a block offset, and the schema list has no upper limit. `origin/main` (players and units v269): the one conflict was `core/src/play/eslots_mission.rs` (main moved the conditions slots to the `players` module in the same file where this branch had removed the mission's native slots); resolved by keeping main's calls of the players module and this branch's removal of the mission natives. Main's tests of the conditions natives became `conditions_calls_reach_the_players_module`. The core's `manifest.json` lost the `players` signatures this branch had added (they are the module's now; `manifest.py check` said "a slot of both"). Both sides' notes are kept.
+- **Review findings.** 1 (schema cap): fixed; the schemas are found by a rescan of the header for each n until the first missing one, with no limit; only `Schema <n>` in decimal with no leading zero counts. 2 (options kind): fixed by the spec change; `options_table` is always `base + value`. 3 (`put_key`): fixed, an absent key writes only the default and its NUL; NONCONFORMANT.md says what a present key does. 4 (nit): the `use` moved to the top, `rec::follow` is now `follow_field`, `lib::start_positions` is now `rule_positions`. The note that `rec.rs` repeats offsets `btm_abi` types: not changed; `rec.rs` addresses the record by raw offsets so that the module can walk a record it holds by address in the load window, and the offsets were checked against `layout.json` by the reviewer; moving them to typed access is a refactor with no behaviour to gain here.
+- **`play/mission-core-tanks` (`testmode: no mission named "1: The Commander Reactivated..."`).** Cause: the core's native `load_campaign` mounted the rest of the game's data archives (the files service mounts ten `.hpi` files at a time) before reading `camps/Core Campaign.TDF`; the module's `LoadCampaign` cannot, so the campaign file of the later archives was not found and `LoadMissionByName` found no mission. It is not the campaign file in `list` (K4): the module reads the campaign file itself, and the test mode does not need the list. Fix, in the core: `invoke_slot` mounts the archives before every call of `mission.LoadCampaign`, whoever calls it (test mode and the menus). I could not run the scenario (no game data here), so this is by reading the code and `kit:docs/scenario-format.md` ("The run registers the data archives before it loads the campaign").
+- **A second core fault found on the way.** After the merge, every mission load trapped in `players.RegisterConditions`: the module's `TdfFile` handles live in the mission module's handle table, and the `TdfRecord_*` services looked in the table of the module on top of the stack (players). `services::table` now uses the mission module's table when players is called by mission. The core's unit tests exposed it (8 failed before, all 151 lib tests pass now).
+- **Checks.** `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 20958 -> 19782 bytes`; module sha256 dce032e0... (21185 bytes). Rebuilt twice in `/work/mission` it gives the same hash; I did not do the second-directory build this session. `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean; core `cargo test --target x86_64-unknown-linux-musl` all pass (151 lib tests, none failing).
+- **Verdict.** req1 `equal` on both mission recordings (`console-ilose`, `long/mission-build-unit`); scenarios, budgets, digest and view not judged (blocked entry, recordings route).
+- **Unclear.** Whether `core/` should mount for `LoadCampaign` or the module should be given an import for it: the spec does not say; I chose the core, as the ABI's host owns the files.
