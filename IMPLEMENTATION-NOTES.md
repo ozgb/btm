@@ -299,3 +299,8 @@ Review findings 1, 2, 4, 5, 6 fixed, 3 answered (see `mission/IMPLEMENTATION-NOT
 - Core: `cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. `cargo test --locked --target x86_64-unknown-linux-musl --no-fail-fast` (after `core/build_modules.sh`): 151 pass, 2 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` (both in `eslots_mission`, which the players notes record as failing on main too; I did not rerun main).
 - New verdict (req1, module sha256 6ea8864e…, kit interfaces-v269): `equal` on all 9 recordings.
 - Unclear: nothing new.
+
+## mission: merge of origin/main (units, interfaces-v269)
+- Merge commit `Merge: Bring main into impl/mission`; the only conflict was this file, resolved by keeping both sides' notes. No other change.
+- `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes` (module sha256 b6fc4b83...). `python3 -I tools/manifest.py check` exit 0. Core clippy `--locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. Core unit tests (after `core/build_modules.sh`; before it, many failed on stale local modules): 149 passed, 0 failed, 1 ignored.
+- Verdict (req1): `equal` on both recordings (`console-ilose`, `long/mission-build-unit`); budgets and digest not judged. The verdict's kit field says interfaces-v268.
