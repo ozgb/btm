@@ -22,15 +22,13 @@ No recording holds a call of a setup slot (K1), so the verdict says nothing abou
 in `core/src/play/eslots_mission.rs`, and pass, as does a test of `RefreshMapList` and the options' players.
 
 ## Build
-`sh mission/build.sh` exits 0 (checked on the last commit), last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes`. Two builds of the same
-source in two directories (`/tmp/r1`, `/tmp/r2`, each with `abi/`, `tools/` and `core/src/play/routes_gen.rs` beside the crate) are byte for byte equal
-(sha256 b6fc4b83…deb8, 21252 bytes, the module of the second review's submission). `wasm_fuel.py --check` and `wasm_nan.py --check` pass. The module is 21 KB against the entry's provisional
-7000 (K9, not judged).
+`sh mission/build.sh` exits 0 (checked on the last commit), last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 27572 -> 26126 bytes` (module 27684 bytes, sha256 fab1c842…). Two builds of the same
+source in two directories (`/work` and a `git worktree` of the commit) are byte for byte equal. `wasm_fuel.py --check` and `wasm_nan.py --check` pass. The module is 27.7 KB against the entry's provisional
+`size_budget` of 7000; the entry is blocked, so the size budget (and the fuel budget) is not judged (ABI 4.2).
 
 ## Where the spec or kit was unclear
 See `NONCONFORMANT.md` for each choice. In short: K4 and K5 (the results the spec gives, which differ from the reference in the frontend scenarios), the address
-kind of `Game.options` (the core stores a block offset; the module takes a value as one, and a table that would end outside the memory as null), the schema name that is never written, the
-16-schema limit, and the order of file reads in a load.
+kind of `Game.options` (a linear address; a table that would end outside the memory is taken as null), the schema name that is never written, and the order of file reads in a load.
 The spec says `LoadMissionByName` for a name at "Loading the mission" starts `DeleteConditions` with 0 when there is no object; the module does that.
 
 ## Second review (answers)
@@ -64,3 +62,16 @@ Checks: `build.sh` exit 0 (last line `wrapped target/wasm32-unknown-unknown/rele
 
 Checks on the last commit: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 23183 -> 21893 bytes`; two builds in two directories (`/work` and a `git worktree` of the commit) are byte for byte equal (sha256 f9f77453…8576); `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --target x86_64-unknown-linux-musl --locked --all-targets -- -D warnings` clean; core unit tests 147 passed, 2 failed (the two above, finding 3).
 Verdict: req2 `equal` on `mission/console-ilose` and `mission/long/mission-build-unit` (recordings route; budgets and scenarios not judged).
+
+## Fourth review (answers)
+1. Fixed. No cap on the schema count: `Schemas::new` counts the `Schema <n>` records of the header (`Doc::count_schemas`) and allocates a table of that many entries (an allocation of the block, freed before the slot returns); the run 0, 1, 2, ... cannot be longer than the count. Both the own reading and the caller's file take every schema; a test in `tools/hosttest/fuel.js` loads a map whose `Network 1` is `Schema 40` (result 1).
+2. Fixed. `num.rs` is the kit's rule for `atof` (25 digits, 80-bit products, the tables of `bitexact_tables.py` in `pow10.rs`, rule R rounding, denormals); `atoi_core.rs` is `atoi`. `tools/hosttest` (`cargo run --release -- /data/runtime/vectors`) compiles both files unchanged and runs every record: `double_text.bin` 3203 records, 0 differing; `atoi.bin` 6703 records, 0 differing.
+3. Fixed. Each step of the choice on a caller's file writes 0, selects `GlobalHeader`, then `Schema <n>`, as the spec lists; the saved handle is gone.
+4. Fixed as far as the spec allows. `RefreshMapList` already stops at the first usable map, but it must read and check as TDF every map before it (a file that doesn't parse ends the game, and the module cannot know that without reading it). The schema pass of a map is now skipped when a cheap test finds no text `network ` in the header (same result). Fuel of the walk (`tools/hosttest/fuel.js`, node host, synthetic 210 KB maps with 9-byte unit lines): 649,017 for each map passed over (787,000 without the cheap test); with one usable 210 KB map after 0, 1, 2 and 3 such maps passed over, `RefreshMapList` costs 2.23 M, 2.87 M, 3.52 M and 4.17 M. Three maps of that size ahead of a large usable one pass the 4 M budget; the budget is not judged for the blocked entry. `size_budget` is not judged either (module 27684 bytes against 7000).
+5. Fixed: the pattern is `Maps\*.ota`.
+6. Fixed: `NO_HEADER` is shared, one `write_numbered` writes `Schema <n>` and `MISSION<n>`, and `outweighs` holds the weighing test.
+7. Fixed: the stale notes are updated (the 32-schema limit, the offset of `Game.options` and the old sizes are gone).
+
+Verdict: req1 `equal` on both recordings (sha256 fab1c842…, 27684 bytes; recordings route, budgets, digest and scenarios not judged). Two builds in two directories are byte for byte equal.
+
+Checks: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 27572 -> 26126 bytes`; `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --target x86_64-unknown-linux-musl --locked --all-targets -- -D warnings` clean; core unit tests 147 passed, 2 failed (`eslots_players::tests::skirmish_setup`, `malformed_test::the_same_events_well_formed_are_taken`; the merge of `origin/main` brought `specs/players.md` only, and these two fail in this checkout with the module just built).
