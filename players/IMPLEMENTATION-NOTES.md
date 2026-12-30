@@ -85,3 +85,42 @@ a null `Game.defs` ends a respawn after `units.FindUnitTypeId`, a null `Game.uni
 - Not judged by the gate yet. It was compared with the module before the change, plain and `mods`, on 330,000 random slot calls each:
   the results, the imports with what they were given, what the module writes of the block at every import that others read it in, and the
   whole block at the end of the call are the same. The module is 27,156 bytes, and 28,715 with `mods` (24,225 and 25,338 before).
+
+## The seven setup slots (spec of `interfaces-v266`, kit `interfaces-v268`)
+`SetupPlayerSlot`, `InitPlayerResources`, `RebuildAIFeatureCells`, `NewConditions`, `RegisterConditions`, `DeleteConditions` and `FreeConditions`
+are exports now (19 exports; imports and slot kinds equal the kit's entry, which `tools/manifest.py compare` shows for players). The module gained
+the imports `services.SimFree`, `services.TdfRecord_GetFieldInt`, `services.TdfRecord_GetFieldString` and `ai.RebuildFeatureCells`.
+- `setup.rs`: `setup_slot`, `init_resources`, `rebuild_feature_cells` (and `InitPlayers` frees a non-null `explored`, K9). `register.rs`: the
+  object, `RegisterConditions` (the table of the spec's section 4, in its order, with its key spellings) and the two frees. `conditions.rs` shares
+  the default victory and defeat conditions with `RegisterConditions`.
+- `btm-abi` got the `Player` fields `lobbyDataSynced`, `name`, `fullName`, `shareMapping`, `alliance`, `startPos`, `Game.options` and
+  `BlockArray::offset`.
+- `build.sh` drops the `name` section (`wasm-tools strip --delete name`; the producers section stays). Two builds of the same source in two
+  directories (`/tmp/b1/work`, `/tmp/b2/work`) gave byte for byte equal modules (37720 bytes, sha256 34e3f7ca...).
+- No recording holds a setup slot (K14), so the gate cannot tell them; the core's unit tests now run them through the module (`skirmish_setup`,
+  `mission_and_host_resources`, `conditions_slots`, `register_conditions_reads_the_header_keys`).
+
+### The core
+The core no longer registers the seven slots as engine slots (`core/manifest.json`, `core/src/play/manifest.json`; `manifest.py check` passes).
+Its callers call the module: `eslots_players.rs` (`SetupPlayerSlot` after the `info` side and colour are set, `InitPlayerResources`),
+`load.rs` (rows 19 and 20, and the first `InitPlayerResources` of game type 2), `eslots_mission.rs` (`NewConditions`, `RegisterConditions`,
+`DeleteConditions` at a mission load, `FreeConditions` when the record is freed). The native bodies and their tests are gone.
+- `RegisterConditions` reads the header through `TdfRecord_*`: the core's mission file is a parsed `Section`, so the host answers those imports
+  from it while the call runs (`Host::reg_section`, `services.rs`).
+- The options table `Game.options` has the spec's 24-byte entries of six ints now (K11); the core wrote 32 bytes of ints and floats.
+- Game type 1's `InitPlayerResources` now follows the spec: the bonus is the float of the truncated integer, at least 200, and `energy` and `metal`
+  are the start floats (the core's native version took the float itself).
+
+### Checks run (last commit)
+- `python3 -I tools/manifest.py check`: ok. `sh tools/lint.sh players abi` and the core's `cargo clippy --all-targets -- -D warnings` (musl target): clean.
+- `players/build.sh`: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38045 -> 36440 bytes`.
+- Core tests (`cargo test --target x86_64-unknown-linux-musl`, CI's two skips): see the section in `/work/IMPLEMENTATION-NOTES.md`.
+
+### Verdicts, in order
+1. req1: `equal` on all 12 recordings (`budgets`, `scenarios`, `digest` and `view` not judged: the entry is blocked).
+2. req2 (same bytes as req1): `equal` on all 12.
+
+### Unclear in the spec or kit
+- K11's options table is not in `kit:layout.json`; the spec's 24-byte entry is what the module reads, and the core now writes it.
+- `kit:docs/module-abi.md` 18.3 forbids the TDF services in a load slot but allows them for `RegisterConditions`; the core's host answers them for its own parsed file.
+- The spec says the setup slots run outside the load bracket; the core calls them that way (rows 19 and 20 after the seal).

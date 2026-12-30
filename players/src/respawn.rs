@@ -71,5 +71,5 @@ fn has_room(def: UnitDef, pos: &Vec3) -> bool {
 fn is_out_of_lava(pos: &Vec3) -> bool {
     let mut mission = MissionParams::default();
     import::get_mission_params(&mut mission);
-    mission.lava_world == 0 || import::cell_mean_height(pos) > game().sea_level().get() as i32
+    mission.lava_world() == 0 || import::cell_mean_height(pos) > game().sea_level().get() as i32
 }

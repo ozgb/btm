@@ -204,6 +204,27 @@ Merged origin/main (spec text only: K16 decided, no behaviour change). units/bui
 - `malformed_test::the_same_events_well_formed_are_taken`: `give` now opens the reload load bracket (`LoadBegin`/`LoadEnd` with `LOAD_RELOAD`) around UNITS_RELOAD_TYPE, as the console's reload does.
 - Checks: `cargo test` in core (target x86_64-unknown-linux-musl, the CI's two skips) all pass; `cargo clippy --all-targets -D warnings` clean with default features and with `--no-default-features` (the `mods` variants could not be built offline). `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`; `python3 -I tools/manifest.py check` exit 0.
 - New verdict (req1, module sha256 6ea8864e…, unchanged): `equal` on all 9 recordings.
+# players: the setup slots become the module's (branch `impl/players`)
+
+Details are in `players/IMPLEMENTATION-NOTES.md` ("The seven setup slots") and `players/NONCONFORMANT.md`.
+
+- **Module:** 19 exports, 44 imports as the kit's entry for players lists them; 37720 bytes; two builds in two directories are byte for byte
+  equal. `players/build.sh`: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38045 -> 36440 bytes`.
+- **Verdicts, in order:** req1 `equal` (12 recordings), req2 `equal` (same bytes).
+- **Core:** the seven slots are not registered by the core any more; `python3 -I tools/manifest.py check` passes; `cargo clippy --all-targets
+  -- -D warnings` of the core (musl target) and `tools/lint.sh players abi` are clean. Core unit tests (`cargo test --target
+  x86_64-unknown-linux-musl --no-fail-fast`, with CI's two skips): all pass but `the_multiplayer_presentation_fits`, `net_chat` and `net_music`,
+  which fail here only because my local `presentation_mp.wasm` was built without the manifest merge of `core/build_modules.sh` (they report
+  `netlobby.Act` as undeclared); they do not touch players. Scenarios against the stored traces could not be run (no game data here), so the
+  core's play mode is judged by unit tests only.
+- **Unclear:** K11 (the options table is not in the layout), K14 (no recording of any setup slot), and the handle of the mission file (ABI 18.3
+  names the TDF services for `RegisterConditions` but the core parses the mission file itself).
+
+## players: review round (setup slots)
+- Review findings 1 to 7 fixed in `278af6f9`: `register_conditions` takes the scratch before it sets `reg_section`; `TdfRecord_GetFieldString` refuses a size of 0 or less; `RegisterConditions` checks the list count before it allocates; `new_conditions` fails on 0; `setup_player` returns its `Result` (and sign-extends `type` to a byte), propagated through `setup_players_from_options`; the options entry size and field offsets use `eslots_players::opt`. Finding 4: the code is kept (a missing comma is skipped) and `NONCONFORMANT.md` now says so.
+- Verdict: req1 `equal` on all 12 recordings (module 37742 bytes, kit interfaces-v268; budgets, scenarios, digest and view not judged: blocked entry).
+- `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes`. Two builds in `/tmp/b1/work` and `/tmp/b2/work` are byte for byte equal (sha256 0e41cc83...).
+- `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --locked --all-targets -- -D warnings` clean (built with `RUSTFLAGS=-C target-feature=-crt-static`, this host being musl). Core unit tests: 153 pass, 3 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` (known, fail on main) and `the_multiplayer_presentation_fits` (presentation binary imports `netlobby.Act`; not touched by this change). `cargo fmt --check` differs in `core/build.rs`, a file this change does not touch.
 
 ## ai: profile slots exported (spec-ai-slots)
 `LoadProfiles`, `ParseDownloadableAiWeightScripts` and `ReparseAiWeightScriptsIfLimitNotSticky` are exports of the ai module; the core no longer registers them (`python3 -I tools/manifest.py check` exits 0). Details in `ai/IMPLEMENTATION-NOTES.md`.
@@ -226,3 +247,10 @@ Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` e
 
 ## units: gate at kit interfaces-v269
 Module unchanged (sha256 6ea8864e…, 85463 bytes); `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83636 -> 82467 bytes`. Verdict (req1): `equal` on all 9 recordings, `kit` field `interfaces-v269` (reference_traces `reference-traces-v128`). Budgets, digest, scenarios and view not judged by this scope.
+## players: merge of origin/main (release 0.6.1)
+Merge commit `Merge: Bring main into impl/players`; the only conflict was this file, resolved by keeping both sides' notes. Nothing else changed.
+- `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes` (module 37742 bytes, same sha256 0e41cc83... as before the merge).
+- `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --locked --all-targets -- -D warnings` exit 0 (`RUSTFLAGS=-C target-feature=-crt-static`, musl host).
+- Core unit tests: 153 pass, 2 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`. The same two failed on main before this merge (noted in the earlier players round); I did not rerun a clean checkout of main now. The first run failed many tests ("nothing provides ai.LoadProfiles") only because my local `core/modules/*.wasm` were stale; `core/build_modules.sh` fixed that.
+- Verdicts, in order: req1 `refused` (my mistake: `build_modules.sh` had left the mods build, with `hooks.Raise` and the extra data words, in `players/module.wasm`; I submitted that file), req2 `equal` on all 12 recordings after `build.sh` rebuilt the plain module (budgets, scenarios, digest, view not judged: blocked entry).
+- Unclear: nothing new. Note that `core/build_modules.sh` overwrites `players/module.wasm` with the mods build.
