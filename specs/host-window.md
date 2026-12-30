@@ -478,7 +478,14 @@ the effects master line, and ends at the end of the file.
 
 **When there is no audio device.** The host starts and runs with no sound: the mixer runs and its output is discarded, `host_music_play_*`
 return 1 for a track that can be read and decoded, the music clock runs as if the sound were heard, and the host writes one
-line to its log. A device that fails while playing is treated the same way from then on.
+line to its log. While it has no device, it tries the system's default output again about once a second.
+
+**A device that is lost.** An underrun, or another error after which the stream goes on, is no failure. A device that fails while playing
+(it is gone, or the stream ends, as on Windows when the default output changes) is treated as no device: the host writes one line to its
+log and opens the system's default output of that moment, the first try within a second, then about once a second. When a device opens,
+at the start or later, the sound goes on through it from where the clock has brought it: the voices, the music position and the ends of
+tracks are neither repeated nor skipped, at any sample rate of the new device. The host writes one line to its log when the sound is back,
+and none for a try that fails.
 
 ### 4.8 Quitting
 
