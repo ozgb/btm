@@ -46,7 +46,8 @@ fn make_explored_map(player: Player) {
     if !player.explored().get().is_null() {
         import::sim_free(g_blockBase.get().wrapping_add(player.explored().get().offset()));
     }
-    let explored = if size != 0 { import::sim_alloc(size).wrapping_sub(g_blockBase.get()) } else { 0 };
+    let address = if size != 0 { import::sim_alloc(size) } else { 0 };
+    let explored = if address != 0 { address.wrapping_sub(g_blockBase.get()) } else { 0 };
     player.explored().set(BlockArray::new(explored));
 }
 
@@ -155,7 +156,7 @@ pub fn init_resources() {
             GameType::Skirmish => {
                 let table = game().options().get();
                 if table != 0 {
-                    let entry = g_blockBase.get().wrapping_add(table).wrapping_add(24 * id.index() as u32);
+                    let entry = table.wrapping_add(24 * id.index() as u32);
                     // SAFETY: the options table has an entry of six ints for each player.
                     let (metal, energy) = unsafe { (Field::<i32>::at(entry + 12).get(), Field::<i32>::at(entry + 16).get()) };
                     player.energy().set(energy as f32);

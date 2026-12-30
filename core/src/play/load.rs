@@ -878,17 +878,7 @@ fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: 
     step!(c, super::eslots_players::init_player_resources(c));
     // row 20
     step!(c, call_void(c, Module::Players, "RebuildAIFeatureCells", &[]));
-    // `Game.fogGrid` (the trace's `spotField_1421f`, a pointer hashed as non-null or null): the original's map load allocates the fog grid, which
-    // no module owns; here it is an allocation of the block (a table of row pointers, never read).
-    {
-        let h = host(c);
-        if h.g32(L::Game::fogGrid) == 0 {
-            let rows = (h.g32(L::Game::height) / 2 + 2) * 4;
-            let a = sim_alloc(c, rows.max(16))?;
-            let h = host(c);
-            h.gw32(L::Game::fogGrid, h.off(a));
-        }
-    }
+    make_fog_grid(c)?;
     probe_variant(c, sc, st);
     // row 21
     drain(c, digest, "load");
@@ -910,3 +900,31 @@ pub fn _unused(_: Val) {}
 
 /// Diagnostic (a submission that tests readings of the open slots below the player count): none at the end of the load now.
 fn probe_variant<C: AsContextMut<Data = Host>>(_c: &mut C, _sc: &Scenario, _st: &Setup) {}
+
+/// `Game.fogGrid` (the trace's `spotField_1421f`, a pointer hashed as non-null or null): the original's map load allocates the fog grid, which
+/// no module owns; here it is an allocation of the block (a table of row pointers, never read). The field holds its linear address.
+fn make_fog_grid<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    let h = host(c);
+    if h.g32(L::Game::fogGrid) == 0 {
+        let rows = (h.g32(L::Game::height) / 2 + 2) * 4;
+        let a = sim_alloc(c, rows.max(16))?;
+        let h = host(c);
+        h.gw32(L::Game::fogGrid, a);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod fog_grid_test {
+    use super::*;
+
+    #[test]
+    fn fog_grid_is_a_linear_address() {
+        let mut st = crate::play::machine::test_store();
+        host(&mut st).gw32(L::Game::fogGrid, 0);
+        make_fog_grid(&mut st).unwrap();
+        let g = host(&mut st).g32(L::Game::fogGrid);
+        let memory = host(&mut st).mem.len() as u32;
+        assert!((BLOCK_BASE..memory).contains(&g), "{g:#x} is not a linear address");
+    }
+}

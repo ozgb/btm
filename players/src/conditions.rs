@@ -1,5 +1,5 @@
 //! The victory and defeat conditions of a campaign mission.
-use crate::block::{conditions, follow, game, reference, units};
+use crate::block::{conditions, follow, game, pool_unit, reference, units};
 use crate::import::{self, clamp_to_terrain, unit_type_named, units_in_range, SimEvent};
 use crate::seat;
 use btm_abi::{
@@ -287,7 +287,7 @@ fn visit_radius(condition: MissionCondition, goal: VictoryMoveUnitToRadius) {
     loop {
         let count = units_in_range(goal.pos(), goal.radius().get(), skip, &mut ids);
         for &id in &ids[..count.clamp(0, PAGE) as usize] {
-            let Some(unit) = follow(game().units().get().nth(id as u32)) else { continue };
+            let Some(unit) = pool_unit(game().units().get().nth(id as u32)) else { continue };
             if unit.player_index().get() == 0 && is_a_or_any(unit, name) && can_be_counted(unit) {
                 win(condition);
             }
