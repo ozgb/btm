@@ -1,8 +1,7 @@
 //! Things that are drawn in another way than the game's, as the scripts of client mods have them (`specs/client-lua.md`, section 4.19).
 
 use super::mesh::Place;
-use btm_raster::model::MItem;
-use super::GpuRenderer;
+use super::{GpuRenderer, Moved};
 
 /// How a unit or a feature is drawn. The default is the game's way.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -152,8 +151,8 @@ impl GpuRenderer {
         self.by = [0, 1].map(|k| whole(layer[k]) + self.own_by[k]);
     }
 
-    /// The models of the next `model` operation, its own and those of its cargo, in place of what its words say.
-    pub fn posed(&mut self, items: Vec<Option<MItem>>) {
+    /// Where the models of the next `model` operation are, its own and those of its cargo, in place of what its words say.
+    pub fn posed(&mut self, items: Vec<Option<Moved>>) {
         self.posed = items;
     }
 

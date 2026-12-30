@@ -345,6 +345,6 @@ impl GpuRenderer {
         b.f32s(&a.map(|c| c as f32));
         b.u32s(&[first[0] as u32, first[1] as u32, across as u32, 0]);
         self.queue.write_buffer(&h.params, 0, &b.0);
-        self.steps.push(Step::Ground((across * down) as u32));
+        self.on.steps.push(Step::Ground((across * down) as u32));
     }
 }

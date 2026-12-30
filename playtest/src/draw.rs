@@ -1,6 +1,10 @@
 //! Draws a frame's operations with the gate host's rasteriser.
 use btm_raster::formats::Picture;
+#[cfg(feature = "gpu-renderer")]
+use btm_raster::model::{parse_mitem, MItem};
 use btm_raster::owners::Owners;
+#[cfg(feature = "gpu-renderer")]
+use btm_raster::raster::pnum;
 use btm_raster::raster::{player_palette, Renderer, Target, COLOURS};
 use btm_raster::run::make_renderer;
 #[cfg(feature = "gpu-renderer")]
@@ -263,10 +267,10 @@ impl Drawer {
         }
     }
 
-    fn keep(&mut self, keys: Vec<String>, p: Picture) {
+    fn keep(&mut self, keys: &[String], p: Picture) {
         let p = Rc::new(p);
         for k in keys {
-            self.r.pics.insert(k, p.clone());
+            self.r.pics.insert(k.clone(), p.clone());
         }
     }
 
@@ -275,11 +279,17 @@ impl Drawer {
             self.read_anew(p.player_colors);
         }
         #[cfg(feature = "gpu-renderer")]
-        self.past.follow(p);
+        let ops = {
+            let items = if self.gpu.is_some() && for_gpu(&p.ops) { items(&p.ops) } else { Vec::new() };
+            self.past.follow(p, &items);
+            Rc::new(Ops { list: std::mem::take(&mut p.ops), items })
+        };
+        #[cfg(not(feature = "gpu-renderer"))]
+        let ops = Rc::new(Ops { list: std::mem::take(&mut p.ops) });
         #[cfg(feature = "gpu-renderer")]
-        if self.gpu.is_some() && (self.on_gpu || for_gpu(&p.ops)) {
-            let (ops, before) = (p.ops.clone(), self.colours.0);
-            let twice = not_drawn_twice(&ops);
+        if self.gpu.is_some() && (self.on_gpu || for_gpu(&ops.list)) {
+            let before = self.colours.0;
+            let twice = not_drawn_twice(&ops.list);
             let held = |name: &str| self.gpu.as_ref().is_some_and(|g| g.holds(name));
             let now = |name: &str| self.r.targets.get(name).cloned();
             let others: Vec<_> = twice.iter().filter(|name| !held(name)).map(|name| (name.to_string(), now(name))).collect();
@@ -291,7 +301,7 @@ impl Drawer {
                     }
                 }
                 // before `start`: what stays has the colours it was drawn in
-                if self.on_gpu && !for_gpu(&ops) {
+                if self.on_gpu && !for_gpu(&ops.list) {
                     let kept = self.without_effects();
                     if let Some(g) = &mut self.gpu {
                         g.leave(&mut self.r, kept);
@@ -301,7 +311,7 @@ impl Drawer {
                     g.give_all_back(&mut self.r);
                 }
                 self.start(p);
-                Ok(self.draw_ops(p, how))
+                Ok(self.draw_ops(p, &ops, how))
             });
             let why = match (shown, error) {
                 (Ok(shown), None) => return shown,
@@ -319,23 +329,23 @@ impl Drawer {
             }
             self.r.replace_colours(now);
             // the whole frame again, as the game counts on all of it being drawn
-            p.ops = ops;
             self.start_ops();
-            return self.draw_ops(p, OnGpu::default());
+            return self.draw_ops(p, &ops, OnGpu::default());
         }
         self.start(p);
         self.draw_ops(
             p,
+            &ops,
             #[cfg(feature = "gpu-renderer")]
             how,
         )
     }
 
-    fn draw_ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
+    fn draw_ops(&mut self, p: &Packet, ops: &Rc<Ops>, #[cfg(feature = "gpu-renderer")] how: OnGpu) -> Shown {
         #[cfg(feature = "gpu-renderer")]
         if let Some(g) = &mut self.gpu {
-            let was = std::mem::replace(&mut self.on_gpu, for_gpu(&p.ops));
-            let (scale, view_scale) = scales(&p.ops, how.scale);
+            let was = std::mem::replace(&mut self.on_gpu, for_gpu(&ops.list));
+            let (scale, view_scale) = scales(&ops.list, how.scale);
             match (was, self.on_gpu) {
                 (true, true) => g.begin(&mut self.r, scale, view_scale),
                 (false, true) => g.enter(&mut self.r, &self.palette, scale, view_scale),
@@ -349,6 +359,7 @@ impl Drawer {
         }
         self.ops(
             p,
+            ops,
             #[cfg(feature = "gpu-renderer")]
             &how,
         );
@@ -409,12 +420,12 @@ impl Drawer {
         self.view = None;
     }
 
-    fn ops(&mut self, p: &mut Packet, #[cfg(feature = "gpu-renderer")] how: &OnGpu) {
-        let mut ops = std::mem::take(&mut p.ops);
+    fn ops(&mut self, p: &Packet, all: &Rc<Ops>, #[cfg(feature = "gpu-renderer")] how: &OnGpu) {
+        let ops = &all.list;
         #[cfg(feature = "gpu-renderer")]
         let past = std::mem::take(&mut self.past);
         #[cfg(feature = "gpu-renderer")]
-        let mut moves = p.scene.as_deref().filter(|s| self.on_gpu && s.view.margin > 0).map(|s| Moves::new(s, &past, how, &ops, &p.cursor));
+        let mut moves = p.scene.as_deref().filter(|s| self.on_gpu && s.view.margin > 0).map(|s| Moves::new(s, &past, how, ops, &p.cursor));
         #[cfg(feature = "gpu-renderer")]
         let time = moves.as_ref().filter(|_| p.rate > 0).map_or(p.tick as f64, |m| m.between.time) as f32 / 30.0;
         #[cfg(feature = "gpu-renderer")]
@@ -422,42 +433,37 @@ impl Drawer {
             let effects = self.gpu.as_ref().is_some_and(|g| g.has_effects());
             p.scene.as_deref().filter(|s| self.on_gpu && self.gpu.is_some() && (effects || !s.looks.is_empty() || !s.shadows)).map(|s| Around::new(s, effects))
         };
-        for i in 0..ops.len() {
+        for (i, op) in ops.iter().enumerate() {
             #[cfg(feature = "gpu-renderer")]
             if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
                 g.move_by([0.0; 2], [0.0; 2]);
                 w.before(g, i, time);
                 if g.wants_units() {
-                    g.units(w.units(&ops, i));
+                    g.units(w.units(ops, i));
                 }
-                w.looks(g, i, &ops);
+                w.looks(g, i, ops);
             }
             #[cfg(feature = "gpu-renderer")]
-            let other = moves.as_mut().zip(self.gpu.as_mut()).and_then(|(m, g)| m.next(g, i, &ops));
+            let other = moves.as_mut().zip(self.gpu.as_mut()).and_then(|(m, g)| m.next(g, i, ops));
             #[cfg(not(feature = "gpu-renderer"))]
             let other: Option<String> = None;
-            if let LiveOp::Line(l) = &ops[i] {
-                self.line(other.as_deref().unwrap_or(l), p.tick as i32, &ops[i + 1..]);
-                continue;
-            }
-            // this one too is kept, for `without_effects`
             #[cfg(feature = "gpu-renderer")]
-            if let (LiveOp::ShowView { view, from, to }, Some(g)) = (&ops[i], self.gpu.as_mut().filter(|_| self.on_gpu)) {
-                g.show_view_by(view, *from, *to, moves.as_ref().map_or([0.0; 2], |m| m.camera()));
+            if let (LiveOp::ShowView { view, from, to }, Some(g)) = (op, self.gpu.as_mut().filter(|_| self.on_gpu)) {
+                let alone = !ops[i + 1..].iter().any(|o| reads(o, view));
+                g.show_view_by(view, *from, *to, moves.as_ref().map_or([0.0; 2], |m| m.camera()), alone);
                 continue;
             }
-            // the operation is taken out: a line looks only at the operations after it
-            match std::mem::replace(&mut ops[i], LiveOp::Screen(0, 0)) {
-                LiveOp::Line(_) => {}
+            match op {
+                LiveOp::Line(l) => self.line(other.as_deref().unwrap_or(l), p.tick as i32, all, i),
                 LiveOp::Palette(b) => {
-                    self.palette = b;
+                    self.palette.clone_from(b);
                     self.replaced(p.player_colors);
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
                         g.set_palette(&mut self.r, &self.palette, &self.colours.2);
                     }
                 }
-                LiveOp::Screen(w, h) => {
+                &LiveOp::Screen(w, h) => {
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
                         g.give_all_back(&mut self.r);
@@ -471,25 +477,25 @@ impl Drawer {
                 #[cfg(feature = "gpu-renderer")]
                 LiveOp::View(name, w, h) if self.on_gpu && self.gpu.is_some() => {
                     if let Some(g) = &mut self.gpu {
-                        g.view(&name, w, h);
+                        g.view(name, *w, *h);
                     }
                 }
-                LiveOp::View(name, w, h) => {
-                    if self.r.targets.get(&name).is_none_or(|t| (t.w, t.h) != (w, h)) {
-                        self.r.targets.insert(name, Target::new(w, h));
+                &LiveOp::View(ref name, w, h) => {
+                    if self.r.targets.get(name).is_none_or(|t| (t.w, t.h) != (w, h)) {
+                        self.r.targets.insert(name.clone(), Target::new(w, h));
                     }
                 }
-                LiveOp::ShowView { view, from, to } => self.show_view(&view, from, to),
-                LiveOp::Picture { keys, w, h, xo, yo, transparent, pix } => {
-                    self.keep(keys, Picture { w, h, xo, yo, transparent: transparent as u8, pix, ..Default::default() })
+                LiveOp::ShowView { view, from, to } => self.show_view(view, *from, *to),
+                &LiveOp::Picture { ref keys, w, h, xo, yo, transparent, ref pix } => {
+                    self.keep(keys, Picture { w, h, xo, yo, transparent: transparent as u8, pix: pix.clone(), ..Default::default() })
                 }
                 LiveOp::FromTarget { keys, target, rect } => {
-                    let [x0, y0, x1, y1] = rect;
+                    let [x0, y0, x1, y1] = *rect;
                     #[cfg(feature = "gpu-renderer")]
                     if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu) {
-                        g.read_part(&mut self.r, &target, [x0, y0, x1.saturating_add(1), y1.saturating_add(1)]);
+                        g.read_part(&mut self.r, target, [x0, y0, x1.saturating_add(1), y1.saturating_add(1)]);
                     }
-                    let t = self.r.target_mut(&target);
+                    let t = self.r.target_mut(target);
                     let mut pix = Vec::new();
                     for y in y0..=y1 {
                         for x in x0..=x1 {
@@ -504,19 +510,18 @@ impl Drawer {
         #[cfg(feature = "gpu-renderer")]
         if let (Some(w), Some(g)) = (&mut world, &mut self.gpu) {
             w.before(g, ops.len(), time);
-            w.looks(g, ops.len(), &ops);
+            w.looks(g, ops.len(), ops);
         }
         #[cfg(feature = "gpu-renderer")]
         {
             if let Some(g) = self.gpu.as_mut().filter(|_| moves.is_some()) {
                 g.move_by([0.0; 2], [0.0; 2]);
             }
-            let ops = Rc::new(ops);
             // they don't run in a scene without a layer
-            self.over = world.and_then(|w| Some(Again { ops: ops.clone(), from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
+            self.over = world.and_then(|w| Some(Again { ops: all.clone(), from: w.scene.layers.first()?.1.start, view: w.scene.view.rect, looked: w.looked }));
             self.scroll = moves.as_ref().filter(|_| p.rate > 0).map(|m| smooth::scroll(m.scene, m.camera()));
             self.past = past;
-            self.again = p.scene.as_ref().filter(|s| self.on_gpu && s.view.margin > 0).and_then(|s| Replay::new(ops, s.clone(), p));
+            self.again = p.scene.as_ref().filter(|s| self.on_gpu && s.view.margin > 0).and_then(|s| Replay::new(all.clone(), s.clone(), p));
         }
     }
 
@@ -527,16 +532,18 @@ impl Drawer {
         let Again { ops, from, view, looked } = self.over.take()?;
         let kept = self.gpu.as_mut()?.without_effects()?;
         let (again, none) = (self.again.take(), Past::default());
-        let mut moves = again.as_ref().map(|a| Moves::new(&a.scene, &none, &OnGpu::default(), &a.ops, &a.cursor));
+        let mut moves = again.as_ref().map(|a| Moves::new(&a.scene, &none, &OnGpu::default(), &a.ops.list, &a.cursor));
         // what is drawn on other targets is there already, but for those that got a copy of the picture
         let mut copies = Vec::new();
         let mut looked = looked.into_iter().peekable();
+        let all = &ops;
+        let ops = &all.list;
         for i in from..ops.len() {
             if let Some(g) = &mut self.gpu {
                 let (own, shadow, cargo) = looked.next_if(|(k, _)| *k == i).map(|(_, l)| l).unwrap_or_default();
                 g.looks(view, own, shadow, cargo);
                 if let Some(m) = &mut moves {
-                    m.next(g, i, &ops);
+                    m.next(g, i, ops);
                 }
             }
             match (&ops[i], &mut self.gpu) {
@@ -550,7 +557,7 @@ impl Drawer {
                         }
                         copies.push(on);
                     }
-                    self.line(l, self.r.tick, &ops[i + 1..]);
+                    self.line(l, self.r.tick, all, i);
                 }
                 (LiveOp::ShowView { view, from, to }, Some(g)) => g.show_view(view, *from, *to),
                 _ => {}
@@ -585,7 +592,7 @@ impl Drawer {
         }
         let effects = g.effects_again();
         let mut world = (effects || !re.scene.looks.is_empty() || !re.scene.shadows).then(|| Around::new(&re.scene, effects));
-        let moves = Moves::new(&re.scene, past, how, &re.ops, &re.cursor);
+        let moves = Moves::new(&re.scene, past, how, &re.ops.list, &re.cursor);
         let time = moves.between.time as f32 / 30.0;
         self.r.cur_map = None;
         for i in re.first..re.end {
@@ -594,7 +601,7 @@ impl Drawer {
                 g.move_by([0.0; 2], [0.0; 2]);
                 w.before(g, i, time);
             }
-            let LiveOp::Line(l) = &re.ops[i] else { continue };
+            let LiveOp::Line(l) = &re.ops.list[i] else { continue };
             let mut words = l.split(' ');
             let (kind, on, source) = (words.next().unwrap_or(""), words.next().unwrap_or(""), words.nth(4).unwrap_or(""));
             // what is drawn elsewhere is there already
@@ -603,12 +610,12 @@ impl Drawer {
             }
             if let Some(w) = &mut world {
                 if g.wants_units() {
-                    g.units(w.units(&re.ops, i));
+                    g.units(w.units(&re.ops.list, i));
                 }
-                w.looks(g, i, &re.ops);
+                w.looks(g, i, &re.ops.list);
             }
-            let other = moves.next(g, i, &re.ops);
-            self.line(other.as_deref().unwrap_or(l), re.tick, &re.ops[i + 1..]);
+            let other = moves.next(g, i, &re.ops.list);
+            self.line(other.as_deref().unwrap_or(l), re.tick, &re.ops, i);
         }
         let g = self.gpu.as_mut()?;
         g.move_by([0.0; 2], [0.0; 2]);
@@ -690,13 +697,32 @@ impl Drawer {
         self.r.targets.insert(target.to_string(), t);
     }
 
-    fn line(&mut self, l: &str, tick: i32, rest: &[LiveOp]) {
+    /// The line `l`, which is the operation `i` or what is drawn in its place.
+    fn line(&mut self, l: &str, tick: i32, ops: &Ops, i: usize) {
+        let rest = &ops.list[i + 1..];
         if l.starts_with("blit ") {
             if let Some(source) = l.split(' ').nth(6) {
                 self.backing(source);
             }
         }
-        let mut tk: Vec<&str> = l.split(' ').collect();
+        #[cfg(feature = "gpu-renderer")]
+        if let Some(g) = self.gpu.as_mut().filter(|_| self.on_gpu && l.starts_with("model ")) {
+            // its item is read already
+            let mut words = l.splitn(7, ' ').skip(1);
+            let target = words.next().unwrap_or("screen");
+            if g.holds(target) {
+                let area = [(); 4].map(|_| words.next().map_or(0, pnum));
+                if let Some(Some(item)) = ops.items.get(i) {
+                    let cargos: Vec<_> = cargos_at(rest).map(|(k, _)| ops.items[i + 1 + k].as_deref()).collect();
+                    g.draw_on(target);
+                    let _ = catch_unwind(AssertUnwindSafe(|| g.model_item(&mut self.r, area, item, tick, &cargos)));
+                }
+                return;
+            }
+        }
+        // room for the words of nearly every line
+        let mut tk: Vec<&str> = Vec::with_capacity(16);
+        tk.extend(l.split(' '));
         if tk[0] == "terrain" && tk.len() > 6 && !self.map.is_empty() {
             tk[6] = &self.map;
         }
@@ -711,7 +737,6 @@ impl Drawer {
                 g.draw_on(target);
                 let _ = catch_unwind(AssertUnwindSafe(|| match tk[0] {
                     "cargo" => {}
-                    "model" => g.model(r, &tk, tick, &cargos(rest)),
                     _ => g.item(r, &tk),
                 }));
                 return;
@@ -736,6 +761,33 @@ impl Drawer {
     }
 }
 
+/// A frame's operations. They stay as they are for the pictures after it, and to draw it again if the adapter fails.
+struct Ops {
+    list: Vec<LiveOp>,
+    /// By operation, the item of a `model` or a `cargo`, read once for all the pictures of the frame. None are here for the rasteriser.
+    #[cfg(feature = "gpu-renderer")]
+    items: Vec<Option<Rc<MItem>>>,
+}
+
+/// The items of the `model` and `cargo` lines, by operation.
+#[cfg(feature = "gpu-renderer")]
+pub(crate) fn items(ops: &[LiveOp]) -> Vec<Option<Rc<MItem>>> {
+    // the list of the words is made once, not for each line
+    let mut words = Vec::new();
+    let mut items = Vec::with_capacity(ops.len());
+    for o in ops {
+        items.push(match o {
+            LiveOp::Line(l) if l.starts_with("model ") || l.starts_with("cargo ") => {
+                words.clear();
+                words.extend(l.split(' ').skip(6));
+                parse_mitem(&words).map(Rc::new)
+            }
+            _ => None,
+        });
+    }
+    items
+}
+
 /// The targets but the screen that would not come out the same if these operations were drawn twice: those drawn on that an
 /// operation changes by what is there, or takes a copy from.
 #[cfg(feature = "gpu-renderer")]
@@ -743,34 +795,45 @@ fn not_drawn_twice(ops: &[LiveOp]) -> HashSet<&str> {
     // models have shadows, and a sprite's layers may blend
     const BY_WHAT_IS_THERE: [&str; 10] =
         ["gray", "fade", "outline_lit", "sprite_blend", "sprite_gray", "sprite_shadow", "sprite_lit", "model", "sprite", "sprite_opaque"];
-    let (mut drawn, mut needed, mut on_screen) = (HashSet::new(), HashSet::new(), HashSet::new());
+    struct On<'a> {
+        name: &'a str,
+        needed: bool,
+        on_screen: bool,
+    }
+    // Few targets are drawn on, often none but the screen and a view, and nearly all the names in the lines are pictures': these targets
+    // are found first, and the rest of a line is read only when there is one.
+    let mut drawn: Vec<On> = Vec::new();
+    for o in ops {
+        let LiveOp::Line(l) = o else { continue };
+        let on = l.split(' ').nth(1).unwrap_or("screen");
+        if on != "screen" && !drawn.iter().any(|d| d.name == on) {
+            drawn.push(On { name: on, needed: false, on_screen: false });
+        }
+    }
+    // a view is drawn whole in each frame
+    drawn.retain(|d| !ops.iter().any(|o| matches!(o, LiveOp::View(name, ..) if name == d.name)));
+    if drawn.is_empty() {
+        return HashSet::new();
+    }
     for o in ops {
         match o {
             LiveOp::Line(l) => {
                 let mut words = l.split(' ');
                 let (kind, on) = (words.next().unwrap_or(""), words.next().unwrap_or("screen"));
-                if on == "screen" {
-                    on_screen.extend(words.nth(4).map(|source| source.strip_prefix("target:").unwrap_or(source)));
-                    continue;
-                }
-                drawn.insert(on);
-                // the screen shows it as it was before this
-                if BY_WHAT_IS_THERE.contains(&kind) || on_screen.contains(on) {
-                    needed.insert(on);
-                }
-                if let Some(source) = words.nth(4) {
-                    needed.insert(source.strip_prefix("target:").unwrap_or(source));
+                let source = words.nth(4).map(|source| source.strip_prefix("target:").unwrap_or(source));
+                for d in &mut drawn {
+                    // the screen shows it as it was before this
+                    d.needed |= d.name == on && (BY_WHAT_IS_THERE.contains(&kind) || d.on_screen);
+                    if source == Some(d.name) {
+                        if on == "screen" { d.on_screen = true } else { d.needed = true }
+                    }
                 }
             }
-            LiveOp::FromTarget { target, .. } => {
-                needed.insert(target.as_str());
-            }
+            LiveOp::FromTarget { target, .. } => drawn.iter_mut().filter(|d| d.name == target).for_each(|d| d.needed = true),
             _ => {}
         }
     }
-    // a view is drawn whole in each frame
-    ops.iter().for_each(|o| if let LiveOp::View(name, ..) = o { drawn.remove(name.as_str()); });
-    drawn.intersection(&needed).copied().collect()
+    drawn.into_iter().filter(|d| d.needed).map(|d| d.name).collect()
 }
 
 /// A mod's shader as the renderer takes it.
@@ -852,7 +915,7 @@ type Looked = (Look, bool, Vec<Look>);
 /// What draws the world of a frame again without the mods' shaders.
 #[cfg(feature = "gpu-renderer")]
 struct Again {
-    ops: Rc<Vec<LiveOp>>,
+    ops: Rc<Ops>,
     /// The first operation of the world.
     from: usize,
     /// The battle's rect, and by operation what a script had drawn otherwise than the game's way.
@@ -950,7 +1013,7 @@ impl<'a> Around<'a> {
 /// The battle view of the last frame, to draw it again.
 #[cfg(feature = "gpu-renderer")]
 struct Replay {
-    ops: Rc<Vec<LiveOp>>,
+    ops: Rc<Ops>,
     scene: Box<Scene>,
     tick: i32,
     cursor: String,
@@ -964,8 +1027,8 @@ struct Replay {
 
 #[cfg(feature = "gpu-renderer")]
 impl Replay {
-    fn new(ops: Rc<Vec<LiveOp>>, scene: Box<Scene>, p: &Packet) -> Option<Replay> {
-        let (end, view, from) = shown_view(&ops).map(|(i, v, from, _)| (i, v.to_string(), from))?;
+    fn new(ops: Rc<Ops>, scene: Box<Scene>, p: &Packet) -> Option<Replay> {
+        let (end, view, from) = shown_view(&ops.list).map(|(i, v, from, _)| (i, v.to_string(), from))?;
         Some(Replay { first: scene.layers.first()?.1.start, end, view, from, tick: p.tick as i32, cursor: p.cursor.clone(), scene, ops })
     }
 }
@@ -1059,6 +1122,17 @@ fn solid(k: Kind) -> Option<Is> {
         Kind::Shard | Kind::Piece => Is::Wreck,
         Kind::Selection | Kind::Smoke | Kind::Nano | Kind::Wake | Kind::Bar | Kind::Site | Kind::Drag => return None,
     })
+}
+
+/// Whether the operation names this target as anything: to draw on it, or what it takes from there.
+#[cfg(feature = "gpu-renderer")]
+fn reads(o: &LiveOp, name: &str) -> bool {
+    match o {
+        LiveOp::Line(l) => l.contains(name),
+        LiveOp::FromTarget { target, .. } => target == name,
+        LiveOp::View(on, ..) | LiveOp::ShowView { view: on, .. } => on == name,
+        _ => false,
+    }
 }
 
 /// Whether the GPU renderer draws the frame: one with the battle, on the screen or on the target of a scaled view. The rasteriser

@@ -125,21 +125,22 @@ impl GpuRenderer {
         // what only lies over the world leaves its height, though it hides its colour
         let lies = q.what[3] & 0xffff == 0 && !matches!(q.what[3] >> 16 & 15, 0 | GRAY);
         let kind = match kind {
-            Kind::Over if !lies && (q.what[0] & 0xff == TERRAIN || q.how[1] == 1.0) => Kind::Opaque,
+            Kind::Over if !lies && q.what[0] & 0xff == TERRAIN => Kind::Terrain,
+            Kind::Over if !lies && q.how[1] == 1.0 => Kind::Opaque,
             // it has a height
             Kind::Over if q.what[3] & 0xffff != 0 => Kind::Through,
             _ => kind,
         };
         let n = (self.quads.len() as u64 / super::QUAD) as u32;
-        self.quads.f32s(q.at.as_flattened());
-        self.quads.f32s(q.from.as_flattened());
-        self.quads.f32s(&floats(q.clip));
-        self.quads.f32s(&q.cells);
-        self.quads.u32s(&q.what);
-        self.quads.f32s(&q.how);
-        match self.steps.last_mut() {
-            Some(Step::Quads(k, r)) if *k == kind => r.end = n + 1,
-            _ => self.steps.push(Step::Quads(kind, n..n + 1)),
+        let [a, b, c, d] = q.at;
+        let [e, f, g, h] = q.from;
+        let (clip, bits) = (floats(q.clip), |v: [f32; 4]| v.map(f32::to_bits));
+        let two = |[x, y]: [f32; 2], [z, w]: [f32; 2]| bits([x, y, z, w]);
+        self.quads.u32s([two(a, b), two(c, d), two(e, f), two(g, h), bits(clip), bits(q.cells), q.what, bits(q.how)].as_flattened());
+        match self.on.steps.last_mut() {
+            // the ones between may be another surface's
+            Some(Step::Quads(k, r)) if *k == kind && r.end == n => r.end = n + 1,
+            _ => self.on.steps.push(Step::Quads(kind, n..n + 1)),
         }
     }
 
@@ -168,18 +169,18 @@ impl GpuRenderer {
     /// A quad of black cells. Black over gray is black and so is the gray of black, so among grays it waits for the last of them:
     /// the fog has a black edge beside every few grays, and each would have the next gray copy the screen again.
     fn black(&mut self, mut q: Quad) {
-        if self.since_copy.is_none() {
+        if self.on.since_copy.is_none() {
             return self.quad(Kind::Over, q);
         }
         self.place(&mut q);
         self.say(Kind::Over, &mut q);
         self.on.read_back = false;
-        self.blacks.push(q);
+        self.on.blacks.push(q);
     }
 
     /// Draws the blacks that wait.
     pub(super) fn put_blacks(&mut self) {
-        for q in std::mem::take(&mut self.blacks) {
+        for q in std::mem::take(&mut self.on.blacks) {
             self.drew_at(q.clip);
             self.push(Kind::Over, q);
         }
@@ -194,7 +195,7 @@ impl GpuRenderer {
         self.on.read_back = false;
         let [l, t, r, b] = self.on.used;
         self.on.used = if empty(self.on.used) { a } else { [l.min(a[0]), t.min(a[1]), r.max(a[2]), b.max(a[3])] };
-        if let Some(s) = &mut self.since_copy {
+        if let Some(s) = &mut self.on.since_copy {
             s.push(a);
         }
     }
@@ -206,13 +207,13 @@ impl GpuRenderer {
         let a = cut(self.placed(a), [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
         // past this many areas a copy costs less than the search
         const MANY: usize = 4096;
-        let clear = self.since_copy.as_ref().is_some_and(|s| s.len() < MANY && s.iter().all(|b| empty(cut(a, *b))));
+        let clear = self.on.since_copy.as_ref().is_some_and(|s| s.len() < MANY && s.iter().all(|b| empty(cut(a, *b))));
         if !clear {
             self.put_blacks();
-            self.steps.push(Step::Copy(Vec::new()));
-            self.since_copy = Some(Vec::new());
+            self.on.steps.push(Step::Copy(Vec::new()));
+            self.on.since_copy = Some(Vec::new());
         }
-        if let Some(Step::Copy(areas)) = self.steps.iter_mut().rev().find(|s| matches!(s, Step::Copy(_))) {
+        if let Some(Step::Copy(areas)) = self.on.steps.iter_mut().rev().find(|s| matches!(s, Step::Copy(_))) {
             areas.push(a);
         }
     }
@@ -343,6 +344,10 @@ impl GpuRenderer {
             self.draw_on(source);
             self.fill_hole(from);
             self.draw_on(&was);
+        }
+        if self.aside.iter().any(|s| s.name == source && s.waits()) {
+            // a copy shows what is on it so far
+            self.flush();
         }
         let Some(s) = self.aside.iter_mut().find(|s| s.name == source) else { return };
         self.uses += 1;
@@ -508,18 +513,24 @@ impl GpuRenderer {
         if !self.terrain.as_ref().is_some_and(|t| Rc::ptr_eq(&t.map, &map)) {
             // the steps so far may show the other map
             self.flush();
-            let Some(t) = self.send_terrain(map) else { return };
+            let Some(t) = self.send_terrain(map.clone()) else { return };
             self.terrain = Some(t);
         }
-        if !self.on.started && self.since_copy.is_none() && a[0].saturating_add(sx) >= 128 && a[1].saturating_add(sy) >= 32 {
+        if !self.on.started && self.on.since_copy.is_none() && a[0].saturating_add(sx) >= 128 && a[1].saturating_add(sy) >= 32 {
             let a = cut(a, [0, 0, self.on.size.0 as i32, self.on.size.1 as i32]);
             self.on.covered = if empty(a) { [0; 4] } else { a };
         }
-        self.shape(Kind::Over, a, [TERRAIN, 0, 0, 0], [sx.wrapping_sub(128) as f32, sy.wrapping_sub(32) as f32, 0.0, 0.0]);
+        let on = cut(a, self.all());
+        if !empty(on) {
+            let cells = [map.grid_w().max(1) as f32, map.grid_h().max(1) as f32, 0.0, 0.0];
+            let how = [sx.wrapping_sub(128) as f32, sy.wrapping_sub(32) as f32, 0.0, 0.0];
+            self.quad(Kind::Over, Quad { at: corners(on), from: [[0.0; 2]; 4], clip: on, cells, what: [TERRAIN, 0, 0, 0], how });
+        }
         self.ground(a, sx.wrapping_sub(128), sy.wrapping_sub(32));
     }
 
     fn send_terrain(&self, map: Rc<Tnt>) -> Option<Terrain> {
+        // the shader's TILES_ACROSS
         const WIDE: u32 = 256;
         let most = self.device.limits().max_texture_dimension_2d;
         let (w, h) = (map.grid_w().max(1) as u32, map.grid_h().max(1) as u32);

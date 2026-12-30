@@ -33,6 +33,7 @@ use pipelines::{Kind, Pipelines};
 pub use effects::{At, Became, Blend, Draws, Kept, ModEffects, ModShader, World};
 pub use heights::{Is, Over, Shows};
 pub use looks::{Look, Paint};
+pub use models::Moved;
 pub use pictures::{ModPicture, Size};
 
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -140,9 +141,28 @@ struct Surface {
     /// The rasteriser's target of this name holds what is drawn.
     read_back: bool,
     hole: Option<Hole>,
+    /// All of it that shows, in its texture's pixels, once that is known and if nothing but the frame reads it: no more is drawn.
+    shown: Option<[i32; 4]>,
+    /// What is still to be drawn on it. The lists that this names parts of are the renderer's, for all the surfaces.
+    steps: Vec<Step>,
+    /// The areas drawn since the last `Step::Copy`; `None` when there was none in this pass.
+    since_copy: Option<Vec<[i32; 4]>>,
+    /// Black quads that wait for the grays around them.
+    blacks: Vec<draw::Quad>,
 }
 
 impl Surface {
+    /// Something is still to be drawn on it, if only that it is blank.
+    fn waits(&self) -> bool {
+        !self.steps.is_empty() || !self.blacks.is_empty() || self.fresh
+    }
+
+    fn drop_steps(&mut self) {
+        self.steps.clear();
+        self.since_copy = None;
+        self.blacks.clear();
+    }
+
     fn new(device: &wgpu::Device, name: &str, size: (u32, u32), scale: u32) -> Surface {
         Surface {
             name: name.to_string(),
@@ -159,6 +179,10 @@ impl Surface {
             overlaid: None,
             read_back: false,
             hole: None,
+            shown: None,
+            steps: Vec::new(),
+            since_copy: None,
+            blacks: Vec::new(),
         }
     }
 }
@@ -208,16 +232,13 @@ pub struct GpuRenderer {
     items: Bytes,
     lights: Bytes,
     slices: u32,
-    steps: Vec<Step>,
-    /// The areas drawn since the last `Step::Copy`; `None` when there was none in this pass.
-    since_copy: Option<Vec<[i32; 4]>>,
-    /// Black quads that wait for the grays around them.
-    blacks: Vec<draw::Quad>,
     /// Whether an item's picture kept by its key has a depth plane, as the rasteriser's `kept` says.
     has_depth: HashMap<String, bool>,
     /// The index nearest to a colour, and the owner of the palette that is of. Per colour, and whether it is of an altered surface.
     nearest: HashMap<([u8; 3], bool), (u8, u8)>,
     buffers: Vec<(wgpu::Buffer, wgpu::BufferUsages)>,
+    /// What the buffers hold that are nearly always sent again as they are: the globals, the rectangles and the textures.
+    sent: [Bytes; 3],
     /// The mods' shaders, when the player has them on.
     effects: Option<Box<effects::Effects>>,
     /// Made when a mod's shader first reads the heights or what comes with them.
@@ -234,7 +255,10 @@ pub struct GpuRenderer {
     /// How far what is drawn goes from its place, all of it, and what of that where it is cut doesn't go (`move_by`).
     by: [f32; 2],
     own_by: [f32; 2],
-    posed: Vec<Option<btm_raster::model::MItem>>,
+    posed: Vec<Option<Moved>>,
+    placing: mesh::Placing,
+    /// The light on the structures drawn, by their items' keys.
+    lit: HashMap<String, models::Lit>,
 }
 
 fn texture(device: &wgpu::Device, label: &str, (w, h): (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -327,9 +351,6 @@ impl GpuRenderer {
             items: Bytes::default(),
             lights: Bytes::default(),
             slices: 0,
-            steps: Vec::new(),
-            since_copy: None,
-            blacks: Vec::new(),
             has_depth: HashMap::new(),
             nearest: HashMap::new(),
             buffers: Vec::new(),
@@ -343,6 +364,9 @@ impl GpuRenderer {
             by: [0.0; 2],
             own_by: [0.0; 2],
             posed: Vec::new(),
+            placing: Default::default(),
+            lit: HashMap::new(),
+            sent: Default::default(),
         }
     }
 
@@ -368,7 +392,11 @@ impl GpuRenderer {
             return;
         }
         if let Some(i) = self.aside.iter().position(|s| s.name == name) {
-            self.flush();
+            // What is on the screen and on a view so far can wait: they are drawn on by turns, and neither shows what is still to be
+            // drawn on the other. A copy of a surface is made before anything else is drawn on that.
+            if self.source.is_some() || self.on.taken || self.aside[i].taken {
+                self.flush();
+            }
             std::mem::swap(&mut self.on, &mut self.aside[i]);
             self.uses += 1;
             self.on.last_use = self.uses;
@@ -449,32 +477,47 @@ impl GpuRenderer {
 
     /// The rect `to` of the screen shows the rect `from` of the view, and the screen is drawn on from here on.
     pub fn show_view(&mut self, name: &str, from: [i32; 4], to: [i32; 4]) {
-        self.show_view_by(name, from, to, [0.0; 2]);
+        self.show_view_by(name, from, to, [0.0; 2], false);
     }
 
-    /// `show_view` of what is this much further to the right and down than `from`.
-    pub fn show_view_by(&mut self, name: &str, from: [i32; 4], to: [i32; 4], by: [f32; 2]) {
+    /// `show_view` of what is this much further to the right and down than `from`. `alone`: nothing after it in the frame reads the view,
+    /// so that what doesn't show of it need not be drawn.
+    pub fn show_view_by(&mut self, name: &str, from: [i32; 4], to: [i32; 4], by: [f32; 2], alone: bool) {
         if !self.holds(name) {
             return;
         }
         self.move_by([0.0; 2], [0.0; 2]);
         self.draw_on(name);
-        self.flush();
         let inside = |a: [i32; 4], (w, h): (u32, u32)| a[0] >= 0 && a[1] >= 0 && a[2] <= w as i32 && a[3] <= h as i32 && a[0] < a[2] && a[1] < a[3];
         let (part, fits) = (self.part_of(from, by), inside(from, self.on.size));
-        let (view, altered) = (self.on.screen.flat.clone(), self.on.altered);
+        let alone = alone && fits && !self.has_effects();
+        self.on.shown = alone.then_some(part);
+        let altered = self.on.altered;
         self.draw_on("screen");
-        // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
-        if let Some(s) = self.aside.iter_mut().find(|s| s.name == name) {
-            s.started = false;
+        let fits = fits && inside(to, self.on.size);
+        if fits && self.on.hole.as_ref().is_none_or(|h| h.filled.is_empty()) {
+            if !self.on.started && self.on.since_copy.is_none() {
+                // nothing read what the frame before has there
+                self.on.covered = to;
+            }
+            // with the view, so that the screen too is drawn on once in most frames
+            self.punch(to);
         }
-        if !fits || !inside(to, self.on.size) {
+        self.flush();
+        // A drawing on it after this goes on another texture. Set once it is aside: leaving a surface that is not started copies it.
+        let Some(s) = self.aside.iter_mut().find(|s| s.name == name) else { return };
+        (s.started, s.shown) = (false, None);
+        let view = s.screen.flat.clone();
+        if !fits {
             return;
         }
         self.on.altered |= altered;
+        let punched = self.on.hole.as_ref().is_none_or(|h| h.filled.is_empty());
         self.on.hole = Some(Hole { view, part, rect: to, filled: Vec::new() });
         self.shows_view = true;
-        self.punch(to);
+        if !punched {
+            self.punch(to);
+        }
     }
 
     /// The part of the surface's texture that `from` is, moved by `by` where there is room for that.
@@ -489,7 +532,7 @@ impl GpuRenderer {
     /// The battle view of the frame given last is drawn on again from here on, for another picture of it; the screen stays as it is. False
     /// when that frame has no view.
     pub fn view_again(&mut self, name: &str) -> bool {
-        if self.on.name != "screen" || !self.steps.is_empty() || !self.blacks.is_empty() || !self.on.hole.as_ref().is_some_and(|h| h.filled.is_empty()) {
+        if self.on.name != "screen" || !self.on.steps.is_empty() || !self.on.blacks.is_empty() || !self.on.hole.as_ref().is_some_and(|h| h.filled.is_empty()) {
             return false;
         }
         let Some(i) = self.aside.iter().position(|s| s.name == name && !s.taken) else { return false };
@@ -501,7 +544,9 @@ impl GpuRenderer {
     /// Ends what `view_again` began: that frame with the view as it is drawn now, and the part of it that shows.
     pub fn finish_view(&mut self, from: [i32; 4], by: [f32; 2]) -> Frame {
         self.move_by([0.0; 2], [0.0; 2]);
+        self.on.shown = (!self.has_effects()).then(|| self.part_of(from, by));
         self.flush();
+        self.on.shown = None;
         if let Some(fx) = &self.effects {
             fx.end_frame();
         }
@@ -740,7 +785,7 @@ impl GpuRenderer {
     pub fn resize(&mut self, w: i32, h: i32) {
         self.draw_on("screen");
         let size = (w.max(1) as u32, h.max(1) as u32);
-        self.drop_steps();
+        self.on.drop_steps();
         if size != self.on.size {
             self.on.size = size;
             self.on.scale = self.scale_for(size, self.on.scale);
@@ -765,12 +810,16 @@ impl GpuRenderer {
         self.give_all_back(r);
         let was = self.on.name.clone();
         self.draw_on("screen");
+        if self.aside.iter().any(Surface::waits) {
+            // in the colours of before
+            self.flush();
+        }
         self.recolour(r, palette, players);
         self.draw_on(&was);
     }
 
     fn recolour(&mut self, r: &mut Renderer, palette: &[u8], players: &[u8]) {
-        let blank = self.on.fresh && self.steps.is_empty();
+        let blank = self.on.fresh && self.on.steps.is_empty();
         if !blank {
             self.read_screen(r);
         }
@@ -795,14 +844,12 @@ impl GpuRenderer {
 
     fn drop_steps(&mut self) {
         self.source = None;
-        self.steps.clear();
+        [&mut self.on].into_iter().chain(&mut self.aside).for_each(Surface::drop_steps);
         self.quads.clear();
         self.pieces.clear();
         self.items.clear();
         self.lights.clear();
         self.slices = 0;
-        self.since_copy = None;
-        self.blacks.clear();
     }
 
     /// What `finish` gave last, 4 bytes a pixel, with the view in its place at the screen's resolution.
@@ -857,8 +904,9 @@ impl GpuRenderer {
                     self.on.overlaid = Some(Overlaid { area, under });
                 }
                 self.put_picture(slot, true, true, [x, y, x + p.w, y + p.h], [x, y, x + p.w, y + p.h], [1.0, 1.0, 0.0, 0.0]);
-                let steps = std::mem::take(&mut self.steps);
-                let group = self.send();
+                let steps = std::mem::take(&mut self.on.steps);
+                self.send();
+                let group = self.group();
                 let target = self.on.screen.flat.create_view(&Default::default());
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("overlay"),
@@ -909,10 +957,12 @@ impl GpuRenderer {
         }
         self.on.started = true;
         let old = self.on.screen.next(&self.device);
-        let ([l, t, r, b], over) = (std::mem::take(&mut self.on.covered), self.on.overlaid.take());
-        if self.on.fresh {
+        let (covered, over) = (std::mem::take(&mut self.on.covered), self.on.overlaid.take());
+        let whole = covered.map(|v| v.saturating_mul(self.on.scale as i32));
+        if self.on.fresh || self.on.shown.is_some_and(|a| draw::cut(a, whole) == a) {
             return;
         }
+        let [l, t, r, b] = covered;
         let (w, h) = (self.on.size.0 as i32, self.on.size.1 as i32);
         let new = &self.on.screen.flat;
         for a in [[0, 0, w, t], [0, b, w, h], [0, t, l, b], [r, t, w, b]] {
@@ -935,12 +985,15 @@ impl GpuRenderer {
                 }
             }
         }
+        // no more of it than shows, in the surface's own pixels
+        let s = self.on.scale as i32;
+        let shown = self.on.shown.map_or([0, 0, i32::MAX, i32::MAX], |[l, t, r, b]| [l / s, t / s, (r + s - 1) / s, (b + s - 1) / s]);
         for (y, row) in parts.chunks(w as usize).enumerate() {
             let (y, mut x) = (y as i32 * PART, 0);
             for run in row.chunk_by(|a, b| a == b) {
                 let end = x + run.len() as i32 * PART;
                 if run[0] {
-                    self.copy(enc, &self.on.screen.flat, &self.on.screen.behind, [x, y, end, y + PART]);
+                    self.copy(enc, &self.on.screen.flat, &self.on.screen.behind, draw::cut([x, y, end, y + PART], shown));
                 }
                 x = end;
             }
@@ -962,8 +1015,8 @@ impl GpuRenderer {
         }
     }
 
-    /// Sends the pass's lists and gives the group that binds them.
-    fn send(&mut self) -> wgpu::BindGroup {
+    /// Sends the lists.
+    fn send(&mut self) {
         use wgpu::BufferUsages as U;
         if self.buffers.is_empty() {
             for usage in [U::VERTEX, U::UNIFORM, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE, U::STORAGE] {
@@ -976,19 +1029,19 @@ impl GpuRenderer {
                 self.buffers.push((b, usage));
             }
         }
-        let mut globals = Bytes::default();
-        globals.f32s(&[self.on.size.0 as f32, self.on.size.1 as f32, self.on.scale as f32, 1.0 / (self.slices + 1) as f32]);
-        let colours = self.palette.as_chunks::<4>().0;
-        for c in colours.iter().take(256).chain(self.tint.iter().map(|&i| &colours[i as usize])) {
-            globals.f32s(&[c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
-        }
         let mut texrefs = Bytes::default();
         for t in &self.meshes.texrefs {
             texrefs.u32s(t);
         }
-        let lists = [&self.quads, &globals, &self.pieces, &self.items, &self.meshes.rects, &texrefs, &self.lights];
-        for (slot, bytes) in self.buffers.iter_mut().zip(lists) {
-            Self::fill(&self.device, &self.queue, slot, &bytes.0);
+        for (i, bytes) in [(0, &self.quads), (2, &self.pieces), (3, &self.items), (6, &self.lights)] {
+            Self::fill(&self.device, &self.queue, &mut self.buffers[i], &bytes.0);
+        }
+        // these are nearly always as they were
+        for (i, bytes, sent) in [(4, &self.meshes.rects, 1), (5, &texrefs, 2)] {
+            if self.sent[sent].0 != bytes.0 {
+                self.sent[sent].0.clone_from(&bytes.0);
+                Self::fill(&self.device, &self.queue, &mut self.buffers[i], &bytes.0);
+            }
         }
         if std::mem::take(&mut self.players_changed) {
             let mut players = Bytes::default();
@@ -1009,6 +1062,20 @@ impl GpuRenderer {
             self.mesh_buffers = Some((make(U::VERTEX, &self.meshes.vertices), make(U::INDEX, &self.meshes.indices)));
             self.meshes.changed = false;
         }
+    }
+
+    /// Sends what the shaders are to know of the surface that is drawn on, and gives the group that binds this and the lists.
+    fn group(&mut self) -> wgpu::BindGroup {
+        let mut globals = Bytes::default();
+        globals.f32s(&[self.on.size.0 as f32, self.on.size.1 as f32, self.on.scale as f32, 1.0 / (self.slices + 1) as f32]);
+        let colours = self.palette.as_chunks::<4>().0;
+        for c in colours.iter().take(256).chain(self.tint.iter().map(|&i| &colours[i as usize])) {
+            globals.f32s(&[c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]);
+        }
+        if self.sent[0].0 != globals.0 {
+            Self::fill(&self.device, &self.queue, &mut self.buffers[1], &globals.0);
+            self.sent[0] = globals;
+        }
         let (kept, frame, behind) = (self.kept.view(), self.frame.view(), self.on.screen.behind.create_view(&Default::default()));
         // any texture serves where there is no hole: nothing reads it
         let view = self.on.hole.as_ref().map_or(&self.on.screen.behind, |h| &*h.view).create_view(&Default::default());
@@ -1021,14 +1088,41 @@ impl GpuRenderer {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("frame"), layout: &self.pipes.layout, entries: &entries })
     }
 
-    /// Draws what was asked for so far.
+    /// Draws what was asked for so far, on every surface.
     fn flush(&mut self) {
         self.put_blacks();
-        if self.steps.is_empty() && !self.on.fresh && self.on.started {
+        for i in 0..self.aside.len() {
+            if !self.aside[i].blacks.is_empty() {
+                self.with_aside(i, Self::put_blacks);
+            }
+        }
+        let own = !self.on.steps.is_empty() || self.on.fresh || !self.on.started;
+        if !own && !self.aside.iter().any(Surface::waits) {
             return;
         }
-        let group = self.send();
-        let steps = std::mem::take(&mut self.steps);
+        self.send();
+        for i in 0..self.aside.len() {
+            if self.aside[i].waits() {
+                self.with_aside(i, Self::draw_steps);
+            }
+        }
+        if own {
+            self.draw_steps();
+        }
+        self.drop_steps();
+    }
+
+    /// Does something with another surface as the one that is drawn on.
+    fn with_aside(&mut self, i: usize, what: fn(&mut Self)) {
+        std::mem::swap(&mut self.on, &mut self.aside[i]);
+        what(self);
+        std::mem::swap(&mut self.on, &mut self.aside[i]);
+    }
+
+    /// Draws what waits on the surface that is drawn on. The lists are sent.
+    fn draw_steps(&mut self) {
+        let group = self.group();
+        let steps = std::mem::take(&mut self.on.steps);
         let mut enc = self.device.create_command_encoder(&Default::default());
         self.start(&mut enc);
         let flat = self.on.screen.flat.create_view(&Default::default());
@@ -1078,6 +1172,9 @@ impl GpuRenderer {
                 ..Default::default()
             });
             pass.set_bind_group(0, &group, &[]);
+            if let Some([l, t, r, b]) = self.on.shown.map(|a| draw::cut(a, [0, 0, size.0 as i32, size.1 as i32]).map(|v| v as u32)).filter(|a| a[0] < a[2] && a[1] < a[3]) {
+                pass.set_scissor_rect(l, t, r - l, b - t);
+            }
             let mut mesh_bound = None;
             for s in &rest[..n] {
                 match s {
@@ -1113,7 +1210,6 @@ impl GpuRenderer {
             rest = &rest[n + 1..];
         }
         self.queue.submit([enc.finish()]);
-        self.drop_steps();
     }
 
     /// Gives the rasteriser's target of this name what is drawn on it here, if it is.
@@ -1426,6 +1522,50 @@ mod tests {
         let raw = read_texture(&g.device, &g.queue, &f.texture);
         assert!(raw.as_chunks::<4>().0.iter().all(|c| c[3] == 255));
         assert_eq!(raw[(8 * 32 + 20) * 4..][..3], [0, 0, 240]);
+        assert_eq!(crate::gpu::take_failure(), None);
+    }
+
+    #[test]
+    fn what_is_drawn_on_the_screen_and_the_view_by_turns_stays_on_its_own() {
+        let Ok((adapter, device, queue)) = windowless() else {
+            eprintln!("no graphics adapter: not checked");
+            return;
+        };
+        if let Some(why) = GpuRenderer::refusal(&adapter) {
+            eprintln!("{why}: not checked");
+            return;
+        }
+        let palette: Vec<u8> = (0..=255u8).flat_map(|i| [i, i, i, 0]).collect();
+        let mut r = Renderer::new(Vfs::mount(std::path::Path::new("no such directory")), Tables::new(palette.clone()));
+        r.resize_screen(32, 16);
+        let mut g = GpuRenderer::new(device, queue, &palette);
+        g.enter(&mut r, &palette, 1, 1);
+        let mut frame = |g: &mut GpuRenderer, part: &str, view: &str, alone: bool| {
+            g.begin(&mut r, 1, 1);
+            g.view("V", 40, 20);
+            // all of one kind, so that a list's parts lie beside one another
+            for s in [&format!("fill screen {part}"), "fill V 0 0 40 20 60", "fill screen 0 0 4 4 70", &format!("fill V 8 4 40 20 {view}"), "gray V 8 4 10 6", "fill screen 28 0 32 4 80", "fill V 38 4 40 20 90"] {
+                let tk: Vec<&str> = s.split(' ').collect();
+                g.draw_on(tk[1]);
+                g.item(&mut r, &tk);
+            }
+            g.show_view_by("V", [8, 4, 24, 12], [8, 4, 24, 12], [2.0, 0.0], alone);
+            g.finish(None);
+            let shown = g.read_shown();
+            [(0, 0), (5, 0), (29, 1), (20, 14), (30, 9), (8, 4), (23, 11)].map(|(x, y): (usize, usize)| shown[(y * 32 + x) * 4])
+        };
+        // whether or not the part of the view that doesn't show is left out
+        for alone in [false, true] {
+            assert_eq!(frame(&mut g, "0 0 32 16 20", "100", alone), [70, 20, 80, 20, 20, 100, 100], "{alone}");
+            // the screen's own pixels stay from the frame before, also beside the view
+            assert_eq!(frame(&mut g, "4 12 32 14 30", "110", alone), [70, 20, 80, 20, 20, 110, 110], "{alone}");
+            // and a picture of the view alone leaves the screen as it is
+            assert!(g.view_again("V"));
+            g.item(&mut Renderer::new(Vfs::mount(std::path::Path::new("no such directory")), Tables::new(palette.clone())), &["fill", "V", "0", "0", "40", "20", "120"]);
+            g.finish_view([8, 4, 24, 12], [0.0; 2]);
+            let shown = g.read_shown();
+            assert_eq!([(0, 0), (20, 13), (20, 14), (8, 4), (23, 11)].map(|(x, y): (usize, usize)| shown[(y * 32 + x) * 4]), [70, 30, 20, 120, 120], "{alone}");
+        }
         assert_eq!(crate::gpu::take_failure(), None);
     }
 

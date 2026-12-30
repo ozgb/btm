@@ -1,4 +1,5 @@
 use super::*;
+use engine_core::play::present::display::LiveOp;
 use engine_core::play::scene::View;
 
 const ONE: i32 = 65536;
@@ -29,9 +30,9 @@ fn frame(n: u32, tick: u32, x: i32, turn: i32, gun: i32, camera: i32) -> Packet 
     }
 }
 
-fn seen(of: &[Packet], left: f64) -> ([f32; 2], Option<MItem>, [f32; 2]) {
+fn seen(of: &[Packet], left: f64) -> ([f32; 2], Option<Moved>, [f32; 2]) {
     let mut past = Past::default();
-    of.iter().for_each(|p| past.follow(p));
+    of.iter().for_each(|p| past.follow(p, &crate::draw::items(&p.ops)));
     let b = past.between(left);
     let (by, item) = b.thing(&of.last().unwrap().scene.as_ref().unwrap().things[0], 1);
     (by, item, b.camera(64))
@@ -46,7 +47,7 @@ fn a_thing_and_the_camera_are_part_of_the_way() {
     assert_eq!(item.w[0], 105 * ONE);
     // over the full turn, not back through all of it
     assert_eq!(item.a[1], 65000 + 768);
-    assert_eq!((item.pieces[1].t[1], item.pieces[1].m[0]), (200, 200));
+    assert_eq!((item.pieces[1][0][1], item.pieces[1][1][0]), (200, 200));
     // at the end it is the frame itself
     let (by, item, camera) = seen(&of, 0.0);
     assert!(by == [0.0; 2] && item.is_none() && camera == [0.0; 2]);

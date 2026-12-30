@@ -304,12 +304,17 @@ struct Drawn {
 }
 
 /// The window's picture without the cursor. The scaling shader is too slow over a whole window for every move of the pointer at a
-/// high refresh rate, so a move copies this and runs the shader only where the cursor is.
+/// high refresh rate, so a move copies this and runs the shader only where the cursor is. A picture that is shown once goes to the
+/// window without it, which saves the copy.
 struct Scaled {
     texture: wgpu::Texture,
     group: wgpu::BindGroup,
-    /// The shader's parameters it was made with; `None` when the frame has changed since.
+    /// The shader's parameters of the picture shown last; `None` when the frame has changed since.
     params: Option<Vec<u8>>,
+    /// The texture has that picture.
+    made: bool,
+    /// The picture shown last was shown more than once, as the pointer moved: the next one probably will be too.
+    again: bool,
 }
 
 pub struct Gpu {
@@ -1079,26 +1084,41 @@ impl Gpu {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let texture = tex(&self.device, "scaled", window.0, window.1, format, usage);
             let group = shade_group(&self.device, &self.shade_layout, &texture, &self.sized.cursor_tex, &self.params_buf, &texture);
-            Scaled { texture, group, params: None }
+            Scaled { texture, group, params: None, made: false, again: false }
         });
         let params = self.params(fit, false);
-        if kept.params.as_ref() != Some(&params) {
+        let new = kept.params.as_ref() != Some(&params);
+        if new || !kept.made {
             self.queue.write_buffer(&self.params_buf, 0, &params);
-            let view = kept.texture.create_view(&wgpu::TextureViewDescriptor::default());
-            self.scale_pass(&view, &[(scale, from, None)]);
-            kept.params = Some(params);
         }
-        let mut draws = vec![(copy, &kept.group, None)];
+        if new {
+            (kept.params, kept.made) = (Some(params), false);
+        }
+        let direct = new && !kept.again;
+        kept.again = !new;
+        if !direct && !kept.made {
+            let view = kept.texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.scale_pass(&view, true, &[(scale, from, None)]);
+            kept.made = true;
+        }
+        let mut draws = vec![if direct { (scale, from, None) } else { (copy, &kept.group, None) }];
+        let mut first = true;
         if let Some(area) = self.cursor_area(&fit, window).filter(|_| cursor && self.cursor_on) {
+            if direct {
+                // it has the parameters without the cursor
+                self.scale_pass(target, true, &draws);
+                draws.clear();
+                first = false;
+            }
             self.queue.write_buffer(&self.params_buf, 0, &self.params(fit, true));
             draws.push((scale, from, Some(area)));
         }
-        self.scale_pass(target, &draws);
+        self.scale_pass(target, first, &draws);
         self.scaled = Some(kept);
     }
 
-    /// Draws over `target` with each pipeline and its textures, in the area given or in all of it.
-    fn scale_pass(&self, target: &wgpu::TextureView, draws: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, Option<[u32; 4]>)]) {
+    /// Draws over `target` with each pipeline and its textures, in the area given or in all of it. `first`: nothing is on it yet.
+    fn scale_pass(&self, target: &wgpu::TextureView, first: bool, draws: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, Option<[u32; 4]>)]) {
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("scale") });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scale"),
@@ -1106,7 +1126,7 @@ impl Gpu {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations { load: if first { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store },
             })],
             ..Default::default()
         });
@@ -1625,6 +1645,11 @@ mod tests {
                     (g.cursor_rows, g.cursor_columns) = ((0, h), (0, w));
                     assert_eq!(got, g.scaled_with(window, true, true), "{window:?} {x},{y}");
                     (g.cursor_rows, g.cursor_columns) = (rows, columns);
+                    // a new picture goes to the window at once, or by the copy if the one before was shown again
+                    for _ in 0..2 {
+                        g.frame_changed();
+                        assert_eq!(got, g.scaled_with(window, true, true), "{window:?} {x},{y}");
+                    }
                 }
                 g.set_cursor(&cursor(-9, -9));
                 assert_eq!(g.scaled_with(window, true, true), plain);

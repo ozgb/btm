@@ -99,6 +99,23 @@ With `--gpu-renderer --frame-rate 60` and `BTM_SMOOTH=N`, each frame of the batt
 (`specs/client-lua.md`, section 4.20), without their pacing to a screen. The run then says at the end how long the frames and the pictures
 between them took until they were sent, and until the graphics adapter had finished them; a `shot` line takes one of each.
 
+### What a picture costs
+
+The same fight at 1920x1080, 200 frames with `BTM_SMOOTH=2`, before the changes of December 2026 and after them. An i7-10750H,
+medians of three runs in milliseconds:
+
+| | Intel UHD Graphics | | GTX 1650 Ti | |
+| --- | ---: | ---: | ---: | ---: |
+| | before | after | before | after |
+| a frame: sent | 6.98 | 4.24 | 6.67 | 4.16 |
+| a frame: finished | 10.58 | 8.52 | 6.92 | 4.62 |
+| a picture between two: sent | 2.84 | 1.86 | 2.91 | 1.82 |
+| a picture between two: finished | 7.66 | 5.73 | 4.01 | 2.75 |
+
+On the processor most of it is reading the operations' text, so an operation is read once for a frame and all its pictures. On an
+integrated adapter it is the pixels of the terrain and the models: a shader that asks a texture for its size or divides for each pixel
+shows here, and so does blending what lets nothing through.
+
 ## Where the modules' time goes
 
 `CORE_PROFILE=1` times each call into a module and each engine call, so it tells which slot is costly but not which

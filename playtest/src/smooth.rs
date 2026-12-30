@@ -1,11 +1,14 @@
 //! The pictures between two frames of a battle (specs/client-lua.md, section 4.20): the world of the newer frame, with its things and its
 //! camera part of the way from where the older one had them, and the times at which they are shown.
-use btm_raster::model::{parse_mitem, MItem};
-use engine_core::play::present::display::LiveOp;
+use btm_raster::model::MItem;
+use btm_raster::raster::NameHasher;
 use engine_core::play::scene::{Kind, Layer, Scene, Thing};
 use engine_core::play::session::live::Packet;
+use host_window::render::Moved;
 use host_window::winsys::Beat;
 use std::collections::{HashMap, VecDeque};
+use std::hash::BuildHasherDefault;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// The game's frame.
@@ -17,13 +20,13 @@ const KEPT: usize = 3;
 
 struct Pose {
     at: [i32; 3],
-    item: Option<MItem>,
+    item: Option<Rc<MItem>>,
 }
 
 /// Where the things were at a tick.
 struct State {
     tick: f64,
-    things: HashMap<(u64, u8), Pose>,
+    things: HashMap<(u64, u8), Pose, BuildHasherDefault<NameHasher>>,
 }
 
 /// A thing in one of its entries: the unit and its box are of one `id`.
@@ -32,11 +35,8 @@ fn key(t: &Thing) -> (u64, u8) {
 }
 
 /// The first model of the thing's operations.
-fn item(t: &Thing, ops: &[LiveOp]) -> Option<MItem> {
-    ops.get(t.ops.clone())?.iter().find_map(|o| {
-        let LiveOp::Line(l) = o else { return None };
-        (l.starts_with("model ") || l.starts_with("cargo ")).then(|| parse_mitem(&l.split(' ').skip(6).collect::<Vec<_>>()))?
-    })
+fn item(t: &Thing, items: &[Option<Rc<MItem>>]) -> Option<Rc<MItem>> {
+    items.get(t.ops.clone())?.iter().flatten().next().cloned()
 }
 
 /// What was drawn, as far as the pictures after it need it.
@@ -52,8 +52,8 @@ pub struct Past {
 }
 
 impl Past {
-    /// `p` is drawn next.
-    pub fn follow(&mut self, p: &Packet) {
+    /// `p` is drawn next. `items` are the models of its operations.
+    pub fn follow(&mut self, p: &Packet, items: &[Option<Rc<MItem>>]) {
         let Some(s) = p.scene.as_deref().filter(|_| p.rate > 0) else {
             *self = Past::default();
             return;
@@ -72,7 +72,7 @@ impl Past {
         if self.states.back().is_some_and(|b| b.tick == p.tick as f64) {
             self.states.pop_back();
         }
-        let things = s.things.iter().map(|t| (key(t), Pose { at: t.at, item: item(t, &p.ops) })).collect();
+        let things = s.things.iter().map(|t| (key(t), Pose { at: t.at, item: item(t, items) })).collect();
         self.states.push_back(State { tick: p.tick as f64, things });
         if self.states.len() > KEPT {
             self.states.pop_front();
@@ -111,34 +111,18 @@ fn turned(a: [i32; 3], b: [i32; 3], k: f64) -> [i32; 3] {
     [turn(a[0], b[0], k), turn(a[1], b[1], k), turn(a[2], b[2], k)]
 }
 
-/// `now` with its place, its turn and its pieces part of the way from `a` to `b`.
-fn blend(now: &MItem, a: &MItem, b: &MItem, at: [i32; 3], from: [i32; 3], k: f64) -> MItem {
+/// Where `now` is with its place, its turn and its pieces part of the way from `a` to `b`.
+fn blend(now: &MItem, a: &MItem, b: &MItem, at: [i32; 3], from: [i32; 3], k: f64) -> Moved {
     // a model's place is its thing's, but for what a script of the game may add
     let w = std::array::from_fn(|i| now.w[i].wrapping_add(at[i].wrapping_sub(from[i])));
     let alike = a.pieces.len() == b.pieces.len() && now.pieces.len() == b.pieces.len() && a.model == b.model;
     let pieces = now.pieces.iter().enumerate().map(|(i, p)| {
-        let mut p = p.clone();
-        if let Some((a, b)) = a.pieces.get(i).zip(b.pieces.get(i)).filter(|(a, b)| alike && a.name == b.name && a.flags & 1 == b.flags & 1) {
-            p.t = turned(a.t, b.t, k);
-            p.m = std::array::from_fn(|i| mid(a.m[i], b.m[i], k));
+        match a.pieces.get(i).zip(b.pieces.get(i)).filter(|(a, b)| alike && a.name == b.name && a.flags & 1 == b.flags & 1) {
+            Some((a, b)) => [turned(a.t, b.t, k), std::array::from_fn(|i| mid(a.m[i], b.m[i], k))],
+            None => [p.t, p.m],
         }
-        p
     });
-    MItem {
-        model: now.model.clone(),
-        x: now.x,
-        y: now.y,
-        w,
-        a: turned(a.a, b.a, k),
-        colour: now.colour,
-        build: now.build,
-        cloak: now.cloak,
-        light: now.light,
-        key: now.key.clone(),
-        cache: now.cache,
-        draw: now.draw.clone(),
-        pieces: pieces.collect(),
-    }
+    Moved { w, a: turned(a.a, b.a, k), pieces: pieces.collect() }
 }
 
 /// Where a place of the map is in the view, in pixels of a target `s` times its size, as the game has it: x and z - y / 2, each made whole.
@@ -148,8 +132,8 @@ fn drawn(at: [i32; 3], s: f64) -> [f64; 2] {
 }
 
 impl Between<'_> {
-    /// The thing's place now, and its model if it has one. None: it is where the frame has it.
-    fn pose(&self, t: &Thing) -> Option<([i32; 3], Option<MItem>)> {
+    /// The thing's place now, and its model's if it has one. None: it is where the frame has it.
+    fn pose(&self, t: &Thing) -> Option<([i32; 3], Option<Moved>)> {
         let (states, key) = (&self.past.states, key(t));
         let last = states.back()?;
         if self.time >= last.tick {
@@ -180,8 +164,8 @@ impl Between<'_> {
         Some((at, item))
     }
 
-    /// How far the thing is drawn from where the frame has it on a target `s` times its size, and its model.
-    pub fn thing(&self, t: &Thing, s: u32) -> ([f32; 2], Option<MItem>) {
+    /// How far the thing is drawn from where the frame has it on a target `s` times its size, and where its model is.
+    pub fn thing(&self, t: &Thing, s: u32) -> ([f32; 2], Option<Moved>) {
         let Some((mut at, item)) = self.pose(t) else { return ([0.0; 2], None) };
         if t.shadow {
             // it lies on the ground

@@ -103,6 +103,11 @@ fn colour_wet(cell: vec2<u32>) -> vec3<f32> {
     return g.tint[cell.x].rgb;
 }
 
+fn colour_in(cell: vec2<u32>, wet: bool) -> vec3<f32> {
+    if (wet) { return colour_wet(cell); }
+    return colour(cell);
+}
+
 fn to_clip(p: vec2<f32>, z: f32) -> vec4<f32> {
     return vec4<f32>(p.x / g.frame.x * 2.0 - 1.0, 1.0 - p.y / g.frame.y * 2.0, z, 1.0);
 }
@@ -197,6 +202,31 @@ fn view_at(q: QuadOut) -> vec4<f32> {
     return vec4<f32>(sum / f32(n.x * n.y), 1.0);
 }
 
+// How many tiles are beside one another in `tiles`, a power of two.
+const TILES_ACROSS: u32 = 256u;
+const TILES_ACROSS_BITS: u32 = 8u;
+
+// The map's tiles, each of 32 by 32 pixels. The quad's cells are the size of the tile map.
+fn terrain_at(f: vec2<f32>, q: QuadOut) -> vec4<f32> {
+    let m = vec2<i32>(f) + vec2<i32>(q.how.xy);
+    if (m.x < 0 || m.y < 0) { discard; }
+    let on = vec2<u32>(m);
+    let at = on >> vec2<u32>(5u);
+    var tile = 0u;
+    if (at.x < u32(q.cells.x) && at.y < u32(q.cells.y)) {
+        tile = textureLoad(tile_map, at, 0).r;
+    }
+    let c = (vec2<u32>(tile & (TILES_ACROSS - 1u), tile >> TILES_ACROSS_BITS) << vec2<u32>(5u)) | (on & vec2<u32>(31u));
+    return vec4<f32>(g.pal[textureLoad(tiles, c, 0).r].rgb, 1.0);
+}
+
+@fragment
+fn terrain_fs(q: QuadOut) -> @location(0) vec4<f32> {
+    let f = floor(q.pos.xy / g.scale);
+    if (cut(f, q.clip)) { discard; }
+    return terrain_at(f, q);
+}
+
 // Source over: the colour comes premultiplied.
 @fragment
 fn over_fs(q: QuadOut) -> @location(0) vec4<f32> {
@@ -224,17 +254,7 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
             if (index == ((q.what.z >> 16u) & 255u)) { discard; }
         }
         case TERRAIN: {
-            let m = vec2<i32>(f) + vec2<i32>(q.how.xy);
-            if (m.x < 0 || m.y < 0) { discard; }
-            let at = m / 32;
-            let dims = vec2<i32>(textureDimensions(tile_map));
-            var tile = 0;
-            if (at.x < dims.x && at.y < dims.y) {
-                tile = i32(textureLoad(tile_map, at, 0).r);
-            }
-            let wide = i32(textureDimensions(tiles).x) / 32;
-            let c = vec2<i32>(tile % wide, tile / wide) * 32 + m % 32;
-            return vec4<f32>(g.pal[textureLoad(tiles, c, 0).r].rgb, 1.0);
+            return terrain_at(f, q);
         }
         case DARKEN: {
             return vec4<f32>(0.0, 0.0, 0.0, q.how.y);
@@ -326,6 +346,11 @@ struct MeshOut {
     @location(6) @interpolate(flat) kept: u32,
     // The part of its height it is at.
     @location(7) @interpolate(linear) high: f32,
+    // The item's: a pixel that needs no more of it than this reads none of it.
+    @location(8) @interpolate(flat) clip: vec4<f32>,
+    // Its water, its slice and its alpha.
+    @location(9) @interpolate(flat) own: vec3<f32>,
+    @location(10) @interpolate(flat) bits: u32,
 }
 
 struct MeshPixel {
@@ -339,6 +364,9 @@ fn mesh_vs(v: MeshIn, @builtin(instance_index) n: u32) -> MeshOut {
     let piece = pieces[it.pieces + v.at.x];
     var o: MeshOut;
     o.item = n;
+    o.clip = it.clip;
+    o.own = vec3<f32>(it.water, it.slice, it.alpha);
+    o.bits = it.bits;
     o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     let kept = (it.bits & ALL_LIVE) == 0u && ((it.bits & ALL_KEPT) != 0u || (piece.bits & 2u) != 0u);
     if ((piece.bits & 1u) == 0u || ((it.bits & KEPT_ONLY) != 0u && !kept)) { return o; }
@@ -409,51 +437,64 @@ fn cut_off(m: MeshOut, it: Item) -> bool {
     return (it.bits & HOVER) != 0u && select(m.z <= 125.0, m.high <= 0.0, any(it.up != vec3<f32>(0.0)));
 }
 
-fn mesh_pixel(m: MeshOut) -> MeshPixel {
-    let it = items[m.item];
-    let dx = dpdx(m.uv) * 0.25;
-    let dy = dpdy(m.uv) * 0.25;
-    if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
-    let under = m.z <= it.water;
-    let own = mesh_cell(m, m.uv);
-    var plain = colour(own);
-    var wet = colour_wet(own);
+// The model's own colour under the fragment, where it has one. `dx` and `dy`: a quarter of the way to the next pixel.
+fn mesh_colour(m: MeshOut, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    if (cut(floor(m.pos.xy / g.scale), m.clip)) { discard; }
+    // Under water it has other colours.
+    let under = m.z <= m.own.x;
+    if (under && (m.bits & TINTED) == 0u) { discard; }
+    var plain = vec3<f32>(0.0);
     // Index 1 is the key of the pictures the game draws its models on.
-    var hole = own.x == 1u;
+    var hole = false;
     if (m.kept == 2u && m.rect.y != NONE) {
         var at = array<vec2<f32>, 4>(m.uv - dx - dy, m.uv + dx - dy, m.uv - dx + dy, m.uv + dx + dy);
         var n = 0.0;
-        plain = vec3<f32>(0.0);
-        wet = vec3<f32>(0.0);
         for (var i = 0; i < 4; i++) {
             let one = mesh_cell(m, at[i]);
             if (one.x != 1u) {
-                plain += colour(one);
-                wet += colour_wet(one);
+                plain += colour_in(one, under);
                 n += 1.0;
             }
         }
         hole = n == 0.0;
         plain /= max(n, 1.0);
-        wet /= max(n, 1.0);
+    } else {
+        let own = mesh_cell(m, m.uv);
+        hole = own.x == 1u;
+        plain = colour_in(own, under);
     }
-    if (hole && (m.kept != 0u || (it.bits & NO_DEPTH) == 0u)) { discard; }
+    if (hole && (m.kept != 0u || (m.bits & NO_DEPTH) == 0u)) { discard; }
+    return plain;
+}
+
+// The game compares whole heights, and of two faces at one height the later one shows: faces lie a fraction above others.
+fn mesh_depth(m: MeshOut) -> f32 {
+    var d = (floor(clamp(m.z, 0.0, 255.0)) + m.order) / 258.0;
+    if ((m.bits & NO_DEPTH) != 0u) { d = m.order; }
+    return (m.own.y + d) * g.slice;
+}
+
+// `mesh_fs` of an item that lets nothing through and has none of what is asked for there.
+@fragment
+fn mesh_plain_fs(m: MeshOut) -> MeshPixel {
+    let c = mesh_colour(m, dpdx(m.uv) * 0.25, dpdy(m.uv) * 0.25);
+    return MeshPixel(vec4<f32>(lit(c, m.light), 1.0), mesh_depth(m));
+}
+
+fn mesh_pixel(m: MeshOut) -> MeshPixel {
+    let it = items[m.item];
+    var plain = mesh_colour(m, dpdx(m.uv) * 0.25, dpdy(m.uv) * 0.25);
     var light = m.light;
     if ((it.bits & BUILDING) != 0u) {
         var act = it.between;
         if (m.z < it.low) { act = it.below; } else if (m.z >= it.level) { act = it.above; }
         if (act == -2) { discard; }
         if (act >= 0) {
-            plain = g.pal[act].rgb;
-            wet = g.tint[act].rgb;
+            plain = colour_in(vec2<u32>(u32(act), 0u), m.z <= it.water);
             light = 1.0;
         }
     }
     var c = lit(plain, light);
-    if (under) {
-        if ((it.bits & TINTED) == 0u) { discard; }
-        c = lit(wet, light);
-    }
     if (cut_off(m, it)) { discard; }
     var alpha = it.alpha;
     if (m.high >= it.split) {
@@ -464,10 +505,7 @@ fn mesh_pixel(m: MeshOut) -> MeshPixel {
     }
     if ((alpha == 0.0) != ((it.more & UNSEEN) != 0u)) { discard; }
     if (alpha < 1.0 && (it.more & DENSE) != 0u) { discard; }
-    // The game compares whole heights, and of two faces at one height the later one shows: faces lie a fraction above others.
-    var d = (floor(clamp(m.z, 0.0, 255.0)) + m.order) / 258.0;
-    if ((it.bits & NO_DEPTH) != 0u) { d = m.order; }
-    return MeshPixel(vec4<f32>(c * alpha, alpha), (it.slice + d) * g.slice);
+    return MeshPixel(vec4<f32>(c * alpha, alpha), mesh_depth(m));
 }
 
 @fragment
@@ -476,11 +514,12 @@ fn shadow_fs(m: MeshOut) -> @location(0) vec4<f32> {
 }
 
 fn shadow_pixel(m: MeshOut) -> vec4<f32> {
-    let it = items[m.item];
-    if (cut(floor(m.pos.xy / g.scale), it.clip)) { discard; }
-    if (m.z <= it.water) { discard; }
-    if (cut_off(m, it)) { discard; }
-    return vec4<f32>(0.0, 0.0, 0.0, 0.5 * it.alpha);
+    if (cut(floor(m.pos.xy / g.scale), m.clip)) { discard; }
+    if (m.z <= m.own.x) { discard; }
+    if ((m.bits & HOVER) != 0u) {
+        if (cut_off(m, items[m.item])) { discard; }
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, 0.5 * m.own.z);
 }
 
 @fragment

@@ -539,6 +539,10 @@ pub fn name_str(b: &[u8]) -> String {
 }
 
 pub fn pnum(s: &str) -> i32 {
+    // most of the numbers in a frame's operations are a 0 or a 1
+    if let [c @ b'0'..=b'9'] = s.as_bytes() {
+        return (c - b'0') as i32;
+    }
     s.parse::<i64>().map(|v| v as i32).unwrap_or(0)
 }
 
