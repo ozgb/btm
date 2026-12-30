@@ -140,6 +140,7 @@ mod rules {
     const ATTACK_CHASE: u8 = 6;
     const MOVE_GROUND: u8 = 26;
     const PATROL: u8 = 29;
+    const REPAIR_PATROL: u8 = 34;
 
     fn has_nothing_to_do(unit: Unit) -> bool {
         /// Of `Order.flags_42`: the order a unit has when it has no other.
@@ -173,17 +174,25 @@ mod rules {
         goal.flags().update(|flags| flags | search::HAS_ROUTE | search::CHANGED);
     }
 
-    /// Gives a unit without a target the straight way to a cell. The point after the way's two keeps the tick, for `has_newer_order`.
-    fn send(unit: Unit, goal: AiSearchGoal, cell: [i16; 2]) {
-        go_straight(unit, goal, cell);
-        let now = game().ticks().get();
-        goal.points().item(2).set([now as i16, (now >> 16) as i16]);
+    /// What tells the first order of a unit from every other: where it lies, and the tick it was made at.
+    fn first_order(unit: Unit) -> [[i16; 2]; 2] {
+        let list = unit.list().get();
+        let created = follow(list).map_or(0, |order| order.created().get());
+        [list.offset(), created].map(|word| [word as i16, (word >> 16) as i16])
     }
 
-    /// Whether a unit has been given an order since it was sent on its way.
-    fn has_newer_order(unit: Unit, goal: AiSearchGoal) -> bool {
-        let [low, high] = goal.points().item(2).get().map(|half| half as u16 as u32);
-        follow(unit.list().get()).is_some_and(|order| order.created().get() > (high << 16 | low))
+    /// Gives a unit without a target the straight way to a cell. The points after the way's two keep the unit's first order, for
+    /// `has_other_order`.
+    fn send(unit: Unit, goal: AiSearchGoal, cell: [i16; 2]) {
+        go_straight(unit, goal, cell);
+        let [at, created] = first_order(unit);
+        goal.points().item(2).set(at);
+        goal.points().item(3).set(created);
+    }
+
+    /// Whether the first order of a unit is another one than when it was sent on its way.
+    fn has_other_order(unit: Unit, goal: AiSearchGoal) -> bool {
+        first_order(unit) != [goal.points().item(2).get(), goal.points().item(3).get()]
     }
 
     /// Where a unit is to stand in the end.
@@ -288,9 +297,10 @@ mod rules {
         let Some(target) = follow(PathGoal::from(goal).target().get()) else {
             return Spot::of(goal).is_some_and(|spot| is_near(spot.cell(unit, goal), 0));
         };
-        let goes_on_after = |order: Order| match order.kind().get() {
-            MOVE_GROUND => !order.next().get().is_null(),
-            kind => kind == PATROL,
+        let is_patrol = |order: Order| matches!(order.kind().get(), PATROL | REPAIR_PATROL);
+        let is_move = |order: Order| order.kind().get() == MOVE_GROUND;
+        let goes_on_after = |order: Order| {
+            is_patrol(order) || is_move(order) && follow(order.next().get()).is_some_and(|next| is_move(next) || is_patrol(next))
         };
         if follow(target.source().get()).is_some_and(goes_on_after) {
             return false;
@@ -411,7 +421,8 @@ mod rules {
         }
         let Some((parked_motion, parked_goal)) = driver(parked) else { return };
         let Some(def) = follow(parked.def().get()) else { return };
-        if unit.footprint().get() == parked.footprint().get() && square_distance(there, to) < away && fits(parked, def, to) {
+        let is_nearer = unit.footprint().get() == parked.footprint().get() && square_distance(there, to) < away;
+        if is_nearer && fits(parked, def, to) && has_only_own_units_before(parked, to) {
             spot.change(unit, goal, there);
             send(parked, parked_goal, to);
             set_held(parked_motion, 0);
@@ -465,7 +476,9 @@ mod rules {
             go_straight(unit, goal, to);
             return true;
         }
-        if has_route(goal) && goal.count().get() >= 2 {
+        // A way of two points may be a straight one that no search has given.
+        let is_way_open = || has_only_own_units_before(unit, Spot::Way.cell(unit, goal));
+        if has_route(goal) && (goal.count().get() > 2 || goal.count().get() == 2 && is_way_open()) {
             return true;
         }
         if away > FARTHER * FARTHER {
@@ -494,7 +507,7 @@ mod rules {
         let Some((unit, motion)) = goal_is_on(goal) else { return };
         if has_route(goal) && goal.count().get() >= 2 {
             let is_there = middle(unit, unit.cell().get()) == goal.points().item(1).get();
-            let is_told_otherwise = has_newer_order(unit, goal) || !unit.carrier().get().is_null();
+            let is_told_otherwise = has_other_order(unit, goal) || !unit.carrier().get().is_null();
             if is_there || is_told_otherwise || held(motion) >= TENS_TO_GIVE_UP_A_WAY {
                 goal.count().set(0);
                 goal.flags().update(|flags| flags & !search::HAS_ROUTE | search::CHANGED);
