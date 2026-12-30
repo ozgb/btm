@@ -190,3 +190,9 @@ Details are in `players/IMPLEMENTATION-NOTES.md` ("The seven setup slots") and `
   core's play mode is judged by unit tests only.
 - **Unclear:** K11 (the options table is not in the layout), K14 (no recording of any setup slot), and the handle of the mission file (ABI 18.3
   names the TDF services for `RegisterConditions` but the core parses the mission file itself).
+
+## players: review round (setup slots)
+- Review findings 1 to 7 fixed in `278af6f9`: `register_conditions` takes the scratch before it sets `reg_section`; `TdfRecord_GetFieldString` refuses a size of 0 or less; `RegisterConditions` checks the list count before it allocates; `new_conditions` fails on 0; `setup_player` returns its `Result` (and sign-extends `type` to a byte), propagated through `setup_players_from_options`; the options entry size and field offsets use `eslots_players::opt`. Finding 4: the code is kept (a missing comma is skipped) and `NONCONFORMANT.md` now says so.
+- Verdict: req1 `equal` on all 12 recordings (module 37742 bytes, kit interfaces-v268; budgets, scenarios, digest and view not judged: blocked entry).
+- `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes`. Two builds in `/tmp/b1/work` and `/tmp/b2/work` are byte for byte equal (sha256 0e41cc83...).
+- `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --locked --all-targets -- -D warnings` clean (built with `RUSTFLAGS=-C target-feature=-crt-static`, this host being musl). Core unit tests: 153 pass, 3 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` (known, fail on main) and `the_multiplayer_presentation_fits` (presentation binary imports `netlobby.Act`; not touched by this change). `cargo fmt --check` differs in `core/build.rs`, a file this change does not touch.
