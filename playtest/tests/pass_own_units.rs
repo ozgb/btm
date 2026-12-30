@@ -8,25 +8,28 @@ const RULE: &str = r#""options": {"pass_own_units": 1},"#;
 /// The kind of a move on the ground.
 const MOVE: i32 = 26;
 
-/// The made game with a ridge across the map, from the column 48 to 71, and a road through it that is as wide as one unit.
-fn narrow_road(name: &str) -> Dir {
-    narrow_road_and(name, |_| ())
-}
-
-/// As `narrow_road`, with the made game's other files changed by `change`.
-fn narrow_road_and(name: &str, change: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) -> Dir {
+/// The made game on a flat map with ridges where `is_ridge` says so of a column and a row, and its other files changed by `change`.
+fn ridges(name: &str, is_ridge: impl Fn(usize, usize) -> bool, change: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) -> Dir {
     Dir::with(name, |files| {
         change(files);
         let map = &mut files.iter_mut().find(|f| f.0.ends_with(".tnt")).unwrap().1;
         let word = |at: usize| u32::from_le_bytes(map[at..at + 4].try_into().unwrap()) as usize;
         let (width, height, cells) = (word(4), word(8), word(16));
         for (y, x) in (0..height).flat_map(|y| (0..width).map(move |x| (y, x))) {
-            let is_ridge = (48..72).contains(&x) && !(30..=32).contains(&y);
             let cell = cells + 4 * (y * width + x);
-            map[cell] = if is_ridge && (x + y) % 2 == 0 { 200 } else { 100 };
+            map[cell] = if is_ridge(x, y) && (x + y) % 2 == 0 { 200 } else { 100 };
             map[cell + 1..cell + 3].copy_from_slice(&[0xff, 0xff]);
         }
     })
+}
+
+/// A ridge across the map, with a road through it that is as wide as one unit.
+fn has_ridge(x: usize, y: usize) -> bool {
+    (48..72).contains(&x) && !(30..=32).contains(&y)
+}
+
+fn narrow_road(name: &str) -> Dir {
+    ridges(name, has_ridge, |_| ())
 }
 
 /// The middle of the road, in world units.
@@ -115,13 +118,38 @@ fn an_idle_unit_in_the_road_makes_room_unless_it_holds_its_position() {
     let dir = narrow_road("idle");
     assert!(furthest(&dir, "") < 880);
     assert!(furthest(&dir, RULE) > 944, "one of the two has the spot");
-    let holds = narrow_road_and("holds", |files| {
+    let holds = ridges("holds", has_ridge, |files| {
         let cart = &mut files.iter_mut().find(|f| f.0 == "units/REDCART.fbi").unwrap().1;
         let text = String::from_utf8(cart.clone()).unwrap();
         assert!(text.contains("StandingMoveOrder=1"));
         *cart = text.replace("StandingMoveOrder=1", "StandingMoveOrder=0").into_bytes();
     });
     assert!(furthest(&holds, RULE) < 880);
+}
+
+#[test]
+fn a_unit_that_makes_room_stops_when_it_is_told_to() {
+    let dir = narrow_road("stop");
+    let carts = format!("spawn 5 0 REDCART 864 {ROAD}\nspawn 5 0 REDCART 816 {ROAD}\n");
+    let go = format!("Order.give({{mine[2][1]}}, 2, 1100, 0, {ROAD})");
+    let end = |orders: &str| play(&dir, &carts, orders, RULE).last().unwrap()[0][1];
+    assert!(end(&go) > 1080);
+    let stopped = end(&format!("{go} end if mine[1] and mine[1][3] > 900 and not stopped then stopped = true Order.stop({{mine[1][1]}})"));
+    assert!((900..960).contains(&stopped), "{stopped}");
+}
+
+#[test]
+fn a_unit_sent_where_none_can_go_waits_below_as_ever() {
+    // the spot is in the middle of a plateau of 16 by 16 cells
+    let dir = ridges("plateau", |x, y| (48..64).contains(&x) && (48..64).contains(&y), |_| ());
+    let ends = ["", RULE].map(|rule| {
+        let seen = play(&dir, "spawn 5 0 REDCART 640 896\n", "Order.give({mine[1][1]}, 2, 896, 0, 896)", rule);
+        let last = seen.last().unwrap()[0];
+        assert!(seen[seen.len() - 5..].iter().all(|units| units[0] == last), "it stands still: {rule} {seen:?}");
+        last
+    });
+    let [without, with] = ends;
+    assert!(without[0] == MOVE && with[0] == MOVE && (1..3).all(|i| (without[i] - with[i]).abs() <= 16), "{ends:?}");
 }
 
 #[test]

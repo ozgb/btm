@@ -226,7 +226,7 @@ entries movement uses, by `class`: `AiSearchGoal`, `LiteGoal`, `PatrolGoal` and 
 | `SpatialBucket.bytes` (byte 1: the bucket's ground height in whole units) | map | the cruise height |
 | a carrier's `UnitMotion.speed` and `velocity` | movement | a carried unit takes them |
 
-| `Game.cells`, `Game.width`, `Game.height`, `Game.features`, `Game.featureCount`; `Cell.unit`, `low`, `high`, `feature`, `offsetX`, `offsetY`; `Feature.flags`; `Unit.playerIndex`, and bits 18-19 and 27 of `Unit.flags`; `UnitDef.footprint`, `maxwaterdepth`, `minwaterdepth`, `maxslope`, `maxwaterslope`; `Order.kind`, `next`, and bit 0x20000 of `flags_42` | map, features, units, orders | only "Units that get past each other" (section 4), in the mods build |
+| `Game.cells`, `Game.width`, `Game.height`, `Game.features`, `Game.featureCount`; `Cell.unit`, `low`, `high`, `feature`, `offsetX`, `offsetY`; `Feature.flags`; `Unit.playerIndex`, and bits 18-19 and 27 of `Unit.flags`; `UnitDef.footprint`, `maxwaterdepth`, `minwaterdepth`, `maxslope`, `maxwaterslope`; `Order.kind`, `next`, `created`, and bit 0x20000 of `flags_42` | map, features, units, orders | only "Units that get past each other" (section 4), in the mods build |
 
 A recording's read set also lists fields the module need not read (`Game.width_142a3`, `Game.height_142a7`, and in
 some `Apply` calls `Projectile` and `Unit.flags` fields): `r` lines are the call's inputs, and a read is never
@@ -560,20 +560,34 @@ of the match.
   are whenever *h* is written.
 - *It is u's turn of n* when (`Game.ticks` + `u.id`) mod *n* is 0, the sum being an unsigned 32-bit one.
 - A **driver** is a unit with a motion whose goal is an AI search goal. No structure has one.
-- |*a* − *b*|² of two cells is the square of their distance, in cells.
+- |*a* − *b*|² of two cells is the square of their distance, in cells. (*fx*, *fz*) is `d.footprint`.
 - *u* **fits** at a cell *c* when `map.CanPlaceUnitFootprint(d, u.id, &c, 1)` isn't 0.
 - *u* **has nothing to do** when `Unit.list` is 0 or that order's `flags_42` has 0x20000. It is **parked** when it is a driver, its goal has
   no target and no route, and it has nothing to do.
 - **Straight(g, c)** gives a goal *g* the straight way to a cell *c*: point 0 becomes (`o.xWhole`, `o.zWhole`), point 1 the high halves of
   Centre(*c*, `o.footprint`), `count` 2, and `active` and `flag_3` are set. The other points stay as they are.
+- **Send(o, c)**, for a unit *o* whose goal *g* has no target, is Straight(*g*, *c*), and point 2 keeps `Game.ticks`: its low 16 bits in
+  `x` and its high 16 in `y`. *o* **has a newer order** when its `Unit.list` isn't 0 and that order's `created` is above the number point 2
+  keeps (unsigned).
+- A cell *c* **is open** for *u*, but for the units there that the rule names, when *c.x* and *c.y* are at least 0, *c.x* + *fx* is below
+  `Game.width` and *c.y* + *fz* below `Game.height`, and none of the cells of `d.footprint` at *c* fails the move test of `specs/map.md`,
+  `CanPlaceUnitFootprint`, or fails it only by its second row (a cell that another unit holds) and all such units are ones the rule names.
+- Two units **overlap** when their footprints at `Unit.cell` have a cell in common.
 - The **holder** of a cell *c* for *u* is the unit of the first cell, row by row, of *u*'s footprint at *c* (those on the map) whose
   `Cell.unit` is neither 0 nor `u.id`; there may be none.
 - The **spot** of a driver *u* with the goal *g* is where it is to stand in the end:
   - with a target: the target's `pos`, when the target is a disc with `radius` below 16, and its `source` is an order of kind 26
     (`Move_Ground`) whose `next` is 0. Any other target gives no spot;
-  - without one: when *g* has a route with `count` 2 and *u* has nothing to do, the end of the way that another unit gave it,
+  - without one: when *g* has a route with `count` 2, the end of the way that it was sent on,
     Cell((point 1's `x` << 16, 0, point 1's `y` << 16), `u.footprint`). Otherwise there is none.
-- **Move the spot** to a cell *c*: in the first case the target's `pos` becomes *c*; in both, Straight(*g*, *c*).
+- **Move the spot** to a cell *c*: in the first case the target's `pos` becomes *c*, `pathfinding.Cancel(g)`, and `flag_1` is cleared; in
+  both, Straight(*g*, *c*).
+- *u* **stops soon** when it is near the place where its way ends, with *near(c, r)* standing for |`u.cell` − *c*|² ≤ (*r* / 16 + 8)²:
+  - its goal has no target: near(spot, 0), when it has a spot;
+  - the target's `source` is an order of kind 26 whose `next` isn't 0, or of kind 29 (`Patrol`): never, as it goes on from there;
+  - otherwise, for a disc near(`pos`, `radius`); for a ring near(`pos`, `outer`); for a footprint marker, when `x1` − 8 ≤ `u.cell.x` ≤
+    `x2` + 8 and `y1` − 8 ≤ `u.cell.y` ≤ `y2` + 8; for a move target near(Cell(`pos`, `u.footprint`), `approachRadius`), with `pos` as the
+    block holds it.
 
 **In Give(g, t)** of an AI search goal, once `target` has become *t*, *h* of its owner becomes 0.
 
@@ -587,15 +601,12 @@ of the match.
 
 A cell change makes *h* 0, before its effects. When *u* is blocked, **it is held up** (below) before *p* is clamped.
 
-***u* passes at *c*** when it is a driver and all of these hold, for the cells of *c* with `d.footprint`:
+***u* passes at *c*** when it is a driver and all of these hold:
 
-- *c.x* and *c.y* are at least 0, *c.x* + *fx* is below `Game.width` and *c.y* + *fz* below `Game.height`;
-- none of them fails the move test of `specs/map.md`, `CanPlaceUnitFootprint`, but for its second row (a cell that another unit holds);
-- another unit holds one of them, and each unit *v* that does is a driver with the `playerIndex` of *u*, and either **overlaps** *u* (their
-  footprints at `v.cell` and `u.cell` have a cell in common), or its goal has a target and |`v.heading` − `u.heading`|, the difference
-  being a signed 16-bit one, is at least 0x5000: they come towards each other;
-- one of those units overlaps *u*, or else *h* is at least 1 and *u* isn't within 8 cells of its spot, when it has one
-  (|`u.cell` − spot|² ≤ 64 is within).
+- *c* is open for *u* but for drivers *v* with the `playerIndex` of *u* that either overlap *u*, or whose goal has a target and that come
+  towards *u*: |`v.heading` − `u.heading`|, the difference being a signed 16-bit one, is at least 0x5000;
+- there is at least one such *v*;
+- one of them overlaps *u*, or else *h* is at least 1 and *u* doesn't stop soon.
 
 What the two units' cells and flags become is `specs/map.md`'s, "A take of a cell field by a unit".
 
@@ -608,7 +619,7 @@ driver with a spot *s*, the first of these that applies, with *away* = |`u.cell`
    *away* ≤ 576. Then, with *w* the holder of *s*:
    - there is a *w*: when *h* ≥ 5 and *w* has *u*'s `playerIndex` and is parked, move the spot to Next(*u*, *s*), and *h* becomes 0;
    - there is none: when *u* and *v* have the same `footprint`, |`v.cell` − *s*|² < *away* and *v* fits at *s*, they **change places**: *u*'s
-     spot moves to `v.cell`, *v*'s goal gets Straight(goal, *s*), and *h* of *v* becomes 0.
+     spot moves to `v.cell`, then Send(*v*, *s*), and *h* of *v* becomes 0.
 
 **Next(u, s)** is the place for a unit whose spot is taken. For *r* = 1, 2, 3, 4 in turn: of the cells (*s.x* + *i* × (*fx* + 1),
 *s.y* + *j* × (*fz* + 1)) with max(|*i*|, |*j*|) = *r*, those that are nearer to *s* than `u.cell` is and at which *u* fits; the answer is
@@ -616,19 +627,26 @@ the one nearest to `u.cell`, the first of equals with *i* and then *j* going fro
 
 **In Tick(g)** of an AI search goal that has no target at its end:
 
-- *g* has a route and `count` ≥ 2, a way that another unit gave it: when point 1 is the high halves of Centre(`o.cell`, `o.footprint`), or
-  *h* ≥ 3, the way ends: `count` becomes 0, `active` is cleared, `flag_3` is set and *h* becomes 0;
-- otherwise, when `speed` is 0, it is *o*'s turn of 8, `Unit.flags` has 0x8000000 (it waits for cells that another unit holds) and *o* is
-  parked, it **steps off**: of the cells (`o.cell.x` + *n* × *dx*, `o.cell.y` + *n* × *dy*), for *n* from 1 to 6 and for each *n* with
-  (*dx*, *dy*) = (0, −1), (−1, −1), (−1, 0), (−1, 1), (0, 1), (1, 1), (1, 0), (1, −1), the first at which it fits gets Straight(*g*, cell).
-  With none it stays.
+- *g* has a route and `count` ≥ 2, a way that *o* was sent on: when point 1 is the high halves of Centre(`o.cell`, `o.footprint`), *o* has a
+  newer order, `o.carrier` isn't 0 or *h* ≥ 3, the way ends: `count` becomes 0, `active` is cleared, `flag_3` is set and *h* becomes 0;
+- otherwise, when `speed` is 0, it is *o*'s turn of 8, `Unit.flags` has 0x8000000 (it waits for cells that another unit holds), *g* has no
+  route, and *o* has nothing to do or its first order is of kind 6 (`Attack_Chase`), it **steps off**: of the cells (`o.cell.x` + *n* × *dx*,
+  `o.cell.y` + *n* × *dy*), for *n* from 1 to 6 and for each *n* with (*dx*, *dy*) = (0, −1), (−1, −1), (−1, 0), (−1, 1), (0, 1), (1, 1),
+  (1, 0), (1, −1), the first at which it fits gets Send(*o*, cell). A direction is left out from the first *n* on at which its cell isn't
+  open for *o* but for drivers with *o*'s `playerIndex` that overlap *o*. With no cell it stays.
 
-**In `ApplyPathEvent`**, FINISHED with *n* = 0 for a goal whose owner has an order's spot *s* that isn't its cell: when ftol(hyp(*x* − `pos.x`,
-*z* − `pos.z`)) of Centre(*s*, footprint) and the owner's `pos` is at most 384 << 16 (24 cells), Straight(*g*, *s*); farther away, when *g* has
-a route with `count` ≥ 2, it keeps that. In both cases nothing is reported, `flag_1` is cleared and `flag_3` set. Otherwise it is as above.
+**In `ApplyPathEvent`**, FINISHED with *n* = 0 for a goal whose owner *o* has an order's spot *s* that isn't its cell:
 
-The other modules see nothing new: the ways are routes, the spots are targets, and an order ends by the same report as ever. The units of
-allies and enemies, structures, wrecks and the ground block as they always do.
+- when |`o.cell` − *s*|² ≤ 576 and only units of its player are before it, Straight(*g*, *s*). That is so when each cell (`o.cell.x` + *Δx* × *i* / *k*,
+  `o.cell.y` + *Δy* × *i* / *k*), for *i* from 1 to *k*, is open for *o* but for drivers with its `playerIndex`; *Δ* is *s* − `o.cell`, *k* the
+  larger of |*Δx*| and |*Δy*|, and the quotients truncate toward zero;
+- otherwise, when *g* has a route with `count` ≥ 2, it keeps that;
+- otherwise, when |`o.cell` − *s*|² ≤ 36, *h* becomes *h* + 6, at most 31, and when it is then at least 30, the spot moves to `o.cell`.
+
+In these cases nothing is reported, `flag_1` is cleared and `flag_3` set. In every other case it is as above.
+
+The other modules see nothing new: the ways are routes, the spots are targets, and an order ends by the same report as ever. So a goal that
+the ground makes unreachable is reported as ever, but for a unit that has come within 6 cells of it: its order ends where it stands. The units of allies and enemies, structures, wrecks and the ground block as they always do.
 
 ## 5. Exactness
 

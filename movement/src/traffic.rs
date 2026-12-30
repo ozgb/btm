@@ -4,12 +4,11 @@ pub use rules::*;
 
 #[cfg(feature = "mods")]
 mod rules {
-    use crate::block::{follow, g_blockBase, game, is_aircraft, Mode};
+    use crate::block::{follow, g_blockBase, game, is_aircraft, reference, Mode};
     use crate::goal::{search, whole_pos, Goal};
     use crate::import;
-    use crate::math::ftol;
-    use crate::target::{cell_of, centre, distance, Target};
-    use btm_abi::{record, AiSearchGoal, ApproachRadius, Cell, Feature, PathGoal, Record, Table, Unit, UnitDef, UnitMotion, Word};
+    use crate::target::{cell_of, centre, Target};
+    use btm_abi::{record, AiSearchGoal, ApproachRadius, Cell, Feature, Order, PathGoal, Record, Table, Unit, UnitDef, UnitMotion, Word};
 
     #[no_mangle]
     pub static g_modRegion: Word = Word::new(0);
@@ -23,8 +22,10 @@ mod rules {
 
     /// How near to its spot a unit changes places, in cells.
     const NEAR: i32 = 24;
-    /// How near to its spot a unit doesn't go through others any more, in cells: it would stop inside one.
+    /// How near to where it stops a unit doesn't start to go through others any more, in cells: it would stop inside one.
     const CLOSE: i32 = 8;
+    /// How near to its spot a unit that can't get there settles for another place, in cells.
+    const FARTHER: i32 = 6;
 
     /// Whether the ground units of this match get past each other.
     pub fn is_on(def: UnitDef) -> bool {
@@ -135,15 +136,24 @@ mod rules {
         Goal::Search(goal).has_route()
     }
 
+    /// Kinds of orders.
+    const ATTACK_CHASE: u8 = 6;
+    const MOVE_GROUND: u8 = 26;
+    const PATROL: u8 = 29;
+
     fn has_nothing_to_do(unit: Unit) -> bool {
         /// Of `Order.flags_42`: the order a unit has when it has no other.
         const IDLE: u32 = 0x20000;
         follow(unit.list().get()).is_none_or(|order| order.flags_42().get() & IDLE != 0)
     }
 
+    fn is_going_nowhere(goal: AiSearchGoal) -> bool {
+        !has_target(goal) && !has_route(goal)
+    }
+
     /// Whether a unit stands with nothing to do.
     fn is_parked(unit: Unit) -> bool {
-        driver(unit).is_some_and(|(_, goal)| !has_target(goal) && !has_route(goal)) && has_nothing_to_do(unit)
+        driver(unit).is_some_and(|(_, goal)| is_going_nowhere(goal)) && has_nothing_to_do(unit)
     }
 
     fn holds_position(unit: Unit) -> bool {
@@ -163,6 +173,19 @@ mod rules {
         goal.flags().update(|flags| flags | search::HAS_ROUTE | search::CHANGED);
     }
 
+    /// Gives a unit without a target the straight way to a cell. The point after the way's two keeps the tick, for `has_newer_order`.
+    fn send(unit: Unit, goal: AiSearchGoal, cell: [i16; 2]) {
+        go_straight(unit, goal, cell);
+        let now = game().ticks().get();
+        goal.points().item(2).set([now as i16, (now >> 16) as i16]);
+    }
+
+    /// Whether a unit has been given an order since it was sent on its way.
+    fn has_newer_order(unit: Unit, goal: AiSearchGoal) -> bool {
+        let [low, high] = goal.points().item(2).get().map(|half| half as u16 as u32);
+        follow(unit.list().get()).is_some_and(|order| order.created().get() > (high << 16 | low))
+    }
+
     /// Where a unit is to stand in the end.
     #[derive(Clone, Copy)]
     enum Spot {
@@ -173,12 +196,11 @@ mod rules {
     }
 
     impl Spot {
-        fn of(unit: Unit, goal: AiSearchGoal) -> Option<Self> {
-            const MOVE_GROUND: u8 = 26;
+        fn of(goal: AiSearchGoal) -> Option<Self> {
             /// A disc with a smaller radius has one cell.
             const CELL: i32 = 16;
             let Some(target) = follow(PathGoal::from(goal).target().get()) else {
-                return (has_route(goal) && goal.count().get() == 2 && has_nothing_to_do(unit)).then_some(Spot::Way);
+                return (has_route(goal) && goal.count().get() == 2).then_some(Spot::Way);
             };
             let order = follow(target.source().get())?;
             let is_last_move = order.kind().get() == MOVE_GROUND && order.next().get().is_null();
@@ -201,6 +223,9 @@ mod rules {
         fn change(self, unit: Unit, goal: AiSearchGoal, cell: [i16; 2]) {
             if let Spot::Order(disc) = self {
                 disc.pos().set(cell);
+                // A search that is under way would lead to the old cell.
+                import::path_cancel(reference(PathGoal::from(goal)));
+                goal.flags().update(|flags| flags & !search::WANTS_ROUTE);
             }
             go_straight(unit, goal, cell);
         }
@@ -215,32 +240,23 @@ mod rules {
         [[cell[0], old[1]], [old[0], cell[1]]].into_iter().find(|cell| fits(unit, def, *cell))
     }
 
-    /// Whether a unit that `cell` has no room for goes there all the same, through others of its player.
-    pub fn passes(unit: Unit, motion: UnitMotion, def: UnitDef, cell: [i16; 2]) -> bool {
-        let Some((_, goal)) = driver(unit) else { return false };
+    /// Whether the ground of all the cells that a unit takes at `cell` is for it, and `may_share` holds for each other unit on them.
+    fn is_open(unit: Unit, def: UnitDef, cell: [i16; 2], mut may_share: impl FnMut(Unit) -> bool) -> bool {
         let [width, height] = map_size();
         let ([left, top], [columns, rows]) = (wide(cell), wide(def.footprint().get()));
         if left < 0 || top < 0 || left + columns >= width || top + rows >= height {
             return false;
         }
         let own = unit.id().get();
-        let mut is_inside = false;
         let mut last = 0;
         for y in top..top + rows {
             for x in left..left + columns {
                 let cell = cells().nth((y * width + x) as u32);
                 let id = cell.unit().get();
                 if id != 0 && id != own && id != last {
-                    let other = units().nth(id as u32);
-                    if !is_own(unit, other) {
+                    if !may_share(units().nth(id as u32)) {
                         return false;
                     }
-                    let Some((_, other_goal)) = driver(other) else { return false };
-                    let overlaps = overlaps(unit, other);
-                    if !overlaps && !(has_target(other_goal) && faces(unit, other)) {
-                        return false;
-                    }
-                    is_inside |= overlaps;
                     last = id;
                 }
                 if !has_ground_for(def, cell) || has_obstacle(x, y) {
@@ -248,11 +264,50 @@ mod rules {
                 }
             }
         }
-        if last == 0 {
+        true
+    }
+
+    /// Whether a unit that `cell` has no room for goes there all the same, through others of its player.
+    pub fn passes(unit: Unit, motion: UnitMotion, def: UnitDef, cell: [i16; 2]) -> bool {
+        let Some((_, goal)) = driver(unit) else { return false };
+        let mut is_held = false;
+        let mut is_inside = false;
+        let is_open = is_open(unit, def, cell, |other| {
+            let overlaps = overlaps(unit, other);
+            is_held = true;
+            is_inside |= overlaps;
+            is_own(unit, other) && driver(other).is_some_and(|(_, other_goal)| overlaps || has_target(other_goal) && faces(unit, other))
+        });
+        is_open && is_held && (is_inside || held(motion) >= TENS_TO_PASS && !stops_soon(unit, goal))
+    }
+
+    /// Whether a unit is near the place that it stops at.
+    fn stops_soon(unit: Unit, goal: AiSearchGoal) -> bool {
+        let here = unit.cell().get();
+        let is_near = |cell: [i16; 2], radius: i32| square_distance(here, cell) <= (radius / 16 + CLOSE) * (radius / 16 + CLOSE);
+        let Some(target) = follow(PathGoal::from(goal).target().get()) else {
+            return Spot::of(goal).is_some_and(|spot| is_near(spot.cell(unit, goal), 0));
+        };
+        let goes_on_after = |order: Order| match order.kind().get() {
+            MOVE_GROUND => !order.next().get().is_null(),
+            kind => kind == PATROL,
+        };
+        if follow(target.source().get()).is_some_and(goes_on_after) {
             return false;
         }
-        let is_close = || Spot::of(unit, goal).is_some_and(|spot| square_distance(unit.cell().get(), spot.cell(unit, goal)) <= CLOSE * CLOSE);
-        is_inside || held(motion) >= TENS_TO_PASS && !is_close()
+        match Target::of(target) {
+            Some(Target::Disc(disc)) => is_near(disc.pos().get(), disc.radius().get()),
+            Some(Target::Ring(ring)) => is_near(ring.pos().get(), ring.outer().get()),
+            Some(Target::Marker(marker)) => {
+                let is_beside = |at: i16, first: i32, last: i32| (first - CLOSE..=last + CLOSE).contains(&(at as i32));
+                is_beside(here[0], marker.x1().get(), marker.x2().get()) && is_beside(here[1], marker.y1().get(), marker.y2().get())
+            }
+            Some(Target::Move(order)) => {
+                let [x, _, z] = order.pos().get();
+                is_near(cell_of(x, z, unit.footprint().get()), order.approach_radius().get() as i32)
+            }
+            _ => false,
+        }
     }
 
     fn overlaps(a: Unit, b: Unit) -> bool {
@@ -311,7 +366,7 @@ mod rules {
             set_held(motion, (held(motion) + 1).min(HELD_MAX));
         }
         let Some((_, goal)) = driver(unit) else { return };
-        let Some(spot) = Spot::of(unit, goal) else { return };
+        let Some(spot) = Spot::of(goal) else { return };
         if matches!(spot, Spot::Order(_)) && settles(unit, motion, goal, spot) {
             return;
         }
@@ -324,7 +379,6 @@ mod rules {
     /// ten seconds.
     fn settles(unit: Unit, motion: UnitMotion, goal: AiSearchGoal, spot: Spot) -> bool {
         const BESIDE: i32 = 2;
-        const FARTHER: i32 = 6;
         let to = spot.cell(unit, goal);
         let away = square_distance(unit.cell().get(), to);
         if held(motion) >= TENS_TO_SETTLE && away <= BESIDE * BESIDE {
@@ -359,7 +413,7 @@ mod rules {
         let Some(def) = follow(parked.def().get()) else { return };
         if unit.footprint().get() == parked.footprint().get() && square_distance(there, to) < away && fits(parked, def, to) {
             spot.change(unit, goal, there);
-            go_straight(parked, parked_goal, to);
+            send(parked, parked_goal, to);
             set_held(parked_motion, 0);
         }
     }
@@ -394,21 +448,45 @@ mod rules {
         here
     }
 
-    /// Whether a unit that a search has found no route for goes on all the same: near its spot straight at it, as units that have come
-    /// before it change places, and farther away by the route it has, as units that wait for each other are no walls.
+    /// Whether a unit that a search has found no route for goes on all the same, as units that wait for each other are no walls: near its
+    /// spot straight at it, when only units of its player are between, and otherwise by the route it has. One that has neither, but is
+    /// almost there, waits, and stays there in the end.
     pub fn goes_on(goal: AiSearchGoal) -> bool {
-        let Some((unit, _)) = goal_is_on(goal) else { return false };
-        let Some(spot @ Spot::Order(_)) = Spot::of(unit, goal) else { return false };
-        let to = spot.cell(unit, goal);
-        if to == unit.cell().get() {
+        /// How long a search takes at least, in tens of ticks.
+        const TENS_OF_A_SEARCH: u8 = 6;
+        let Some((unit, motion)) = goal_is_on(goal) else { return false };
+        let Some(spot @ Spot::Order(_)) = Spot::of(goal) else { return false };
+        let (here, to) = (unit.cell().get(), spot.cell(unit, goal));
+        let away = square_distance(here, to);
+        if away == 0 {
             return false;
         }
-        let [x, z] = centre(to, unit.footprint().get());
-        if ftol(distance([x, 0, z], unit.pos().get())) > (NEAR * 16) << 16 {
-            return has_route(goal) && goal.count().get() >= 2;
+        if away <= NEAR * NEAR && has_only_own_units_before(unit, to) {
+            go_straight(unit, goal, to);
+            return true;
         }
-        go_straight(unit, goal, to);
+        if has_route(goal) && goal.count().get() >= 2 {
+            return true;
+        }
+        if away > FARTHER * FARTHER {
+            return false;
+        }
+        set_held(motion, (held(motion) + TENS_OF_A_SEARCH).min(HELD_MAX));
+        if held(motion) >= TENS_TO_SETTLE_FARTHER {
+            spot.change(unit, goal, here);
+        }
         true
+    }
+
+    /// Whether nothing but units of its player that can drive stands between a unit and a cell, in a straight line.
+    fn has_only_own_units_before(unit: Unit, to: [i16; 2]) -> bool {
+        let Some(def) = follow(unit.def().get()) else { return false };
+        let (from, to) = (wide(unit.cell().get()), wide(to));
+        let steps = (to[0] - from[0]).abs().max((to[1] - from[1]).abs());
+        (1..=steps).all(|step| {
+            let cell = [0, 1].map(|axis| (from[axis] + (to[axis] - from[axis]) * step / steps) as i16);
+            is_open(unit, def, cell, |other| is_own(unit, other) && driver(other).is_some())
+        })
     }
 
     /// The tick of a unit without a target: it ends the way that another unit has given it, and leaves the cells of others.
@@ -416,7 +494,8 @@ mod rules {
         let Some((unit, motion)) = goal_is_on(goal) else { return };
         if has_route(goal) && goal.count().get() >= 2 {
             let is_there = middle(unit, unit.cell().get()) == goal.points().item(1).get();
-            if is_there || held(motion) >= TENS_TO_GIVE_UP_A_WAY {
+            let is_told_otherwise = has_newer_order(unit, goal) || !unit.carrier().get().is_null();
+            if is_there || is_told_otherwise || held(motion) >= TENS_TO_GIVE_UP_A_WAY {
                 goal.count().set(0);
                 goal.flags().update(|flags| flags & !search::HAS_ROUTE | search::CHANGED);
                 set_held(motion, 0);
@@ -426,21 +505,29 @@ mod rules {
         }
     }
 
-    /// Has a parked unit that stands on another one's cells go to the nearest cell with room.
+    /// Has a unit that has stopped on another one's cells, with nothing to do or to shoot from there, go to the nearest cell with room that
+    /// it can drive to in a straight line.
     fn step_off(unit: Unit, goal: AiSearchGoal) {
         /// Of `Unit.flags`: the unit waits for cells that another one holds.
         const CLAIM_PENDING: u32 = 0x0800_0000;
         const FARTHEST: i32 = 6;
         /// From up, against the clock.
         const WAYS: [[i32; 2]; 8] = [[0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1]];
-        if unit.flags().get() & CLAIM_PENDING == 0 || !is_parked(unit) {
+        let attacks = || follow(unit.list().get()).is_some_and(|order| order.kind().get() == ATTACK_CHASE);
+        if unit.flags().get() & CLAIM_PENDING == 0 || !is_going_nowhere(goal) || !(has_nothing_to_do(unit) || attacks()) {
             return;
         }
         let Some(def) = follow(unit.def().get()) else { return };
         let [x, y] = wide(unit.cell().get());
-        let mut places = (1..=FARTHEST).flat_map(|steps| WAYS.map(|[dx, dy]| [(x + dx * steps) as i16, (y + dy * steps) as i16]));
-        if let Some(cell) = places.find(|cell| fits(unit, def, *cell)) {
-            go_straight(unit, goal, cell);
+        let mut is_way_open = [true; WAYS.len()];
+        for steps in 1..=FARTHEST {
+            for ([dx, dy], is_way_open) in WAYS.into_iter().zip(&mut is_way_open).filter(|(_, is_way_open)| **is_way_open) {
+                let cell = [(x + dx * steps) as i16, (y + dy * steps) as i16];
+                if fits(unit, def, cell) {
+                    return send(unit, goal, cell);
+                }
+                *is_way_open = is_open(unit, def, cell, |other| is_own(unit, other) && driver(other).is_some() && overlaps(unit, other));
+            }
         }
     }
 }
