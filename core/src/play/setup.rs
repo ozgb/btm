@@ -149,6 +149,9 @@ pub fn setup_match<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sides
     // the options table
     let opt = h.g32(L::Game::options);
     for i in 0..10u32 {
+        if opt == 0 {
+            break;
+        }
         let o = opt + opt::SIZE * i;
         h.mem.fill(o, opt::SIZE as usize, 0);
         if i < count {

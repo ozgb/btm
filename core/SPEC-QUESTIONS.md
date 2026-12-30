@@ -68,7 +68,7 @@ Questions the kit leaves open for the engine's AI profile code (`/work/core/src/
 3. **`units.FindMissionUnit` matching.** The header says "by its name"; the core compares the mission unit's `ident` (the name the mission's units and
    conditions know it by), ignoring case, not its `name` (the type). Case rule and field are guesses. Also: `after` not found in the table gives null.
 4. **Where `SetupPlayerSlot` reads the side of a computer slot** (`Arm` vs `Core`): the core reads the options table's `side` of that slot
-   (`Game.options`, the 32-byte `SkirmishOption`), else `PlayerInfo.side` of its `info`. And `PlayerInfo.kind` is not written by the core's set-up.
+   (`Game.options`, the 24-byte `SkirmishPlayer` of `SkirmishOptionsTable`, 556 bytes), else `PlayerInfo.side` of its `info`. And `PlayerInfo.kind` is not written by the core's set-up.
 5. **Game type 3 `InitPlayerResources`** with no host slot found (no `PlayerInfo.host` bit set in any `Player.info`) gives 0 to every slot.
 
 ## Q-conditions

@@ -230,7 +230,7 @@ mod tests {
     fn fixture(_mem: &mut Vec<u8>, game_type: u32) -> Store<Host> {
         let mut st = crate::play::machine::test_store();
         let m = sim_alloc(&mut st, L::Mission::SIZE).unwrap();
-        let o = sim_alloc(&mut st, 10 * opt::SIZE).unwrap();
+        let o = sim_alloc(&mut st, opt::TABLE_SIZE).unwrap();
         let h = host(&mut st);
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));

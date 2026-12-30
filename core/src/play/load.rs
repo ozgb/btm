@@ -924,6 +924,7 @@ mod fog_grid_test {
         host(&mut st).gw32(L::Game::fogGrid, 0);
         make_fog_grid(&mut st).unwrap();
         let g = host(&mut st).g32(L::Game::fogGrid);
-        assert!(g >= BLOCK_BASE, "{g:#x} is not a linear address");
+        let memory = host(&mut st).mem.len() as u32;
+        assert!((BLOCK_BASE..memory).contains(&g), "{g:#x} is not a linear address");
     }
 }

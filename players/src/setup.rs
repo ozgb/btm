@@ -46,7 +46,8 @@ fn make_explored_map(player: Player) {
     if !player.explored().get().is_null() {
         import::sim_free(g_blockBase.get().wrapping_add(player.explored().get().offset()));
     }
-    let explored = if size != 0 { import::sim_alloc(size).wrapping_sub(g_blockBase.get()) } else { 0 };
+    let address = if size != 0 { import::sim_alloc(size) } else { 0 };
+    let explored = if address != 0 { address.wrapping_sub(g_blockBase.get()) } else { 0 };
     player.explored().set(BlockArray::new(explored));
 }
 
