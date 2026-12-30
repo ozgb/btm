@@ -174,3 +174,19 @@ native `AllocateBuckets` is removed (`python3 -I tools/manifest.py check` exits 
 
 ## map: fifth session (second review)
 req1 `equal` on all 14 recordings. `map/build.sh` exit 0, last line `wrapped target/map-raw.wasm: 22060 -> 22060 bytes`; manifest check exit 0. Answers in `map/IMPLEMENTATION-NOTES.md`.
+
+# players: the setup slots become the module's (branch `impl/players`)
+
+Details are in `players/IMPLEMENTATION-NOTES.md` ("The seven setup slots") and `players/NONCONFORMANT.md`.
+
+- **Module:** 19 exports, 44 imports as the kit's entry for players lists them; 37720 bytes; two builds in two directories are byte for byte
+  equal. `players/build.sh`: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38045 -> 36440 bytes`.
+- **Verdicts, in order:** req1 `equal` (12 recordings), req2 `equal` (same bytes).
+- **Core:** the seven slots are not registered by the core any more; `python3 -I tools/manifest.py check` passes; `cargo clippy --all-targets
+  -- -D warnings` of the core (musl target) and `tools/lint.sh players abi` are clean. Core unit tests (`cargo test --target
+  x86_64-unknown-linux-musl --no-fail-fast`, with CI's two skips): all pass but `the_multiplayer_presentation_fits`, `net_chat` and `net_music`,
+  which fail here only because my local `presentation_mp.wasm` was built without the manifest merge of `core/build_modules.sh` (they report
+  `netlobby.Act` as undeclared); they do not touch players. Scenarios against the stored traces could not be run (no game data here), so the
+  core's play mode is judged by unit tests only.
+- **Unclear:** K11 (the options table is not in the layout), K14 (no recording of any setup slot), and the handle of the mission file (ABI 18.3
+  names the TDF services for `RegisterConditions` but the core parses the mission file itself).
