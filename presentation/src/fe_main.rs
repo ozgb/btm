@@ -34,11 +34,11 @@ unsafe fn mm() -> &'static mut Mm {
 #[inline(never)]
 pub unsafe fn mm_full() {
     let f = fe();
-    let ww = gui::w();
+    let ww = gui::window();
     if f.first_menu == 0 {
         gui::ctab_zero();
     }
-    ww.key_commands = 1;
+    ww.key_commands.set(true);
     gui::open(b"MAINMENU.GUI", gui::M_NOBG, gui::LK_FE);
     if let Some(l) = gui::top() {
         l.kbmode = 1;
@@ -50,7 +50,7 @@ pub unsafe fn mm_full() {
 #[inline(never)]
 pub unsafe fn mm_pic() {
     let f = fe();
-    let ww = gui::w();
+    let ww = gui::window();
     let mut pic = false;
     if let Some(i) = pic_request(b"FrontendX", true) {
         pic = true;
@@ -60,7 +60,7 @@ pub unsafe fn mm_pic() {
         gui::make_ctab_with(pal);
         f.first_menu = 1;
     }
-    ww.key_commands = 1;
+    ww.key_commands.set(true);
     let l = match gui::top() {
         Some(l) => l,
         None => return,
@@ -222,14 +222,12 @@ pub unsafe fn sparks_step(l: &mut Layer) {
             false
         } else {
             crate::fe_msg::open(b"Please insert the Multiplayer CD (Disc 1) and try again", 200, true, true);
-            gui::w().hot = -1;
             true
         }
     } else if n == b"INTRO" || n == b"Credits" {
         play(b"SMLBUTTON");
         // the module has no video call and no input for the window mode: the windowed host's rule (4.A.3.4)
         crate::fe_msg::open(b"Debug:  You must be in full-screen mode to play a movie.", 200, true, true);
-        gui::w().hot = -1;
         true
     } else if n == b"EXIT" {
         play(b"EXIT");
@@ -237,7 +235,6 @@ pub unsafe fn sparks_step(l: &mut Layer) {
         f.pend = P_EXIT;
         false
     } else {
-        gui::w().hot = -1;
         true
     }
 }
@@ -251,8 +248,8 @@ pub unsafe fn mm_close() {
 
 #[inline(never)]
 pub unsafe fn single_open() {
-    let ww = gui::w();
-    ww.key_commands = 1;
+    let ww = gui::window();
+    ww.key_commands.set(true);
     gui::open(b"SINGLE.GUI", 0, gui::LK_FE);
     if let Some(l) = gui::top() {
         l.kbmode = 1;
@@ -293,7 +290,6 @@ pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
         play(b"BigButton");
         set_cursor(20);
         crate::fe_save::open_load();
-        gui::w().hot = -1;
         true
     } else if n == b"Skirmish" {
         play(b"skirmish");
@@ -304,7 +300,6 @@ pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
         play(b"options");
         crate::fe::release_cursor();
         crate::fe_opt::open_panel();
-        gui::w().hot = -1;
         true
     } else if n == b"PrevMenu" {
         play(b"Previous");
@@ -312,7 +307,6 @@ pub unsafe fn single_selected(l: &mut Layer, gi: usize) -> bool {
         f.pend = P_OPEN_MAIN;
         false
     } else {
-        gui::w().hot = -1;
         true
     }
 }
@@ -330,7 +324,7 @@ pub unsafe fn single_keys(l: &mut Layer) {
         if let Some(i) = gui::find_exact(l, b"AnyMsn") {
             gui::set_active(l, i, f.any_mission != 0);
         }
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
     }
 }
 

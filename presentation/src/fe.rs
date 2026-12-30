@@ -536,11 +536,11 @@ pub unsafe fn body() {
 /// One update with the second take (4.A.1.2).
 #[inline(never)]
 pub unsafe fn update_once() -> crate::gui_in::Out {
-    let ww = gui::w();
+    let ww = gui::window();
     let k0 = ui::mq_head_kind();
-    ww.fe = 1;
+    ww.fe.set(true);
     let out = ui::fe_update::<false>(menu_tick(g().frame));
-    ww.fe = 0;
+    ww.fe.set(false);
     ui::fe_second_take(k0);
     out
 }
@@ -614,10 +614,10 @@ pub unsafe fn fnt_height() -> i32 {
 /// One update with no second take (a message box's opening, the second update of an end state).
 #[inline(never)]
 pub unsafe fn update_plain<const BOX: bool>() {
-    let ww = gui::w();
-    ww.fe = 1;
+    let ww = gui::window();
+    ww.fe.set(true);
     ui::fe_update::<BOX>(menu_tick(g().frame));
-    ww.fe = 0;
+    ww.fe.set(false);
 }
 
 /// The kit's hook for an untaken key (interface spec 4.3.10): it enters the layer's record, then the layer's text rule runs, before
@@ -628,7 +628,7 @@ pub unsafe fn hook_keys(lidx: usize) {
     if l.owner != gui::LK_FE {
         return;
     }
-    let k = gui::w().left_key;
+    let k = gui::window().left_key.get();
     if k >= 0 {
         key_record(k as u32);
         if l.is(b"SINGLE.GUI") {
@@ -758,15 +758,12 @@ pub unsafe fn selected(l: &mut gui::Layer, gi: usize, btn: i32) -> bool { #[cfg(
         crate::fe_skirm::sel_selected(l, gi)
     } else if l.is(b"ENDMSN.GUI") {
         crate::fe_end::end_selected(l, gi)
-    } else if let Some(r) = crate::fe_camp::selected(l, gi, btn)
-        .or_else(|| crate::fe_opt::selected(l, gi, btn))
-        .or_else(|| crate::fe_mp::selected(l, gi, btn))
-        .or_else(|| crate::fe_save::selected(l, gi, btn))
-    {
-        r
     } else {
-        gui::w().hot = -1;
-        true
+        crate::fe_camp::selected(l, gi, btn)
+            .or_else(|| crate::fe_opt::selected(l, gi, btn))
+            .or_else(|| crate::fe_mp::selected(l, gi, btn))
+            .or_else(|| crate::fe_save::selected(l, gi, btn))
+            .unwrap_or(true)
     }
 }
 
@@ -850,7 +847,7 @@ unsafe fn load_frame() {
             if f.menus_match != 0 {
                 // the update of this frame redraws the new top layer once (the changed flag is set)
                 gui::redraw(l, true, false);
-                gui::w().changed = 0;
+                gui::window().changed.set(false);
             }
         }
     }

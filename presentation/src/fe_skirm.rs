@@ -570,7 +570,7 @@ unsafe fn set_controls(l: &mut Layer) {
     if let Some(k) = gui::find_exact(l, b"MapName") {
         gui::set_text(l, k, cstr(&s.op.map), false);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 #[inline(never)]
@@ -624,8 +624,8 @@ unsafe fn set_option_buttons(l: &Layer) {
 /// The frame of the screen's opening full draw (74): the layer, the setup, the backing picture, the first redraw.
 #[inline(never)]
 pub unsafe fn sk_full() {
-    let ww = gui::w();
-    ww.key_commands = 1;
+    let ww = gui::window();
+    ww.key_commands.set(true);
     if !gui::open(b"SKIRMISH.GUI", 0, gui::LK_FE) {
         recover_if_empty();
         return;
@@ -657,7 +657,7 @@ unsafe fn text_of_help(l: &Layer, name: &[u8]) {
         };
         gui::set_text(l, h, t, false);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The lowest colour 0 to 9 that no slot below N has (-1 when there is none).
@@ -675,17 +675,16 @@ unsafe fn free_color() -> i32 {
 
 #[inline(never)]
 pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
-    let ww = gui::w();
+    let ww = gui::window();
     let s = sk();
     let f = fe();
     let name = gad(l, gi).name();
     // the click mode: 1 the last button-down was the left button, 2 the right; keys leave it as it was
-    match ww.point_msg {
+    match ww.point_msg.get() {
         2 | 3 => s.click_mode = 1,
         4 | 5 => s.click_mode = 2,
         _ => {}
     }
-    ww.hot = -1;
     // the row of the gadget
     let row_of = |base: &[u8]| -> Option<usize> {
         if name.len() > base.len() && &name[..base.len()] == base {
@@ -742,7 +741,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
             }
         }
         set_ally_icons(l);
-        ww.changed = 1;
+        ww.changed.set(true);
         return true;
     }
     if let Some(i) = row_of(b"Side") {
@@ -755,7 +754,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
         play(b"SKIRMISH");
         s.op.slots[i].team = (s.op.slots[i].team + 1) % 6;
         set_ally_icons(l);
-        ww.changed = 1;
+        ww.changed.set(true);
         return true;
     }
     if let Some(i) = row_of(b"Color") {
@@ -777,7 +776,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
             if let Some(k) = find_row(l, b"Color", i as i32) {
                 gad(l, k).frame_base = c;
             }
-            ww.changed = 1;
+            ww.changed.set(true);
         }
         return true;
     }
@@ -802,7 +801,7 @@ pub unsafe fn sk_selected(l: &mut Layer, gi: usize, _btn: i32) -> bool {
                 let mut nb = Sb::new();
                 nb.i(v);
                 gui::set_text(l, gi, nb.bytes(), false);
-                ww.changed = 1;
+                ww.changed.set(true);
             }
             return true;
         }
@@ -908,9 +907,9 @@ pub unsafe fn sk_keys(l: &mut Layer) {
             let nx = gui::nav_next(l, cur, false);
             if nx >= 0 {
                 l.cur = nx;
-                gui::w().focus = -1;
+                gui::window().focus.set(-1);
             }
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
             if clear {
                 key_clear();
             }
@@ -1054,14 +1053,14 @@ pub unsafe fn start_frame() {
 
 #[inline(never)]
 pub unsafe fn selector_open() {
-    let ww = gui::w();
+    let ww = gui::window();
     let s = sk();
     make_list(false);
     if s.n_names == 0 {
         crate::fe_msg::open(b"There are no skirmish maps to choose from", 320, true, true);
         return;
     }
-    ww.key_commands = 1;
+    ww.key_commands.set(true);
     if !gui::open(b"SELMAP.GUI", gui::M_DIM | gui::M_NOBG, gui::LK_FE) {
         return;
     }
@@ -1164,7 +1163,7 @@ unsafe fn show_info(l: &mut Layer, row: usize) {
         gui::set_text(l, i, cstr(&h.desc), false);
     }
     map_picture(l, name);
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The map's picture (4.C.6): made from the TNT's minimap into the 125 by 125 picture of the hot spot.
@@ -1297,7 +1296,6 @@ unsafe fn s_k() -> &'static mut Sk {
 pub unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
     let s = sk();
     let n = gad(l, gi).name();
-    gui::w().hot = -1;
     if n == b"LOAD" || n == b"MAPNAMES" {
         if n == b"LOAD" {
             play(b"SMALLBUTTON");

@@ -433,7 +433,7 @@ const C_DGUN: usize = 9;
 pub unsafe fn apply_bits(l: &Layer, unit: Option<usize>) {
     let t = s();
     // a status or a gray mark changes the layer: the update redraws it (4.3.13, step 5)
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     let gray = |name: &[u8]| {
         if let Some(i) = gui::find(l, name) {
             gui::gray(l, i);
@@ -754,7 +754,7 @@ pub unsafe fn write_counts(l: &Layer, ur: usize) {
             gui::set_text(l, i, nb.bytes(), false);
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The unit definition number of the type whose `UnitName` is `name` (without regard to case); None when no definition has it.
@@ -875,8 +875,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
     let gd = &*gui::gad(l, gi);
     let t = gd.name();
     let s0 = u();
-    let ww = gui::w();
-    ww.hot = -1;
+    let ww = gui::window();
     let pressed = gd.status != 0;
     let uref = if s0.focus_unit >= 0 { row(s0.focus_unit as u32) } else { 0 };
     let st = s();
@@ -1015,7 +1014,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
         };
         #[cfg(feature = "mods")]
         if count == 0 {
-            ww.changed = 1;
+            ww.changed.set(true);
             return true;
         }
         send::queue_build(r16(uref + U_ID), count, t);
@@ -1032,7 +1031,7 @@ pub unsafe fn selected(l: &Layer, gi: usize, btn: i32) -> bool {
             // the order is in the view of the next frame (the command is applied at once, the view is taken at the end of a tick)
             st.counts_unit = r16(uref + U_ID) as i32 + 1;
         }
-        ww.changed = 1;
+        ww.changed.set(true);
     }
     true
 }
@@ -1189,7 +1188,7 @@ pub unsafe fn event(ev: usize, _tick: i32) {
         18 => {
             // SIM_EVENT_GUI_CHANGED_IF_SCREEN: ignored unless the top layer is named BUILDER.GUI (QS8)
             if gui::top_is(b"BUILDER.GUI") {
-                gui::w().changed = 1;
+                gui::window().changed.set(true);
             }
         }
         20 => {

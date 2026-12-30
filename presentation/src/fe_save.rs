@@ -915,7 +915,7 @@ unsafe fn map_texts(l: &Layer) {
     set_txt(l, t!("SIZE"), sb.bytes());
     map_picture(l, cur_name());
     set_txt(l, t!("DESCRIPTION"), cstr(&s.desc));
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The map's change rule (4.G.3.1): the map of a row is loaded; when that fails `MAPPIC` is inactive, else active and its texts are
@@ -1043,7 +1043,7 @@ unsafe fn ally_stages(l: &Layer) {
             g.stage = lo.allied_by[i] as i32 * 2 + lo.allied[i] as i32;
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The mutual alliances (4.G.2.7).
@@ -1220,7 +1220,6 @@ unsafe fn sel_selected(l: &mut Layer, gi: usize) -> bool {
         s.sel_handled = 1;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1336,7 +1335,7 @@ pub unsafe fn open_control() {
     };
     player_list(l, true);
     set_stage(l, t!("WATCHING"), st().gm.watching);
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     // over a battle the layer's own target is the one the redraw draws on (the interface's dialogs do the same)
     crate::ui::target_layer(l);
     open_done(l);
@@ -1772,7 +1771,7 @@ unsafe fn refresh(l: &Layer) {
             row_used(l, n);
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     if is_host() && s.min_ping < s.gm.ping_limit {
         s.gm.ping_limit = s.min_ping;
     }
@@ -1942,7 +1941,7 @@ pub unsafe fn open_room() {
     if let Some(i) = gui::find_exact(l, t!("MESSAGE")) {
         let g = gad(l, i);
         g.caret = g.tlen;
-        gui::w().focus = i as i32;
+        gui::window().focus.set(i as i32);
         l.cur = i as i32;
         crate::ui::keys_clear();
     }
@@ -2042,7 +2041,7 @@ unsafe fn start_anim(l: &mut Layer) {
     if s.bs_index > 0 && s.start_clock < tk {
         if s.bs_index < 8 {
             s.bs_index += 1;
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
             l.dirty = 1;
         }
         s.start_clock += 4;
@@ -2066,7 +2065,7 @@ unsafe fn start_anim(l: &mut Layer) {
         let light = tk & 31;
         if light != s.last_light {
             s.last_light = light;
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
             l.dirty = 1;
         }
         if let Some(g) = by(l, t!("START")) {
@@ -2603,7 +2602,7 @@ unsafe fn named_click(l: &mut Layer, gi: usize, name: &[u8]) {
             g.caret = 0;
             s.dirty = 1;
         }
-        gui::w().focus = gi as i32;
+        gui::window().focus.set(gi as i32);
     }
 }
 
@@ -2630,7 +2629,6 @@ unsafe fn room_selected(l: &mut Layer, gi: usize) -> bool {
             named_click(l, gi, name);
         }
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -2855,7 +2853,7 @@ unsafe fn restrict_tail() {
         s.pr_clock = tk + 2;
         load_portrait(s.pr_next as usize);
         s.pr_next += 1;
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
     }
     if l.dirty != 0 {
         restrict_draw(l);
@@ -2944,7 +2942,7 @@ unsafe fn restrict_selected(l: &mut Layer, gi: usize) -> bool {
             x.max = if x.wacky != 0 { 0 } else { 100 };
         }
         set_twelve(l);
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
     } else if name == t!("Load") {
         play(t!("OPTIONS"));
         open_limit_list(false);
@@ -2952,7 +2950,6 @@ unsafe fn restrict_selected(l: &mut Layer, gi: usize) -> bool {
         play(t!("OPTIONS"));
         open_limit_list(true);
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -3047,7 +3044,7 @@ unsafe fn focus_input(l: &mut Layer, name: &[u8]) {
             g.tlen = 0;
         }
         g.caret = g.tlen;
-        gui::w().focus = i as i32;
+        gui::window().focus.set(i as i32);
         l.cur = i as i32;
         crate::ui::keys_clear();
     }
@@ -3103,7 +3100,7 @@ unsafe fn open_limit_list(save: bool) {
     if save {
         set_active(l, t!("LoadGame"), false);
     }
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     open_done(l);
 }
 
@@ -3174,7 +3171,6 @@ unsafe fn limit_selected(l: &mut Layer, gi: usize, save: bool) -> bool {
         }
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -3209,7 +3205,7 @@ unsafe fn open_game_screen(save: bool) {
             g.attribs |= 2;
         }
         focus_input(l, t!("GAMENAME"));
-        gui::w().key_commands = 1;
+        gui::window().key_commands.set(true);
         open_done(l);
     } else {
         set_active(l, t!("SaveGame"), false);
@@ -3252,7 +3248,6 @@ unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
     } else if name == t!("DELETE") {
         play(t!("SMALLBUTTON"));
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -3277,7 +3272,6 @@ unsafe fn control_selected(l: &mut Layer, gi: usize) -> bool {
         // the reject question opens for slot n and the control dialog closes: the dialog closes first, the question is the top layer
         gui::close_top();
         open_reject(n);
-        gui::w().hot = -1;
         return true;
     }
     if name == t!("WATCHING") {
@@ -3298,7 +3292,6 @@ unsafe fn control_selected(l: &mut Layer, gi: usize) -> bool {
         play(t!("OPTIONS"));
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -3322,7 +3315,6 @@ unsafe fn allies_selected(l: &mut Layer, gi: usize) -> bool {
         lc_i(lloc()).victory = v;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -3349,7 +3341,6 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
             play(t!("MULTI"));
             return Some(false);
         }
-        gui::w().hot = -1;
         return Some(true);
     }
     if l.is(t!("YESORNO.GUI")) {
@@ -3358,7 +3349,6 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
             // `CHOICE1`: slot i is rejected (network: out of scope); `CHOICE2`: nothing; no sound
             return Some(false);
         }
-        gui::w().hot = -1;
         return Some(true);
     }
     if l.is(t!("CONTROL.GUI")) {

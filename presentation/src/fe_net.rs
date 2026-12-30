@@ -386,9 +386,8 @@ unsafe fn hide(l: &Layer, n: &[u8]) {
     }
 }
 
-/// The layer stays and the selection is cleared.
+/// The layer stays.
 fn stay() -> bool {
-    gui::w().hot = -1;
     true
 }
 
@@ -441,7 +440,7 @@ unsafe fn sel_open() {
     s.dlg = D_NONE;
     set_game_palette();
     gui::make_ctab();
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     if !gui::open(text!("SELPROV.GUI"), gui::M_NOBG, gui::LK_FE) {
         open_main_menu();
         return;
@@ -635,7 +634,7 @@ unsafe fn sel_follow() {
     g.sel = g.sel.clamp(0, s.nsel - 1);
     gui::bar_from_list(l, i);
     gui::redraw(l, true, false);
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// An action was refused at once: the record's failure text, in a box over the screen.
@@ -843,15 +842,14 @@ unsafe fn text_box(kind: i32) {
     }
     l.kbmode = 1;
     gui::full_draw(l);
-    gui::w().hot = -1;
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The TCP/IP box as the name box or as the invite code box.
 #[inline(never)]
 unsafe fn code_box(kind: i32) {
     let s = st();
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     if !gui::open(text!("TCP.GUI"), gui::M_DIM, gui::LK_FE) {
         return;
     }
@@ -892,15 +890,14 @@ unsafe fn code_box(kind: i32) {
         l.enter_g = i as i32;
     }
     if let Some(i) = ai {
-        gui::w().focus = i as i32;
+        gui::window().focus.set(i as i32);
         l.cur = i as i32;
         crate::ui::keys_clear();
     }
     labels_shadow(l);
     l.kbmode = 1;
     gui::full_draw(l);
-    gui::w().hot = -1;
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The yes-or-no box to remove the player of seat `kick_slot`.
@@ -932,8 +929,7 @@ unsafe fn kick_box() {
     }
     l.kbmode = 1;
     gui::full_draw(l);
-    gui::w().hot = -1;
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 // ---- the battle room ----------------------------------------------------------------------------------------------------------------
@@ -1029,11 +1025,11 @@ unsafe fn refocus() {
     if let Some(i) = gui::find_exact(l, text!("ADDRESS")) {
         let g = gad(l, i);
         g.caret = g.tlen;
-        gui::w().focus = i as i32;
+        gui::window().focus.set(i as i32);
         l.cur = i as i32;
         crate::ui::keys_clear();
         gui::redraw(l, false, false);
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
     }
 }
 
@@ -1169,7 +1165,7 @@ unsafe fn room_open() {
         // as wide as the message lines above it: a reply code is 28 characters
         g.w = 414;
         g.caret = g.tlen;
-        gui::w().focus = i as i32;
+        gui::window().focus.set(i as i32);
         l.cur = i as i32;
         crate::ui::keys_clear();
     }
@@ -1329,7 +1325,7 @@ unsafe fn room_refresh(l: &mut Layer) {
         g.w = 300;
     }
     s.shown_rev = s.rev;
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     l.dirty = 1;
     gui::redraw(l, true, false);
 }
@@ -1752,7 +1748,7 @@ unsafe fn room_selected(l: &mut Layer, gi: usize) -> bool {
             g.caret = 0;
             s.shown_rev = 0;
         }
-        gui::w().focus = gi as i32;
+        gui::window().focus.set(gi as i32);
         return stay();
     }
     if name == text!("OUTPUT") {

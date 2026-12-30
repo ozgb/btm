@@ -59,7 +59,7 @@ sets `fe.stage` to the stage of its next frame, and `menus_frame` runs that stag
   of the top layer with the second take of 4.A.1.2 (`update_once`), then `after_update()`.
 * **Handlers.** A selected gadget of a layer whose owner is `gui::LK_FE` reaches `fe::selected`, which asks your `selected(l, gi, btn)
   -> Option<bool>`: `None` when the layer is not yours (it is checked by the layer's name: `l.is(b"NEWGAME.GUI")`), `Some(true)` when the
-  layer stays (the selection is cleared: set `gui::w().hot = -1`), `Some(false)` when the layer closes (the kit closes it after your
+  layer stays, `Some(false)` when the layer closes (the kit closes it after your
   rule; your `on_close(l) -> bool` runs first, before the targets are freed). **A handler runs inside the update, before the layer
   closes, so it must not open the next screen**: it sets `fe.pend = P_xxx` (your `P_CAMP + k`) and returns; `fe::after_update` then calls
   your `pend(p) -> bool` in the same frame, after the update and after the kit's close, where the next screen's items belong

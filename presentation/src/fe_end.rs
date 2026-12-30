@@ -161,7 +161,7 @@ pub unsafe fn ended() {
         gui::close_top();
     }
     cap::end();
-    gui::w().key_commands = 0;
+    gui::window().key_commands.set(false);
     ui::fe_clear_input();
     f.cursor = 19;
 }
@@ -257,8 +257,6 @@ unsafe fn state5() {
             e.sub = 2;
         }
         2 => {
-            let ww = gui::w();
-            let _ = ww;
             gui::open(b"ENDMSN.GUI", gui::M_NOBG, gui::LK_FE);
             e.step = 0;
             e.deadline = 0;
@@ -325,7 +323,7 @@ unsafe fn open_screen() {
         l.cur = i as i32;
     }
     l.dirty = 1;
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     // the end mission screen has finished opening (4.A.2.1, clause 4)
     crate::fe::opening_done();
 }
@@ -447,7 +445,7 @@ unsafe fn state7() {
             None => return,
         };
         if bars_complete(l) {
-            gui::w().key_commands = 1;
+            gui::window().key_commands.set(true);
             set_cursor(19);
             e.state = 8;
             e.phase8 = 0;
@@ -471,14 +469,14 @@ unsafe fn state7() {
             if (0..=5).contains(&s) {
                 activate(l, s as usize, false);
                 play(b"EndGameStatBar");
-                gui::w().changed = 1;
+                gui::window().changed.set(true);
             } else if s == 6 {
                 activate(l, 6, false);
                 play(b"EndGameScore");
-                gui::w().changed = 1;
+                gui::window().changed.set(true);
             }
             if clicked {
-                gui::w().changed = 1;
+                gui::window().changed.set(true);
             }
         }
         e.deadline = t + 10;
@@ -489,20 +487,20 @@ unsafe fn state7() {
 /// An update with its second take (4.F.4); the owner's handlers run inside.
 #[inline(never)]
 unsafe fn update_end() {
-    let ww = gui::w();
+    let ww = gui::window();
     let k0 = ui::mq_head_kind();
-    ww.fe = 1;
+    ww.fe.set(true);
     ui::fe_update::<false>(menu_tick(g().frame));
-    ww.fe = 0;
+    ww.fe.set(false);
     ui::fe_second_take(k0);
 }
 
 #[inline(never)]
 unsafe fn update_plain() {
-    let ww = gui::w();
-    ww.fe = 1;
+    let ww = gui::window();
+    ww.fe.set(true);
     ui::fe_update::<false>(menu_tick(g().frame));
-    ww.fe = 0;
+    ww.fe.set(false);
 }
 
 #[inline(never)]
@@ -534,7 +532,6 @@ unsafe fn state8() {
 pub unsafe fn end_selected(l: &mut Layer, gi: usize) -> bool {
     let e = en();
     let n = gad(l, gi).name();
-    gui::w().hot = -1;
     if n == b"MainMenu" { #[cfg(feature = "mp")] crate::fe_net::score_left(); // after a match between people the host program takes the session back to its menus
         play(b"BigButton");
         crate::fe::release_cursor();
