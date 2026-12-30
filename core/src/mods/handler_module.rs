@@ -255,12 +255,17 @@ pub fn check(wasm: &[u8], e: &Entry) -> Result<Shape, String> {
     if p.own_memory {
         return Err(not_allowed("memory", p.imported_memories));
     }
+    if let Some(t) = p.tables.iter().position(|n| *n > TABLE_CAP) {
+        return Err(not_allowed("table", t));
+    }
+    let stack = global_index("__stack_pointer");
     let imported = (p.funcs.len() - p.bodies.len()) as u32;
     for (i, b) in p.bodies.iter().enumerate() {
         let f = imported + i as u32;
         for op in operators(b)?.1 {
             match op {
                 O::MemoryGrow { .. } => return Err(not_allowed("memory.grow in function", f)),
+                O::GlobalSet { global_index: g } if g < p.imported_globals && Some(g) != stack => return Err(not_allowed("a write of an imported global in function", f)),
                 O::TableSet { .. } | O::TableGrow { .. } | O::TableFill { .. } | O::TableCopy { .. } | O::TableInit { .. } => return Err(not_allowed("table write in function", f)),
                 _ => {}
             }

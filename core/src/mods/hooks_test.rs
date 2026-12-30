@@ -71,6 +71,8 @@ struct Extra {
     own_global: bool,
     /// It defines a memory of its own of one page.
     own_memory: bool,
+    /// It defines a table of its own of this many slots.
+    slots: Option<u64>,
     /// Where it holds a reference to `__fuel_set`.
     fuel_set_in: Option<Held>,
 }
@@ -200,6 +202,9 @@ fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
     }
     if x.fuel_set_in == Some(Held::Table) {
         tables.table_with_init(four, &ConstExpr::ref_func(first));
+    }
+    if let Some(minimum) = x.slots {
+        tables.table(TableType { minimum, ..four });
     }
     if !tables.is_empty() {
         m.section(&tables);
@@ -747,6 +752,14 @@ fn a_handler_module_imports_places_and_meters_only_as_its_entry_and_the_fuel_rul
     let grow: Body = || vec![Instruction::I32Const(1), Instruction::MemoryGrow(0)];
     assert_eq!(checked(&handler_module(&[], &[("h", grow)]), &[]).unwrap_err(), "has memory.grow in function 2, which its entry doesn't allow");
     assert_eq!(checked(&with(Extra { own_memory: true, ..Default::default() }), &[]).unwrap_err(), "has memory 1, which its entry doesn't allow", "no hash or save would hold it");
+    assert_eq!(checked(&with(Extra { slots: Some(1024), ..Default::default() }), &[]), Ok(()));
+    assert_eq!(checked(&with(Extra { slots: Some(1025), ..Default::default() }), &[]).unwrap_err(), "has table 0, which its entry doesn't allow", "the host would make every slot");
+    // the word's address, imported as a mutable global, counted up
+    let counts: Body = || vec![Instruction::GlobalGet(2), Instruction::I32Const(1), Instruction::I32Add, Instruction::GlobalSet(2), Instruction::I32Const(0)];
+    let got = Extra { got: true, ..Default::default() };
+    assert_eq!(checked(&build(&[], &[("h", counts)], &got), &[]).unwrap_err(), "has a write of an imported global in function 2, which its entry doesn't allow", "nothing resets or saves it");
+    let stack: Body = || vec![Instruction::GlobalGet(1), Instruction::GlobalSet(1), Instruction::I32Const(0)];
+    assert_eq!(checked(&handler_module(&[], &[("h", stack)]), &[]), Ok(()));
 }
 
 #[test]
