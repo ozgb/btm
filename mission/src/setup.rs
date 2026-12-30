@@ -35,7 +35,6 @@ pub fn set_mission_type(ty: i32) {
         free_record(old);
     }
     let rec = imp::alloc(M_SIZE);
-    fill(rec, M_SIZE, 0);
     wr32(rec + M_TYPE, ty as u32);
     set_ref(g + G_NET, rec);
 }

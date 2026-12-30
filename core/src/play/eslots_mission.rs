@@ -246,23 +246,12 @@ fn delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) -> LRes
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The record: making, freeing, the campaign file.
 
-/// Releases the record's units (and their strings), rules, features and briefing; counts 0, refs null.
+/// Releases the record's units (their strings are inside the table's allocation), rules, features and briefing; counts 0, refs null.
 fn free_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) {
     let h = host(c);
     let m = h.mem;
     let units = h.blk(m.r32(rec + L::Mission::units));
-    let n = m.r32(rec + L::Mission::unitCount);
     if units != 0 {
-        for i in 0..n.min(1 << 20) {
-            let u = units + L::MissionUnit::SIZE * i;
-            for f in [L::MissionUnit::name, L::MissionUnit::ident, L::MissionUnit::initialMission] {
-                let s = m.r32(u + f);
-                if s != 0 {
-                    let a = host(c).blk(s);
-                    sim_free(c, a);
-                }
-            }
-        }
         sim_free(c, units);
     }
     for (r, cnt) in [(L::Mission::rules, L::Mission::ruleCount), (L::Mission::features, L::Mission::featureCount)] {

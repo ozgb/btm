@@ -32,9 +32,6 @@ impl File {
             return None;
         }
         let buf = imp::alloc(n as u32 + 1);
-        if buf == 0 {
-            return None;
-        }
         if !imp::file_read(path, buf, n) {
             imp::free(buf);
             return None;
@@ -106,10 +103,13 @@ const NETWORK: [&[u8]; 4] = [b"Network 1", b"Network 2", b"Network 3", b"Network
 /// The address of the skirmish options table, or 0: `Game.options` holds a block offset (spec K10).
 fn options_table() -> u32 {
     let v = rd32(game() + G_OPTIONS);
-    if v == 0 {
+    // A table (10 slots of 24 bytes) that would end outside the memory is a null table.
+    let end = base() as u64 + v as u64 + 24 * 10;
+    let size = core::arch::wasm32::memory_size(0) as u64 * 65536;
+    if v == 0 || end > size {
         0
     } else {
-        base().wrapping_add(v)
+        base() + v
     }
 }
 
@@ -179,62 +179,77 @@ pub fn choose_schema(doc: &Doc, ty: i32, weigh: bool) -> Option<Span> {
     let mut best = Span::NONE;
     let mut top = 0u32;
     for name in names {
-        let mut n = 0u32;
-        loop {
-            let schema = schema_record(doc, header, n);
-            if !schema.present() {
-                break;
-            }
-            n += 1;
+        let mut first = Span::NONE;
+        each_schema(doc, header, |schema| {
             let [kind] = doc.keys(schema, [b"type"]);
             if !kind.present() || !eq_ic(kind.clamp(31), name) {
-                continue;
+                return false;
             }
             if ty == 1 || !weigh {
-                return Some(schema);
+                first = schema;
+                return true;
             }
             let c = start_positions(doc, schema);
             if c != 0 && (c == p || p == 0 || (c > top && top != p)) {
                 best = schema;
                 top = c;
             }
+            false
+        });
+        if first.present() {
+            return Some(first);
         }
     }
     best.present().then_some(best)
 }
 
-/// The body of the first record of the header named `Schema <n>` (n in decimal, no leading zeros), or none.
-fn schema_record(doc: &Doc, header: Span, n: u32) -> Span {
-    let mut it = doc.iter(header);
-    while let Some(item) = it.next() {
-        if let Item::Record(name, body) = item {
-            if is_schema_name(name, n) {
-                return body;
+/// Calls `f` with the body of `Schema 0`, `Schema 1`, ... in that order, until the first missing one or until `f` returns true.
+/// One pass over the header when the records are in order; a record met before its turn waits for a further pass.
+fn each_schema(doc: &Doc, header: Span, mut f: impl FnMut(Span) -> bool) {
+    let mut m = 0u64;
+    loop {
+        let mut later = false;
+        let mut it = doc.iter(header);
+        while let Some(item) = it.next() {
+            if let Item::Record(name, body) = item {
+                match schema_index(name) {
+                    Some(n) if n == m => {
+                        if f(body) {
+                            return;
+                        }
+                        m += 1;
+                    }
+                    Some(n) if n > m => later = true,
+                    _ => {}
+                }
             }
         }
+        if !later {
+            return;
+        }
     }
-    Span::NONE
 }
 
-fn is_schema_name(name: Span, n: u32) -> bool {
+/// *n* of a record name `Schema <n>` (decimal, no leading zeros).
+fn schema_index(name: Span) -> Option<u64> {
     if !starts_ic(name, b"Schema ") || name.len() < 8 {
-        return false;
+        return None;
     }
     let digits = Span { s: name.s + 7, e: name.e };
     if digits.len() > 10 || (digits.len() > 1 && digits.byte(0) == b'0') {
-        return false;
+        return None;
     }
     let mut v = 0u64;
     let mut i = 0;
     while i < digits.len() {
         let b = digits.byte(i);
         if !b.is_ascii_digit() {
-            return false;
+            return None;
         }
         v = v * 10 + (b - b'0') as u64;
         i += 1;
     }
-    v == n as u64
+    Some(v)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -389,13 +404,11 @@ fn load_steps(rec: u32, name: Span, campaign: Option<&Doc>, st: &mut State) -> i
         let size = imp::file_length(brief);
         if size > 0 {
             let buf = imp::alloc(size as u32 + 1);
-            if buf != 0 {
-                if imp::file_read(brief, buf, size) {
-                    wr8(buf + size as u32, 0);
-                    set_ref(rec + M_BRIEFING, buf);
-                } else {
-                    imp::free(buf);
-                }
+            if imp::file_read(brief, buf, size) {
+                wr8(buf + size as u32, 0);
+                set_ref(rec + M_BRIEFING, buf);
+            } else {
+                imp::free(buf);
             }
         }
     }

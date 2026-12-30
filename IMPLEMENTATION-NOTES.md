@@ -252,3 +252,6 @@ Merge commit `Merge: Bring main into impl/players`; the only conflict was this f
 - **Checks.** `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 20958 -> 19782 bytes`; module sha256 dce032e0... (21185 bytes). Rebuilt twice in `/work/mission` it gives the same hash; I did not do the second-directory build this session. `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean; core `cargo test --target x86_64-unknown-linux-musl` all pass (151 lib tests, none failing).
 - **Verdict.** req1 `equal` on both mission recordings (`console-ilose`, `long/mission-build-unit`); scenarios, budgets, digest and view not judged (blocked entry, recordings route).
 - **Unclear.** Whether `core/` should mount for `LoadCampaign` or the module should be given an import for it: the spec does not say; I chose the core, as the ABI's host owns the files.
+
+## mission (second review round)
+Review findings 1, 2, 4, 5, 6 fixed, 3 answered (see `mission/IMPLEMENTATION-NOTES.md`). req1 `equal` on both recordings (21252 bytes). `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes`; manifest check exit 0; core clippy -D warnings clean; core tests 151 passed. Handed over.
