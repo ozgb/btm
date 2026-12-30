@@ -51,8 +51,8 @@ fn mul(x: Ext, y: Ext) -> Ext {
         }
     }
     let mut w: u128 = 0;
-    for k in 0..6 {
-        w |= (a[k] as u128) << (16 * k);
+    for (k, &v) in a.iter().take(6).enumerate() {
+        w |= (v as u128) << (16 * k);
     }
     let mut exp = s - 16382;
     while exp > 0 && (w >> 95) & 1 == 0 {
