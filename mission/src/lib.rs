@@ -203,11 +203,9 @@ pub extern "C" fn RefreshMapList(multiplayer: i32) {
     setup::refresh_map_list(multiplayer)
 }
 
-/// A file the caller parsed has records that are handles, and the module has no call that reads a key of one (K5): the one result it
-/// gives is 1, and it writes nothing.
 #[no_mangle]
-pub extern "C" fn SelectSchema(_ty: i32, _parser: u32, _schema: u32) -> i32 {
-    1
+pub extern "C" fn SelectSchema(ty: i32, parser: u32, schema: u32) -> i32 {
+    setup::select_schema(ty, parser, schema)
 }
 
 #[no_mangle]

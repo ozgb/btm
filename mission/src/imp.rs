@@ -43,6 +43,10 @@ unsafe extern "C" {
     fn tdf_load_file(file: u32, path: u32) -> i32;
     #[link_name = "TdfFile_SelectRecord"]
     fn tdf_select_record(file: u32, name: u32) -> i32;
+    #[link_name = "TdfFile_SelectRecordAt"]
+    fn tdf_select_record_at(file: u32, index: i32) -> i32;
+    #[link_name = "TdfRecord_GetFieldString"]
+    fn tdf_record_get_field_string(record: u32, destination: u32, key: u32, size: i32, default: u32) -> i32;
     #[link_name = "SimAlloc"]
     fn sim_alloc(size: i32) -> u32;
     #[link_name = "SimFree"]
@@ -110,6 +114,22 @@ pub fn tdf_load(file: u32, path: u32) -> bool {
 
 pub fn tdf_select(file: u32, name: &'static [u8]) -> bool {
     unsafe { tdf_select_record(file, addr_of(name)) != 0 }
+}
+
+/// Selects the first child of the file's current record (of its root when none is current) named by the NUL-ended text at `name`.
+pub fn tdf_select_text(file: u32, name: u32) -> bool {
+    unsafe { tdf_select_record(file, name) != 0 }
+}
+
+/// Selects the child `index` of the file's current record (of its root when none is current).
+pub fn tdf_select_at(file: u32, index: i32) -> bool {
+    unsafe { tdf_select_record_at(file, index) != 0 }
+}
+
+/// Copies the text of the key (NUL-ended, `key`) of the record `handle` into `size` bytes at `destination`, or the NUL-ended `default` (0 for
+/// none). Whether the key is present.
+pub fn tdf_string(handle: u32, destination: u32, key: &'static [u8], size: u32, default: u32) -> bool {
+    unsafe { tdf_record_get_field_string(handle, destination, addr_of(key), size as i32, default) != 0 }
 }
 
 /// A zeroed allocation of the block.

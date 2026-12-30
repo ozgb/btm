@@ -304,3 +304,13 @@ Review findings 1, 2, 4, 5, 6 fixed, 3 answered (see `mission/IMPLEMENTATION-NOT
 - Merge commit `Merge: Bring main into impl/mission`; the only conflict was this file, resolved by keeping both sides' notes. No other change.
 - `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes` (module sha256 b6fc4b83...). `python3 -I tools/manifest.py check` exit 0. Core clippy `--locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. Core unit tests (after `core/build_modules.sh`; before it, many failed on stale local modules): 149 passed, 0 failed, 1 ignored.
 - Verdict (req1): `equal` on both recordings (`console-ilose`, `long/mission-build-unit`); budgets and digest not judged. The verdict's kit field says interfaces-v268.
+
+
+# mission: update to interfaces-v270
+
+- Merged `spec-mission` (v270 pin) into `impl/mission`; `origin/main` was already merged (its remote isn't reachable here, so no newer commit could be fetched). No merge conflicts.
+- Module: see `mission/IMPLEMENTATION-NOTES.md` ("Update to the v270 spec"). Verdict, req1: `equal` on both recordings.
+- Core (ABI 8.1, host side), `core/src/play/services.rs`, `machine.rs`: a `TdfFile` in the block (`Mission.list`) or the file the caller of `SelectSchema` parsed holds the engine's records between calls; the first TDF import of a call given it turns its words into handles, and when the outermost call returns they become records again (the file is kept). A handle in a file's word must name a record of that file. `TdfFile_SelectRecordAt` is answered by the host by walking the engine's records (the engine module has no slot for it); `TdfRecord_GetFieldString` takes a null default. `core/manifest.json` has the signature of `TdfFile_SelectRecordAt`; `mission/manifest.json` the entry's imports and budget.
+- Core campaign slots (`CountMissions`, `MissionExists`, `GetCampaignMissionName`, `AdvanceMission`) read the file the module left in `list`, through the engine module's parser; the dead native `list` helpers and `Host.tdf` are removed; freeing the record destroys the file. The `files.mount()` before `LoadCampaign` stays (the game registers its archives before a campaign loads; the module can't). `Game.options` is stored as a linear address (`setup.rs`, `eslots_players.rs`).
+- Core tests: `eslots_mission` tests extended (campaign slots after a module load, `SelectSchema` on a caller's file, options as a linear address).
+- Checks: `python3 -I tools/manifest.py check` exit 0; `cargo clippy --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean (`--all-features` doesn't build here, see below).

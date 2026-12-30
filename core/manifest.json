@@ -183,6 +183,7 @@
       "TdfFile_Destruct": [["linear"], "void"],
       "TdfFile_LoadFile": [["linear", "linear"], "int"],
       "TdfFile_SelectRecord": [["linear", "linear"], "int"],
+      "TdfFile_SelectRecordAt": [["linear", "int"], "int"],
       "TdfRecord_GetFieldInt": [["handle", "linear", "int"], "int"],
       "TdfRecord_GetFieldDouble": [["handle", "linear", "f64"], "f64"],
       "TdfRecord_GetFieldString": [["handle", "linear", "linear", "int", "linear"], "int"],

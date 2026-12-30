@@ -19,7 +19,7 @@ P=$("$WASM_TOOLS" print module.wasm)
 for need in '(import "env" "__indirect_function_table"' '(import "files" "LengthByName"' '(import "files" "ReadAt"' '(import "files" "FindFirst"' '(import "files" "FindNext"' \
   '(import "files" "FindClose"' '(import "players" "RegisterConditions"' '(import "players" "DeleteConditions"' '(import "players" "NewConditions"' \
   '(import "wind_meteors" "LoadMeteorDefaults"' '(import "services" "FatalError"' '(import "services" "TdfFile_Construct"' '(import "services" "TdfFile_Destruct"' \
-  '(import "services" "TdfFile_LoadFile"' '(import "services" "TdfFile_SelectRecord"' '(import "services" "SimAlloc"' '(import "services" "SimFree"' '(import "services" "Emit"'; do
+  '(import "services" "TdfFile_LoadFile"' '(import "services" "TdfFile_SelectRecord"' '(import "services" "TdfFile_SelectRecordAt"' '(import "services" "TdfRecord_GetFieldString"' '(import "services" "SimAlloc"' '(import "services" "SimFree"' '(import "services" "Emit"'; do
   printf '%s\n' "$P" | grep -qF "$need" || { echo "build: $need was dropped" >&2; exit 1; }
 done
 python3 -I ../tools/manifest.py embed manifest.json module.wasm

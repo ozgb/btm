@@ -1,6 +1,6 @@
 # mission module
 
-The module of `specs/mission.md` at `interfaces-v268`: the 12 queries it had, and the seven setup slots (`SetMissionType`, `LoadCampaign`,
+The module of `specs/mission.md` at `interfaces-v270`: the 12 queries it had, and the seven setup slots (`SetMissionType`, `LoadCampaign`,
 `LoadMissionByName`, `RefreshMapList`, `SelectMission`, `SelectSchema`, `SetMissionUnitPosition`), 19 exports in all, with the imports of the kit's entry.
 The 15 engine slots stay out. `build.sh` builds it with rustc and `ld-wrap.sh`, runs the kit's canonical-NaN and fuel passes, drops the custom `name`
 section (`wasm-tools strip --delete "^name$"`, the producers section stays), checks that every import survived, embeds the manifest and runs the NaN check.
@@ -41,3 +41,11 @@ The spec says `LoadMissionByName` for a name at "Loading the mission" starts `De
 5. Fixed: the sizes and hashes above.
 6. Fixed in the core: `free_tables` frees only the units table; the strings are inside it (spec, "Loading the mission", "Units").
 Checks: `build.sh` exit 0 (last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes`); two builds in two directories are byte for byte equal; `tools/manifest.py check` exit 0; core clippy with -D warnings clean; core unit tests pass (151 passed, 0 failed).
+
+## Update to the v270 spec (this round)
+- `spec-mission` (the v270 pin) is merged into `impl/mission`; `origin/main` was already an ancestor (the remote path isn't reachable from here, so it could not be fetched again).
+- `LoadCampaign` loads the campaign file into the record's `list` with `TdfFile_LoadFile` (after `TdfFile_Destruct` of the old one when `campaign` isn't empty) and leaves it; `SetMissionType`'s freeing destroys it. `SelectMission` and the type-1 loads read mission record *n* with a write of 0 into `list`'s current word, `TdfFile_SelectRecord` of `MISSION<n>` and `TdfRecord_GetFieldString`; the module no longer reads the campaign file itself.
+- `SelectSchema` on a caller's file (`load.rs`, `choose_schema_parsed`): reads `type`, the `specials` children (`TdfFile_SelectRecordAt`) and `specialwhat` through the imports, writes `Schema <n>` into `schema`, and leaves the chosen record current (0 for none).
+- `Game.options` is read as a linear address. Manifest: `fuel_budget` 4000000 and the two new imports; `build.sh` checks that they survive.
+- Build: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 22025 -> 20729 bytes` (module 22065 bytes, sha256 ca769c9b…eec9b6). Two builds in two directories (`/tmp/r1`, `/tmp/r2`) are byte for byte equal.
+- Verdict: req1 `equal` on `mission/console-ilose` and `mission/long/mission-build-unit` (recordings route; budgets, scenarios not judged). No recording holds a setup slot, so the new paths are tested only by the core's unit tests (`eslots_mission`).

@@ -9,7 +9,7 @@
     "services": 4
   },
   "layout": 1,
-  "fuel_budget": 88930,
+  "fuel_budget": 4000000,
   "size_budget": 7000,
   "exports": [
     "GetGameType",
@@ -246,6 +246,16 @@
         ],
         "int"
       ],
+      "TdfRecord_GetFieldString": [
+        [
+          "handle",
+          "linear",
+          "linear",
+          "int",
+          "linear"
+        ],
+        "int"
+      ],
       "SimAlloc": [
         [
           "int"
@@ -257,6 +267,13 @@
           "linear"
         ],
         "void"
+      ],
+      "TdfFile_SelectRecordAt": [
+        [
+          "linear",
+          "int"
+        ],
+        "int"
       ],
       "Emit": [
         [

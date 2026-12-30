@@ -22,6 +22,9 @@ fn free_record(rec: u32) {
     if list != 0 {
         imp::free(list);
     }
+    if rd8(rec + M_CAMPAIGN) != 0 {
+        imp::tdf_close(rec + M_LIST);
+    }
     imp::free(rec);
 }
 
@@ -39,37 +42,28 @@ pub fn set_mission_type(ty: i32) {
     set_ref(g + G_NET, rec);
 }
 
-/// The campaign file of the record, read; `None` for none or one that doesn't load.
-fn campaign_file(rec: u32) -> Option<File> {
-    let path = rec + M_NAMES;
-    if rd8(path) == 0 {
-        return None;
-    }
-    File::open(path)
-}
-
 pub fn load_campaign(file: u32) {
     let rec = record();
     let work = imp::alloc(WORK);
     let tmp = work + W_TMP;
     put_text(tmp, 256, Span::of_cstr(file));
+    // the file of `list` is the engine's: the host keeps its records after the call (ABI 8.1)
+    if rd8(rec + M_CAMPAIGN) != 0 {
+        imp::tdf_close(rec + M_LIST);
+    }
     put_text(rec + M_CAMPAIGN, 256, Span::of_cstr(tmp));
     fill(rec + M_NAMES, 2304, 0);
     wr32(rec + M_EXISTS, 0);
     if rd8(tmp) != 0 {
         set_name(rec, 0, b"camps", Span::of_cstr(rec + M_CAMPAIGN), b"TDF");
-        match campaign_file(rec) {
-            None => {
-                fill(rec + M_CAMPAIGN, 256, 0);
-                fill(rec + M_NAMES, 2304, 0);
-                wr32(rec + M_EXISTS, 0);
-            }
-            Some(f) => {
-                wr32(rec + M_TNT_CHECKSUM, 0);
-                wr32(rec + M_INDEX, 0);
-                load(rec, Span::NONE, Some(&f.doc));
-                f.close();
-            }
+        if imp::tdf_load(rec + M_LIST, rec + M_NAMES) {
+            wr32(rec + M_TNT_CHECKSUM, 0);
+            wr32(rec + M_INDEX, 0);
+            load(rec, Span::NONE);
+        } else {
+            fill(rec + M_CAMPAIGN, 256, 0);
+            fill(rec + M_NAMES, 2304, 0);
+            wr32(rec + M_EXISTS, 0);
         }
     }
     imp::free(work);
@@ -79,12 +73,7 @@ pub fn select_mission(index: i32) -> i32 {
     let rec = record();
     wr32(rec + M_TNT_CHECKSUM, 0);
     wr32(rec + M_INDEX, index as u32);
-    let file = campaign_file(rec);
-    let r = load(rec, Span::NONE, file.as_ref().map(|f| &f.doc));
-    if let Some(f) = file {
-        f.close();
-    }
-    r
+    load(rec, Span::NONE)
 }
 
 /// `LoadMissionByName` on a name that may be in the block's memory.
@@ -95,23 +84,30 @@ fn load_by_name(rec: u32, name: Span) -> i32 {
             if rd8(rec + M_CAMPAIGN) == 0 {
                 return 0;
             }
-            let Some(f) = campaign_file(rec) else { return 0 };
             let wanted = name.clamp(255);
-            let mut result = 0;
+            let work = imp::alloc(WORK);
+            let list = rec + M_LIST;
+            let mut found = None;
             let mut i = 0;
-            while let Some(mission) = mission_record(&f.doc, i) {
-                if eq_spans_ic(campaign_mission_name(&f.doc, mission), wanted) {
-                    wr32(rec + M_INDEX, i as u32);
-                    result = load(rec, Span::NONE, Some(&f.doc));
+            while select_mission_record(list, i, work + W_TMP) {
+                campaign_mission_name(rd32(list + 4), work + W_FILE);
+                if eq_spans_ic(Span::of_cstr(work + W_FILE), wanted) {
+                    found = Some(i);
                     break;
                 }
                 i += 1;
             }
-            f.close();
-            result
+            imp::free(work);
+            match found {
+                Some(i) => {
+                    wr32(rec + M_INDEX, i as u32);
+                    load(rec, Span::NONE)
+                }
+                None => 0,
+            }
         }
         2 | 3 => {
-            let r = load(rec, name, None);
+            let r = load(rec, name);
             put_text(rec + M_TEXT_B14, 256, name);
             r
         }
@@ -198,4 +194,12 @@ pub fn set_unit_position(index: i32, pos: u32) {
     wr32(unit + 12, rd32(pos));
     wr32(unit + 16, rd32(pos + 4));
     wr32(unit + 20, rd32(pos + 8));
+}
+
+/// `SelectSchema` for the `TdfFile` the caller parsed; a null `parser` is outside the contract and gives 0.
+pub fn select_schema(ty: i32, parser: u32, schema: u32) -> i32 {
+    if parser == 0 {
+        return 0;
+    }
+    choose_schema_parsed(ty, parser, schema)
 }

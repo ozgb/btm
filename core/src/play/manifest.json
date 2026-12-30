@@ -2522,23 +2522,6 @@
    "Shutdown": [
     [],
     "block"
-   ],
-   "NewConditions": [
-    [],
-    "linear"
-   ],
-   "RegisterConditions": [
-    [
-     "linear",
-     "linear"
-    ],
-    "void"
-   ],
-   "DeleteConditions": [
-    [
-     "linear"
-    ],
-    "void"
    ]
   },
   "presentation": {
@@ -2775,6 +2758,13 @@
     [
      "linear",
      "linear"
+    ],
+    "int"
+   ],
+   "TdfFile_SelectRecordAt": [
+    [
+     "linear",
+     "int"
     ],
     "int"
    ],
@@ -8865,7 +8855,7 @@
     "services": 4
    },
    "layout": 1,
-   "fuel_budget": 88930,
+   "fuel_budget": 4000000,
    "size_budget": 7000,
    "exports": [
     "GetGameType",
@@ -9102,6 +9092,16 @@
       ],
       "int"
      ],
+     "TdfRecord_GetFieldString": [
+      [
+       "handle",
+       "linear",
+       "linear",
+       "int",
+       "linear"
+      ],
+      "int"
+     ],
      "SimAlloc": [
       [
        "int"
@@ -9113,6 +9113,13 @@
        "linear"
       ],
       "void"
+     ],
+     "TdfFile_SelectRecordAt": [
+      [
+       "linear",
+       "int"
+      ],
+      "int"
      ],
      "Emit": [
       [

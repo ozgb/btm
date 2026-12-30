@@ -53,6 +53,11 @@ pub struct ModInfo {
     pub on_stack: u32,
     /// The handle table of the outermost call (docs/module-abi.md, 8.1): handle n is entry n - 1, a released entry `None`; 32 at most.
     pub handles: Vec<Option<Handle>>,
+    /// The files whose `root` and `current` words become the engine's records again when the outermost call returns (8.1: "A file the
+    /// engine keeps" and "A file the caller parsed"): the layouts of the block that a `TdfFile_*` import was given, and the caller's file.
+    pub keep: Vec<u32>,
+    /// The `TdfFile` the caller of the outermost `SelectSchema` parsed, 0 for none: its words are the engine's records until an import takes them.
+    pub caller_file: u32,
 }
 
 /// A handle of the table of a call: the address of the engine module's record it stands for, and the layout of the file it was issued
@@ -61,13 +66,6 @@ pub struct ModInfo {
 pub struct Handle {
     pub addr: u32,
     pub file: u32,
-}
-
-/// A TDF file the services hold for a module.
-pub struct TdfEntry {
-    pub doc: files::tdf::Document,
-    /// Path of the section for each record handle: a record is the document root (empty path) or a section path.
-    pub records: Vec<Vec<usize>>,
 }
 
 pub struct Search {
@@ -116,7 +114,6 @@ pub struct Host {
     // files
     pub files: Option<files::vfs::GameFiles>,
     pub searches: Vec<Option<Search>>,
-    pub tdf: Vec<TdfEntry>,
     /// The record a mission load hands to `players.RegisterConditions`, while that call runs: every `TdfRecord_*` import is answered from it.
     pub reg_section: Option<files::tdf::Section>,
     // counters for the run
@@ -182,7 +179,6 @@ impl Host {
             scratch_top: SCRATCH_BASE,
             files: None,
             searches: (0..16).map(|_| None).collect(),
-            tdf: Vec::new(),
             reg_section: None,
             unit_has_script_cache: (),
             calls: 0,

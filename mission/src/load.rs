@@ -3,7 +3,7 @@ use crate::imp;
 use crate::mem::*;
 use crate::rec::*;
 use crate::tdf::*;
-use crate::{base, game};
+use crate::game;
 
 /// The module's working memory of a slot, an allocation of the block that the slot frees before it returns.
 pub const WORK: u32 = 1280;
@@ -54,15 +54,16 @@ impl File {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// The campaign.
+// The campaign: the file in the record's `list`, read through the TDF imports.
 
-/// The body of the mission record `MISSION<index>` of a campaign file.
-pub fn mission_record(doc: &Doc, index: i32) -> Option<Span> {
+/// Selects mission record `index` of the campaign file in `list` (`specs/mission.md`, "Campaign records"): 0 into the current-record word, so that
+/// the select looks in the root, then `MISSION<index>` (`buf`, 24 bytes, holds the name). The handle of the record is then in the word.
+pub fn select_mission_record(list: u32, index: i32, buf: u32) -> bool {
     if index < 0 {
-        return None;
+        return false;
     }
-    let mut name = [0u8; 20];
-    name[..7].copy_from_slice(b"MISSION");
+    wr32(list + 4, 0);
+    copy(buf, addr_of(b"MISSION"), 7);
     let mut digits = [0u8; 10];
     let mut n = 0;
     let mut v = index as u32;
@@ -76,20 +77,17 @@ pub fn mission_record(doc: &Doc, index: i32) -> Option<Span> {
     }
     let mut k = 0;
     while k < n {
-        name[7 + k] = digits[n - 1 - k];
+        wr8(buf + 7 + k as u32, digits[n - 1 - k]);
         k += 1;
     }
-    doc.record(doc.root, &name[..7 + n])
+    wr8(buf + 7 + n as u32, 0);
+    imp::tdf_select_text(list, buf)
 }
 
-/// The localised `missionname` of a mission record: the key's text, or the engine's fallback text.
-pub fn campaign_mission_name(doc: &Doc, body: Span) -> Span {
-    let [name] = doc.keys(body, [b"missionname"]);
-    if name.present() {
-        name.clamp(255)
-    } else {
-        Span::of(b"Error -- Unnamed Mission")
-    }
+/// The text of a mission record's localised `missionname`: the key's, or the engine's fallback text, read into the 256 bytes at `out`.
+pub fn campaign_mission_name(handle: u32, out: u32) {
+    fill(out, 256, 0);
+    imp::tdf_string(handle, out, b"missionname\0", 256, addr_of(b"Error -- Unnamed Mission\0"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -100,21 +98,21 @@ const MEDIUM_FIRST: [&[u8]; 3] = [b"Medium", b"Easy", b"Hard"];
 const HARD_FIRST: [&[u8]; 3] = [b"Hard", b"Medium", b"Easy"];
 const NETWORK: [&[u8]; 4] = [b"Network 1", b"Network 2", b"Network 3", b"Network 4"];
 
-/// The address of the skirmish options table, or 0: `Game.options` holds a block offset (spec K10).
+/// The address of the skirmish options table, or 0: `Game.options` holds a linear address (ABI 7.1).
 fn options_table() -> u32 {
     let v = rd32(game() + G_OPTIONS);
     // A table (10 slots of 24 bytes) that would end outside the memory is a null table.
-    let end = base() as u64 + v as u64 + 24 * 10;
+    let end = v as u64 + 24 * 10;
     let size = core::arch::wasm32::memory_size(0) as u64 * 65536;
     if v == 0 || end > size {
         0
     } else {
-        base() + v
+        v
     }
 }
 
 /// *P*, the players of the match.
-fn players(ty: i32) -> u32 {
+pub fn players(ty: i32) -> u32 {
     let g = game();
     let mut p = rd16(g + G_NUM_PLAYERS) as u32;
     if ty == 3 {
@@ -159,18 +157,23 @@ fn start_positions(doc: &Doc, schema: Span) -> u32 {
     c
 }
 
+/// The names to look for, in order (`specs/mission.md`, "The schema"); none for a type that reads nothing.
+fn schema_names(ty: i32) -> Option<&'static [&'static [u8]]> {
+    match ty {
+        1 => match rd32(game() + G_DIFFICULTY) as i32 {
+            0 => Some(&EASY_FIRST),
+            1 => Some(&MEDIUM_FIRST),
+            2 => Some(&HARD_FIRST),
+            _ => None,
+        },
+        2 | 3 => Some(&NETWORK),
+        _ => None,
+    }
+}
+
 /// The schema `SelectSchema` chooses for the type in the file, as the body of its record. `weigh` is a given `schema` buffer.
 pub fn choose_schema(doc: &Doc, ty: i32, weigh: bool) -> Option<Span> {
-    let names: &[&[u8]] = match ty {
-        1 => match rd32(game() + G_DIFFICULTY) as i32 {
-            0 => &EASY_FIRST,
-            1 => &MEDIUM_FIRST,
-            2 => &HARD_FIRST,
-            _ => return None,
-        },
-        2 | 3 => &NETWORK,
-        _ => return None,
-    };
+    let names = schema_names(ty)?;
     let Some(header) = doc.record(doc.root, b"GlobalHeader") else {
         imp::fatal(NO_HEADER);
         return None;
@@ -201,6 +204,92 @@ pub fn choose_schema(doc: &Doc, ty: i32, weigh: bool) -> Option<Span> {
         }
     }
     best.present().then_some(best)
+}
+
+/// Writes `Schema <n>` and a NUL at `at` (at most 18 bytes).
+fn schema_text(at: u32, n: u64) {
+    copy(at, addr_of(b"Schema "), 7);
+    let mut digits = [0u8; 20];
+    let (mut k, mut v) = (0, n);
+    loop {
+        digits[k] = b'0' + (v % 10) as u8;
+        k += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    let mut i = 0;
+    while i < k {
+        wr8(at + 7 + i as u32, digits[k - 1 - i]);
+        i += 1;
+    }
+    wr8(at + 7 + k as u32, 0);
+}
+
+/// `SelectSchema` on a file the caller parsed (`specs/mission.md`, "On a file the caller parsed"): the same choice, read through the TDF
+/// imports, with the file's current record moved by writing 0 or a handle into its current-record word. `out` is the buffer the schema's record
+/// name goes to, or 0.
+pub fn choose_schema_parsed(ty: i32, parser: u32, out: u32) -> i32 {
+    let Some(names) = schema_names(ty) else { return 0 };
+    let weigh = out != 0 && ty != 1;
+    let p = if weigh { players(ty) } else { 0 };
+    let current = parser + 4;
+    let mut name = [0u8; 24];
+    let mut text = [0u8; 32];
+    let (name_at, text_at) = (name.as_mut_ptr() as usize as u32, text.as_mut_ptr() as usize as u32);
+    let (mut best, mut top) = (0u32, 0u32);
+    for wanted in names {
+        let mut n = 0u64;
+        loop {
+            // each step starts from the root
+            wr32(current, 0);
+            if !imp::tdf_select_text(parser, addr_of(b"GlobalHeader\0")) {
+                imp::fatal(NO_HEADER);
+                return 0;
+            }
+            schema_text(name_at, n);
+            if !imp::tdf_select_text(parser, name_at) {
+                break;
+            }
+            n += 1;
+            let schema = rd32(current);
+            fill(text_at, 32, 0);
+            if !imp::tdf_string(schema, text_at, b"type\0", 32, addr_of(b"\0")) || !eq_ic(Span::of_cstr(text_at), wanted) {
+                continue;
+            }
+            if !weigh {
+                if out != 0 {
+                    schema_text(out, n - 1);
+                }
+                return 1;
+            }
+            let mut c = 0;
+            wr32(current, schema);
+            if imp::tdf_select_text(parser, addr_of(b"specials\0")) {
+                let specials = rd32(current);
+                let mut i = 0;
+                loop {
+                    wr32(current, specials);
+                    if !imp::tdf_select_at(parser, i) {
+                        break;
+                    }
+                    fill(text_at, 16, 0);
+                    if imp::tdf_string(rd32(current), text_at, b"specialwhat\0", 16, addr_of(b"\0")) && starts_ic(Span::of_cstr(text_at), b"StartPos") {
+                        c += 1;
+                    }
+                    i += 1;
+                }
+            }
+            if c != 0 && (c == p || p == 0 || (c > top && top != p)) {
+                best = schema;
+                top = c;
+                schema_text(out, n - 1);
+            }
+        }
+    }
+    wr32(current, best);
+    (best != 0) as i32
 }
 
 /// Calls `f` with the body of `Schema 0`, `Schema 1`, ... in that order, until the first missing one or until `f` returns true.
@@ -262,10 +351,11 @@ struct State {
     file: Option<File>,
 }
 
-/// Loads the mission of the record: a map by its name for the types 2 and 3, the current mission of `campaign` for the type 1. 1 when it loads.
-pub fn load(rec: u32, name: Span, campaign: Option<&Doc>) -> i32 {
+/// Loads the mission of the record: a map by its name for the types 2 and 3, the current mission of the campaign file in `list` for the type 1.
+/// 1 when it loads.
+pub fn load(rec: u32, name: Span) -> i32 {
     let mut st = State { work: imp::alloc(WORK), tdf_open: false, file: None };
-    let r = load_steps(rec, name, campaign, &mut st);
+    let r = load_steps(rec, name, &mut st);
     if let Some(f) = st.file.take() {
         f.close();
     }
@@ -298,7 +388,7 @@ fn float_bits(v: f64) -> u32 {
     (v as f32).to_bits()
 }
 
-fn load_steps(rec: u32, name: Span, campaign: Option<&Doc>, st: &mut State) -> i32 {
+fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
     let g = game();
     let w = st.work;
     let ty = rd32(rec + M_TYPE) as i32;
@@ -327,16 +417,20 @@ fn load_steps(rec: u32, name: Span, campaign: Option<&Doc>, st: &mut State) -> i
     let path = w + W_PATH;
     let map_name = match ty {
         1 => {
-            let Some(doc) = campaign else { return 0 };
-            let Some(mission) = mission_record(doc, rd32(rec + M_INDEX) as i32) else {
-                return 0;
-            };
-            let [file, title] = doc.keys(mission, [b"missionfile", b"missionname"]);
-            put_key(rec + M_MISSION_NAME, 256, title, b"");
-            if !file.present() {
+            if rd8(rec + M_CAMPAIGN) == 0 {
                 return 0;
             }
-            put_text(w + W_FILE, 256, file);
+            let list = rec + M_LIST;
+            if !select_mission_record(list, rd32(rec + M_INDEX) as i32, w + W_TMP) {
+                return 0;
+            }
+            let handle = rd32(list + 4);
+            fill(rec + M_MISSION_NAME, 256, 0);
+            imp::tdf_string(handle, rec + M_MISSION_NAME, b"missionname\0", 256, 0);
+            fill(w + W_FILE, 256, 0);
+            if !imp::tdf_string(handle, w + W_FILE, b"missionfile\0", 256, addr_of(b"\0")) {
+                return 0;
+            }
             Span::of_cstr(w + W_FILE)
         }
         2 | 3 => name,

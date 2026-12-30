@@ -10,7 +10,7 @@ engine_slots! {
     (Players, "UpdateBlink", update_blink),
 }
 
-/// The table `Game.options` points at (a block offset): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
+/// The table `Game.options` points at (a linear address, ABI 7.1): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
 /// them, of which the module reads the metal and the energy.
 pub mod opt {
     pub const SIZE: u32 = 24;
@@ -42,7 +42,7 @@ fn opt_addr(h: &Host, i: u32) -> u32 {
     if o == 0 {
         0
     } else {
-        h.blk(o) + opt::SIZE * i
+        o + opt::SIZE * i
     }
 }
 
@@ -232,7 +232,7 @@ mod tests {
         let h = host(&mut st);
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));
-        h.gw32(L::Game::options, h.off(o));
+        h.gw32(L::Game::options, o);
         st
     }
 

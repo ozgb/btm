@@ -567,6 +567,12 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     let mi = &mut h.mods[m as usize];
     if mi.on_stack == 0 {
         mi.handles.clear();
+        mi.keep.clear();
+        // the file a caller of `SelectSchema` parsed (docs/module-abi.md, 8.1)
+        mi.caller_file = match (m, slot, args.get(1)) {
+            (Module::Mission, "SelectSchema", Some(Val::I32(f))) => *f as u32,
+            _ => 0,
+        };
     }
     mi.on_stack += 1;
     let mark = h.scratch_top;
@@ -618,7 +624,7 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     let mi = &mut h.mods[m as usize];
     mi.on_stack -= 1;
     if mi.on_stack == 0 {
-        mi.handles.clear();
+        super::services::release_table(h, m);
     }
     if let Err(e) = &r {
         if h.fatal.is_none() {
@@ -1300,6 +1306,8 @@ impl Machine {
                 fuel_set,
                 on_stack: 0,
                 handles: Vec::new(),
+                keep: Vec::new(),
+                caller_file: 0,
             });
             #[cfg(feature = "mods")]
             if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
@@ -1334,6 +1342,8 @@ impl Machine {
                 fuel_set: None,
                 on_stack: 0,
                 handles: Vec::new(),
+                keep: Vec::new(),
+                caller_file: 0,
             });
             v.push(info);
         }

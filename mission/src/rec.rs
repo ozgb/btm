@@ -9,6 +9,8 @@ pub const M_TYPE: u32 = 0;
 pub const M_CAMPAIGN: u32 = 4;
 pub const M_NAMES: u32 = 260;
 pub const M_EXISTS: u32 = 2564;
+/// The campaign file (a `TdfFile`: the root record's word, the current record's word and the flags).
+pub const M_LIST: u32 = 2568;
 pub const M_MISSION_NAME: u32 = 2580;
 pub const M_TEXT_B14: u32 = 2836;
 pub const M_BRIEFING: u32 = 3092;

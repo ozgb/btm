@@ -271,23 +271,13 @@ fn free_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) {
     m.w32(rec + L::Mission::briefing, 0);
 }
 
-/// Unloads the campaign file of the record.
-fn list_unload(h: &mut Host, rec: u32) {
-    let root = h.mem.r32(rec + L::Mission::list);
-    let fi = (root >> 16) as usize;
-    if root != 0 && fi < h.tdf.len() {
-        h.tdf[fi] = super::host::TdfEntry { doc: Document::default(), records: vec![Vec::new()] };
+/// Unloads the campaign file of the record: the engine module frees its records (ABI 8.1, "A file the engine keeps").
+fn list_unload<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) {
+    let h = host(c);
+    if h.mem.r8(rec + L::Mission::campaign) != 0 {
+        let list = rec + L::Mission::list;
+        let _ = call_void(c, Module::Engine, "TdfFile_Destruct", &[list as i32]);
     }
-    h.mem.fill(rec + L::Mission::list, 12, 0);
-}
-
-/// A copy of the campaign file the record holds.
-fn list_doc(h: &Host, rec: u32) -> Option<Document> {
-    let root = h.mem.r32(rec + L::Mission::list);
-    if root == 0 {
-        return None;
-    }
-    h.tdf.get((root >> 16) as usize).map(|e| e.doc.clone())
 }
 
 /// Frees the record: the conditions, the tables, the briefing, the map list, the campaign file, the record.
@@ -307,7 +297,7 @@ fn free_record<C: AsContextMut<Data = Host>>(c: &mut C) {
     if ml != 0 {
         sim_free(c, ml);
     }
-    list_unload(host(c), rec);
+    list_unload(c, rec);
     sim_free(c, rec);
 }
 
@@ -320,20 +310,72 @@ fn s_free_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The campaign.
 
-/// The campaign's count: the mission records `MISSION0`, `MISSION1`, ... that exist before the first missing one.
-fn campaign_count(h: &Host, rec: u32) -> i32 {
-    if h.mem.r8(rec + L::Mission::campaign) == 0 {
-        return 0;
+/// Mission record `index` of the campaign file in the record's `list`, selected with the engine module's parser (whose records the file's words
+/// hold between calls, ABI 8.1) and handed, as its address, to `f`. None for a record with no campaign, a negative index and a record that is missing.
+fn with_list_record<C: AsContextMut<Data = Host>, R>(c: &mut C, rec: u32, index: i32, f: impl FnOnce(&mut C, u32) -> R) -> Option<R> {
+    let h = host(c);
+    let list = rec + L::Mission::list;
+    if index < 0 || h.mem.r8(rec + L::Mission::campaign) == 0 || h.mem.r32(list) == 0 {
+        return None;
     }
-    let Some(doc) = list_doc(h, rec) else { return 0 };
+    let mark = h.scratch_top;
+    // no record is current, so that the select looks in the root
+    h.mem.w32(list + 4, 0);
+    let name = h.scratch_put(format!("MISSION{index}\0").as_bytes());
+    let found = name.is_some_and(|at| call_i(c, Module::Engine, "TdfFile_SelectRecord", &[list as i32, at as i32]).unwrap_or(0) != 0);
+    let r = if found {
+        let record = host(c).mem.r32(list + 4);
+        Some(f(c, record))
+    } else {
+        None
+    };
+    host(c).scratch_top = mark;
+    r
+}
+
+/// A localised key (the translation table's language prefix first, then the key itself) of a record of the engine module, read into `n` bytes.
+fn list_string<C: AsContextMut<Data = Host>>(c: &mut C, record: u32, key: &str, n: usize, def: &[u8]) -> Vec<u8> {
+    let p = prefix();
+    let mut keys = Vec::new();
+    if !p.is_empty() {
+        keys.push([p.as_slice(), key.as_bytes()].concat());
+    }
+    keys.push(key.as_bytes().to_vec());
+    let mark = host(c).scratch_top;
+    let mut out = None;
+    let buffer = host(c).scratch_zero(n as u32);
+    let empty = host(c).scratch_put(b"\0");
+    if let (Some(buffer), Some(empty)) = (buffer, empty) {
+        for k in keys {
+            let mut text = k;
+            text.push(0);
+            let Some(at) = host(c).scratch_put(&text) else { break };
+            let args = [record as i32, buffer as i32, at as i32, n as i32, empty as i32];
+            if call_i(c, Module::Engine, "TdfRecord_GetFieldString", &args).unwrap_or(0) != 0 {
+                out = host(c).mem.cstr(buffer, n);
+                break;
+            }
+        }
+    }
+    host(c).scratch_top = mark;
+    out.unwrap_or_else(|| cut(def, n))
+}
+
+/// The campaign's count: the mission records `MISSION0`, `MISSION1`, ... of the campaign file in `list` that exist before the first missing one.
+fn campaign_count<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) -> i32 {
     let mut n = 0;
-    while doc.root().section(format!("MISSION{n}")).is_some() {
+    while with_list_record(c, rec, n, |_, _| ()).is_some() {
         n += 1;
     }
     n
 }
 
-/// The localised `missionname` of mission record `index`, read into `size` bytes with the fallback text; None when the record is missing.
+/// The localised `missionname` of mission record `index` of `list`, read into `size` bytes with the fallback text; None when the record is missing.
+fn list_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32, index: i32, size: usize) -> Option<Vec<u8>> {
+    with_list_record(c, rec, index, |c, record| list_string(c, record, "missionname", size, FALLBACK_NAME))
+}
+
+/// The localised `missionname` of mission record `index` of a campaign file read by the engine itself.
 fn mission_record_name(doc: &Document, index: i32, size: usize) -> Option<Vec<u8>> {
     if index < 0 {
         return None;
@@ -353,28 +395,27 @@ fn s_get_campaign_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &
 fn s_count_missions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
-    ret_i32(r, if rec == 0 { 0 } else { campaign_count(h, rec) });
+    let n = if rec == 0 { 0 } else { campaign_count(c, rec) };
+    ret_i32(r, n);
     Ok(())
 }
 
 fn s_mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
-    ret_i32(r, (rec != 0 && campaign_count(h, rec) > ai32(a, 0)) as i32);
+    let exists = rec != 0 && with_list_record(c, rec, ai32(a, 0), |_, _| ()).is_some();
+    ret_i32(r, exists as i32);
     Ok(())
 }
 
 fn s_get_campaign_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (index, out, size) = (ai32(a, 0), au32(a, 1), ai32(a, 2));
-    let h = host(c);
-    let rec = mrec(h);
+    let rec = mrec(host(c));
     let mut res = 0;
-    if rec != 0 && size >= 1 && h.mem.r8(rec + L::Mission::campaign) != 0 {
-        if let Some(doc) = list_doc(h, rec) {
-            if let Some(name) = mission_record_name(&doc, index, size as usize) {
-                put_text(&h.mem, out, size as usize, &name);
-                res = 1;
-            }
+    if rec != 0 && size >= 1 {
+        if let Some(name) = list_mission_name(c, rec, index, size as usize) {
+            put_text(&host(c).mem, out, size as usize, &name);
+            res = 1;
         }
     }
     ret_i32(r, res);
@@ -389,7 +430,7 @@ fn s_advance_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mu
         return Ok(());
     }
     let next = (h.mem.r32(rec + L::Mission::missionIndex) as i32).wrapping_add(1);
-    if campaign_count(h, rec) > next {
+    if with_list_record(c, rec, next, |_, _| ()).is_some() {
         // the module's `SelectMission` sets `tntChecksum` and `missionIndex` and loads the mission; its result is ignored (Q9)
         call_i(c, Module::Mission, "SelectMission", &[next])?;
         ret_i32(r, 1);
@@ -1032,6 +1073,35 @@ mod tests {
         let h = host(&mut r.store);
         assert_eq!((h.mem.r32(u1 + 12), h.mem.r32(u1 + 16), h.mem.r32(u1 + 20)), (1, 2, 3));
         assert_eq!(h.mem.r32(u + 12), 3808 << 16);
+        campaign_slots(&mut r);
+    }
+
+    /// The engine's campaign slots read the file the module left in `list` (ABI 8.1, "A file the engine keeps"), at a later call.
+    fn campaign_slots(r: &mut Rig) {
+        let mut res = [Val::I32(0)];
+        let mut slot = |r: &mut Rig, name: &str, args: &[i32]| {
+            let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
+            call_engine_slot(&mut r.store, Module::Mission, name, &a, &mut res).unwrap().unwrap();
+            res[0].i32().unwrap()
+        };
+        assert_eq!(slot(r, "CountMissions", &[]), 3);
+        assert_eq!((slot(r, "MissionExists", &[2]), slot(r, "MissionExists", &[3]), slot(r, "MissionExists", &[-1])), (1, 0, 0));
+        let out = host(&mut r.store).scratch_zero(64).unwrap();
+        assert_eq!(slot(r, "GetCampaignMissionName", &[1, out as i32, 64]), 1);
+        assert_eq!(host(&mut r.store).mem.cstr(out, 64).unwrap(), b"Second");
+        assert_eq!(slot(r, "GetCampaignMissionName", &[3, out as i32, 64]), 0);
+        // the module left mission 0: its next, 1 and then 2 (whose load fails, it has no missionfile) exist, and 3 doesn't
+        assert_eq!(slot(r, "AdvanceMission", &[]), 1);
+        assert_eq!(slot(r, "AdvanceMission", &[]), 1);
+        let h = host(&mut r.store);
+        assert_eq!(h.mem.r32(mrec(h) + L::Mission::missionIndex), 2);
+        assert_eq!(slot(r, "AdvanceMission", &[]), 0);
+        // the module reads it again in a later call, and the engine's slots after that
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectMission", &[1]).unwrap(), 1);
+        assert_eq!(slot(r, "CountMissions", &[]), 3);
+        // freeing the record frees the file with it
+        call_engine_slot(&mut r.store, Module::Mission, "FreeOtaEnumCacheAndMission", &[], &mut res).unwrap().unwrap();
+        assert_eq!(host(&mut r.store).g32(L::Game::net), 0);
     }
 
 
@@ -1066,15 +1136,40 @@ mod tests {
         let opts = sim_alloc(&mut r.store, 320).unwrap();
         let h = host(&mut r.store);
         h.mem.w32(opts + 48, 2);
-        h.gw32(L::Game::options, h.off(opts));
+        h.gw32(L::Game::options, opts);
         let name = h.scratch_put(b"A Map\0").unwrap();
         assert_eq!(call_i(&mut r.store, Module::Mission, "LoadMissionByName", &[name as i32]).unwrap(), 1);
         let h = host(&mut r.store);
         let rec = mrec(h);
         assert_eq!(h.mem.r32(rec + L::Mission::ruleCount), 3);
-        // the exported SelectSchema gives 1 for a file the caller parsed and writes nothing
-        let buf = h.scratch_zero(32).unwrap();
-        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[2, 0, buf as i32]).unwrap(), 1);
-        assert_eq!(host(&mut r.store).mem.r8(buf), 0);
+        // SelectSchema on a file the caller parsed: the engine module's parser holds it, and the module reads it through the TDF imports
+        let (file, buf) = {
+            let h = host(&mut r.store);
+            let file = h.scratch_zero(12).unwrap();
+            let path = h.scratch_put(b"Maps\\A Map.OTA\0").unwrap();
+            assert_eq!(call_i(&mut r.store, Module::Engine, "TdfFile_LoadFile", &[file as i32, path as i32]).unwrap(), 1);
+            (file, host(&mut r.store).scratch_zero(32).unwrap())
+        };
+        // type 2, P = 3: Schema 1 (the weighing), whose name is copied; the file's current record is that schema
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[2, file as i32, buf as i32]).unwrap(), 1);
+        let h = host(&mut r.store);
+        assert_eq!(h.mem.cstr(buf, 32).unwrap(), b"Schema 1");
+        assert_ne!(h.mem.r32(file + 4), 0);
+        // the file's words are the engine's records after the call: the engine module's parser takes them
+        let key = h.scratch_put(b"type\0").unwrap();
+        let rec = h.mem.r32(file + 4);
+        let out = h.scratch_zero(32).unwrap();
+        let empty = h.scratch_put(b"\0").unwrap();
+        let args = [rec as i32, out as i32, key as i32, 32, empty as i32];
+        assert_eq!(call_i(&mut r.store, Module::Engine, "TdfRecord_GetFieldString", &args).unwrap(), 1);
+        assert_eq!(host(&mut r.store).mem.cstr(out, 32).unwrap(), b"Network 2");
+        // type 1 with no `schema` buffer: the first match of the difficulty's names (Easy has none here), then none at all
+        host(&mut r.store).gw32(L::Game::difficulty, 0);
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[1, file as i32, 0]).unwrap(), 0);
+        assert_eq!(host(&mut r.store).mem.r32(file + 4), 0);
+        // type 3, no buffer: the first `Network` schema
+        host(&mut r.store).mem.w32(file + 4, 0);
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[3, file as i32, 0]).unwrap(), 1);
+        assert_ne!(host(&mut r.store).mem.r32(file + 4), 0);
     }
 }
