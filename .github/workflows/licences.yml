@@ -25,7 +25,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.100.1"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Restore cargo-deny and the crates
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -38,3 +40,12 @@ jobs:
         run: sh tools/licences.sh
       - name: Test the notices of a release
         run: python3 tools/notices_test.py
+      # GitHub keeps 10 GB for a repository, which the caches of branches would fill.
+      - name: Save cargo-deny and the crates
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-deny
+          key: ${{ steps.cache.outputs.cache-primary-key }}
