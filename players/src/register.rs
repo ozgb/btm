@@ -54,6 +54,14 @@ enum Side {
 
 /// Makes a condition of `size` bytes of the class `entry` (and `base`, a second class word at 12) at the end of a list.
 fn make(conditions: MissionConditions, side: Side, size: i32, entry: u32, base: Option<u32>) -> Option<u32> {
+    let (list, count) = match side {
+        Side::Victory => (conditions.victory(), conditions.victory_count()),
+        Side::Defeat => (conditions.defeat(), conditions.defeat_count()),
+    };
+    let at = count.get();
+    if !(0..16).contains(&at) {
+        return None;
+    }
     let address = import::sim_alloc(size);
     if address == 0 {
         return None;
@@ -64,14 +72,6 @@ fn make(conditions: MissionConditions, side: Side, size: i32, entry: u32, base: 
     if let Some(base) = base {
         // SAFETY: a class with a base is at least 16 bytes.
         unsafe { Field::<u32>::at(address + 12) }.set(class_word(base));
-    }
-    let (list, count) = match side {
-        Side::Victory => (conditions.victory(), conditions.victory_count()),
-        Side::Defeat => (conditions.defeat(), conditions.defeat_count()),
-    };
-    let at = count.get();
-    if !(0..16).contains(&at) {
-        return None;
     }
     list.item(at as usize).set(BlockRef::new(address.wrapping_sub(g_blockBase.get())));
     count.set(at + 1);

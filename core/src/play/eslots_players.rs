@@ -53,9 +53,9 @@ fn put_text(h: &Host, field: u32, text: &str) {
 }
 
 /// `players.SetupPlayerSlot(player, type)`: the module fills the slot, from the `info` record's side and the game type.
-pub fn setup_player<C: AsContextMut<Data = Host>>(c: &mut C, player: i32, ty: i32) {
-    // a trap is the machine's fatal error, which the caller's next step reads
-    let _ = call_void(c, Module::Players, "SetupPlayerSlot", &[player, ty]);
+pub fn setup_player<C: AsContextMut<Data = Host>>(c: &mut C, player: i32, ty: i32) -> Result<(), crate::wasm::Error> {
+    // the host passes the type as a sign-extended byte
+    call_void(c, Module::Players, "SetupPlayerSlot", &[player, ty as i8 as i32])
 }
 
 /// Clears the eleven records except the `info` link and gives them their set-up texts (item 5, first sentence).
@@ -88,7 +88,7 @@ pub fn reset_player_records<C: AsContextMut<Data = Host>>(c: &mut C) {
 /// Diagnostic: 1 open slots below the count inactive, 2 with index 10 and id -1, 3 both.
 pub static OPEN_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count: u32, local_player: Option<u8>, remote: u16, mission: [(u32, u32); 2]) {
+pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count: u32, local_player: Option<u8>, remote: u16, mission: [(u32, u32); 2]) -> Result<(), crate::wasm::Error> {
     reset_player_records(c);
     let gt = game_type(host(c));
     let count = count.min(10);
@@ -121,7 +121,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
             let o = opt_addr(h, i);
             put_info(h, i, ty as u32, h.mem.r32(o + opt::SIDE), h.mem.r32(o + opt::COLOR));
         }
-        setup_player(c, i as i32, ty);
+        setup_player(c, i as i32, ty)?;
         if k == 1 {
             if local_human.is_none() && remote & (1 << i) == 0 {
                 local_human = Some(i);
@@ -162,7 +162,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
         for (i, (side, color)) in (0u32..).zip(mission) {
             let ty = i + 1;
             put_info(host(c), i, ty, side, color);
-            setup_player(c, i as i32, ty as i32);
+            setup_player(c, i as i32, ty as i32)?;
         }
     }
     let h = host(c);
@@ -193,6 +193,7 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     h.gw32(L::Game::playerCount, count);
     h.gw8(L::Game::localPlayer, lp as u8);
     h.gw8(L::Game::playerIndex, lp as u8);
+    Ok(())
 }
 
 /// Marks each player's sight as shared with its allies of the set-up (engine-play.md 4.2, item 5). The marks stay as they are for the
@@ -264,7 +265,7 @@ mod tests {
         set_opt(h, 2, 0, 0, 2, 5, 1000.0, 1000.0);
         set_opt(h, 3, 2, 0, 3, 5, 1000.0, 1000.0);
         let info1 = h.mem.r32(player_addr(h, 1) + L::Player::info);
-        setup_players_from_options(&mut st, 4, None, 0, [(0, 0); 2]);
+        setup_players_from_options(&mut st, 4, None, 0, [(0, 0); 2]).unwrap();
         let h = host(&mut st);
         assert_eq!(h.g16(L::Game::numPlayers), 3);
         assert_eq!(h.g32(L::Game::playerCount), 4);
@@ -314,7 +315,7 @@ mod tests {
         set_opt(h, 0, 1, 0, 0, 1, 1000.0, 1000.0);
         set_opt(h, 1, 1, 1, 1, 1, 1000.0, 1000.0);
         set_opt(h, 2, 1, 0, 2, 5, 1000.0, 1000.0);
-        setup_players_from_options(&mut st, 3, None, 0b001, [(0, 0); 2]);
+        setup_players_from_options(&mut st, 3, None, 0b001, [(0, 0); 2]).unwrap();
         let h = host(&mut st);
         // slot 0 is remote: the lowest human slot that is not remote is 1
         assert_eq!(h.g8(L::Game::localPlayer), 1);
@@ -323,7 +324,7 @@ mod tests {
         assert_eq!(&text(h, 1, L::Player::name)[..14], b"Player 1 First");
         assert_eq!(h.mem.r8(player_addr(h, 0) + L::Player::alliedBy + 1), 1);
         assert_eq!(h.mem.r8(player_addr(h, 2) + L::Player::alliedBy + 0), 0);
-        setup_players_from_options(&mut st, 3, Some(2), 0, [(0, 0); 2]);
+        setup_players_from_options(&mut st, 3, Some(2), 0, [(0, 0); 2]).unwrap();
         assert_eq!(st.data_mut().g8(L::Game::localPlayer), 2);
     }
 
@@ -378,7 +379,7 @@ mod tests {
             setup::menu_mission_sides(&mut sc.slots, &sides, Some(campaignside));
             let s = setup::setup_match(&mut st, &sc, sides).unwrap();
             let mission = [0, 1].map(|i| (s.slot_side[i], s.slot_color[i]));
-            setup_players_from_options(&mut st, s.player_count, None, 0, mission);
+            setup_players_from_options(&mut st, s.player_count, None, 0, mission).unwrap();
             let h = host(&mut st);
             let info = |i: u32| {
                 let a = h.blk(h.mem.r32(player_addr(h, i) + L::Player::info));
@@ -400,7 +401,7 @@ mod tests {
         set_opt(h, 0, 1, 0, 0, 0, 0.0, 0.0);
         set_opt(h, 1, 1, 1, 1, 0, 0.0, 0.0); // a "human" slot 1 is a computer in a campaign
         set_opt(h, 2, 2, 0, 2, 0, 0.0, 0.0);
-        setup_players_from_options(&mut st, 3, None, 0, [(0, 0), (1, 1)]);
+        setup_players_from_options(&mut st, 3, None, 0, [(0, 0), (1, 1)]).unwrap();
         let h = host(&mut st);
         assert_eq!(h.g16(L::Game::numPlayers), 2);
         assert_eq!(h.mem.r8(player_addr(h, 1) + L::Player::type_), 2);

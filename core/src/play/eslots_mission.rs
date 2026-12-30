@@ -276,15 +276,19 @@ fn name_of(h: &Host, rec: u32, i: usize) -> Vec<u8> {
 
 /// `players.NewConditions()`: the address of an empty, active conditions object.
 fn new_conditions<C: AsContextMut<Data = Host>>(c: &mut C) -> LResult<u32> {
-    call_i(c, Module::Players, "NewConditions", &[]).map(|a| a as u32).map_err(|e| super::load::werr(c, e))
+    match call_i(c, Module::Players, "NewConditions", &[]) {
+        Ok(0) => Err("players.NewConditions gave no object".into()),
+        Ok(a) => Ok(a as u32),
+        Err(e) => Err(super::load::werr(c, e)),
+    }
 }
 
 /// `players.RegisterConditions(conditions, file)` with the mission file's header record `gh`: the module reads the record through the
 /// `TdfRecord_*` services, whose record handle (the `TdfFile`'s word at 4, 1 here) the host answers from `gh` itself (the file is the core's own, not the engine module's).
 fn register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32, gh: &Section) -> LResult<()> {
     let h = host(c);
-    h.reg_section = Some(gh.clone());
     let file = h.scratch_put(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]).ok_or("the scratch area is full")?;
+    h.reg_section = Some(gh.clone());
     let r = call_void(c, Module::Players, "RegisterConditions", &[list as i32, file as i32]);
     let h = host(c);
     h.reg_section = None;
@@ -868,7 +872,7 @@ fn match_players(h: &Host, ty: i32) -> i32 {
             let opts = h.blk(h.g32(L::Game::options));
             if opts != 0 {
                 for i in (0..10u32).rev() {
-                    if h.mem.r32(opts + 24 * i) != 0 {
+                    if h.mem.r32(opts + super::eslots_players::opt::SIZE * i + super::eslots_players::opt::CONTROLLER) != 0 {
                         p = i as i32 + 1;
                         break;
                     }

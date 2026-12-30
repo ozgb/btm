@@ -253,6 +253,9 @@ fn mission_record(c: &mut Caller<'_, Host>, name: &str, p: &[Val], r: &mut [Val]
         "TdfRecord_GetFieldInt" => ret_i32(r, section.int_value(&key, ai32(p, 2))),
         "TdfRecord_GetFieldString" => {
             let (dst, size, def) = (au32(p, 1), ai32(p, 3), au32(p, 4));
+            if size <= 0 {
+                return refuse(c, name, "buffer size is not positive");
+            }
             let defv = string(c, name, 4, def)?;
             let (value, found) = section.string_value(&key, &defv);
             let value = value.to_vec();

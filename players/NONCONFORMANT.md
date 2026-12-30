@@ -6,7 +6,7 @@ The setup slots (`SetupPlayerSlot`, `InitPlayerResources`, `RebuildAIFeatureCell
 - **A null `info` record in `SetupPlayerSlot`** skips the writes to `info` (`kind`, `bit5`), and a type-2 name then reads side 0 (`Arm`). The spec does not define a slot without `info`.
 - **A null `Game.options` in `InitPlayerResources` (game type 2)** writes nothing for the player (the spec says the case is outside the contract, K11). In game type 3 a host without `info` writes nothing either.
 - **`SetupPlayerSlot` compares the argument `type` with 3 as the full sign-extended int**, not its low byte; the two agree for every value a caller passes.
-- **Text keys of `RegisterConditions` are parsed leniently.** A missing comma or integer reads as 0 and the rest of the text is ignored; a name of 32 characters or more is cut to 31 and a NUL (K16 leaves both undefined). A list is capped at 16 conditions (a 17th is not added; no mission has more than 18 keys).
+- **Text keys of `RegisterConditions` are parsed leniently.** A comma that is missing is skipped (the next field is read from where the text stands, so `CORFAV 8000 4700 400` gives x 8000, z 4700, radius 400) and an integer that is missing reads as 0; a name of 32 characters or more is cut to 31 and a NUL (K16 leaves both undefined). A list is capped at 16 conditions (a 17th is not added; no mission has more than 18 keys).
 - **`PlayerInfo.memory` is not written** (K13): no import gives the machine's memory.
 - **The names `Player`, `Arm` and `Core` are the English texts** (K12).
 - **`InitPlayers` frees a non-null `explored` before it allocates** (K9); no recording holds that case.
