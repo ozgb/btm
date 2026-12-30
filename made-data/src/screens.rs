@@ -108,7 +108,7 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
         out.push(gui(&format!("{prefix}MAIN2"), panel, "", &[]));
         out.push(gui(&format!("{prefix}GEN"), panel, "", &[]));
     }
-    let options = [("PREFS", "Options"), ("MISSION", "Briefing"), ("EXIT", "Exit"), ("OK", "Resume")];
+    let options = [("PREFS", "Options"), ("MISSION", "Briefing"), ("EXIT", "Exit"), ("OK", "Resume"), ("SAVEGAME", "Save Game")];
     out.push(gui("ARMOPT", panel, "crdefault=OK escdefault=OK defaultfocus=OK", &column([16, 60], NARROW, &options)));
     let exit = [("MAINMENU", "Exit to Menu"), ("EXITGAME", "Exit Game"), ("RESTART", "Restart"), ("CANCEL", "Cancel")];
     out.push(gui("EXITMENU", [300, 160, 150, 150], "escdefault=CANCEL", &column([15, 20], WIDE, &exit)));

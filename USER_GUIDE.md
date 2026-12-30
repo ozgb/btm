@@ -39,6 +39,10 @@ A player who comes back to a match it was dropped from, or someone who joins it 
 
 While watching you see the whole map and every unit. You give no orders, you can't pause the match, and nothing you type in the chat is sent. The match ends for you when it ends for the players, without a victory or defeat of your own.
 
+## Saved games
+
+btm can't save games yet. **Save Game**, in the F2 menu and on the screen after a campaign mission, says so and writes nothing. **Load Game** therefore finds no saved games, and it doesn't load those of the original game either.
+
 ## Settings file
 
 btm-playtest reads your settings from `btm-config.toml` when it exists:

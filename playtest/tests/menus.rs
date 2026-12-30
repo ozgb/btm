@@ -12,6 +12,7 @@ const SINGLE: (i32, i32) = (308, 210);
 const SKIRMISH: (i32, i32) = (320, 220);
 const START: (i32, i32) = (540, 410);
 const OPTIONS_EXIT: (i32, i32) = (64, 258);
+const OPTIONS_SAVE: (i32, i32) = (64, 318);
 const EXIT_TO_MENU: (i32, i32) = (384, 192);
 const YES: (i32, i32) = (292, 260);
 const MAIN_MENU: (i32, i32) = (320, 426);
@@ -20,6 +21,7 @@ const LARGER: (i32, i32) = (1024, 768);
 const LARGER_BY: (i32, i32) = ((LARGER.0 - 640) / 2, (LARGER.1 - 480) / 2);
 const CTRL: u32 = 0x11;
 const F2: u32 = 0x71;
+const ENTER: u32 = 0xd;
 
 /// A script for `--headless`: every step takes some frames, a tick each in a match.
 #[derive(Default)]
@@ -154,6 +156,27 @@ fn a_skirmish_after_one_that_was_left_is_a_new_match() {
     s.wait(10);
     s.skirmish();
     s.play("left-match").two_new_matches();
+}
+
+/// btm writes no saved game: `Save Game` says so in a box, in place of a screen that closes as if it had saved.
+#[test]
+fn save_game_says_that_nothing_is_saved() {
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.key(F2);
+    // the pointer where it clicks, for the pictures to differ by the box alone
+    s.line(&format!("mouse move {} {}", OPTIONS_SAVE.0, OPTIONS_SAVE.1));
+    s.wait(6);
+    s.shot();
+    s.click(OPTIONS_SAVE);
+    s.shot();
+    s.key(ENTER);
+    s.shot();
+    let p = s.play("save-game");
+    let [_, menu, said, closed] = &p.pictures[..] else { panic!("{}", p.text) };
+    assert!(said != menu, "no box: {}", p.text);
+    assert!(closed == menu, "OK did not leave the options menu as it was: {}", p.text);
 }
 
 #[test]

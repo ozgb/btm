@@ -3182,7 +3182,7 @@ unsafe fn limit_selected(l: &mut Layer, gi: usize, save: bool) -> bool {
 /// has no list (G-Gap 4): a load opens the message box and closes the layer; a save shows an empty list.
 #[inline(never)]
 unsafe fn open_game_screen(save: bool) {
-    let s = st();
+    let s = st(); #[cfg(feature = "mp")] if save { return msg(t!("btm can't save games yet. Your game was not saved."), 320); } // no game is written, so no screen asks for its name (4.G.8, btm's own rule)
     let ok = if save {
         gui::open(t!("LOADGAME.GUI"), gui::M_DIM | gui::M_NOBG, gui::LK_FE)
     } else {

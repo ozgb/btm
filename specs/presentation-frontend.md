@@ -4822,6 +4822,9 @@ not a call: G-Gap 6). `CANCEL`: `PREVIOUS`, closes.
 of `anims/loadgame.gaf`) stays visible; key commands on. `GAMES`, `LOAD` or `GAMENAME` (Enter): `SMLBUTTON`; with a non-empty name no game is written (not available to the module: G-Gaps 4 and 6); the layer closes. `DELETE`: `SMALLBUTTON`, no file is deleted (not available to the module: G-Gap 4), the list is shown again,
 the texts are refreshed; stays. `CANCEL`: `PREVIOUS`, closes.
 
+**btm's own rule: no save screen (in the builds `btm-playtest` loads).** btm writes no saved game, so in these builds the F2 menu's `SAVEGAME` and the end-of-game screen's `SaveGame` open no `LOADGAME.GUI`: after their own sounds, unchanged, the message box
+`btm can't save games yet. Your game was not saved.` (width 320, 4.F.9) opens over the screen they were chosen on. `OK` closes it and leaves that screen as it was, and a battle goes on or stands still as it did under that screen. The save screen as described above is the other builds'.
+
 **The scenarios.** `save-midgame`, `save-targets` and `save-camera` have a `save` line (at tick 900, 150 and 100): the harness writes `savegame\harness.sav` after the
 step of a tick; `load-midgame`, `load-targets`, `load-camera` and `load-input` have a `load` line (`save-midgame`, `save-targets`, `save-camera` and `save-camera`): the run starts the match from that file "as the
 game's load screen does" (`kit:docs/scenario-format.md`, section 5). `load-input` also has `input` lines (the F2 key, a click on the in-game options menu's Resume, a mouse move), which the in-game interface takes in the frames after the load. None opens a layer of this area: the display lists of
