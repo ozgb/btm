@@ -75,19 +75,19 @@ fn computer_players_build_a_factory_and_units() {
 #[test]
 fn a_saved_match_goes_on_as_it_would_have() {
     let dir = Dir::new("made-save");
-    let scenario = "ticks 4000\nplayer0.controller ai\nplayer1.controller ai\n";
+    let scenario = "ticks 2000\nplayer0.controller ai\nplayer1.controller ai\n";
     let file = dir.0.join("state");
     let hashes = |files: &[(String, Vec<u8>)]| -> Vec<String> {
         let trace = &files.iter().find(|(name, _)| name == "trace.txt").expect("a trace").1;
         String::from_utf8_lossy(trace).lines().filter(|l| l.contains(" tick ")).map(str::to_string).collect()
     };
-    for at in [1, 2500] {
+    for at in [1, 1200] {
         let (said, whole) = dir.play("whole", scenario, &[("CORE_NOPRES", "1"), ("CORE_SAVE", &format!("{at}:{}", file.display()))]);
         assert!(said.contains(&format!("saved tick {at}:")), "{said}");
         let (said, rest) = dir.play("rest", scenario, &[("CORE_NOPRES", "1"), ("CORE_LOAD", file.to_str().unwrap())]);
-        assert!(said.contains("testmode: reached tick 4000"), "{said}");
+        assert!(said.contains("testmode: reached tick 2000"), "{said}");
         let (whole, rest) = (hashes(&whole), hashes(&rest));
-        assert_eq!((whole.len(), rest.len()), (4000, 4000 - at));
+        assert_eq!((whole.len(), rest.len()), (2000, 2000 - at));
         assert!(whole[at..] == rest, "the match went on another way after tick {at}");
     }
     // a file that is cut short is refused

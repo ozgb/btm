@@ -864,8 +864,11 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
             live.author.begin(true);
         }
         let ended = live.play(c, &msc, &st, &mut ms, from)?;
-        host(c).saves.running = None;
-        host(c).saves.loaded = None;
+        {
+            let s = &mut host(c).saves;
+            (s.running, s.loaded) = (None, None);
+            s.kept.clear();
+        }
         #[cfg(feature = "mods")]
         {
             live.author.alone = false;
