@@ -7,6 +7,7 @@ mod frametimes;
 #[cfg(feature = "mods")]
 mod mods;
 mod music;
+mod player;
 #[cfg(feature = "gpu-renderer")]
 mod smooth;
 mod sounds;
@@ -28,7 +29,7 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--config FILE] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--config FILE] [--player-settings FILE] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then the settings file's game_dir)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
@@ -44,6 +45,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --frame-rate 30|60|display  with it, and in a build with mods: the pictures a second battles are shown at; 30 is the game's own (default)
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
+  --player-settings FILE  where what you set in the game's menus, and the campaign's progress, are kept (default:
+                   btm/player-settings.bin beside btm-config.toml; --headless keeps none unless it is given)
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
   --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
@@ -465,6 +468,8 @@ struct Args {
     script: Option<String>,
     /// The text of the match a headless run plays alone, with no menus.
     scenario: Option<String>,
+    /// The file the game's own settings and the campaign's progress are kept in, if any.
+    player_settings: Option<std::path::PathBuf>,
     shots: String,
     frames: u32,
     /// a match between people: `--host` or `--join`
@@ -512,6 +517,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         realtime: false,
         script: None,
         scenario: None,
+        player_settings: None,
         shots: ".".into(),
         frames: 600,
         net: None,
@@ -600,6 +606,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--size" => flags.size = Some(parse_size(&v()?).map_err(|e| format!("--size {e}"))?),
             "-c" | "--config" => config_file = Some(v()?),
             "--headless" => a.headless = true,
+            "--player-settings" => a.player_settings = Some(v()?.into()),
             "--realtime" => a.realtime = true,
             "--script" => a.script = Some(v()?),
             "--shots" => a.shots = v()?,
@@ -617,6 +624,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok().filter(|d| !d.is_empty()));
     // a scripted run plays the same whatever the user's own settings are
     let default_config = default_config.filter(|_| !a.headless);
+    a.player_settings = a.player_settings.take().or_else(|| default_config.map(|p| p.with_file_name(player::NAME)));
     let given_config = config_file.as_deref().map(std::path::Path::new);
     let set = flags.over(config::load(given_config, default_config)?);
     a.game = set.game_dir.ok_or_else(|| {
@@ -1380,6 +1388,9 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
         lobby.tick_ms = a.tick_ms;
         engine_core::play::netlobby::install(Box::new(lobby));
     }
+    if let Some(file) = &a.player_settings {
+        engine_core::play::settings::install(Box::new(player::File::open(file.clone())));
+    }
     // a match between people: the join comes first, before a window is opened, so that a code that fails says so at once
     let net = match &a.net {
         Some(n) => match btm_netplay::connect(n)? {
@@ -1762,6 +1773,17 @@ mod tests {
         assert!(run("--config missing.toml", true).is_err());
         assert_eq!(run("--join -c FILE", false), of_file);
         assert!(run("--check-config", true).is_err());
+        // the menus' settings are kept beside the settings file of the user's directory, whatever --config names, and by a scripted run
+        // only where it is told
+        let kept = |s: &str| {
+            let mut v = vec!["--game".to_string(), dir.display().to_string()];
+            v.extend(s.split_whitespace().map(|w| if w == "FILE" { file.display().to_string() } else { w.to_string() }));
+            args(v, Some(&file)).unwrap().player_settings
+        };
+        let beside = Some(dir.join(player::NAME));
+        assert_eq!((kept(""), kept("-c FILE")), (beside.clone(), beside));
+        assert_eq!((kept("--headless"), kept("--headless -c FILE")), (None, None));
+        assert_eq!(kept("--headless --player-settings p.bin"), Some("p.bin".into()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
