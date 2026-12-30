@@ -21,6 +21,7 @@ pub mod removal;
 pub mod gaf_tables;
 pub mod initial_missions;
 pub mod session;
+pub mod settings;
 pub mod engine_slots;
 pub mod eslots_ai;
 pub mod eslots_misc;

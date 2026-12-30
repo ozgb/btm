@@ -1041,6 +1041,7 @@ impl Machine {
         let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
         if mp {
             super::netlobby::declare(&mut manifest);
+            super::settings::declare(&mut manifest);
         }
         #[cfg(feature = "mods")]
         if client {
@@ -1521,7 +1522,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" | "scene" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "settings" | "hooks" | "client" | "scene" => None,
         g => Module::from_name(g),
     }
 }
@@ -1544,8 +1545,9 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCel
         "econworld" => super::worlds::resolve_econ(n),
         "pathworld" => super::worlds::resolve_path(n),
         "display" | "sound" | "music" | "interface" | "commands" => super::present::resolve(g, n),
-        // only the multiplayer build of the presentation module imports it
+        // only the multiplayer build of the presentation module imports these two
         "netlobby" => super::netlobby::resolve(n),
+        "settings" => super::settings::resolve(n),
         #[cfg(feature = "mods")]
         "hooks" => crate::mods::hooks::resolve(n),
         // only the presentation module's mods builds import it
@@ -1597,8 +1599,8 @@ mod tests {
         }
     }
 
-    /// The multiplayer build of the presentation module fits with the core's manifest and netlobby's declaration, and the plain build
-    /// does not import the group. `build` takes the switch itself: the process-wide one stays off for the tests beside it.
+    /// The multiplayer build of the presentation module fits with the core's manifest and the declarations of the netlobby and settings
+    /// groups, and the plain build imports neither. `build` takes the switch itself: the process-wide one stays off for the tests beside it.
     #[test]
     fn the_multiplayer_presentation_fits() {
         #[cfg(feature = "mods")]
@@ -1607,12 +1609,19 @@ mod tests {
         let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
         assert_eq!(imports(wasm_bytes!("presentation_mp")), 8);
         assert_eq!(imports(wasm_bytes!("presentation")), 0);
+        let settings = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "settings").count();
+        assert_eq!((settings(wasm_bytes!("presentation_mp")), settings(wasm_bytes!("presentation"))), (2, 0));
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
         super::super::netlobby::declare(&mut core);
         for slot in core["signatures"]["netlobby"].as_object().unwrap().keys() {
             let d = ImportDesc { group: "netlobby".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
             assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "netlobby.{slot}");
+        }
+        super::super::settings::declare(&mut core);
+        for slot in core["signatures"]["settings"].as_object().unwrap().keys() {
+            let d = ImportDesc { group: "settings".into(), name: slot.clone(), ty: crate::wasm::func_type(&crate::wasm::Engine::default(), vec![], vec![]) };
+            assert!(matches!(resolve_import(&d, &mut HashMap::new()), Ok(Target2::Native(_))), "settings.{slot}");
         }
     }
 
