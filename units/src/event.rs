@@ -9,6 +9,7 @@ use crate::create::{capture, create, holds_number, NewUnit};
 use crate::death::kill;
 use crate::ground::update_water_state;
 use crate::hooks;
+use crate::load;
 use crate::import::{order_flags, send_ownership_transfer, speak, Effect, Speech};
 use crate::place::{attach, place, set_layer};
 use crate::references::{is_listed, notify, unlink};
@@ -217,7 +218,7 @@ pub fn apply(event: Header, size: u32) -> Option<()> {
     match kind {
         kind::CREATE => apply_create(payload(event, size)?),
         kind::KILL_ALL => {
-            remove_units(is_used);
+            kill_all();
             Some(())
         }
         kind::RELOAD_TYPE => apply_reload(payload(event, size)?),
@@ -419,10 +420,23 @@ fn apply_reload(event: ReloadType) -> Option<()> {
     if unit_type as u32 >= types::count() {
         return None;
     }
-    if unit_type != 0 {
+    kill_of_type(unit_type);
+    load::reload_type(unit_type as u32);
+    Some(())
+}
+
+/// `KillAllUnits`.
+pub fn kill_all() {
+    if !game().units().get().is_null() {
+        remove_units(is_used);
+    }
+}
+
+/// `KillUnitsOfType`: the units of a type, of which 0 is none.
+pub fn kill_of_type(unit_type: u16) {
+    if unit_type != 0 && !game().units().get().is_null() {
         remove_units(|unit| unit.def_index().get() == unit_type);
     }
-    Some(())
 }
 
 /// Kills each unit of the pool that `is_gone` picks when its turn comes.
