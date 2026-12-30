@@ -335,7 +335,8 @@ fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate
             return refuse(c, "Emit", "the weapon slot is outside the table of weapons");
         }
     }
-    publish(c, caller, &effect)
+    // mission has no outbox of its own: its publishes (the three wind_meteors kinds of a load) are the engine's (docs/module-abi.md, 18.3)
+    publish(c, if caller == Module::Mission { Module::Engine } else { caller }, &effect)
 }
 
 /// The calls of the `network` group (`interfaces/network.h`), each answered by the engine module's slot of the same name: outside a net

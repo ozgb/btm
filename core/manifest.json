@@ -40,6 +40,7 @@
   },
   "signatures": {
     "units": {"UnitTypeSetAddTypeOrCategory": [["linear", "linear", "linear"], "void"]},
+    "players": {"NewConditions": [[], "linear"], "RegisterConditions": [["linear", "linear"], "void"], "DeleteConditions": [["linear"], "void"]},
     "commands": {"Send": [["linear", "int"], "void"]},
     "engine_host": {"Fail": [["linear", "int"], "void"], "Log": [["linear", "int"], "void"], "TestMode": [[], "int"]},
     "display": {
@@ -543,15 +544,10 @@
       "table_base": 496,
       "blocked": true,
       "engine": {
-        "SetMissionType": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
         "FreeOtaEnumCacheAndMission": "engine free: frees the cache of map names and the mission, which the engine keeps",
-        "AdvanceMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+        "AdvanceMission": "engine load: moves a campaign on to its next mission after a won mission, which no scenario reaches",
         "GetCampaignName": "a query no match makes: it serves the menus and the map list",
-        "LoadCampaign": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-        "LoadMissionByName": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
         "MissionExists": "a campaign query no match makes: it reads the campaign file",
-        "RefreshMapList": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-        "SelectMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
         "ComputeMapChecksum": "a query no match makes: it serves the menus and the map list",
         "GetTerrainLength": "a query no match makes: it serves the menus and the map list",
         "CountMissions": "a query no match makes: it serves the menus and the map list",
@@ -561,8 +557,6 @@
         "GetPlanet": "a query no match makes: it serves the menus and the map list",
         "GetTerrainSizeTier": "a query no match makes: it serves the menus and the map list",
         "GetTranslatedName": "a query no match makes: it serves the menus and the map list",
-        "SelectSchema": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-        "SetMissionUnitPosition": "engine load: the engine places the start units after the steps of docs/schedule.md",
         "GetMemory": "a query no match makes: it serves the menus and the map list",
         "GetNumPlayers": "a query no match makes: it serves the menus and the map list"
       }

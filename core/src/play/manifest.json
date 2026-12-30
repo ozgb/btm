@@ -1761,6 +1761,12 @@
     ],
     "linear"
    ],
+   "SetMissionType": [
+    [
+     "int"
+    ],
+    "void"
+   ],
    "GetMissionIndex": [
     [],
     "int"
@@ -1776,12 +1782,44 @@
     ],
     "int"
    ],
+   "LoadCampaign": [
+    [
+     "linear"
+    ],
+    "void"
+   ],
+   "LoadMissionByName": [
+    [
+     "linear"
+    ],
+    "int"
+   ],
+   "RefreshMapList": [
+    [
+     "int"
+    ],
+    "void"
+   ],
+   "SelectMission": [
+    [
+     "int"
+    ],
+    "int"
+   ],
    "CountStartPositions": [
     [],
     "int"
    ],
    "HasMissionName": [
     [],
+    "int"
+   ],
+   "SelectSchema": [
+    [
+     "int",
+     "linear",
+     "linear"
+    ],
     "int"
    ],
    "GetMissionParams": [
@@ -1800,6 +1838,13 @@
      "linear"
     ],
     "int"
+   ],
+   "SetMissionUnitPosition": [
+    [
+     "int",
+     "linear"
+    ],
+    "void"
    ],
    "CountMissionFeatures": [
     [],
@@ -2439,6 +2484,23 @@
    "Shutdown": [
     [],
     "block"
+   ],
+   "NewConditions": [
+    [],
+    "linear"
+   ],
+   "RegisterConditions": [
+    [
+     "linear",
+     "linear"
+    ],
+    "void"
+   ],
+   "DeleteConditions": [
+    [
+     "linear"
+    ],
+    "void"
    ]
   },
   "presentation": {
@@ -8621,22 +8683,33 @@
    "name": "mission",
    "interface": "mission",
    "majors": {
-    "mission": 2
+    "mission": 2,
+    "files": 3,
+    "players": 5,
+    "wind_meteors": 3,
+    "services": 4
    },
    "layout": 1,
-   "fuel_budget": 55620,
+   "fuel_budget": 88930,
    "size_budget": 7000,
    "exports": [
     "GetGameType",
     "GetNameSlot",
+    "SetMissionType",
     "GetMissionIndex",
     "GetMissionName",
     "GetStartPosition",
+    "LoadCampaign",
+    "LoadMissionByName",
+    "RefreshMapList",
+    "SelectMission",
     "CountStartPositions",
     "HasMissionName",
+    "SelectSchema",
     "GetMissionParams",
     "CountMissionUnits",
     "GetMissionUnit",
+    "SetMissionUnitPosition",
     "CountMissionFeatures",
     "GetMissionFeature"
    ],
@@ -8657,6 +8730,12 @@
      ],
      "linear"
     ],
+    "SetMissionType": [
+     [
+      "int"
+     ],
+     "void"
+    ],
     "GetMissionIndex": [
      [],
      "int"
@@ -8672,12 +8751,44 @@
      ],
      "int"
     ],
+    "LoadCampaign": [
+     [
+      "linear"
+     ],
+     "void"
+    ],
+    "LoadMissionByName": [
+     [
+      "linear"
+     ],
+     "int"
+    ],
+    "RefreshMapList": [
+     [
+      "int"
+     ],
+     "void"
+    ],
+    "SelectMission": [
+     [
+      "int"
+     ],
+     "int"
+    ],
     "CountStartPositions": [
      [],
      "int"
     ],
     "HasMissionName": [
      [],
+     "int"
+    ],
+    "SelectSchema": [
+     [
+      "int",
+      "linear",
+      "linear"
+     ],
      "int"
     ],
     "GetMissionParams": [
@@ -8697,6 +8808,13 @@
      ],
      "int"
     ],
+    "SetMissionUnitPosition": [
+     [
+      "int",
+      "linear"
+     ],
+     "void"
+    ],
     "CountMissionFeatures": [
      [],
      "int"
@@ -8709,20 +8827,140 @@
      "int"
     ]
    },
-   "imports": {},
+   "imports": {
+    "files": {
+     "LengthByName": [
+      [
+       "linear"
+      ],
+      "int"
+     ],
+     "ReadAt": [
+      [
+       "linear",
+       "linear",
+       "int",
+       "int"
+      ],
+      "linear"
+     ],
+     "FindFirst": [
+      [
+       "linear",
+       "linear",
+       "int",
+       "int"
+      ],
+      "int"
+     ],
+     "FindNext": [
+      [
+       "int",
+       "linear"
+      ],
+      "int"
+     ],
+     "FindClose": [
+      [
+       "int"
+      ],
+      "int"
+     ]
+    },
+    "players": {
+     "RegisterConditions": [
+      [
+       "linear",
+       "linear"
+      ],
+      "void"
+     ],
+     "DeleteConditions": [
+      [
+       "linear"
+      ],
+      "void"
+     ],
+     "NewConditions": [
+      [],
+      "linear"
+     ]
+    },
+    "wind_meteors": {
+     "LoadMeteorDefaults": [
+      [
+       "linear"
+      ],
+      "void"
+     ]
+    },
+    "services": {
+     "FatalError": [
+      [
+       "linear"
+      ],
+      "void"
+     ],
+     "TdfFile_Construct": [
+      [
+       "linear"
+      ],
+      "void"
+     ],
+     "TdfFile_Destruct": [
+      [
+       "linear"
+      ],
+      "void"
+     ],
+     "TdfFile_LoadFile": [
+      [
+       "linear",
+       "linear"
+      ],
+      "int"
+     ],
+     "TdfFile_SelectRecord": [
+      [
+       "linear",
+       "linear"
+      ],
+      "int"
+     ],
+     "SimAlloc": [
+      [
+       "int"
+      ],
+      "linear"
+     ],
+     "SimFree": [
+      [
+       "linear"
+      ],
+      "void"
+     ],
+     "Emit": [
+      [
+       "linear",
+       "int"
+      ],
+      "void"
+     ]
+    }
+   },
+   "publishes": {
+    "64": 4,
+    "65": 4,
+    "66": 52
+   },
    "data_base": 655360,
    "table_base": 496,
    "blocked": true,
    "engine": {
-    "SetMissionType": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
     "FreeOtaEnumCacheAndMission": "engine free: frees the cache of map names and the mission, which the engine keeps",
-    "AdvanceMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
+    "AdvanceMission": "engine load: moves a campaign on to its next mission after a won mission, which no scenario reaches",
     "GetCampaignName": "a query no match makes: it serves the menus and the map list",
-    "LoadCampaign": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "LoadMissionByName": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
     "MissionExists": "a campaign query no match makes: it reads the campaign file",
-    "RefreshMapList": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "SelectMission": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
     "ComputeMapChecksum": "a query no match makes: it serves the menus and the map list",
     "GetTerrainLength": "a query no match makes: it serves the menus and the map list",
     "CountMissions": "a query no match makes: it serves the menus and the map list",
@@ -8732,8 +8970,6 @@
     "GetPlanet": "a query no match makes: it serves the menus and the map list",
     "GetTerrainSizeTier": "a query no match makes: it serves the menus and the map list",
     "GetTranslatedName": "a query no match makes: it serves the menus and the map list",
-    "SelectSchema": "engine load: the mission is loaded by the engine before the steps of docs/schedule.md",
-    "SetMissionUnitPosition": "engine load: the engine places the start units after the steps of docs/schedule.md",
     "GetMemory": "a query no match makes: it serves the menus and the map list",
     "GetNumPlayers": "a query no match makes: it serves the menus and the map list"
    }

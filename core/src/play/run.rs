@@ -904,7 +904,7 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         // a match built from a scenario: bits 2 and 3 for game types 1 and 2, bit 2 for game type 3 (what `docs/scenario-format.md` says of 0x0008 is not what the traces hold)
         h.gw16(L::Game::netGameFlags, if st.game_type == 3 { 0x0004 } else { 0x000c });
     }
-    em::set_mission_type(c, st.game_type as i32).map_err(|e| e.to_string())?;
+    call_void(c, Module::Mission, "SetMissionType", &[st.game_type as i32]).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
     super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);

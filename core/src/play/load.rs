@@ -616,11 +616,7 @@ fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> 
         let pp = h.scratch_put(&v).unwrap_or(0);
         let def = defs_base(h) + L::UnitDef::SIZE * t as u32;
         step!(c, call_void(c, Module::Map, "SnapWorldPosToFootprint", &[def as i32, pp as i32]));
-        step!(c, call_void(c, Module::Mission, "SetMissionUnitPosition", &[i, pp as i32]).or_else(|e| {
-            // an engine slot: the engine's native one
-            let _ = e;
-            Ok::<(), crate::wasm::Error>(())
-        }));
+        step!(c, call_void(c, Module::Mission, "SetMissionUnitPosition", &[i, pp as i32]));
         let uaddr = step!(c, call_i(c, Module::Units, "CreateUnit", &[slot as i32, t, pp as i32, 1, 1, 0]));
         let h2 = host(c);
         if uaddr == 0 {

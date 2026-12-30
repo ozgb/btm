@@ -907,3 +907,10 @@ Own check: `cargo test --target x86_64-unknown-linux-musl` (debug) with the two 
 The "debug profile" finding: the stack is now set for the whole test profile (above), not only by a per-test wrapper; the two skipped tests are the known ones failing on the stored game data absent here, not stack related.
 
 **Verdict of round 4 (req1, the head before this note).** 1395 equal, 85 differ, 173 failed, the same as round 3 (play 957 equal, 49 differ, 10 failed; host 123 with the parser vectors equal; no group or scenario worse). Baseline of this round: round 3's 1395 / 85 / 173.
+
+## Mission setup slots moved to the module (spec-mission-slots)
+- The seven setup slots of `mission` (`SetMissionType`, `LoadCampaign`, `LoadMissionByName`, `SelectMission`, `SelectSchema`, `RefreshMapList`, `SetMissionUnitPosition`) are exports of the mission module; the core's native versions, the native mission loader and their unit tests are gone (`play/eslots_mission.rs`). `run.rs`'s `load_match_mission` calls the module's slots (`SetMissionType`, `LoadCampaign`, `LoadMissionByName`) and `load.rs` calls `SetMissionUnitPosition` of the module.
+- `AdvanceMission` (still the engine's) reads the campaign count from the record's `list`, which the module never loads (spec K4): it answers 0 after a module load. When it answers 1 it calls the module's `SelectMission`.
+- `players.RegisterConditions(list, file)` (still a native engine slot) reads the header record from the `TdfFile` the module passes: the current record's handle, a record of the engine module's parse, is written out as text and read again.
+- `Emit` of the mission module (kinds 64, 65, 66) is published from the engine's outbox (ABI 18.3, "An entry with no outbox of its own").
+- The unit tests that played a native load are removed; what the module loads is judged by the traces.
