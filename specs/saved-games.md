@@ -81,8 +81,8 @@ trustworthy as its sender: the modules can end the match over it, as over any br
 
 ## 5. The import group `saves`
 
-Only the multiplayer build of the presentation module imports it, as `netlobby` (`docs/multiplayer-implementation.md`, 10.3). Numbers are 32-bit,
-text is Latin-1.
+Only the multiplayer build of the presentation module, which `btm-playtest` loads, imports it, and the core has it only for that build: the
+plain build and every run without the menus are as they were. Numbers are 32-bit, text is Latin-1.
 
 | Call | What |
 | --- | --- |
@@ -112,6 +112,6 @@ a run with neither has no saved games.
 
 ## 7. Not covered
 
-- 3.1c's own saved games (`kit:docs/scenario-format.md`, the `save` and `load` lines) are neither written nor read.
+- 3.1c's own saved games are neither written nor read.
 - A mod author's "start again" in a match from a save starts that match from its beginning.
 - A state save doesn't outlive an update of btm that changes its version or a module.
