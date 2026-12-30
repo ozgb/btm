@@ -7,6 +7,7 @@ The guide describes the version it is stored with. The notes of a release link t
 - [Starting](#starting)
 - [Playing with other people](#playing-with-other-people)
 - [Settings file](#settings-file)
+- [What btm remembers](#what-btm-remembers)
 - [Command line](#command-line)
 - [Keys](#keys)
 - [Mods](#mods)
@@ -86,6 +87,18 @@ A flag on the command line overrides its setting. A setting that btm doesn't kno
 
 Mods and matches aren't settings: they are given on the command line each time.
 
+## What btm remembers
+
+What you set in the game's own menus stays set the next time you start btm:
+
+- **Options.** Everything on the pages of the Options menu, saved when you press **OK**. **Cancel** saves nothing.
+- **Skirmish.** The map, the players with their sides, colours, teams and starting metal and energy, and the other choices on the screen. They are saved when you press **Start**, or **OK** in the Options menu.
+- **Campaign.** When a campaign mission ends, won or lost, btm notes your side, difficulty, campaign, won and lost missions and the mission to go on with. The next time you open **New Campaign**, that mission is selected: press **Start** to go on. Starting anything else begins the marks anew, and replaces your progress when that mission ends. Nothing is noted when you leave a mission before it ends, and btm has no saved games.
+
+It is all in one file, `player-settings.bin`, in the folder of the [settings file](#settings-file). To start afresh, close btm and delete it. A file that is damaged, or from a version of btm that keeps something else, is ignored, and the next save replaces it.
+
+The screen size on the Options menu's visuals page is kept only when you pick one there, and only while btm's own `size` stays what it was then: change `size` or `--size` and that wins. The game speed applies to the skirmishes and campaign missions you start, not to matches between people.
+
 ## Command line
 
 ### General
@@ -102,6 +115,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--mod-shaders`, `--no-mod-shaders` | The same for `mod_shaders` |
 | `--frame-rate 30`, `--frame-rate 60`, `--frame-rate display` | The same for `frame_rate` |
 | `--config FILE`, `-c FILE` | Reads this settings file in place of the usual one |
+| `--player-settings FILE` | Keeps what [btm remembers](#what-btm-remembers) in this file in place of the usual one |
 | `--version` | Prints the version and the commit |
 
 These do one thing and exit. Each stands alone on the command line:
