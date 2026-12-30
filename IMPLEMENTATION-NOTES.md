@@ -254,3 +254,10 @@ Merge commit `Merge: Bring main into impl/players`; the only conflict was this f
 - Core unit tests: 153 pass, 2 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`. The same two failed on main before this merge (noted in the earlier players round); I did not rerun a clean checkout of main now. The first run failed many tests ("nothing provides ai.LoadProfiles") only because my local `core/modules/*.wasm` were stale; `core/build_modules.sh` fixed that.
 - Verdicts, in order: req1 `refused` (my mistake: `build_modules.sh` had left the mods build, with `hooks.Raise` and the extra data words, in `players/module.wasm`; I submitted that file), req2 `equal` on all 12 recordings after `build.sh` rebuilt the plain module (budgets, scenarios, digest, view not judged: blocked entry).
 - Unclear: nothing new. Note that `core/build_modules.sh` overwrites `players/module.wasm` with the mods build.
+
+## units: merge of origin/main (players, units spec at interfaces-v269)
+- Merge commit `Merge: Bring main into impl/units`; the only conflict was this file, resolved by keeping both sides' notes. The spec diff (v268 to v269) is wording only: K16 became "Settled at `interfaces-v269`" (#1994), the kit allows statics changes in a load bracket, the entry of `units` is unchanged. No module change.
+- `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83636 -> 82467 bytes`; only the `name` custom section is dropped (target_features, producers and btm.manifest remain). `python3 -I tools/manifest.py check` exit 0.
+- Core: `cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. `cargo test --locked --target x86_64-unknown-linux-musl --no-fail-fast` (after `core/build_modules.sh`): 151 pass, 2 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` (both in `eslots_mission`, which the players notes record as failing on main too; I did not rerun main).
+- New verdict (req1, module sha256 6ea8864e…, kit interfaces-v269): `equal` on all 9 recordings.
+- Unclear: nothing new.
