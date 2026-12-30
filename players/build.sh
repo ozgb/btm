@@ -10,6 +10,8 @@ cargo rustc --release $CARGO_FLAGS --target wasm32-unknown-unknown -- -C linker=
  -C link-arg=--import-memory -C link-arg=--import-table -C link-arg=--global-base=524288 -C link-arg=--table-base=368 \
  -C link-arg=--no-entry -C link-arg=-zstack-size=4096 -C link-arg=--gc-sections
 python3 -I ../tools/wasm_nan.py target/wasm32-unknown-unknown/release/players.wasm -o target/nan.wasm
-python3 -I ../tools/wasm_fuel.py target/nan.wasm -o module.wasm
+python3 -I ../tools/wasm_fuel.py target/nan.wasm -o target/metered.wasm
+# The name section goes (the build is then the same in any directory); producers stays.
+"$WASM_TOOLS" strip --delete name target/metered.wasm -o module.wasm
 python3 -I ../tools/manifest.py embed manifest.json module.wasm
 python3 -I ../tools/wasm_nan.py module.wasm --check

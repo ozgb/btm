@@ -21,7 +21,7 @@ mod types;
 mod update;
 
 use block::{is_in_memory, reference_or_null, Vec3};
-use btm_abi::{address_or_null, record, Order, PathOrderAttach, PlayerId, Record, Text, Unit, Word};
+use btm_abi::{address_or_null, record, Order, PathOrderAttach, PlayerId, Record, Text, Unit, UnitTypeSet, Word};
 
 #[no_mangle]
 pub static g_extTdf: Word = Word::new(0);
@@ -57,6 +57,40 @@ fn in_memory<R: Record>(record: R) -> Option<R> {
 #[no_mangle]
 pub extern "C" fn Apply(event: event::Header, size: u32) -> i32 {
     event::apply(event, size).is_some() as i32
+}
+
+record! {
+    /// A 32-bit word of a caller.
+    pub struct Answer: 4 {
+        value: u32 = 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn UnitTypeSetAddTypeOrCategory(set: UnitTypeSet, text: Text, out: Answer) {
+    if let (Some(set), Some(text), Some(out)) = (in_memory(set), in_memory(text), in_memory(out)) {
+        load::add_type_or_category(set, text, out.value());
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn KillAllUnits() {
+    event::kill_all();
+}
+
+#[no_mangle]
+pub extern "C" fn KillUnitsOfType(id: i32) {
+    event::kill_of_type(id as u16);
+}
+
+#[no_mangle]
+pub extern "C" fn ReloadUnitType(id: i32) {
+    load::reload_type(id as u16 as u32);
+}
+
+#[no_mangle]
+pub extern "C" fn FindMissionUnit(name: Text, units: u32, count: i32, after: u32) -> u32 {
+    load::find_mission_unit(name, units, count, after)
 }
 
 #[no_mangle]

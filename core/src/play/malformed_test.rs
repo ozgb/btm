@@ -271,6 +271,12 @@ impl Match {
             let r = call_i(c, m, "Spend", &[at as i32]);
             host(c).scratch_top = mark;
             r
+        } else if kind == UNITS_RELOAD_TYPE {
+            // a reload runs inside the load bracket the console's reload opens
+            load_begin(c, crate::engine::LOAD_RELOAD)?;
+            let r = apply_event(c, m, ev);
+            load_end(c, crate::engine::LOAD_RELOAD);
+            r
         } else {
             apply_event(c, m, ev)
         };

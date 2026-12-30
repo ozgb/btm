@@ -8,6 +8,7 @@ mod fbi;
 mod file;
 mod import;
 mod menus;
+mod mission;
 mod model;
 mod pool;
 mod tdf;
@@ -18,18 +19,19 @@ mod type_list;
 
 pub use classes::movement_limits;
 pub use menus::load_menus;
+pub use mission::find_mission_unit;
 pub use pool::allocate_units;
 
-use crate::block::{game, offset_of, type_flags, with_bits};
+use crate::block::{follow, game, offset_of, type_flags, with_bits};
 use crate::types;
-use btm_abi::{Array, BlockArray, LoadRef, ModelNode, Record, Static, UnitDef};
+use btm_abi::{Array, BlockArray, BlockRef, Field, LoadRef, ModelNode, Record, Static, Text, UnitDef, UnitTypeSet};
 use categories::Categories;
 use fbi::{Sounds, UnitInfo};
 use file::Files;
 use import::{allocate_table, load_script};
 use model::Models;
 use tdf::{Fields, Section, Tdf};
-use text::{stem, until_nul, StoredBytes, TextBuffer};
+use text::{callers_text, stem, until_nul, StoredBytes, TextBuffer};
 
 /// What the load slots work with. It is too large for the stack.
 struct Loader {
@@ -60,6 +62,17 @@ pub fn forget_categories() {
     // SAFETY: each load slot borrows the loader once, and gives it to what it calls.
     unsafe { LOADER.borrow() }.categories.clear();
 }
+
+/// What a reload works with, which is all 0 again when it returns, as it is before the first (the statics are hashed, ABI 12).
+struct Reload {
+    sounds: Sounds,
+    fields: Fields,
+    files: Files,
+    text: TextBuffer,
+}
+
+static RELOAD: Static<Reload> =
+    Static::new(Reload { sounds: Sounds::new(), fields: Fields::new(), files: Files::new(), text: TextBuffer::new() });
 
 fn type_numbers() -> core::ops::Range<u32> {
     1..types::count()
@@ -159,4 +172,68 @@ impl Loader {
             }
         }
     }
+}
+
+/// `UnitTypeSetAddTypeOrCategory`: adds to the set the type that the text names, or else the types of the category it names, and
+/// says in `out` which.
+pub fn add_type_or_category(set: UnitTypeSet, text: Text, out: Field<u32>) {
+    /// The sets have room for the types 0 to 511.
+    const ROOM: u32 = 512;
+    if let Some(number) = types::find_text(text) {
+        if number < ROOM {
+            set.bits().item(number as usize / 8).update(|bits| bits | 1 << (number % 8));
+            out.set(1);
+        }
+        return;
+    }
+    out.set(0);
+    // SAFETY: as in `forget_categories`.
+    let known = unsafe { LOADER.borrow() }.categories.find(callers_text(text.addr()));
+    if let Some(types) = follow(known.unwrap_or(BlockRef::new(0))) {
+        for index in 0..UnitTypeSet::SIZE as usize {
+            set.bits().item(index).update(|bits| bits | types.bits().item(index).get());
+        }
+    }
+}
+
+/// `ReloadUnitType`: reads the file of a type again (`specs/units.md`, "`ReloadUnitType(id)`"), and its script.
+pub fn reload_type(number: u32) {
+    // SAFETY: as in `forget_categories`.
+    let work = unsafe { RELOAD.borrow() };
+    reload(work, number);
+    // SAFETY: all 0 is a valid `Reload`, which is how it starts.
+    unsafe { core::ptr::write_bytes(work, 0, 1) };
+}
+
+fn reload(work: &mut Reload, number: u32) {
+    if number == 0 || number >= types::count() {
+        return;
+    }
+    let unit_type = types::definition(number);
+    if unit_type.flags1().get() & type_flags::KEPT == 0 {
+        return;
+    }
+    let name = unit_type.unit_name().get();
+    if work.files.path(&[b"units\\", stem(until_nul(&name)), b".FBI"]).file_size() == 0 {
+        return;
+    }
+    work.sounds.clear();
+    if let Some(text) = work.files.read(b"gamedata\\", b"sound", b".TDF") {
+        work.sounds.load(Tdf::new(text));
+    }
+    let text = work.files.read(b"units\\", until_nul(&name), b".FBI");
+    if let Some(body) = text.and_then(|text| Tdf::new(text).find_section(b"UNITINFO")) {
+        UnitInfo {
+            unit_type,
+            number,
+            fields: work.fields.list(body),
+            // SAFETY: as in `forget_categories`.
+            categories: &mut unsafe { LOADER.borrow() }.categories,
+            sounds: &work.sounds,
+            text: &mut work.text,
+        }
+        .load();
+    }
+    let name = unit_type.unit_name().get();
+    load_script(unit_type, work.files.path(&[b"scripts\\", stem(until_nul(&name)), b".COB"]));
 }

@@ -7,6 +7,7 @@ mod ending;
 mod event;
 mod hooks;
 mod import;
+mod register;
 mod respawn;
 mod seat;
 mod setup;
@@ -101,4 +102,46 @@ pub extern "C" fn DeactivateConditions(conditions: MissionConditions) {
     if conditions.addr() != 0 {
         conditions.active().set(0);
     }
+}
+
+#[no_mangle]
+pub extern "C" fn SetupPlayerSlot(player: i32, kind: i32) {
+    setup::setup_slot(player, kind);
+}
+
+#[no_mangle]
+pub extern "C" fn InitPlayerResources() {
+    setup::init_resources();
+}
+
+#[no_mangle]
+pub extern "C" fn RebuildAIFeatureCells() {
+    setup::rebuild_feature_cells();
+}
+
+#[no_mangle]
+pub extern "C" fn NewConditions() -> u32 {
+    register::new_conditions()
+}
+
+/// `mission` is the address of a `TdfFile`. A null object is passed over.
+#[no_mangle]
+pub extern "C" fn RegisterConditions(conditions: u32, mission: u32) {
+    if conditions != 0 && mission != 0 {
+        // SAFETY: the caller passes the object `NewConditions` made.
+        register::register_conditions(unsafe { MissionConditions::at(conditions) }, mission);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn FreeConditions(conditions: u32) {
+    if conditions != 0 {
+        // SAFETY: the caller passes a conditions object.
+        register::free_conditions(unsafe { MissionConditions::at(conditions) });
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn DeleteConditions(conditions: u32) {
+    register::delete_conditions(conditions);
 }

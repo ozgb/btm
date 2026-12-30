@@ -24,11 +24,16 @@ impl Categories {
         self.count = 0;
     }
 
+    /// The set of a category that is known.
+    pub fn find(&self, name: Bytes) -> Option<BlockRef<UnitTypeSet>> {
+        let known = self.all[..self.count].iter().find(|category| category.name.get().eq_ignore_ascii_case(name));
+        known.map(|category| category.types)
+    }
+
     /// The set of a category, which is made when the name is new. It is null when there are too many.
     pub fn types(&mut self, name: Bytes) -> BlockRef<UnitTypeSet> {
-        let known = self.all[..self.count].iter().find(|category| category.name.get().eq_ignore_ascii_case(name));
-        if let Some(category) = known {
-            return category.types;
+        if let Some(types) = self.find(name) {
+            return types;
         }
         let Some(place) = self.all.get_mut(self.count) else { return BlockRef::new(0) };
         let types = BlockRef::new(offset_of(allocate_table::<[u8; 64]>(c"CATEGORY MASK", 1)));

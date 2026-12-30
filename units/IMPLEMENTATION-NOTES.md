@@ -2,7 +2,7 @@
 
 ## What was built
 `units/` is a `no_std` Rust cdylib written from `specs/units.md` and the data kit.
-- `src/lib.rs`: all 23 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
+- `src/lib.rs`: all 33 exported slots (Apply, the unit pass, Create/Kill/Death, Build/Repair, the queries, the references, the factory index), the four data words and the imports of the manifest entry, nothing else.
 - `src/math.rs`: the kit runtime's `rotate_point`, `angle_of_vector` and `scaled_cosine` (Align and Bob need them). `rotate_point` computes sin and cos to a correctly rounded 64-bit mantissa with 120-bit fixed-point (i128) Taylor series, then rounds each product to a double as the runtime rule says; there is no 65536-entry table because the window is 32 KiB. `angle_of_vector` is an f64 atan (table of atan(k/16) plus a short series). Both were checked off-line against `runtime/vectors/rotate_point.bin` and `angle_of_vector.bin` (0 mismatches of 5152 and 22795), and `scaled_cosine` against its vector.
 - Speed: a turn works in doubles, and `turn_exact`, the 120-bit way above, is only for a point too near the middle of two ints for them to settle it
   (`turns_are_the_kit_s` in `src/math.rs` compares the two).
@@ -164,6 +164,55 @@ Verdict req11 (module 45,332 bytes): `equal`. `build.sh`: exit 0, last line `met
 Merged `spec-load-units` (pin moved to the new kit; K14 and K15 settled, size budget 48000). No module change.
 Verdict req1 (kit interfaces-v212 / reference-traces-v108, module 45,332 bytes): `equal` on all 9 `units` recordings. `build.sh`: exit 0, last line `metered target/wasm32-unknown-unknown/release/units.wasm: 50392 -> 51055 bytes`.
 
+## Update to the spec with five setup slots (interfaces-v268)
+- `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` are now exports (`src/load.rs`, `src/lib.rs`); the manifest lists them in the kit's order and the two mission imports `CountMissionUnits` and `GetMissionUnit`.
+- `Apply` KILL_ALL and RELOAD_TYPE call the exports. `ReloadUnitType` runs the load's `fbi` rules on one record, with `read_sound_categories` factored out of `LoadUnitTypes`.
+- Core: the engine registrations of `UnitTypeSetAddTypeOrCategory` and `FindMissionUnit` are gone (the core's table of categories too: `unit_type_set_for_word` calls the module); `core/manifest.json` and `core/src/play/manifest.json` carry the kit's `engine` list for units. `python3 -I tools/manifest.py check` passes.
+- The core's `cargo` build and tests could not be run in this sandbox (no host target); the core edit is read-checked only.
+- Verdict: req1 `equal` (scope recordings; budgets, scenarios not judged).
+- `units/build.sh` exit status 0, last line: `wasm_nan.py module.wasm --check` printed nothing (the pass is silent).
+- Unclear in the spec/kit: K16 (category table is a static a reload changes), K18 (null pointers of the setup slots), K19 (where the host puts `GetMissionUnit`'s strings; read as plain linear addresses). The `FindMissionUnit` and reload paths are untested by any recording.
+
+## Update to the five setup slots (interfaces-v268)
+Verdicts, in order: req1 `equal` (9 of 9 recordings); req2 (after the review fixes below) `equal`, 9 of 9.
+`units/build.sh` exits 0; last line: `wrapped target/wasm32-unknown-unknown/release/units.wasm: 76998 -> 75905 bytes`.
+`python3 -I tools/manifest.py check` exits 0. The core calls the module's exports for the five slots and no longer registers them.
+
+Review answers (review.md):
+1. Fixed for the working statics (`PATH`, `TXT`, `FRESH`, `SC`, `IDX`, `INAME`, `IVAL`, `DEPTH`): `ReloadUnitType` saves them and restores them before it returns. The table of category names (`CAT`) still grows, as the spec says (K16 is open); listed in NONCONFORMANT.md.
+2. Not changed: the reload writes the model-size fields with the value the load wrote (same bytes today); the spec's two lists disagree, so it is a question for the maintainer.
+3. Fixed: `FindMissionUnit` checks the `units` array entries and the two name pointers with `mem_ok`.
+4. Fixed: the stray paragraph is gone from the top-level notes.
+5. Noted only (the spec defines the value that way).
+
+Unclear: K16 (hash of the category table across a reload), K18, K19, and the model-size fields in the reload.
+
+## Spec merge (spec-units-slots, model fields of ReloadUnitType)
+Merged `spec-units-slots`: the spec now says the reload writes the model's X/Z min/max, the three sizes and `radius`, and leaves `modelSizeY` from the stored `modelMaxY`/`modelMinY`; the code already did exactly that. Verdict: req1 `equal` on all nine recordings (scope recordings). `units/build.sh` exit 0, last line is that of `wasm_nan.py module.wasm --check`. `tools/manifest.py check` exit 0.
+
+## Review round (review.md)
+1. Fixed: `FindMissionUnit` zeroes its `MU` scratch before it returns.
+2. Kept: `WORK` saves and restores the whole working statics because `fbi()` and the TDF reader dirty most of them; the redundant last write is removed. The size (79,569 bytes) is inside the budget.
+3. Fixed: the note in NONCONFORMANT.md now says a 0 `name` answers 0 without a `GetMissionUnit` call.
+4. Fixed: `UnitTypeSetAddTypeOrCategory` bounds `set`, `text` and `out` with `mem_ok`.
+Verdict req1 (answered as req3 by the gate): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/units.wasm: 77099 -> 75996 bytes`. `python3 -I tools/manifest.py check` exit 0.
+
+## Review round 3 (review.md)
+1. Kept: the category table grows across a reload as spec K16 says (open); in NONCONFORMANT.md.
+2. Kept: the spec says the module tests existence with `LengthByName(p)` and then reads the file as the load does (one `LengthByName`, one `ReadAt`), so an existing file gets two calls; no recording holds the slot (K17).
+3. Kept: past 255 distinct category texts a text gets mask 0 (spec: "at least 64 texts"); the cap is far above any game or mod data.
+4. Fixed: the unterminated-string scans of `UnitTypeSetAddTypeOrCategory` and `FindMissionUnit` stop at the end of memory (`cs_ok`).
+5. Fixed: `read_file` ignores a size of 0x7fff0000 or more.
+Verdict req1 (round 3): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line of its output `python3 -I ../tools/wasm_nan.py module.wasm --check` (exit 0; the build prints `wrapped ...: 77364 -> 76259 bytes`). `python3 -I tools/manifest.py check` exit 0.
+
+## Core: the reload bracket (play/console-units)
+Cause: the core's `reload` console command (`core/src/play/cmds.rs`) published `UNITS_RELOAD_TYPE` with no bracket of the load open, while `reloadaiprofiles` already opened one. The module's `ReloadUnitType` (inside units' `Apply`) calls `LoadAlloc`, which at load depth 0 ends the game with `load_data: LoadAlloc outside a load` (ABI 18.4, 18.6: a reload is a bracket opened before the owner's `Apply` and closed when it returns). Before this change the core did the reload itself, so it needed none.
+Fix: `reload` now calls `load_begin(LOAD_RELOAD)` before `publish_ev` of `UNITS_RELOAD_TYPE` and `load_end(LOAD_RELOAD)` after it (also on an error), as `reloadaiprofiles` does. The core's own unit test in `src/play/eslots_ai.rs` that calls `ReloadUnitType` directly is bracketed the same way. The core's dependencies (`blake3`) are not available offline here, so neither the core build nor its tests could be run; the change is checked by reading. `units/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/units.wasm: 77364 -> 76259 bytes`; `python3 -I tools/manifest.py check` exit 0.
+Verdict req1 (this round, module unchanged): `equal` on 9 of 9 recordings.
+
+## build.sh keeps the producers section
+`units/build.sh` no longer ends with `wasm-tools strip -a`; it now copies the rustc output to `target/units-raw.wasm` and runs the NaN pass, the fuel pass, `manifest.py embed` and the NaN check, as `map/build.sh` and `pathfinding/build.sh` do. The module (84,823 bytes, budget 100000) keeps its producers section (rustc name and version). Verdict req1 (new submission of this module): `equal` on 9 of 9 recordings. `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 77364 -> 76259 bytes`. `python3 -I tools/manifest.py check` exit 0.
+
 ## Typed access through `btm-abi`
 The module's raw addresses, offsets and `static mut` are gone: it reads and writes the shared memory through the records of `../abi`
 (`btm-abi`), so a build of `units/` needs `abi/` beside it. The sections above name functions and files that are no longer there. No
@@ -200,3 +249,15 @@ Where things are:
   in, and the block and the load region at the end of the call are the same. The module is 81,615 bytes, and 88,011 with `mods` (74,219 and
   80,376 before). The stack goes deeper: 1,232 bytes in those calls of its 4,096, against 592, and at most about 1,700 for a model as deep as
   the check lets through.
+
+## Merge of main into impl/units (typed access, `btm-abi`)
+The setup slots of this branch were redone on main's typed code; the sections above that name `src/load.rs`, `Work`, `cs_ok` or `mem_ok` describe the code before this merge.
+- `src/lib.rs`: the five exports `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType`, `FindMissionUnit`, taking records (`UnitTypeSet`, `Text`, `Answer`). A `set`, `text` or `out` that is null or past the memory makes the slot do nothing.
+- `src/event.rs`: `kill_all` and `kill_of_type` (also used by `Apply`'s KILL_ALL and RELOAD_TYPE, which then calls `load::reload_type`); both do nothing when `Game.units` is null.
+- `src/load/mod.rs`: `add_type_or_category` (uses the new `Categories::find`, which `types` shares) and `reload_type`. The reload works in its own static `RELOAD` (sounds, fields, files, text buffer), which is zeroed when the call returns, so the load's statics stay as they were; only the category table can grow (K16, in NONCONFORMANT.md).
+- `src/load/mission.rs`: `FindMissionUnit` with the two mission imports; the 36-byte `MissionUnitInfo` is on the stack, so it has no static.
+- `src/load/text.rs`: `callers_text` (a caller's text up to its NUL or the end of the memory). `Path::file_size` is public.
+- Core: `eslots_misc.rs` has neither `FindMissionUnit` (this branch) nor `AllocateBuckets` (map's export on main), and no test of them; the rest of the core's side (console reload bracket, `UnitTypeSetAddTypeOrCategory` through the module's export, manifests) is as before. The conflicts were in the notes, `eslots_misc.rs`, `lib.rs` and the deleted `load.rs`. The core was not built (no offline crates).
+- Verdict req1 (new submission, module 91,144 bytes, kit interfaces-v268 / reference-traces-v128): `equal` on all 9 `units` recordings (scope recordings).
+- `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`. `python3 -I tools/manifest.py check` exit 0.
+- `cargo test --features mods -- --test-threads=1`: 15 passed. Without `--test-threads=1` the tests SIGSEGV after the first one, on main as well (they share fixed memory maps); no test of the five slots exists, as no recording holds them (K17).

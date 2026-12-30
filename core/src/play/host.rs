@@ -117,6 +117,8 @@ pub struct Host {
     pub files: Option<files::vfs::GameFiles>,
     pub searches: Vec<Option<Search>>,
     pub tdf: Vec<TdfEntry>,
+    /// The record a mission load hands to `players.RegisterConditions`, while that call runs: every `TdfRecord_*` import is answered from it.
+    pub reg_section: Option<files::tdf::Section>,
     // counters for the run
     pub unit_has_script_cache: (),
     pub calls: u64,
@@ -181,6 +183,7 @@ impl Host {
             files: None,
             searches: (0..16).map(|_| None).collect(),
             tdf: Vec::new(),
+            reg_section: None,
             unit_has_script_cache: (),
             calls: 0,
             prof: if std::env::var_os("CORE_PROFILE").is_some() { Some(HashMap::new()) } else { None },

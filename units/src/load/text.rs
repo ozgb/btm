@@ -46,6 +46,21 @@ impl TextBuffer {
     }
 }
 
+/// The text that a caller has at an address, up to its NUL or to the end of the memory, whichever comes first.
+pub fn callers_text(addr: u32) -> Bytes {
+    const LONGEST: u32 = 0x10000;
+    let read = |at: u32| crate::block::is_in_memory(addr.wrapping_add(at), 1).then(|| {
+        // SAFETY: the byte is in the memory.
+        unsafe { btm_abi::Field::<u8>::at(addr.wrapping_add(at)) }.get()
+    });
+    let len = (0..LONGEST).take_while(|&at| read(at).is_some_and(|byte| byte != 0)).count();
+    if len == 0 {
+        return &[];
+    }
+    // SAFETY: the `len` bytes were all in the memory.
+    unsafe { core::slice::from_raw_parts(addr as usize as *const u8, len) }
+}
+
 pub fn is_blank(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
 }
