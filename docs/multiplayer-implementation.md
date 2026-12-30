@@ -483,6 +483,8 @@ From the menus: section 10. From the command line:
 ```
 btm-playtest --game DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...]
              [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1]
+             [--start-positions fixed|random] [--mapping mapped|unmapped] [--line-of-sight true|circular|permanent]
+             [--difficulty easy|medium|hard] [--start-metal N] [--start-energy N]
              (--lan | --advertise IP | --stun HOST:PORT ... | --no-stun) [--port P] [--secret HEX | --secret -]
              [--name S] [--auto-start] [--rejoin-secs N]
              [--watchers N] [--watch-delay SECS]
@@ -495,6 +497,7 @@ btm-playtest --version
 btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun ...) [--lobby]
 btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ...] [--teams ...] [--colors ...] [--ai SLOTS]
             [--player-colors ...] [--computers ...] [--commander-death 0|1] [--ticks N]
+            [--start-positions ...] [--mapping ...] [--line-of-sight ...] [--difficulty ...] [--start-metal N] [--start-energy N]
 btm-netplay --game DIR --out DIR --join [CODE] [--port P]
 btm-netplay --game DIR --out DIR --replay FILE [--slot N]
             [--slot N] [--name S] [--tick-ms N] [--delay N] [--hash-every N] [--drop-ms N] [--to-end] [--ai-mod FILE] [--no-portmap]
@@ -516,6 +519,10 @@ btm-netplay --version
   `--host --map` alone, and what every machine shows (section 7). The room still shows the game's colours.
 - `--computers` gives a value per seat too, for `--host --map` in a build with mods: `-` for the game's AI, or `M:NAME`, an AI of the
   `M`-th mod, for a seat of `--ai` (`specs/mods.md`, section 4.8). The room doesn't show it.
+- `--start-positions`, `--mapping`, `--line-of-sight`, `--difficulty`, `--start-metal` and `--start-energy` are the options of the
+  skirmish screen, for `--host --map` alone; the two resources are 200 to 10000 and the same for every player. Without them a match
+  has fixed positions, an unmapped map, true line of sight, medium difficulty and 1000 of each. The host's terminal can still change
+  the first three (5.7); the room shows guests nothing of the others.
 - `--port P` on a guest binds that port in the place of any free one.
 - `--secret -` reads the host's secret, 10 hex digits, from the first line of stdin; the lines after it are the
   host's terminal. `--secret HEX` is seen by other users of the machine in its process list.
@@ -531,7 +538,9 @@ belong to the port, so btm binding the same port within a second keeps them. btm
 ```
 btm-playtest --game DIR --host --port P --advertise IP --no-stun --secret - \
     --map NAME --players N --sides ARM,CORE,... --teams 1,2,... --colors 0,1,... [--ai 2,3] \
-    [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] --commander-death 0|1 --auto-start --name NAME --net-out DIR
+    [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] --commander-death 0|1 \
+    [--start-positions fixed|random] [--mapping mapped|unmapped] [--line-of-sight true|circular|permanent] \
+    [--difficulty easy|medium|hard] [--start-metal N] [--start-energy N] --auto-start --name NAME --net-out DIR
 btm-playtest --game DIR --join --port Q --no-stun --slot S --name NAME --net-out DIR
 ```
 
@@ -839,8 +848,8 @@ it: each peer adds its own slot, the one thing that differs.
 
 - **Generated matches** (`Generated` in `netplay/src/lib.rs`): the map, three seeds (game, computer draws and
   view) drawn by the host from the system's random source, the options (commander death 0 or 1, start
-  positions fixed or random, mapping, line of sight), and for each player its controller (human or ai), side,
-  colour and team. A colour is written only where it is not the slot's default and a team only where there is
+  positions fixed or random, mapping, line of sight, difficulty), and for each player its controller (human or ai), side,
+  colour, team, and starting metal and energy. An option other than the first two is written only where it is not the default. A colour is written only where it is not the slot's default and a team only where there is
   one. The AI of a computer player that a mod plays is `playerN.computer M NAME`, with *N* the player's number in the match and not its lobby seat.
 - **Names.** `playerN.name NAME` for each player that has one (at most 20 bytes, no control characters). A
   player with no name keeps the default.

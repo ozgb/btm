@@ -130,6 +130,11 @@ These do one thing and exit. Each stands alone on the command line:
 | `--ai 2,3` | Host: the seats of computer players, counted from 0 |
 | `--computers -,-,1:raider,-` | Host: the AI of each seat of `--ai`: `-` for the game's own, or a mod's place in the list of match mods, from 1, and the name of one of its AIs. Without it the game's AI plays them all. It needs the mod in the match ([Loading a mod](#loading-a-mod)) |
 | `--commander-death 0` or `1` | Host: whether a player whose commander dies is out (1, the default) |
+| `--start-positions fixed` or `random` | Host: whether seat 1 starts at the map's first start position and so on (fixed, the default), or everyone at a random one |
+| `--mapping mapped` or `unmapped` | Host: whether the map is shown from the start, or is black until explored (unmapped, the default) |
+| `--line-of-sight true`, `circular` or `permanent` | Host: what units see: hills block their sight (true, the default), they see everything in a circle around them, or everyone sees the whole of the map they have explored |
+| `--difficulty easy`, `medium` or `hard` | Host: how well the game's computer players play (default medium) |
+| `--start-metal N`, `--start-energy N` | Host: what each player starts with, 200 to 10000 (default 1000) |
 | `--auto-start` | Host: starts as soon as every person has joined, without typing `start` |
 | `--lan` | Host: everyone is on your local network |
 | `--advertise IP` | Host: puts this address in the invite code |

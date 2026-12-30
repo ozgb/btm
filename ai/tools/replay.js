@@ -478,6 +478,9 @@ let seenLast = null;
 let randCount = 0;
 let nImports = 0, nWrites = 0;
 const imports = {
+  // LoadProfiles' imports are no lines of a recording: no recording calls the slot
+  files: { LengthByName: () => 0, ReadAt: () => 0 },
+  units: { UnitTypeSetAddTypeOrCategory: () => {} },
   orders: {
     GetOrderType: (mode, unit, target, pos) =>
       doImport('orders.GetOrderType', [], `${mode} ${nameOfAddr(unit)} ${nameOfAddr(target)} ${fmtPos(pos)}`, (r) => parseInt(r)),
@@ -610,7 +613,7 @@ function parseCall(call) {
   return items;
 }
 
-const ENGINE_SLOTS = new Set(['DumpPlayerAI', 'ResetAIPlayers', 'ParseDownloadableAiWeightScripts', 'ReparseAiWeightScriptsIfLimitNotSticky', 'WriteState', 'LoadProfiles']);
+const ENGINE_SLOTS = new Set(['DumpPlayerAI', 'ResetAIPlayers', 'WriteState']);
 
 function runCall(call) {
   if (typeof ex[call.slot] !== "function") {

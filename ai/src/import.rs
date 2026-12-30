@@ -38,7 +38,7 @@ unsafe extern "C" {
     #[link_name = "GetGameType"]
     pub safe fn game_type() -> i32;
     #[link_name = "GetNameSlot"]
-    safe fn get_name_slot(slot: i32) -> u32;
+    pub safe fn get_name_slot(slot: i32) -> u32;
     #[link_name = "GetMissionParams"]
     safe fn get_mission_params(out: &mut MissionParams);
 }
@@ -50,10 +50,40 @@ pub fn surface_metal() -> i32 {
     params.surface_metal
 }
 
-// The manifest lists mission.GetNameSlot and ABI 9.1 wants every listed import and the table import present,
-// though no slot calls it: a table entry that calls it keeps both.
-fn names() {
-    get_name_slot(1);
+// ABI 9.1 wants the `env.__indirect_function_table` import present: a function in a static table entry keeps it.
+fn names() {}
+
+#[link(wasm_import_module = "files")]
+unsafe extern "C" {
+    #[link_name = "LengthByName"]
+    fn length_by_name(name: *const c_char) -> i32;
+    #[link_name = "ReadAt"]
+    fn read_at(name: *const c_char, buffer: u32, offset: i32, size: i32) -> u32;
+}
+
+/// The size of a file of the engine's, or `None` for one that is missing or empty.
+pub fn file_size(name: &CStr) -> Option<u32> {
+    // SAFETY: the import reads the name.
+    u32::try_from(unsafe { length_by_name(name.as_ptr()) }).ok().filter(|size| *size > 0)
+}
+
+/// Reads `size` bytes of a file to the memory at `buffer`. Whether it did.
+pub fn read_file(name: &CStr, buffer: u32, size: u32) -> bool {
+    // SAFETY: the import reads the name, and the callers' buffers have `size` bytes.
+    unsafe { read_at(name.as_ptr(), buffer, 0, size as i32) != 0 }
+}
+
+#[link(wasm_import_module = "units")]
+unsafe extern "C" {
+    #[link_name = "UnitTypeSetAddTypeOrCategory"]
+    safe fn type_set_add(set: &mut [u8; 64], text: &[u8; 256], fix: &mut i32);
+}
+
+/// Adds to `set` the types that `text` names. Whether the scale or limit that goes with them stays fixed.
+pub fn add_to_type_set(set: &mut [u8; 64], text: &[u8; 256]) -> bool {
+    let mut fix = 0;
+    type_set_add(set, text, &mut fix);
+    fix != 0
 }
 
 static KEEP: [fn(); 1] = [names];

@@ -128,6 +128,26 @@
 - Module is 26108 bytes. Verdicts: see below.
 - Verdict: req1 `equal` (all five recordings, every scenario, budgets judged; 26108 bytes, kit interfaces-v124).
 
+### Session on the profile slots (spec-ai-slots, kit interfaces-v268)
+- Added three exports: `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and `LoadProfiles`, and the three imports `files.LengthByName`, `files.ReadAt` and `units.UnitTypeSetAddTypeOrCategory`. The profile-line runner (`run_lines`/`run_line`) is the module's own: tokens, `plan`/`weight`/`limit`, the C-library-style number readers. `Apply` WEIGHT and LIMIT and the `weight`/`limit` lines share `scale_all` and `limit_all`.
+- `LoadProfiles`: `GetNameSlot(7)`, the file by `LengthByName`/`SimAlloc`/`ReadAt` (then `ai\default.txt`), the lines, `SimFree`, then the two weight slots for each active computer player.
+- `names()`/`KEEP` is now an empty function (the `GetNameSlot` import is used by `LoadProfiles`; the table import still needs a table entry).
+- `tools/replay.js` stubs the three new imports (no recording calls them).
+- Core: the three slots are no longer registered in `core/src/play/eslots_ai.rs` (their native code and one test are removed), the reload console command calls the module's `LoadProfiles` in its load bracket, `ResetAIPlayers` (still an engine slot) calls it too, `units.UnitTypeSetAddTypeOrCategory` is a signature of the core (it stays a native slot until units exports it), and `core/manifest.json` and `core/src/play/manifest.json` are updated. `python3 -I tools/manifest.py check` exits 0; the core builds (`build_modules.sh`, then `cargo build --release --target x86_64-unknown-linux-musl`), and the `eslots_ai` and `machine` unit tests pass.
+- Verdicts, in order: req1 `equal` on all 6 recordings of `ai` and all 58 scenarios (digest and view equal), module 42937 bytes.
+- `ai/build.sh`: exit status 0 on the last commit; last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
+- Unclear: the task names a branch `spec-ai`; the repository has `spec-ai-slots`, from which `impl/ai` was cut. No recording holds a call or import of the three new slots or the file calls, so they are judged only by the scenario traces (tick 1 and `console-sight` from tick 110); see `ai/NONCONFORMANT.md`.
+
+### Session on /srv/inbox/review.md (profile slots)
+- Review 1 (risk, `read_double`): fixed. The reader is now exact: a fast path for up to 15 digits and an exponent within ±22, else a bignum division giving a correctly rounded double (ties to even). Tested natively against Rust's parser on 200000 random decimals.
+- Review 2 (nit, unchecked `alloc`): fixed; a 0 from `SimAlloc` is a missing file.
+- Review 3 (nit, docs): `docs/engine-in-wasm.md` and `core/ENGINE-DUTIES.md` now name only `ResetAIPlayers` as the engine's ai slot.
+- Review 4 (nit, `reset_ai_players`): kept. The spec (section 2) says the engine keeps its native default of the slot and nothing calls it; the native reset and the call of `LoadProfiles` are that default. Not reachable in a match.
+
+- Verdicts, in order: req1 `failed` (unknown reason, every recording; the module was 46630 bytes and passed the local replay); req2 `equal` (the previous commit's module, 42937 bytes, as a control); req3 `failed` (the same module without `f64::from_bits`, which was not the cause); req4 `equal` (all 6 recordings, all 58 scenarios, digest and view, see below).
+- Cause of req1 and req3: the new decimal reader left its work areas (`DIG`, `BIG_A`, `BIG_B`) dirty in the statics, and ABI 12 hashes the statics after each tick and makes a change fatal. The areas are now zeroed before `read_double` returns. The local replay cannot show this (it does not hash the statics and no recording runs a `weight` line).
+- `build.sh`: exit status 0 on the last commit; last line `wrapped /tmp/tmp.*/raw.wasm: 43026 -> 42883 bytes`.
+
 ## Typed access through `btm-abi`
 The module's raw addresses and its copies of the memory helpers are gone: it reads and writes the shared memory through the records of
 `../abi` (`btm-abi`), so a build of `ai/` needs `abi/` beside it. No behaviour changed inside the contract, and no spec. Outside it:
@@ -148,3 +168,31 @@ Files of `src/`:
 Not judged by the gate yet, and `tools/unit.js` and `tools/replay.js`, which need the kit, were not run. It was compared with the module before
 the change, plain and `mods`, on 400,000 random slot calls each: the results, the imports with what they were given, and the block at every
 `Emit` and at the end of the call are the same. The work area is all zero after each call, as before.
+
+### Merge of origin/main into impl/ai (typed access, `btm-abi`)
+- Merged with a merge commit. Conflicts: `ai/src/lib.rs` (main split it into modules; this branch's code was redone on the new files) and `ai/IMPLEMENTATION-NOTES.md` (both sides kept).
+- The profile code now lives in `ai/src/profile.rs` in typed records: `UnitDef::ai_weight` (offset 190, added to `abi` with a layout test line), `UnitTypeSet`, `sim().ai_commands_enabled()`, `Static` for the decimal reader's work areas (zeroed before `read_double` returns, ABI 12). `event.rs` has `scale_all`/`limit_all`, shared by `Apply` and the `weight`/`limit` lines. `import.rs` has the `files` and `units` imports and the empty `names()` table keeper. `lib.rs` exports the three slots.
+- Core: the slots stay unregistered; the core builds (`build_modules.sh`, then `cargo build --release --target x86_64-unknown-linux-musl`); `python3 -I tools/manifest.py check` exits 0.
+- Checks: `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.oNiGmg/raw.wasm: 41310 -> 41464 bytes` (module 45949 bytes). `tools/replay.js`: 0 mismatches on all 6 recordings. `cargo test` of the crate cannot build natively (no_std wasm crate). `tools/unit.js` (stubs for the new imports added) traps in `CreateSquadManager` on origin/main's own module too: its harness predates main's typed change; not changed here.
+- Verdict: req1 `equal` on all 6 recordings and all 58 scenarios (digest and view equal), module 45949 bytes, kit interfaces-v268.
+
+## Merge of origin/main (typed block access)
+- `git merge origin/main` reported "Already up to date": main (348df80c) was already merged into `impl/ai` by 5000b58b (`Merge: Bring main into impl/ai`), with the ai module on btm-abi typed records (731f9f8d). No new conflicts to resolve; the core still leaves the three exported slots unregistered.
+- `build.sh`: exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41310 -> 41464 bytes`. `python3 -I tools/manifest.py check`: exit 0.
+- Unit tests: the crate has no `#[test]`s, and `cargo test --offline` fails to build on the host (`#![no_std]` panic handler duplicates std's `panic_impl`; `core::arch::wasm32` missing). This is pre-existing; no test ran.
+- New verdict: req1 `equal` on all 6 ai recordings and all scenarios (kit interfaces-v268, module 45949 bytes).
+
+### Session on the sixth review (review.md, 2 risk, 6 nit)
+- 1 (risk, unchecked `nth`): fixed. `weight_scripts` stops at `min(unitDefCount, Vector::count())`, so a short or null table reads nothing.
+- 2 (risk, hand-written number reader): left. A token of ~770 digits is outside the contract (spec "Profile lines" step 2, about 126 bytes). The statics are zeroed on every path; replacing the reader would change code the scenario traces already judge `equal`.
+- 3 (nit, `ENGINE_SLOTS`): fixed; it lists only `DumpPlayerAI`, `ResetAIPlayers`, `WriteState`.
+- 4 (nit, `names()` comment): fixed; it says only the table import needs the entry.
+- 5 (nit, stale docs): fixed (`scale_all`/`limit_all`; the old SPEC-QUESTIONS line is marked superseded).
+- 6 (nit, `build.sh`): fixed; the survival check now also names `files.LengthByName`, `files.ReadAt` and `units.UnitTypeSetAddTypeOrCategory`.
+- 7 (nit, no test of `profile.rs`): left. No recording reaches it (spec "Not in any recording"); the scenario traces judge it.
+- 8 (nit, core parser duplicate): left. The core's console `weight`/`limit` parser is the engine's own path; the differences are for lines over ~126 bytes, outside the contract.
+- `ai/build.sh`: exit status 0; last line `wrapped /tmp/tmp.kGKkhi/raw.wasm: 41384 -> 41538 bytes`. `python3 -I tools/manifest.py check` exits 0. Module 46023 bytes.
+- Verdict on req1: `equal` (6 recordings, all scenarios, budgets judged).
+
+## ai: name section dropped
+`ai/build.sh` now runs `wasm-tools strip --delete "^name$" module.wasm -o module.wasm` after the fuel pass, before the manifest embed. The producers and target_features sections stay. Build exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41384 -> 41538 bytes`. A clean build in /work/ai and one in a copy of the tree at /tmp/cp (tools, abi, ai, core) give byte-identical modules, sha256 4fa493ce...be546 (43801 bytes), so no path remap was needed. Verdict req1 `equal` on all 6 recordings and all scenarios.

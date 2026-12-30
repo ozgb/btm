@@ -204,3 +204,22 @@ Merged origin/main (spec text only: K16 decided, no behaviour change). units/bui
 - `malformed_test::the_same_events_well_formed_are_taken`: `give` now opens the reload load bracket (`LoadBegin`/`LoadEnd` with `LOAD_RELOAD`) around UNITS_RELOAD_TYPE, as the console's reload does.
 - Checks: `cargo test` in core (target x86_64-unknown-linux-musl, the CI's two skips) all pass; `cargo clippy --all-targets -D warnings` clean with default features and with `--no-default-features` (the `mods` variants could not be built offline). `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83637 -> 82468 bytes`; `python3 -I tools/manifest.py check` exit 0.
 - New verdict (req1, module sha256 6ea8864e…, unchanged): `equal` on all 9 recordings.
+
+## ai: profile slots exported (spec-ai-slots)
+`LoadProfiles`, `ParseDownloadableAiWeightScripts` and `ReparseAiWeightScriptsIfLimitNotSticky` are exports of the ai module; the core no longer registers them (`python3 -I tools/manifest.py check` exits 0). Details in `ai/IMPLEMENTATION-NOTES.md`.
+- Verdicts: req1 `equal` on all 6 ai recordings and all 58 scenarios (kit interfaces-v268).
+- `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
+- Unclear: no recording holds a call or import of the three slots; the task names `spec-ai`, the repository has `spec-ai-slots`.
+- Review round: the weight scale reader is now exact (bignum), and zeroes its work areas before returning (ABI 12 statics hash; req1 and req3 failed without it). Verdicts: req1 `failed`, req2 `equal` (control), req3 `failed`, req4 `equal` on all 6 recordings and 58 scenarios (47272 bytes). `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 43026 -> 42883 bytes`; manifest check exit 0.
+
+## ai: merge of origin/main
+Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` exit 0 (last line `wrapped /tmp/tmp.*/raw.wasm: 41310 -> 41464 bytes`), manifest check exit 0, new verdict req1 `equal` on all recordings and scenarios. `cargo test` cannot build the no_std crate on the host (pre-existing, no tests exist). See `ai/IMPLEMENTATION-NOTES.md`.
+
+## ai: name section dropped
+`ai/build.sh` now runs `wasm-tools strip --delete "^name$" module.wasm -o module.wasm` after the fuel pass, before the manifest embed. The producers and target_features sections stay. Build exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41384 -> 41538 bytes`. A clean build in /work/ai and one in a copy of the tree at /tmp/cp (tools, abi, ai, core) give byte-identical modules, sha256 4fa493ce...be546 (43801 bytes), so no path remap was needed. Verdict req1 `equal` on all 6 recordings and all scenarios.
+
+## units: merge of origin/main (ai slots, players spec, release 0.6.1), kit interfaces-v269
+- Merge commit `Merge: Bring main into impl/units`. Conflicts: `IMPLEMENTATION-NOTES.md` (both sides' notes kept) and `core/src/play/eslots_ai.rs`. In the latter main removed the ai profile slots (now the ai module's); this branch's side removed the engine slot `UnitTypeSetAddTypeOrCategory` (now the units module's export, so `tools/manifest.py check` would fail on it). Result: no engine slot for it, `unit_type_set_for_word` calls the module's export, the unit test of the removed slot is gone, `core/manifest.json` has no `units` signature, `core/src/play/manifest.json` regenerated with `combine`. The CI fixes (`Cats` unit struct, `UnitName=` in the `plan_weight_limit_lines` fixtures, load bracket in `malformed_test`) are kept.
+- Module unchanged: sha256 6ea8864e… (85463 bytes). `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83636 -> 82467 bytes`; it drops only the `name` section. `python3 -I tools/manifest.py check` exit 0.
+- Core: `cargo clippy --locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. `cargo test --locked` (after `build_modules.sh`, with the CI's two skips) all pass with default features; the `--no-default-features` run was not repeated. No test failed, so none to compare with main.
+- Verdicts (kit /data is interfaces-v269): req1 and req2 `equal` on all 9 recordings. The verdict files report `"kit": interfaces-v268`, not v269, so the gate had not moved to v269 when they ran. The spec is still the v268 text; not edited.

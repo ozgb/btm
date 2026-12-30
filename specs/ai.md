@@ -7,33 +7,35 @@ managers that divide those units into ten squads and send each squad orders on t
 each factory and metal maker. It runs no query another module calls and serves no human player: the engine
 calls it per player once a tick, and other modules reach it only through events in its inbox. Its state is the
 per-player `PlayerAI`, the `SquadManager` and its timers, the ten squads, and the match-wide switch of the AI
-commands that the console and the AI profile scripts set.
+commands that the console and the AI profile scripts set. It also reads the match's AI profile script when the match is
+set up, and again on the console's reload, and applies its lines to the weights and limits of the `PlayerAI` records.
 
 ## 2. Interface
 
 ### Slots (`kit:interfaces/ai.h`, version 6.1)
 
-The header's slots, in its order. The engine slots (see the manifest entry) stay in the engine: the host calls
-their native default, and the module does not export them.
+The header's slots, in its order. Three of them stay in the engine (see the manifest entry): the host calls their
+native default, and the module does not export them. The other thirteen are the module's own, `LoadProfiles` and the two
+weight script slots included (`kit:docs/module-abi.md`, section 18.9).
 
 | Slot | When the engine calls it |
 | --- | --- |
 | `Apply` | once for each event in ai's inbox, in the order the events were published; the inbox is delivered before each of the two runs and at each phase boundary |
+| `DumpPlayerAI` | an engine slot: the console's AI dump command, for one player and an open file, outside the tick |
+| `ResetAIPlayers` | an engine slot: nothing calls it; its work is split between `Apply` of `AI_RELOAD_PROFILES` (the reset of the unit tables) and `LoadProfiles` (the profile lines), and this spec states no order between the two |
 | `CreatePlayerAI` | at match set-up, for each player slot in use unless its player is both active and of type 3 |
 | `DestroyPlayerAI` | when a match shuts down, for a player that has a `SquadManager` |
 | `UpdatePlayerAI` | once each tick for each player whose head update reports it in use, in the players phase, right after the line of sight and factory indexes are refreshed |
 | `RebuildFeatureCells` | at the end of a saved game's load, for each player whose `Player.ai` is not null |
+| `ParseDownloadableAiWeightScripts` | a setup slot: inside `LoadProfiles`, for each active computer player (no other call) |
+| `ReparseAiWeightScriptsIfLimitNotSticky` | a setup slot: inside `LoadProfiles`, for each active computer player, right after the slot above (no other call) |
 | `CreateSquads` | at match set-up, for each player slot in use |
 | `FreeSquads` | when a match shuts down, for each player |
 | `UpdateSquads` | once each tick for each player whose head update reports it in use, in the players phase, before the line of sight and factory indexes are refreshed |
 | `CreateSquadManager` | at match set-up, for each player slot in use unless its player is both active and of type 3 |
 | `FreeSquadManager` | when a match shuts down, for a player that has a `SquadManager` |
-| `DumpPlayerAI` | an engine slot: the console's AI dump command, for one player and an open file, outside the tick |
-| `ResetAIPlayers` | an engine slot: the profile reload an `AI_RELOAD_PROFILES` event asks for |
-| `ParseDownloadableAiWeightScripts` | an engine slot: `LoadProfiles`, for each active computer player |
-| `ReparseAiWeightScriptsIfLimitNotSticky` | an engine slot: `LoadProfiles`, for each active computer player |
 | `WriteState` | an engine slot: the trace's dump, once per dump |
-| `LoadProfiles` | an engine slot: at match set-up, after the players are set up |
+| `LoadProfiles` | a setup slot, called with no argument: at match set-up inside the players' set-up (step 25 of `kit:docs/schedule.md`, "The load"), after every player slot in use is set up, and again on a reload of the profiles, which `AI_RELOAD_PROFILES` asks for (`kit:docs/module-abi.md`, sections 18.6 and 18.9; section 2, "Kit gaps") |
 
 `CreateSquadManager` and `CreatePlayerAI` are called together, in that order, for a player that is not both
 active and of type 3 (an inactive player of type 3, a player of type 1 and an inactive player all get both). `CreateSquads` is called for every player slot in use, type 3 included.
@@ -44,28 +46,34 @@ The kit's manifest (`kit:wasm/modules.json`) has the module's entry, and a modul
 In full:
 
 - `name` and `interface`: `ai`.
-- `exports`, in this order (the header's, without the engine slots): `Apply`, `CreatePlayerAI`,
-  `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells`, `CreateSquads`, `FreeSquads`, `UpdateSquads`,
-  `CreateSquadManager`, `FreeSquadManager`.
+- `exports`, in this order: `Apply`, `CreatePlayerAI`, `DestroyPlayerAI`, `UpdatePlayerAI`,
+  `RebuildFeatureCells`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky`,
+  `CreateSquads`, `FreeSquads`, `UpdateSquads`, `CreateSquadManager`, `FreeSquadManager`, `LoadProfiles`. The three
+  slots `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and `LoadProfiles` are setup
+  slots of the module's own (ABI section 18.9).
 - `engine`: `DumpPlayerAI` (a dump query: it writes its report to a file, which no import gives a module),
-  `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` and
-  `LoadProfiles` (the load class), and `WriteState` (a dump query the harness calls). The engine keeps the native
-  default of each, and a module does not export any of them.
+  `ResetAIPlayers` (the entry's reason: "reload: no caller: Apply(AI_RELOAD_PROFILES) and then ai.LoadProfiles do
+  the same") and `WriteState` (a dump query the harness calls). The engine keeps the native default of each, and a
+  module does not export any of them.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2).
-- `majors`: `ai` 6, `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9,
-  `services` 4.
+- `majors`: `ai` 6, `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `files` 3, `units` 7,
+  `targeting` 4, `map` 9, `services` 4.
+- `layout` 1 (ABI section 4.3).
 - `publishes`: `{"96": 16, "97": 24, "98": 12, "240": 44, "241": 16, "243": 12, "245": 16, "246": 16}`, the
   targeting intents SET_UNIT, SET_POS and CLEAR, and the effects ADD_ORDER, QUEUE_BUILD, STOP, ACTIVATE and
   SET_STATES (below, "Effects and intents").
 - `data_base` 294912, `table_base` 144, `fuel_budget` 45100000 and `size_budget` 120000 (the bases: ABI 2 and 16; the budgets: ABI 11.3 and the entry of
-  `kit:wasm/modules.json` at `interfaces-v237`).
+  `kit:wasm/modules.json`).
 - Slot kinds:
 
 | Slot | Kinds |
 | --- | --- |
 | `Apply` | `[linear, int] -> int` |
-| `CreatePlayerAI`, `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells`, `UpdateSquads` | `[int] -> void` |
-| `CreateSquads`, `FreeSquads`, `CreateSquadManager`, `FreeSquadManager` | `[block] -> void` |
+| `CreatePlayerAI`, `DestroyPlayerAI`, `UpdatePlayerAI`, `RebuildFeatureCells`, `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky` | `[int] -> void` |
+| `CreateSquads`, `FreeSquads` | `[block] -> void` |
+| `UpdateSquads` | `[int] -> void` |
+| `CreateSquadManager`, `FreeSquadManager` | `[block] -> void` |
+| `LoadProfiles` | `[] -> void` |
 
 - Imports, every one listed and nothing else:
 
@@ -73,7 +81,7 @@ In full:
 | --- | --- | --- |
 | `orders.GetOrderType` | `[int, block, block, linear] -> int` | the order kind a squad sends its units |
 | `mission.GetGameType` | `[] -> int` | the build rating in a campaign match |
-| `mission.GetNameSlot` | `[int] -> linear` | none of the module's slots calls it; the manifest lists it, so the module imports it |
+| `mission.GetNameSlot` | `[int] -> linear` | the name of the AI script of the match, in `LoadProfiles` |
 | `mission.GetMissionParams` | `[linear] -> void` | the metal of a cell, for placement |
 | `los_radar.GetMapCell` | `[int, int] -> block` | the feature cells |
 | `los_radar.IsPointVisible` | `[block, linear] -> int` | a probe position |
@@ -81,14 +89,17 @@ In full:
 | `weapons.FindTargetableProjectile` | `[block, int] -> block` | an interceptor's target |
 | `weapons.WeaponCanReachPos` | `[block, linear, linear, int] -> int` | whether a unit can fire at the best spot |
 | `economy.GetEnergyUse` | `[int] -> f64` | the energy a unit type makes or uses |
+| `files.LengthByName` | `[linear] -> int` | the size of the AI script, in `LoadProfiles` |
+| `files.ReadAt` | `[linear, linear, int, int] -> linear` | the bytes of the AI script, in `LoadProfiles` |
+| `units.UnitTypeSetAddTypeOrCategory` | `[linear, linear, linear] -> void` | the unit types a `weight` or `limit` line names, in `LoadProfiles` and the two weight script slots |
 | `targeting.GetWeaponTargetUnit` | `[block, int] -> block` | the unit a weapon already aims at |
 | `targeting.FindWeaponTarget` | `[block, int, int] -> block` | a new target for a weapon |
 | `map.CanBuildAt` | `[block, linear, int, block] -> int` | a build position near a feature |
 | `map.CanPlaceUnitFootprint` | `[block, int, linear, int] -> int` | a random placement cell |
 | `services.RandomInt` | `[int] -> int` | every draw |
-| `services.SimAlloc` | `[int] -> linear` | each allocation |
+| `services.SimAlloc` | `[int] -> linear` | each allocation, the buffer of the AI script in `LoadProfiles` included |
 | `services.SimAllocTagged` | `[linear, int] -> linear` | each allocation of a squad table |
-| `services.SimFree` | `[linear] -> void` | the old storage of a growing vector |
+| `services.SimFree` | `[linear] -> void` | the old storage of a growing vector, and the buffer of the AI script |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the build-queue sound event |
 | `services.Emit` | `[linear, int] -> void` | each effect and targeting intent |
 
@@ -96,11 +107,14 @@ A recording shows a publish (`services.Emit`) as a line with the effect's fields
 bytes, and carries the scheduler's own names for some of the other calls: `services.ScheduleTargetingTargetUnit` is
 `targeting.GetWeaponTargetUnit`, `services.ScheduleTargetingFind` is `targeting.FindWeaponTarget`,
 `services.ScheduleMapCanBuildAt` is `map.CanBuildAt` and `services.ScheduleMapCanPlaceUnitFootprint` is
-`map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings").
+`map.CanPlaceUnitFootprint` (`kit:docs/module-abi.md`, "Routes in the recordings"). The calls of `files.LengthByName` and
+`files.ReadAt` are not lines of a recording: it holds the file's `f` line, and the replayer answers the two calls from the
+file's bytes (`kit:docs/replay-format.md`, "The file line" and "The imports of a load").
 
 - Fuel: the module meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and `__fuel_get`.
   The budget is 45100000 units per tick for all of the module's slot calls together (ABI section 11.3, which also
-  gives the load window, and the entry of `kit:wasm/modules.json`). The entry is not `blocked`: the game loads the module,
+  gives the load window, and the entry of `kit:wasm/modules.json`); `LoadProfiles` at match set-up runs before tick 1 and burns
+  from the load window (ABI section 18.3, "Fuel"). The entry is not `blocked`: the game loads the module,
   so the gate judges it in the game's scenarios as well as on its recordings.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
   build runs the kit's canonical-NaN pass, or one written from the rule, on the linked module, before or after the
@@ -108,6 +122,35 @@ bytes, and carries the scheduler's own names for some of the other calls: `servi
   section 2, "NaNs", gives the tool, its exit status and why the order does not matter). The engine's loader refuses a
   module that breaks the rule, and the module cannot count on the engine to rewrite it at load
   (`specs/engine-core.md`, section 4.9).
+
+### Kit gaps
+
+At `interfaces-v268` the kit and its recordings leave these open; each is stated below as the spec treats it:
+
+- **No recording shows the order of the reset and the profile load.** The comments of `kit:interfaces/ai.h` say that `AI_RELOAD_PROFILES` resets
+  the unit tables "then loads the AI profiles as LoadProfiles does", `kit:docs/commands.md` says that the AI module "reads
+  the profile files itself when it consumes it", and `kit:docs/module-abi.md` section 18.6 says, of the reload, that "Ai's `Apply` resets the unit tables of the active
+  computer players, and the core then calls `ai.LoadProfiles` between the same two ticks" (and `kit:docs/schedule.md`, "The load", puts it
+  "between two ticks"). That is the kit's wording, and no recording shows its order. The module's `Apply` loads no profile, and
+  `LoadProfiles` is a slot of the module that the core calls. The recording of `console-sight` (`LoadProfiles`, "What the
+  recordings show") shows, at tick 110's call of `UpdateSquads`, the `vec_ad` entries of both `PlayerAI` records each scaled once, at tick 110 (60 reads
+  as 36; 470 of 470 entries equal the earlier value squared over 100, rounded down), the computer slot's included, and not reset to 100. This spec states what each of the two slots does and no order between them.
+- **The imports of the profile load.** No recording holds the slot's own imports (`LoadProfiles`, "What the recordings
+  show"). The entry's `files.LengthByName` and `files.ReadAt` are no lines of a recording (`kit:docs/replay-format.md`, "The
+  imports of a load"), and the kit's rule for the imports of a load is that `services.SimAlloc` and `services.SimFree` "are compared in order, by
+  the size of each allocation and by which allocation each free names" (`kit:docs/replay-format.md`, "The imports of a load"). No
+  recording holds an allocation line of this slot, so the script's buffer is stated from the entry's import list and ABI
+  section 18.9, not from a recording. Step 2 of `LoadProfiles` states the calls the entry lists,
+  which `kit:docs/module-abi.md` section 18.9 ("The imports they add") describes as reading "the AI script and the weight
+  scripts" into a buffer of `services.SimAlloc` that is freed before the slot returns. The weight scripts of the unit types
+  are the texts of `UnitDef.aiWeight` in the block, and only the AI script is a file, so this spec has the module read one
+  file, and follows the entry.
+- **What `fix` is.** `kit:docs/commands.md` calls the `fix` of the console's `weight` and `limit` "the number of types that word
+  matched (the count the set's lookup returns)", while `kit:interfaces/units.h` says the lookup writes 1 for a type and 0 for a
+  category, and `kit:interfaces/ai.h` says `fix` is 1 or 0. This spec's decision: the lookup writes 1 to the int for a unit type and 0 for a category or a text
+  that matches nothing, and `LoadProfiles` uses that int as the line's `fix`, as the two headers say.
+- **The unit type lookup of the profile load.** `units.UnitTypeSetAddTypeOrCategory` is a slot of units' own entry, and no recording holds a call line or an import line of it. This spec states the arguments the profile
+  lines pass and what `kit:interfaces/units.h` says it returns; how it matches a name is units' own.
 
 ### Arguments outside the block
 
@@ -297,8 +340,13 @@ to `unitDefCount` − 1 whose bit is set in `types` and whose `locked` entry is 
 when `fix` is not 0, `locked` becomes 1.
 
 **RELOAD_PROFILES.** For each player slot 0 to 9 that is active and of type 2, the unit tables of its
-`PlayerAI` are reset (the unit-table reset, below). The profile files' reload is the engine slot `LoadProfiles`,
-which the host does; no recording carries this event (section 8).
+`PlayerAI` are reset (the unit-table reset, below: `vec_ad` 100, `vec_bd` 0, `values` −1, `locked` 0, `counts` 0 and `weights` as
+there, for every unit type 0 to `unitDefCount` − 1), and the outcome is 1. That is all this call does: it runs no profile line, scales no
+weight and reads no file. `LoadProfiles` is a separate call with effects of its own, which never reset a table (it runs its lines on the
+tables as they stand). Each call has the effects stated for it whatever was called
+before it, and this spec states no sequence of the two (`kit:docs/module-abi.md`, section 18.6; section 2, "Kit gaps"). A
+module must therefore not write 100 into `vec_ad` in `LoadProfiles`, nor run a profile line in this `Apply`. No recording holds this event (`kit:docs/replay-format.md`, "Not recorded"); the scenario
+`console-sight` runs it, and what its recording shows of the profile lines, and of the tables they ran on, is under `LoadProfiles`.
 
 **The type set.** `types` is a set of unit type numbers: type n is bit n mod 32 of word n divided by 32, its
 low five bits of n selecting the bit. Only types 1 to `unitDefCount` − 1 are looked at, so type 0 and the bits
@@ -313,47 +361,139 @@ replay runs the entry's engine slots natively (`kit:docs/replay-format.md`, "Aga
 
 ### `ResetAIPlayers()`
 
-For each player slot 0 to 9 that is active and of type 2, the unit tables of its `PlayerAI` are reset
-(the unit-table reset), then `LoadProfiles` runs.
+An engine slot (the manifest's `engine`): the engine keeps its native default, nothing calls it, and the module does not
+export it. Its work is the reset of the unit tables of each active computer player and the profile load, which `Apply` of
+`AI_RELOAD_PROFILES` and `LoadProfiles` split between them, in no order this spec states.
 
 ### `LoadProfiles()`
 
-1. Let *name* be the mission's name slot 7. Read the file it names; when there is none, read `ai\default.txt`.
-   Both are read below the game's data directory, as the mission's other files are. If neither can be read,
-   nothing happens in this step.
-2. Run the text as profile lines (below), then release the file.
-3. For each player slot 0 to 9 that is active and of type 2, run `ParseDownloadableAiWeightScripts` and then
-   `ReparseAiWeightScriptsIfLimitNotSticky` for it.
+A setup slot of the module (`kit:docs/module-abi.md`, section 18.9), with no argument and no result. The players' set-up
+calls it once at match set-up, after the records of every player slot in use are made, and the core calls it again on a reload of the
+profiles (section 2, "Kit gaps", quotes what the kit says of it). It resets no table: it runs the profile lines on the tables as they stand.
 
-**Profile lines.** The text is split at each `\n`; a line's last segment after the final `\n` is a line too.
-Each line is tokenized: tokens are separated by spaces, tabs and other white space; `#` starts a comment and
-ends the line; at most 20 tokens are kept; a token is cut at 126 characters in all. A line with no token does
-nothing. Its first token, compared without case, selects the line's meaning:
+**The imports, in order.**
 
-- `plan`: `SimGlobals.g_aiCommandsEnabled` is set from the difficulties, as PLAN sets it. The word `any` counts
-  only as the second token of the line (the first argument); `easy`, `medium` and `hard` count as any token
-  after the first.
-- `weight`: the second token names a unit type or a category, and the third, read as a number, is the scale;
-  the weights are scaled as a WEIGHT event scales them. When the token is a unit type's name, the weights are
-  fixed (the WEIGHT `fix` 1); when it is a category's name, they are not. A name that is neither sets no type
-  and does not fix.
-- `limit`: the same, with the third token read as an integer and the limits set as a LIMIT event sets them.
-- any other first token: nothing. Every shipped profile holds only `plan`, `weight` and `limit` lines and `//`
-  comment lines, which are lines of the other kind and do nothing.
+1. `mission.GetNameSlot(7)`, once. It gives the address of the name of the match's AI script, a NUL-ended name that the
+   files calls take as it is, or 0 when the slot is empty. An empty slot is outside the contract: no recording holds it,
+   so no gate reaches it, and the kit's header states nothing for it.
+2. The script is read whole. `files.LengthByName(name)` with that address; when the size it gives is above 0,
+   `services.SimAlloc` of a buffer of exactly *size* bytes (no byte is added: the text is cut into lines by its size and is never read
+   to a 0 byte), and `files.ReadAt(name, buffer, 0, size)` with that size, which
+   gives the buffer. A size of 0 (the file is missing or empty), or a read that gives 0, counts as no file, and a buffer
+   that was allocated is freed with `services.SimFree`. With no file, the calls of this step are made again, from `files.LengthByName`,
+   for the name `ai\default.txt` (one backslash); a read that gave 0 for the first name has freed its buffer by then, so the second
+   name allocates its own buffer, and a size of 0 for the first name makes no allocation at all. With no file again, no script runs and the next step is step 5.
+3. The file's `size` bytes are run as profile lines (below). The imports of the lines are the lookups of step 3 of
+   "Profile lines".
+4. `services.SimFree` with the buffer, when a file was read, once its lines have run.
+5. For each player slot 0 to 9 in order whose `Player.active` is not 0 and whose `Player.type` is 2:
+   `ParseDownloadableAiWeightScripts` with the slot, then `ReparseAiWeightScriptsIfLimitNotSticky` with the slot (the
+   imports of each are its own, below).
 
-A missing second or third token counts as an empty token: a `weight` line without one names no type and scales
-by 0.
+What is written: `SimGlobals.g_aiCommandsEnabled` (by `plan` lines and the two weight script slots), and the `vec_ad`,
+`vec_bd`, `values` and `locked` entries of the `PlayerAI` records (by `weight` and `limit` lines). The buffer is the only
+allocation, and it is freed before the slot returns.
+
+**Profile lines.** A text is run as profile lines in these steps. The text of `LoadProfiles` is the file's bytes; the
+text of a unit type is its `UnitDef.aiWeight`, up to its first 0 byte.
+
+1. The text is split at each line feed. The part after the last line feed is a line too, and a line feed at the very end of the text gives no further line.
+2. A line is split into tokens: white space (space, tab, line feed, vertical tab, form feed and carriage return) separates
+   them, and a `#` ends the token before it and the line. At most 20 tokens are kept: a later one is dropped. A token's
+   text ends at its first 0 byte, whatever follows it in the line. A line with no token does nothing. A line whose tokens
+   together are longer than about 126 bytes is outside the contract: no recording holds it, so no gate reaches it, and the kit's header states
+   nothing for it.
+3. The first token, compared without case, selects the line's meaning:
+   - `plan`: the tokens after the first set `SimGlobals.g_aiCommandsEnabled`. *bits* is 8 when the second token is `any`,
+     and each token after the first that is `easy`, `medium` or `hard` sets bit 0, bit 1 or bit 2 (each compared without case;
+     the bits are combined as a set, so a word repeated sets its bit once, and `any` counts only as the second token). The switch becomes 1 when bit 3 (8) of *bits* is set, or when
+     `Game.difficulty` is 0 and bit 0 is set, 1 and bit 1, or 2 and bit 2; it becomes 0 otherwise. A `plan` line of one
+     token has no *bits*, and turns the commands off.
+   - `weight`: one `units.UnitTypeSetAddTypeOrCategory(set, text, out)` is called, with `set` the address of 16 words, all 0, `text` the
+     address of the line's second token (an empty text when the line has fewer than two tokens) and `out` the address
+     of an int that is 0. The call fills the set with the bit of the unit type the text names, or the bits of the category
+     it names, and writes 1 to `out` for a type and 0 for a category or a text that names neither
+     (`kit:interfaces/units.h`). The set, the int and the text are in the module's own memory (a `linear` argument is an address in
+     the shared memory that the object is read from in place, in the module's window or on its stack: `kit:docs/module-abi.md`
+     section 7); which addresses it uses is its own choice. *fix* is that int, 1 or 0, and *scale* is the line's third token read as the C library's decimal
+     number reader reads it (an optional sign, digits with an optional decimal point (so `.5` reads 0.5 and `5.` reads 5) and an optional exponent, up to
+     the first other character; 0 when it has no digit or the line has fewer than three tokens), as a double, and then rounded to the nearest
+     32-bit float. When `SimGlobals.g_aiCommandsEnabled` is not 0, the weights are scaled as a WEIGHT event
+     with that set, *scale* and *fix* scales them (`Apply`, above); when it is 0 nothing is written, and the lookup was
+     made all the same.
+   - `limit`: the same lookup, with *fix* its int, and *limit* the third token read as the C library's integer reader reads it (an
+     optional sign and digits, up to the first other character, so `42abc` reads 42 and `0x10` reads 0; 0 when it has no digits or
+     is missing; `kit:docs/module-abi.md`, `TdfRecord_GetFieldInt`, and `kit:docs/files-gate.md`, "The TDF reading"). When the switch is not 0, the limits are set as a LIMIT event with that set,
+     *limit* and *fix* sets them.
+   - any other first token, `//` included: nothing.
+
+A third token that reads as a hexadecimal number, `inf` or `nan` for a `weight` line, or an integer beyond 32 bits for a `limit` line, is
+outside the contract: no recording holds it, so no gate reaches it, and the kit's header states nothing for it. A `weight` line scales by 0 when its third token is missing, and a `weight` or `limit` line whose second token names nothing
+sets no type and does not fix. Types 1 to `unitDefCount` − 1 only are looked at, as for the events.
+
+**What the recordings show.**
+
+- No recording of ai holds a call line of the slot, and no recording of any subsystem holds a call line of it. The kit's
+  schema marks it `record: false` (`kit:data/replay_schema.json`, and `kit:docs/module-abi.md` section 18.9), and the
+  traces of the scenarios that reach it judge it: tick 1 of every scenario, and `console-sight` from tick 110.
+- The name the slot reads is shown by the kit's recording of the dump: `kit:tests/replay/ai/ai-react.txt`, call at tick 40 of
+  `DumpPlayerAI`, holds `i mission.GetNameSlot 7 = "ai\\default.txt"` (the recording writes the backslash twice), the same
+  file the load of `kit:tests/replay/players/skirmish2.txt` touched below.
+- The one line of the kit that names it is an import line of players' recording, `kit:tests/replay/players/skirmish2.txt`
+  (call at tick 0 of `InitPlayers`, both active players of type 2): `i ai.LoadProfiles`, after the
+  `i units.CreateFactoryIndex 1` line of the second player and before the call's `w` lines, and after it the file line
+  `f "ai\\default.txt" 16092 a611ffe0bb9be4fa781ce9df40a7e55a4bb785f2c7449070178549197ce68ddf` (the recording writes the
+  backslash twice). It is the only file the call touched, so the match's script was that file. The recording holds no
+  import of the slot itself: no `mission.GetNameSlot`, no `files` call (they are no lines of a recording, section 2), no
+  `units.UnitTypeSetAddTypeOrCategory` and no allocation. The arguments and results of step 1 to step 5 above are what the
+  reference does; no recording shows them.
+- What the load left is in the first reads of the four ai recordings that have a human slot 0 and a computer slot 1
+  (`ai-react`, `ai-squads`, `console-sight` and `ui-dialogs`; `ai-squads` also has a third `PlayerAI`, of a human slot):
+  on every `PlayerAI`, 250 of the 279 `vec_ad` entries read other than 100 (29 read 100, one reads 0) and 27 of the
+  279 `vec_bd` entries read 1, the same entries on each `PlayerAI`. On the human slots' `PlayerAI` all 279 `values` entries
+  read -1 and all 279 `locked` entries read 0. On the computer slot's `PlayerAI`, `values` reads -1 for 13 entries, 0 for 57,
+  1 for 29 and another value for 180, and `locked` reads 1 for 262 entries and 0 for 17 (the same counts in the four recordings). So `weight` lines reach every `PlayerAI`, the human slot's included, and `limit` lines only the
+  active players of type 2. The recordings do not hold the script's text.
+- The reload at tick 110 of `console-sight.txt` (the scenario's console line `reloadaiprofiles`,
+  `kit:reference/scenarios/console-sight.txt`): the call of `UpdateSquads` at tick 110 (`a player 0`) reads 235 `vec_ad`
+  entries of each of the two `PlayerAI` records at other values than before, and each is the entry's earlier value times
+  itself divided by 100, rounded down (60 became 36, 20 became 4, 80 became 64; 470 of 470). The call reads no `vec_ad` entry for the other 44 of
+  each record, and each of those has a `vec_bd` entry that reads 1 or a `vec_ad` entry that read 100 or 0. That call reads no `vec_bd`,
+  `values` or `locked` entry, so the recording shows nothing of them. So one run of the profile lines on tables
+  that were not reset, those of the computer slot included, scales the entries of the types whose `vec_bd` entry is 0 once
+  more and leaves the fixed ones, as the `weight` line above says.
 
 ### `ParseDownloadableAiWeightScripts(player)`
 
-`SimGlobals.g_aiCommandsEnabled` becomes 1. For each unit type 1 to `unitDefCount` − 1 whose definition has
-`UnitDef.downloadable` set, when the player's `PlayerAI.vec_bd` entry for it is not 1, the definition's
-`aiWeight` text is run as profile lines when it is not empty.
+A setup slot of the module (`kit:docs/module-abi.md`, section 18.9), with no result, called by `LoadProfiles` for each active
+computer player. `player` is a player slot, 0 to 9, whose `SimGlobals.g_playerAI` entry is not null; any other value is
+outside the contract: no recording holds it, so no gate reaches it, and the kit's header states nothing for it.
+
+1. `SimGlobals.g_aiCommandsEnabled` becomes 1, whether or not any unit type follows.
+2. For each unit type 1 to `unitDefCount` − 1 in order: when its definition has `UnitDef.downloadable` (bit 5 of
+   `UnitDef.flags1`) set, and the player's `PlayerAI.vec_bd` entry for the type is not 1 as it stands when the type is
+   reached (so after the texts of the earlier types), and the first byte of `UnitDef.aiWeight` is not 0, the `aiWeight` text
+   is run as profile lines ("Profile lines" under `LoadProfiles`). An `aiWeight` with no 0 byte among its 64 bytes is
+   outside the contract: no recording holds it, so no gate reaches it, and the kit's header states nothing for it.
+
+The imports, in order: one `units.UnitTypeSetAddTypeOrCategory` for each `weight` or `limit` line of each text that runs, in the
+order of the types and of the lines, with the arguments given under `LoadProfiles`; nothing else (no file, no allocation, no
+draw). The lines act on every player and not only on `player`: `weight` lines on each slot whose `Player.ai` is not null and
+`limit` lines on each active player of type 2, as the events do. `player` decides only which `vec_bd` entries the test reads. A
+`plan` line of a text can turn the commands off for the lines after it, in this call and after it. The writes are those of
+the lines: `SimGlobals.g_aiCommandsEnabled`, and the `vec_ad`, `vec_bd`, `values` and `locked` entries.
+
+What the recordings show: no recording of any subsystem holds a call line of the slot or an import line of it, the kit's
+schema marks it `record: false` (a setup slot, judged by the traces of the scenarios that reach it), and no ai recording reads a
+`UnitDef.aiWeight`. Nothing recorded shows the slot's arguments, imports or writes.
 
 ### `ReparseAiWeightScriptsIfLimitNotSticky(player)`
 
-As `ParseDownloadableAiWeightScripts`, except that the test is the `locked` entry not being 1 rather than the
-`vec_bd` entry.
+As `ParseDownloadableAiWeightScripts`, in every guard, argument, import and write, except that the test of step 2 reads the
+player's `PlayerAI.locked` entry for the type, which is not 1, in place of the `vec_bd` entry. `LoadProfiles` calls it right after
+`ParseDownloadableAiWeightScripts` for the same player, so a type's text can run once in each of the two for each computer player.
+The recordings show as little of it: no recording holds a call line or an import line of the slot (`record: false`, the same
+reason).
 
 ### `CreateSquads(player)`
 
@@ -965,8 +1105,8 @@ are quoted exactly.
 
 The replay gate compares each call's imports (their order, arguments and results), the slot's own arguments and
 result, and the fields `kit:data/replay_schema.json` lists in that slot's read and write sets
-(`kit:docs/replay-format.md`); a field the schema does not list for a slot is not compared, and an effect only as the
-publish's outbox and size. So the examples below are what the gate can see.
+(`kit:docs/replay-format.md`); a field the schema does not list for a slot is not compared, and an effect as its kind, the
+fields of its payload and its size (the `services.Emit` line). So the examples below are what the gate can see.
 
 **The squads**, `console-sight.txt`, call at tick 0 of `CreateSquads` (`a player Player#0`):
 `i services.SimAllocTagged "SQUADS" 320` gives the ten-squad table; `Player#0.groups` becomes
@@ -1070,25 +1210,50 @@ non-zero metal and bit 0x200 of `flags16` set, `(33,19)`, `(188,29)`, `(9,52)` a
 key. The vector grows to one, two and four entries: `SimAlloc 8`, `SimAlloc 16` and `SimAlloc 32`, each
 freeing the one before.
 
-**Not in any recording:** `ResetAIPlayers`, `ParseDownloadableAiWeightScripts`,
-`ReparseAiWeightScriptsIfLimitNotSticky`, `LoadProfiles` and `WriteState`; REACT_TO_ATTACK, PLAN, WEIGHT, LIMIT and RELOAD_PROFILES in `Apply`;
-a `SquadScoutTimer` with five or more
-units and one with no enemy; a build position search from a unit that is not at the player's base (every recorded
-builder is the commander, standing at it); an `EscortTimer` with both squads non-empty; an `AssaultTimer` that
-sends its squad; and a `SpatialTimer` that turns its probe, sees it and sends orders. Only the scenario traces check
-these.
+**Not in any recording:** a call of `ResetAIPlayers`, `WriteState`, `ParseDownloadableAiWeightScripts`,
+`ReparseAiWeightScriptsIfLimitNotSticky` or `LoadProfiles` (none of the six ai recordings holds a call line of any of
+them, and no recording of another subsystem holds one; the kit's schema marks the three setup slots `record: false`, and the
+only line of the kit that names one is the import line `i ai.LoadProfiles` of `kit:tests/replay/players/skirmish2.txt`,
+under `LoadProfiles`); RELOAD_PROFILES in `Apply`; and a `SquadScoutTimer` that finds no enemy (Q1). Only the scenario
+traces check the three setup slots and RELOAD_PROFILES.
+
+**In a recording of ai, and not said to be absent here:**
+
+- REACT_TO_ATTACK: 160 calls of `Apply` in `ai-react.txt` (`Unit#258`, `Unit#251` and `Unit#2`), 251 in `ai-squads.txt`
+  (eight units) and one in `ui-dialogs.txt` (`Unit#252`, its own attacker, `damage` 30000), every one with outcome 1. In
+  `ai-react.txt`, 48 of them draw `RandomInt 300`, publish `Emit (243,Unit#251,0) 12` (STOP with `all` 0) and write
+  `SquadManager#2.nextAction` as the call's tick, plus the draw, plus 30 (48 of 48); the other 112 there, and all those of the
+  other two files, draw nothing, publish nothing and write nothing.
+- PLAN, WEIGHT and LIMIT, one call each, in `ai-react.txt`, each with outcome 1 and `a event.unit null`. PLAN at tick 80
+  (`difficulties` 8). WEIGHT at tick 120 (`scale` 80.0, `fix` 1, only the unit type numbered 144 in the set): the call
+  writes `PlayerAI#1.vec_bd[144].value` and `PlayerAI#2.vec_bd[144].value` as 1 (both entries read 0 before), and the next call
+  that reads the `vec_ad` entries, `UpdateSquads` of the same tick, reads 100 in both where they read 20 before (20 × 80.0 clamps
+  to 100); the recording has no `w` line for them, since the schema lists no `vec_ad` write for `Apply`
+  (`kit:data/replay_schema.json`). LIMIT at tick 160 (`limit` 3, `fix` 1, the same type): the recording shows no write, and
+  the schema lists no `values` or `locked` write for `Apply` either, so its effect on them is not shown.
+- A `SquadScoutTimer` of 5 units or more: `ai-squads.txt` holds draws of range `Game.baseX` (two) and `Game.baseY` (one),
+  which only that branch makes. Its other branch is in several recordings (the draws of ranges 448 and 204).
+- An `AssaultTimer` that sends its squad: 41 ADD_ORDER publishes of `ai-squads.txt` carry `params` 160 and 0; and one that attacks:
+  22 `orders.GetOrderType` calls with mode 3 and a unit as the target. A `SpatialTimer` that sends orders: 25 `orders.GetOrderType`
+  calls with mode 3, no target and a position.
+- A build position search from a unit away from the player's base: `mission-kill-of-type.txt`, call at tick 90 of `UpdateSquads`,
+  tests the cells around (46,18) with `services.ScheduleMapCanPlaceUnitFootprint`, while the `centre` of that
+  player's `PlayerAI` is cell (86,57) (`centreX` 89922600 and `centreZ` 59706620).
+- `kit:docs/replay-format.md` ("Replaying") says of `ai-squads` that its escort timers follow the assault squads and that
+  the assault timers rebalance them by their centroid. This spec has not checked either against the recording.
 
 ## 8. Kit version
 
-Kit `interfaces-v123` and `reference-traces-v68`, the versions the gate judges against. Interface `ai` 6.1. The
-imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `targeting` 4, `map` 9 and
-`services` 4.
+Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against. Interface `ai` 6.1. The
+imports are against `orders` 6, `mission` 2, `los_radar` 5, `weapons` 4, `economy` 5, `files` 3, `units` 7, `targeting` 4,
+`map` 9 and `services` 4. The entry exports `ParseDownloadableAiWeightScripts`, `ReparseAiWeightScriptsIfLimitNotSticky`
+and `LoadProfiles` (ABI section 18.9), and lists `files.LengthByName`, `files.ReadAt` and
+`units.UnitTypeSetAddTypeOrCategory` among its imports.
 
-The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
-canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
+The NaNs rule is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3), and the
+manifest entry's budgets of section 2 at the pin. The pin above holds for the rest of this spec.
 
 The kit's manifest entry is not `blocked`: it has a `fuel_budget` and a `size_budget` (section 2), and the game loads
-the module. `DumpPlayerAI` is an engine slot of the entry, and the module does not export it. One gap is left, and
-the spec works around it:
-
-- `AI_RELOAD_PROFILES` has no way to call `LoadProfiles`, so a module cannot reload the profile files.
+the module. `DumpPlayerAI`, `ResetAIPlayers` and `WriteState` are the entry's engine slots, and the module does not
+export them. What the kit and its recordings leave open is in section 2, "Kit gaps"; this spec states what each slot does and
+not the order of the engine's calls.
