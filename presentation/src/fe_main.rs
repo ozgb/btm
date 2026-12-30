@@ -330,7 +330,7 @@ pub unsafe fn single_keys(l: &mut Layer) {
         if let Some(i) = gui::find_exact(l, b"AnyMsn") {
             gui::set_active(l, i, f.any_mission != 0);
         }
-        gui::w().changed = 1;
+        gui::w().changed = 1; #[cfg(feature = "mp")] crate::settings::save(0);
     }
 }
 

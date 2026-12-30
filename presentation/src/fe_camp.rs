@@ -829,10 +829,10 @@ unsafe fn ng_full() {
     gui::after_open(l);
     gui::full_draw(l);
     ng_geometry(l, true);
-    ng_side_offsets();
+    ng_side_offsets(); #[cfg(feature = "mp")] crate::settings::preselect_side();
     side_controls(l, fe().side);
     difficulty_stage(l);
-    ng_lists(l);
+    ng_lists(l); #[cfg(feature = "mp")] crate::settings::preselect_rows(l);
     let cur = if s.variant == 0 {
         s.ni[N_MISS]
     } else if s.simple != 0 {
@@ -953,9 +953,9 @@ unsafe fn ng_start(l: &mut Layer) -> bool {
         return false;
     }
     release_cursor();
-    s.slot_color = [0, 1];
+    s.slot_color = [0, 1]; #[cfg(feature = "mp")] crate::settings::campaign_start(idx);
     let f = fe();
-    crate::fe_skirm::save_session();
+    crate::fe_skirm::save_session(); #[cfg(feature = "mp")] crate::settings::save(crate::settings::SKIRMISH);
     en().mission = idx;
     s.origin = 0;
     f.pend = P_BRIEF_NOW;
@@ -2143,4 +2143,47 @@ pub unsafe fn end_start(l: &mut Layer) -> bool {
     f.mode = MODE_MENUS;
     f.stage = ST_BR_OPEN;
     false
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the stored progress asks of the campaign's data (4.D.11).
+
+/// The name of the campaign loaded, empty for none.
+#[cfg(feature = "mp")]
+pub unsafe fn loaded_name() -> &'static [u8] {
+    sref(&st().cname)
+}
+
+/// The number of missions of the campaign loaded.
+#[cfg(feature = "mp")]
+pub unsafe fn mission_count() -> i32 {
+    st().cn
+}
+
+/// Whether the list of a side has the campaign `name`.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn side_has(side: i32, name: &[u8]) -> bool {
+    build_list(side);
+    let s = st();
+    (0..s.nl as usize).any(|k| cz(&el!(s.names, el!(s.list, k) as usize)) == name)
+}
+
+/// The new game screen's lists, filled, turn to the campaign `name` and the mission `mission`; a mission it no longer has leaves the
+/// first.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn select_rows(l: &mut Layer, name: &[u8], mission: i32) {
+    let s = st();
+    let (ci, mi) = (s.ni[N_CAMP], s.ni[N_MISS]);
+    let Some(k) = (0..s.nl as usize).find(|&k| cz(&el!(s.names, el!(s.list, k) as usize)) == name) else { return };
+    if ci <= 0 || mi <= 0 {
+        return;
+    }
+    scroll_to(l, ci as usize, k as i32);
+    s.camp_seen = k as i32;
+    fill_missions(l);
+    if mission < s.cn {
+        scroll_to(l, mi as usize, mission);
+    }
 }

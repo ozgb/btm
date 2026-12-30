@@ -39,7 +39,7 @@ mod fs;
 mod math;
 mod pic;
 mod rast;
-mod send;
+mod send; #[cfg(feature = "mp")] mod settings;
 mod screen;
 mod side;
 mod site;
@@ -301,7 +301,7 @@ import_group!(files, "files", {
 });
 
 static mut KEEP: u32 = 0; #[cfg(feature = "mp")] import_group!(netlobby, "netlobby", { State(a, b) -> i32; Act(a, b, c, d, e) -> i32; ClipboardGet(a, b) -> i32; ClipboardSet(a, b) -> i32; MusicKeep(a, b) -> i32; MusicKept(a, b) -> i32; Say(a, b) -> i32; Heard(a, b) -> i32; }); // the multiplayer build only (docs/multiplayer-implementation.md, 10.3): the host program's network side, as fe_net.rs asks it
-static TABLE: [unsafe extern "C" fn(); 1] = [keep_all];
+static TABLE: [unsafe extern "C" fn(); 1] = [keep_all]; #[cfg(feature = "mp")] import_group!(keeper, "settings", { Load(a, b) -> i32; Store(a, b) -> i32; });
 
 unsafe extern "C" fn keep_all() {
     dispraw::keep();
@@ -309,7 +309,7 @@ unsafe extern "C" fn keep_all() {
     interface::keep();
     commands::keep();
     musicraw::keep();
-    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] { client::keep(); scene::keep(); }
+    files::keep(); #[cfg(feature = "mp")] netlobby::keep(); #[cfg(feature = "mods")] { client::keep(); scene::keep(); } #[cfg(feature = "mp")] keeper::keep();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1635,7 +1635,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     d::load();
     e::load();
     build_named();
-    fe::load();
+    fe::load(); #[cfg(feature = "mp")] settings::load();
     // a size under 640 by 480 is that of the menus too: the host's first frame would make `screen` that small (interface spec 4.11)
     let small = (*load.add(1) as i32) < screen::MENU_W || (*load.add(2) as i32) < screen::MENU_H;
     if small || (!AT_MENUS && fe_opt::display_size() != (screen::MENU_W, screen::MENU_H)) {
@@ -1674,7 +1674,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     display::FrameBegin(frame as i32, tick as i32, steps as i32);
     #[cfg(feature = "mods")]
     mods::frame_start();
-    frame::note_time();
+    frame::note_time(); #[cfg(feature = "mp")] settings::frame_start();
     #[cfg(feature = "mp")] music::take_options(); music::frame_start();
 
     if match_event == 1 && mem::g().tables != 0 {
@@ -1689,7 +1689,7 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
         save_prev_units(view);
     }
     e::menus_sync();
-    music::frame_end(); #[cfg(feature = "mp")] music::keep_options();
+    music::frame_end(); #[cfg(feature = "mp")] music::keep_options(); #[cfg(feature = "mp")] settings::frame_end();
     display::FrameEnd();
     // 4.8.4: the module is done in the frame that handles the yes of the exit question
     (ui::quitting() || fe::quitting()) as i32

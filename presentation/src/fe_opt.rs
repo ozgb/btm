@@ -316,7 +316,7 @@ unsafe fn restore_visual() {
     d.shading = 1;
     d.gamma = 12;
     t.disp_w = 640;
-    t.disp_h = 480;
+    t.disp_h = 480; #[cfg(feature = "mp")] crate::settings::size_picked(0, 0);
     crate::b::set_dither(false);
 }
 
@@ -741,7 +741,7 @@ unsafe fn act_effect(n: &[u8]) {
             // the values are saved as the player's settings: no call (4.D.2), but the stored settings of 4.C.4 take every entry from the
             // session's current values (Unrecorded)
             play_opt();
-            crate::fe_skirm::store_all();
+            crate::fe_skirm::store_all(); #[cfg(feature = "mp")] crate::settings::save(crate::settings::OPTIONS | crate::settings::SKIRMISH);
         } else {
             fe::play(text!("PREVIOUS"));
             cancel_values();
@@ -1123,7 +1123,7 @@ pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
         let sz = SIZES[(v.max(0) as usize).min(SIZES.len() - 1)];
         let t = s();
         t.disp_w = sz.0;
-        t.disp_h = sz.1;
+        t.disp_h = sz.1; #[cfg(feature = "mp")] crate::settings::size_picked(sz.0, sz.1);
         if let Some(i) = gui::find_exact(l, text!("VIDVAL")) {
             gui::set_text(l, i, size_text(sz.0, sz.1), false);
         }
@@ -1898,3 +1898,10 @@ unsafe fn brief_selected(l: &mut Layer, gi: usize) -> bool {
 pub unsafe fn hook_select(_l: &mut Layer) {}
 /// A click changed the selection of a list.
 pub unsafe fn list_changed(_l: &mut Layer, _gi: usize) {}
+
+/// The stored display size (4.D.11).
+#[cfg(feature = "mp")]
+pub unsafe fn set_display_size(w: i32, h: i32) {
+    let t = s();
+    (t.disp_w, t.disp_h) = (w, h);
+}
