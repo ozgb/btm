@@ -266,6 +266,11 @@ impl<T: Pod> BlockArray<T> {
         self.offset == 0
     }
 
+    #[inline]
+    pub const fn offset(self) -> u32 {
+        self.offset
+    }
+
     /// The array, which for null has no values to ask for.
     ///
     /// # Safety

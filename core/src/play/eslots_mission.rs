@@ -1,11 +1,11 @@
-//! The engine's slots of `mission` (specs/mission.md, sections 4 and 5) and the conditions slots of `players` that the mission load calls
-//! (`NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`), natively; and the helpers the match setup calls
+//! The engine's slots of `mission` (specs/mission.md, sections 4 and 5) and the engine's calls of the conditions
+//! object, which the `players` module makes (`NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`); and the helpers the match setup calls
 //! (`load_match_mission`, `start_position_count`, `map_exists`, `mission_exists`).
 //!
 //! The record is `Game.net` (a `Ref<Mission>`, block offset); every slot works on it. Texts, tables and the record are allocations of the block.
 //! What the kit leaves out is listed in `/work/core/SPEC-QUESTIONS.md` (Q-conditions and Q-mission).
 use super::engine_slots::engine_slots;
-use super::host::{Host, LOAD_BASE};
+use super::host::Host;
 use super::layout_gen as L;
 use super::machine::*;
 use super::mem::Mem;
@@ -30,10 +30,6 @@ engine_slots! {
     (Mission, "GetTranslatedName", s_get_translated_name),
     (Mission, "GetMemory", s_get_memory),
     (Mission, "GetNumPlayers", s_get_num_players),
-    (Players, "NewConditions", s_new_conditions),
-    (Players, "RegisterConditions", s_register_conditions),
-    (Players, "FreeConditions", s_free_conditions),
-    (Players, "DeleteConditions", s_delete_conditions),
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -212,322 +208,39 @@ fn name_of(h: &Host, rec: u32, i: usize) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// The conditions object (players' engine slots).
+// The conditions object: the slots of the `players` module.
 
-fn class_word(h: &Host, entry: u32) -> u32 {
-    h.mem.r32(LOAD_BASE + 4 * entry)
+/// `players.NewConditions()`: the address of an empty, active conditions object.
+fn new_conditions<C: AsContextMut<Data = Host>>(c: &mut C) -> LResult<u32> {
+    match call_i(c, Module::Players, "NewConditions", &[]) {
+        Ok(0) => Err("players.NewConditions gave no object".into()),
+        Ok(a) => Ok(a as u32),
+        Err(e) => Err(super::load::werr(c, e)),
+    }
 }
 
-/// `players.NewConditions`: an empty conditions object, active, with no victory or defeat conditions (a linear address).
-pub fn new_conditions<C: AsContextMut<Data = Host>>(c: &mut C) -> LResult<u32> {
-    let a = alloc(c, L::MissionConditions::SIZE)?;
+/// `players.RegisterConditions(conditions, file)` with the mission file's header record `gh`: the module reads the record through the
+/// `TdfRecord_*` services, whose record handle (the `TdfFile`'s word at 4, 1 here) the host answers from `gh` itself (the file is the core's own, not the engine module's).
+fn register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32, gh: &Section) -> LResult<()> {
     let h = host(c);
-    h.mem.w32(a + L::MissionConditions::active, 1);
-    Ok(a)
-}
-
-/// C's `%i` after any blanks: decimal, `0x` hex or octal by a leading 0, with a sign. Returns the value and the rest.
-fn scan_i(t: &[u8]) -> Option<(i32, &[u8])> {
-    let mut i = 0;
-    while i < t.len() && matches!(t[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
-        i += 1;
-    }
-    let mut neg = false;
-    if i < t.len() && (t[i] == b'-' || t[i] == b'+') {
-        neg = t[i] == b'-';
-        i += 1;
-    }
-    let mut radix = 10u32;
-    if i + 1 < t.len() && t[i] == b'0' && (t[i + 1] | 0x20) == b'x' && t.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
-        radix = 16;
-        i += 2;
-    } else if i < t.len() && t[i] == b'0' {
-        radix = 8;
-    }
-    let st = i;
-    let mut v: i64 = 0;
-    while i < t.len() && (t[i] as char).to_digit(radix).is_some() {
-        v = v.wrapping_mul(radix as i64).wrapping_add((t[i] as char).to_digit(radix).unwrap() as i64);
-        i += 1;
-    }
-    if i == st {
-        return None;
-    }
-    let v = if neg { -v } else { v };
-    Some((v as i32, &t[i..]))
-}
-
-/// `NAME,i,i,...`: the leading letters, a comma, then `n` integers. Missing parts read as 0.
-fn scan_name_ints(t: &[u8], n: usize) -> (Vec<u8>, Vec<i32>) {
-    let k = t.iter().take_while(|c| c.is_ascii_alphabetic()).count();
-    let name = t[..k].to_vec();
-    let mut vals = vec![];
-    let mut rest = &t[k..];
-    for _ in 0..n {
-        if rest.first() != Some(&b',') {
-            break;
-        }
-        match scan_i(&rest[1..]) {
-            Some((v, r)) => {
-                vals.push(v);
-                rest = r;
-            }
-            None => break,
-        }
-    }
-    vals.resize(n, 0);
-    (name, vals)
-}
-
-/// One condition: a zeroed allocation of `size` with its class word (entry) and, for a class with a base, the base's word at 12;
-/// appended to the victory or the defeat list.
-fn make_condition<C: AsContextMut<Data = Host>>(c: &mut C, list: u32, victory: bool, entry: u32, size: u32, base: bool) -> LResult<u32> {
+    let file = h.scratch_put(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]).ok_or("the scratch area is full")?;
+    h.reg_section = Some(gh.clone());
+    let r = call_void(c, Module::Players, "RegisterConditions", &[list as i32, file as i32]);
     let h = host(c);
-    let m = h.mem;
-    let obj = alloc(c, size)?;
-    let h = host(c);
-    m.w32(obj, class_word(h, entry));
-    if base {
-        m.w32(obj + 12, class_word(h, entry + 1));
-    }
-    let (arr, cnt) = if victory { (L::MissionConditions::victory, L::MissionConditions::victoryCount) } else { (L::MissionConditions::defeat, L::MissionConditions::defeatCount) };
-    let n = m.r32(list + cnt);
-    if n < 16 {
-        m.w32(list + arr + 4 * n, h.off(obj));
-        m.w32(list + cnt, n + 1);
-    }
-    Ok(obj)
+    h.reg_section = None;
+    r.map_err(|e| super::load::werr(c, e))
 }
 
-fn put_name(m: &Mem, at: u32, name: &[u8]) {
-    m.write(at, &name[..name.len().min(31)]);
-}
-
-/// `players.RegisterConditions(conditions, file)` (engine-play.md 4.3, "The conditions a mission file lists"): the header's 18 keys make
-/// the victory and the defeat conditions; an empty list then gets a `VictoryDestroyAllUnits` / `DefeatAllUnitsKilled`.
-pub fn register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32, gh: Option<&Section>) -> LResult<()> {
-    let h = host(c);
-    if list == 0 {
-        return Ok(());
-    }
-    let m = h.mem;
-    if let Some(gh) = gh {
-        let int = |k: &str, d: i32| gh.int_value(k, d);
-        let txt = |k: &str| -> Option<Vec<u8>> {
-            let (v, f) = gh.string_value(k, b"");
-            f.then(|| cut(v, 255))
-        };
-        let anytype = |mut n: Vec<u8>| {
-            if n.eq_ignore_ascii_case(b"ANYTYPE") {
-                n.clear();
-            }
-            n
-        };
-        if int("KillEnemyCommander", 0) != 0 {
-            make_condition(c, list, true, 39, 12, false)?;
-        }
-        if int("DestroyAllUnits", 0) != 0 {
-            make_condition(c, list, true, 34, 12, false)?;
-        }
-        if int("KillAllMobileUnits", 0) != 0 {
-            make_condition(c, list, true, 35, 20, true)?;
-        }
-        if let Some(t) = txt("BuildUnitType") {
-            let c = make_condition(c, list, true, 31, 50, true)?;
-            put_name(&m, c + 16, &t);
-        }
-        if let Some(t) = txt("CaptureUnitType") {
-            let c = make_condition(c, list, true, 33, 44, false)?;
-            put_name(&m, c + 12, &t);
-        }
-        if let Some(t) = txt("KillAllOfType") {
-            let c = make_condition(c, list, true, 37, 54, true)?;
-            put_name(&m, c + 16, &t);
-        }
-        if let Some(t) = txt("KillUnitType") {
-            let (n, v) = scan_name_ints(&t, 1);
-            let c = make_condition(c, list, true, 40, 48, false)?;
-            put_name(&m, c + 12, &n);
-            m.w32(c + 44, v[0] as u32);
-        }
-        if let Some(t) = txt("MoveUnitToRadius") {
-            let (n, v) = scan_name_ints(&t, 3);
-            let c = make_condition(c, list, true, 41, 64, true)?;
-            put_name(&m, c + 16, &anytype(n));
-            m.w32(c + 48, v[0] as u32);
-            m.w32(c + 52, 0x12345678);
-            m.w32(c + 56, v[1] as u32);
-            m.w32(c + 60, (v[2] as u32) << 16);
-        }
-        for (key, entry) in [("UnitTypePassesX", 44u32), ("UnitTypePassesZ", 46)] {
-            if let Some(t) = txt(key) {
-                let (n, v) = scan_name_ints(&t, 1);
-                let c = make_condition(c, list, true, entry, 52, true)?;
-                put_name(&m, c + 16, &anytype(n));
-                m.w32(c + 48, (v[0] >> 4) as u32);
-            }
-        }
-        let t = int("VictoryTimerRunsOut", 0);
-        if t > 0 {
-            let c = make_condition(c, list, true, 43, 16, false)?;
-            m.w32(c + 12, (t as u32).wrapping_mul(30));
-        }
-        if int("CommanderKilled", 0) != 0 {
-            make_condition(c, list, false, 14, 12, false)?;
-        }
-        if int("AllUnitsKilled", 0) != 0 {
-            make_condition(c, list, false, 6, 16, true)?;
-        }
-        if let Some(t) = txt("AllUnitsKilledOfType") {
-            let c = make_condition(c, list, false, 8, 54, true)?;
-            put_name(&m, c + 16, &t);
-        }
-        if let Some(t) = txt("UnitTypeKilled") {
-            let (n, v) = scan_name_ints(&t, 1);
-            let c = make_condition(c, list, false, 16, 48, false)?;
-            put_name(&m, c + 12, &n);
-            m.w32(c + 44, v[0] as u32);
-        }
-        let t = int("DeathTimerRunsOut", 0);
-        if t > 0 {
-            let c = make_condition(c, list, false, 15, 16, false)?;
-            m.w32(c + 12, (t as u32).wrapping_mul(30));
-        }
-        let x = int("AnyUnitPassesX", -1);
-        if x >= 0 {
-            let c = make_condition(c, list, false, 10, 20, true)?;
-            m.w32(c + 16, (x >> 4) as u32);
-        }
-        let z = int("AnyUnitPassesZ", -1);
-        if z >= 0 {
-            let c = make_condition(c, list, false, 12, 20, true)?;
-            m.w32(c + 16, (z >> 4) as u32);
-        }
-    }
-    if m.r32(list + L::MissionConditions::victoryCount) == 0 {
-        make_condition(c, list, true, 34, 12, false)?;
-    }
-    if m.r32(list + L::MissionConditions::defeatCount) == 0 {
-        make_condition(c, list, false, 6, 16, true)?;
-    }
-    Ok(())
-}
-
-/// `players.FreeConditions`: releases the condition objects of both lists (the lists stay empty).
-pub fn free_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) {
-    if list == 0 {
-        return;
-    }
-    let m = host(c).mem;
-    for (arr, cnt) in [(L::MissionConditions::victory, L::MissionConditions::victoryCount), (L::MissionConditions::defeat, L::MissionConditions::defeatCount)] {
-        let n = m.r32(list + cnt).min(16);
-        for i in 0..n {
-            let r = m.r32(list + arr + 4 * i);
-            if r != 0 {
-                let a = host(c).blk(r);
-                sim_free(c, a);
-            }
-            m.w32(list + arr + 4 * i, 0);
-        }
-        m.w32(list + cnt, 0);
-    }
-}
-
-/// `players.DeleteConditions`: frees the condition objects and then the object itself.
-pub fn delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) {
-    if list == 0 {
-        return;
-    }
-    free_conditions(c, list);
+/// `players.FreeConditions(conditions)` and then the object itself: the match-end free of the mission record.
+fn free_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) -> LResult<()> {
+    call_void(c, Module::Players, "FreeConditions", &[list as i32]).map_err(|e| super::load::werr(c, e))?;
     sim_free(c, list);
-}
-
-fn s_new_conditions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    match new_conditions(c) {
-        Ok(a) => {
-            ret_i32(r, a as i32);
-            Ok(())
-        }
-        Err(e) => fatal(c, e),
-    }
-}
-
-/// `RegisterConditions(list, file)`: `file` is the module's `TdfFile` (ABI 18.3), whose current record, a handle of the engine module's parse
-/// (ABI 8.1), is the mission file's header. Its records are written out as text and read again, as `SelectSchema` did for such a file.
-fn s_register_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (list, file) = (au32(a, 0), au32(a, 1));
-    let h = host(c);
-    let current = if file != 0 && h.mem.ok(file, 12) { h.mem.r32(file + 4) } else { 0 };
-    let record = super::services::table(c).get((current as usize).wrapping_sub(1)).copied().flatten();
-    let doc = record.and_then(|e| {
-        let h = host(c);
-        let mut text = Vec::new();
-        engine_text(h, e.addr, false, 0, &mut 0, &mut text)?;
-        Document::parse(&text).ok()
-    });
-    let header = doc.as_ref().and_then(|d| d.root().sections().next());
-    match register_conditions(c, list, header) {
-        Ok(()) => Ok(()),
-        Err(e) => fatal(c, e),
-    }
-}
-
-/// The most levels and records a walk over the module's memory follows (the memory is untrusted: a cycle or a very deep file ends it).
-const ENGINE_WALK_DEPTH: u32 = 256;
-const ENGINE_WALK_STEPS: u32 = 1 << 22;
-
-/// The most text a walk over the module's memory collects (the memory is untrusted).
-const ENGINE_WALK_BYTES: usize = 1 << 26;
-
-/// `n` bytes at `a + off` of the module's memory, or `None` when the address overflows or leaves the memory.
-fn engine_bytes(h: &Host, a: u32, off: u32, n: u32) -> Option<Vec<u8>> {
-    let at = a.checked_add(off)?;
-    h.mem.ok(at, n as usize).then(|| h.mem.read(at, n as usize))
-}
-
-fn engine_text(h: &Host, rec: u32, top: bool, depth: u32, steps: &mut u32, out: &mut Vec<u8>) -> Option<()> {
-    *steps += 1;
-    if depth > ENGINE_WALK_DEPTH || *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
-        return None;
-    }
-    let (child, fields) = (h.mem.r32(rec), h.mem.r32(rec.checked_add(8)?));
-    if !top {
-        out.push(b'[');
-        out.extend(engine_bytes(h, rec, 24, h.mem.r32(rec.checked_add(20)?))?);
-        out.extend(b"]\n{\n");
-    }
-    let mut f = fields;
-    while f != 0 {
-        *steps += 1;
-        if *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
-            return None;
-        }
-        let (nl, vl) = (h.mem.r32(f.checked_add(4)?), h.mem.r32(f.checked_add(8)?));
-        out.extend(engine_bytes(h, f, 12, nl)?);
-        out.push(b'=');
-        out.extend(engine_bytes(h, f, nl.checked_add(13)?, vl)?);
-        out.extend(b";\n");
-        f = h.mem.r32(f);
-    }
-    let mut k = child;
-    while k != 0 {
-        engine_text(h, k, false, depth + 1, steps, out)?;
-        k = h.mem.r32(k.checked_add(4)?);
-    }
-    if !top {
-        out.extend(b"}\n");
-    }
-    Some(())
-}
-
-fn s_free_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    free_conditions(c, au32(a, 0));
     Ok(())
 }
 
-fn s_delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    delete_conditions(c, au32(a, 0));
-    Ok(())
+/// `players.DeleteConditions(conditions)`: the last mission's conditions, null at the first load.
+fn delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) -> LResult<()> {
+    call_void(c, Module::Players, "DeleteConditions", &[list as i32]).map_err(|e| super::load::werr(c, e))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -597,8 +310,7 @@ fn free_record<C: AsContextMut<Data = Host>>(c: &mut C) {
     }
     let list = h.blk(h.g32(L::Game::list_391ed));
     if list != 0 {
-        free_conditions(c, list);
-        sim_free(c, list);
+        let _ = free_conditions(c, list);
         host(c).gw32(L::Game::list_391ed, 0);
     }
     free_tables(c, rec);
@@ -941,6 +653,7 @@ pub fn mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, campaign: &[u8], 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::host::LOAD_BASE;
     use crate::play::engine_slots::call_engine_slot;
     use std::path::PathBuf;
     use crate::wasm::Store;
@@ -1005,26 +718,16 @@ mod tests {
         }
     }
 
+    /// The conditions object is the `players` module's now: the engine's calls of it (`new_conditions`, `free_conditions`, `delete_conditions`).
     #[test]
-    fn conditions_slots() {
+    fn conditions_calls_reach_the_players_module() {
         let mut r = rig("cond");
-        let mut res = [Val::I32(0)];
-        call_engine_slot(&mut r.store, Module::Players, "NewConditions", &[], &mut res).unwrap().unwrap();
-        let Val::I32(list) = res[0] else { panic!() };
-        let list = list as u32;
+        let list = new_conditions(&mut r.store).unwrap();
         let h = host(&mut r.store);
         assert_eq!(h.mem.r32(list + L::MissionConditions::active), 1);
         assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 0);
-        call_engine_slot(&mut r.store, Module::Players, "RegisterConditions", &[Val::I32(list as i32), Val::I32(0)], &mut []).unwrap().unwrap();
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 1);
-        // registering twice adds nothing
-        call_engine_slot(&mut r.store, Module::Players, "RegisterConditions", &[Val::I32(list as i32), Val::I32(0)], &mut []).unwrap().unwrap();
-        call_engine_slot(&mut r.store, Module::Players, "FreeConditions", &[Val::I32(list as i32)], &mut []).unwrap().unwrap();
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 0);
-        call_engine_slot(&mut r.store, Module::Players, "DeleteConditions", &[Val::I32(list as i32)], &mut []).unwrap().unwrap();
-        call_engine_slot(&mut r.store, Module::Players, "DeleteConditions", &[Val::I32(0)], &mut []).unwrap().unwrap();
+        free_conditions(&mut r.store, list).unwrap();
+        delete_conditions(&mut r.store, 0).unwrap();
     }
 
     // The module's own loads, run through its setup slots.

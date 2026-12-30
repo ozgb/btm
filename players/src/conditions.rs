@@ -34,7 +34,7 @@ enum Class {
 /// The entry of `DefeatAllUnitsKilled` as a `UnitScanVisitor`.
 const DEFEAT_ALL_UNITS_KILLED_VISITOR: u32 = 7;
 
-fn class_word(entry: u32) -> u32 {
+pub fn class_word(entry: u32) -> u32 {
     const CLASS_WORDS: u32 = 0x1010_0000;
     // SAFETY: the table starts the load region, and the entry is in it.
     unsafe { Field::at(CLASS_WORDS + 4 * entry) }.get()
@@ -306,29 +306,39 @@ fn entries(list: List, count: Field<i32>) -> impl Iterator<Item = Option<Mission
     (0..count.get().clamp(0, 16) as usize).map(move |index| follow(list.item(index).get()))
 }
 
+/// Gives an empty victory list the condition to destroy all units. False when nothing could be allocated.
+pub fn add_default_victory(conditions: MissionConditions) -> bool {
+    let Some(condition) = import::alloc::<MissionCondition>() else { return false };
+    condition.class_word().set(Class::VictoryDestroyAllUnits.word());
+    conditions.victory().item(0).set(reference(condition));
+    conditions.victory_count().set(1);
+    true
+}
+
+/// Gives an empty defeat list the condition that all units are killed. False when nothing could be allocated.
+pub fn add_default_defeat(conditions: MissionConditions) -> bool {
+    let Some(condition) = import::alloc::<DefeatAllUnitsKilled>() else { return false };
+    condition.class_word().set(Class::DefeatAllUnitsKilled.word());
+    condition.visitor_class_word().set(class_word(DEFEAT_ALL_UNITS_KILLED_VISITOR));
+    conditions.defeat().item(0).set(BlockRef::new(reference(condition).offset()));
+    conditions.defeat_count().set(1);
+    true
+}
+
 /// Whether every victory condition is met. An empty list gets the condition to destroy all units.
 pub fn all_victories_met(conditions: MissionConditions) -> bool {
-    let (list, count) = (conditions.victory(), conditions.victory_count());
-    if count.get() == 0 {
-        let Some(condition) = import::alloc::<MissionCondition>() else { return false };
-        condition.class_word().set(Class::VictoryDestroyAllUnits.word());
-        list.item(0).set(reference(condition));
-        count.set(1);
+    if conditions.victory_count().get() == 0 && !add_default_victory(conditions) {
+        return false;
     }
-    entries(list, count).all(|condition| condition.is_some_and(is_met))
+    entries(conditions.victory(), conditions.victory_count()).all(|condition| condition.is_some_and(is_met))
 }
 
 /// Whether a defeat condition is met. An empty list gets the condition that all units are killed.
 pub fn any_defeat_met(conditions: MissionConditions) -> bool {
-    let (list, count) = (conditions.defeat(), conditions.defeat_count());
-    if count.get() == 0 {
-        let Some(condition) = import::alloc::<DefeatAllUnitsKilled>() else { return false };
-        condition.class_word().set(Class::DefeatAllUnitsKilled.word());
-        condition.visitor_class_word().set(class_word(DEFEAT_ALL_UNITS_KILLED_VISITOR));
-        list.item(0).set(BlockRef::new(reference(condition).offset()));
-        count.set(1);
+    if conditions.defeat_count().get() == 0 && !add_default_defeat(conditions) {
+        return false;
     }
-    entries(list, count).flatten().any(is_met)
+    entries(conditions.defeat(), conditions.defeat_count()).flatten().any(is_met)
 }
 
 /// What a unit's end is to the conditions.

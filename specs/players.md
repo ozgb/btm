@@ -11,10 +11,17 @@ other subsystems' work (the head, the body and the tail), then the finish once p
 the engine reach players with events through `Apply`. Players' own writes into units go out as effects to
 units, its grants of resources as events to economy.
 
-Players also sets up its own data when a match loads (`InitPlayers`): for each player slot in use it clears the
-player's economy figures, its clocks and its counts, gives it a record of unit resources and a map of what it has
-explored, and has the records of ai, units and los_radar made for it; then it has ai read the profiles of the
-computer players. It reads no file and keeps nothing in the load region.
+Players also sets up its own data when a match is set up and when it loads. Before the load it fills a player slot
+(`SetupPlayerSlot`) and, as the mission loads, frees the previous conditions object (`DeleteConditions`), builds a new one
+(`NewConditions`) and fills it from the mission file's record (`RegisterConditions`); at the end of a match it frees the condition objects
+(`FreeConditions`). In the load
+(`InitPlayers`), for each player slot in use it clears the player's economy figures, its clocks and its counts, gives it
+a record of unit resources and a map of what it has explored, and has the records of ai, units and los_radar made for it;
+then it has ai read the profiles of the computer players. After the load it gives each player its starting metal and energy
+(`InitPlayerResources`) and has ai rebuild the feature cells of the computer players (`RebuildAIFeatureCells`). All of
+these are exports of the module (`kit:docs/module-abi.md`, section 18.9). Only `RegisterConditions` reads a file, and it
+reads the mission file's record that its caller selected, through two TDF imports; the module keeps nothing in the load
+region.
 
 ## 2. Interface
 
@@ -32,20 +39,29 @@ computer players. It reads no file and keeps nothing in the load region.
 | `RegionSize`, `Init` | once per match, at its load, before any event and before the first tick |
 | `InitPlayers` | a load slot (`kit:docs/module-abi.md`, section 18.1): once per match, while it loads, at step 25 of `kit:docs/schedule.md`, "The load", after `Init` and before the first tick; never in a tick |
 | `Shutdown` | once per match, when it is unloaded |
+| `SetupPlayerSlot` | a setup slot (`kit:docs/module-abi.md`, section 18.9): before the steps of the load, outside any tick, once for each player slot below the match's player count, in any game type; the setup sets the slot's `info.side` and colour before the call for a slot of a human or a computer, and for an open slot sets neither; at tick 1 every scenario's player records show what it left |
+| `NewConditions` | a setup slot: at the start of every mission or map load, right after `DeleteConditions`; its result becomes `Game.list_391ed` |
+| `RegisterConditions` | a setup slot: in the same load, once the mission file's header is the file's current record, with the object `NewConditions` made and the mission file |
+| `DeleteConditions` | a setup slot: at the start of every mission or map load, with the previous `Game.list_391ed` (null at the first load of a process) |
+| `FreeConditions` | a match-end slot: when the mission record is freed, with `Game.list_391ed` when it is not null |
+| `InitPlayerResources` | a setup slot, after the steps of the load: once in a match of game type 1 or 3, and twice in one of game type 2 (`kit:docs/schedule.md`, "What the steps promise"): the first after the commanders are made, the second after the players phase on the load stream |
+| `RebuildAIFeatureCells` | a setup slot: once per match load, after the last call of `InitPlayerResources` |
 
 ### The engine's slots
 
-The kit's entry (`kit:wasm/modules.json`, `modules`, the entry named `players`) names 16 slots under `engine`. By
-ABI section 6, "Engine slots", each stays in the engine: the host calls the engine's native slot, the module
-doesn't export it, and the native slot reads and writes the module's state in the block, the region included
-(section 3). They are 14 slots of the engine's setting up and tearing down of a match (`LoadDefaultAIScript`,
-`FreePlayers`, `InitPlayerResources`, `LoadPlayerControllers`, `LoadPlayers`, `SavePlayers`,
-`RebuildAIFeatureCells`, `SetupPlayerSlot`, `LoadConditions`, `SaveConditions`, `RegisterConditions`,
-`FreeConditions`, `DeleteConditions`, `NewConditions`), `UpdateBlink` (presentation) and `WriteState` (a dump
-query, ABI 9.3, "What stays in the engine"). `InitPlayers` is the module's own load slot. Of the others, `InitPlayerResources` gives each player its starting resources, after the
-steps of the load, and no module runs it: a module's load takes the branch of no saved game and `InitPlayers`
-reads nothing of the resources (`kit:docs/schedule.md`, "The load", "What the steps promise").
-This spec describes only what the engine's slots leave in the block that the module's slots read (section 3).
+The kit's entry (`kit:wasm/modules.json`, `modules`, the entry named `players`) names 9 slots under `engine`:
+`LoadDefaultAIScript`, `FreePlayers`, `LoadPlayerControllers`, `LoadPlayers`, `SavePlayers`, `UpdateBlink`,
+`LoadConditions`, `SaveConditions` and `WriteState`. By ABI section 6, "Engine slots", each stays in the engine: the host
+calls the engine's native slot, the module doesn't export it, and the native slot reads and writes the module's state in the
+block, the region included (section 3). They are the engine's saved game slots (`LoadPlayerControllers`, `LoadPlayers`,
+`SavePlayers`, `LoadConditions`, `SaveConditions`), the engine's freeing of the player slots at the end of a match
+(`FreePlayers`), `LoadDefaultAIScript` (no caller: it runs `ai.LoadProfiles` and nothing else, ABI 18.9, "What stays in
+`engine`"), `UpdateBlink` (presentation) and `WriteState` (a dump query, ABI 9.3, "What stays in the engine"). Since
+`interfaces-v266` (#1966) (the entry is the same from `interfaces-v266`) the seven setup slots of section 18.9 are the module's own exports: `SetupPlayerSlot`,
+`InitPlayerResources`, `RebuildAIFeatureCells`, `NewConditions`, `RegisterConditions`, `DeleteConditions` and
+`FreeConditions`. `InitPlayers` is the module's own load slot (section 18.1), and the host runs the native default of
+a setup slot only for an entry whose module it does not load. This spec describes also what the engine's slots leave in
+the block that the module's slots read (section 3).
 
 ### The manifest entry
 
@@ -56,9 +72,14 @@ The kit's entry for players is the module's entry, and this spec follows it exac
   `pathfinding` 4, `movement` 5, `ai` 6, `economy` 5, `services` 4.
 - `data_base` 524288 and `table_base` 368: the module's window is the 32768 bytes (the manifest's `window`)
   from 524288, and its table range the 32 entries (`table_slots`) from 368 (ABI 2).
-- `exports`, in this order: `Apply`, `UpdatePlayers`, `InitPlayers`, `DeactivateConditions`,
-  `UpdatePlayersOnStream`, `UpdatePlayerHead`, `UpdatePlayerBody`, `UpdatePlayerTail`, `UpdatePlayersFinish`,
-  `RegionSize`, `Init`, `Shutdown`. `InitPlayers` is the load slot, and a module that lacks it is refused (ABI 18.8).
+- `exports`, in this order: `Apply`, `UpdatePlayers`, `InitPlayers`, `InitPlayerResources`,
+  `RebuildAIFeatureCells`, `SetupPlayerSlot`, `DeactivateConditions`, `RegisterConditions`, `FreeConditions`,
+  `DeleteConditions`, `UpdatePlayersOnStream`, `NewConditions`, `UpdatePlayerHead`, `UpdatePlayerBody`,
+  `UpdatePlayerTail`, `UpdatePlayersFinish`, `RegionSize`, `Init`, `Shutdown`: 19 slots, within the 32 of the
+  table range. `InitPlayers` is the load slot, and a module that lacks it is refused (ABI 18.8); a module that lacks
+  one of the seven setup slots is refused too (ABI 18.9, "Which kit a module is judged at").
+- `engine`: the nine slots of the section above, each with the entry's reason; the module exports none of them.
+- `layout` 1 (ABI 4.3).
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase`, `g_region` (ABI 8.2). The module reads
   `g_game`, `g_simGlobals`, `g_blockBase` and `g_region`; `g_region` is the address of its region in every
   slot after `Init`, so the module keeps no pointer of its own.
@@ -67,8 +88,12 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 | Slot | Kinds |
 | --- | --- |
 | `Apply` | `[linear, int] -> int` (the event, its size) |
-| `UpdatePlayers`, `UpdatePlayersFinish`, `InitPlayers` | `[] -> void` |
+| `UpdatePlayers`, `UpdatePlayersFinish`, `InitPlayers`, `InitPlayerResources`, `RebuildAIFeatureCells` | `[] -> void` |
+| `SetupPlayerSlot` | `[int, int] -> void` (the player slot, the type as a sign-extended byte) |
 | `DeactivateConditions` | `[block] -> void` (the conditions object) |
+| `RegisterConditions` | `[linear, linear] -> void` (the conditions object, the mission file) |
+| `FreeConditions`, `DeleteConditions` | `[linear] -> void` (the conditions object) |
+| `NewConditions` | `[] -> linear` (the address of the new conditions object) |
 | `UpdatePlayersOnStream` | `[int] -> void` (the stream: 0 main, 1 load) |
 | `UpdatePlayerHead` | `[int] -> int` |
 | `UpdatePlayerBody` | `[int, int] -> int` (the player, the stream) |
@@ -81,8 +106,8 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 
 | Import | Kinds | Used for |
 | --- | --- | --- |
-| `mission.GetGameType` | `[] -> int` | the game type: 1 campaign, 2 skirmish, 3 multiplayer |
-| `mission.GetMissionParams` | `[linear] -> void` | the respawn's lava test (a `MissionParams` of the module's own) |
+| `mission.GetGameType` | `[] -> int` | the game type: 1 campaign, 2 skirmish, 3 multiplayer; also `SetupPlayerSlot` (no gate compares the number of its calls: the game type is read, not changed, during the slot) and `InitPlayerResources` (once for each of the ten players, section 4) |
+| `mission.GetMissionParams` | `[linear] -> void` | the respawn's lava test; `InitPlayerResources` in game type 1, once for each of the ten players (a `MissionParams` of the module's own) |
 | `units.CreateUnit` | `[int, int, linear, int, int, int] -> block` | the respawned commander |
 | `units.FindUnitTypeId` | `[linear] -> int` | a unit type by name (conditions, the respawn) |
 | `units.RefreshFactoryIndex` | `[int] -> void` | the pass, per player |
@@ -111,11 +136,15 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 | `ai.CreateSquadManager` | `[block] -> void` | `InitPlayers`: a player's squad manager |
 | `ai.CreatePlayerAI` | `[int] -> void` | `InitPlayers`: a player's AI state |
 | `ai.LoadProfiles` | `[] -> void` | `InitPlayers`: the profiles of the computer players, once, after the last player |
+| `ai.RebuildFeatureCells` | `[int] -> void` | `RebuildAIFeatureCells`: the feature cells of a player, for each player slot 0 to 9 whose `ai` is not null, in order |
 | `economy.Spend` | `[linear] -> int` | the giver's spend of an announced transfer (an `EconomySpend` of the module's own) |
 | `economy.UpdatePlayerEconomy` | `[int] -> void` | the pass, a player whose body gives 2 |
 | `services.RandomInt` | `[int] -> int` | the respawn's position |
-| `services.SimAlloc` | `[int] -> linear` | the condition an empty list gets (section 4, "Checks"); a player's record of unit resources and map of what it has explored (`InitPlayers`) |
-| `services.LoadAlloc` | `[int] -> linear` | none: the entry lists it and the module imports it (ABI 9.1, "the lists are exact"), and `InitPlayers` makes no call of it |
+| `services.TdfRecord_GetFieldInt` | `[handle, linear, int] -> int` | `RegisterConditions`: the integer keys of the mission file's record, in the order of section 4 (the record, the key, the default) |
+| `services.TdfRecord_GetFieldString` | `[handle, linear, linear, int, linear] -> int` | `RegisterConditions`: the text keys of the same record (the record, a 256-byte buffer of the module's own, the key, 256, the default text) |
+| `services.SimAlloc` | `[int] -> linear` | the condition an empty list gets (section 4, "Checks"); a player's record of unit resources and map of what it has explored (`InitPlayers`); the conditions object (`NewConditions`) and each condition `RegisterConditions` makes |
+| `services.SimFree` | `[linear] -> void` | `FreeConditions` and `DeleteConditions`: each condition; `DeleteConditions` alone also the conditions object itself; `InitPlayers`: the old `explored` array when it is not null |
+| `services.LoadAlloc` | `[int] -> linear` | none: the entry lists it and the module imports it (ABI 9.1, "the lists are exact"), and no slot of the module calls it (ABI 18.2: a setup slot makes no `LoadAlloc`; `InitPlayers` makes none) |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the sim events of section 2, "Events" |
 | `services.SchedPassDeliver` | `[int] -> void` | the pass, before each step (section 4, the pass) |
 | `services.Emit` | `[linear, int] -> void` | every effect and event the module publishes |
@@ -123,15 +152,17 @@ The kit's entry for players is the module's entry, and this spec follows it exac
 - `publishes`, the kinds and sizes `Emit` takes (ABI 9.3): 0 (`ECONOMY_RESET`, 12), 4 (`ECONOMY_INCOME`, 24),
   128 (`LOS_RADAR_UPDATE_UNIT`, 8), 133 (`LOS_RADAR_RECALCULATE`, 8), 208 (`PLAYERS_EFFECT_KILL_UNIT`, 12), 209
   (`PLAYERS_EFFECT_SEND_UNIT`, 12), 210 (`PLAYERS_EFFECT_CAPTURE_UNIT`, 48). The module's slots publish 0 (only
-  `InitPlayers`), 4, 133, 208, 209 and 210; 128 is published only by an engine slot. Every route of these kinds
+  `InitPlayers`), 4, 133, 208, 209 and 210; 128 is published only by an engine slot. None of the seven setup slots
+  publishes anything. Every route of these kinds
   is synchronous except economy's two (`kit:data/routes.csv`), so an effect to units or los_radar has been applied
   when `Emit` returns, and its writes are in the block for what the module reads after it. Economy's routes
   are queued, and an effect published outside a tick, as the load's is, is delivered at once like a synchronous
   one (`kit:docs/schedule.md`, "Routes"), so the record economy resets for kind 0 is reset when `Emit` returns.
 - `blocked`: true. By ABI 4.2 an entry with `blocked` has no `.wasm` of the repository's own build, and the host
   runs the native default for every slot unless a clean-room module is beside the exe; the gate judges a module of
-  it on the recordings of `kit:tests/replay/players/` alone, without budgets. The entry gives `fuel_budget`
-  2147483647 and `size_budget` 40000 (ABI 11.3; at `interfaces-v237`), which are provisional for a blocked entry: the gate does not judge them. A
+  it on the recordings of `kit:tests/replay/players/` alone, without budgets (the seven setup slots have no recording:
+  section 2, "Kit gaps", K14). The entry gives `fuel_budget` 2147483647 and `size_budget` 40000 (ABI 11.3), which are
+  provisional for a blocked entry: the gate does not judge them. A
   module built from this spec still meters itself by rule version 1 (ABI section 11) and exports `__fuel_set` and
   `__fuel_get`.
 - NaNs: the module keeps the canonical-NaN rule, version 1 (ABI section 3.3, in the kit from `interfaces-v237`). Its
@@ -157,6 +188,13 @@ The load recording is `skirmish2` (`kit:tests/replay/loads.json`): it opens with
 `i services.Emit (0,<player>,null) 12`, the imports of other subsystems as `i ai.CreateSquads Player#<p>` and the
 like, and one `f "ai\\default.txt"` line, which is the file `ai.LoadProfiles` read and not a read of the module. No
 other recording holds the load: they start after it, and the `r` lines of their first call show what it left.
+
+None of the seven setup slots has a call line in any recording: the kit's schema marks each `record: false` with a `setup`
+or `match end` reason (`kit:data/replay_schema.json`, `kit:docs/module-abi.md`, section 18.9), and no recording shows an
+import line of one (`kit:tests/replay/players/` holds no `services.SimFree`, `services.TdfRecord_*` or `ai.RebuildFeatureCells` line).
+What they leave is in the `r` lines of the first calls of the recordings that follow, which section 4 names for each slot, and in the
+traces of the scenarios that reach them (`kit:docs/core-gate.md`, "What judges a load"): tick 1 hashes the player records,
+and the conditions and their lists are read by the recordings of the victory and defeat checks.
 
 A recording shows the module's `Emit` as `i services.Emit (<payload>) <size>`, the payload written as the
 value of the payload struct of its kind (`kit:docs/replay-format.md`, "Services", the `effect` form): INCOME as
@@ -191,10 +229,24 @@ which a recording writes `Unit#n`.
 - **`PlayersMapInfo`** (`RegionSize`, `Init`): one `int`, `playerCount`. The module doesn't read it.
 - **`InitPlayers`** takes no argument. The payload of its `Emit` of kind 0 is 12 bytes (an `EconomyEventHeader`:
   `kind` 0, `player`, `unit` 0).
+- **The setup slots' arguments.** `SetupPlayerSlot` takes a player slot and a type: the type is a `char` of the caller, which the
+  host passes sign-extended to an `int` (`-128` to `127`), and the player is the slot number the caller names. `InitPlayerResources` and
+  `RebuildAIFeatureCells` take none. `NewConditions` takes none and returns the linear address of the object it made. `FreeConditions`
+  and `DeleteConditions` take the linear address of a conditions object (`Game.list_391ed` is the same object as a block offset).
+  `RegisterConditions` takes the object and the mission file: the address of a `TdfFile` (`kit:layout.json` record `TdfFile`, 12 bytes: the root
+  record's handle at 0, the current record's handle at 4, flags at 8), which lives in the caller's memory (ABI 8.1). The module reads the
+  32-bit word at 4, the handle of the record the caller selected, and passes it, as it is, to the two TDF imports; it never reads through
+  the handle and never writes the `TdfFile`. A handle is valid only inside the outermost call that holds it, and the call shares
+  the table of the mission call that passes the file (ABI 18.3, "The one file read through the TDF services").
+- **The options table** (`InitPlayerResources`, game type 2): `Game.options` holds the table of the skirmish's options. `kit:layout.json`
+  gives the field as a pointer to a record it does not describe (K11). The module reads two of its ints for a player *p* from 0 to 9: the
+  entry of *p* is 24 bytes at 24·*p* of the table, six 32-bit ints (the controller, the side, the ally group, the metal, the energy and the
+  colour), and the module reads the metal at 12 and the energy at 16 of the entry.
 - **What the module builds for an import** lives on its stack or in its window: the `EconomySpend` of
   `economy.Spend` (24 bytes: `kind` 3, `player`, `unit` 0, `resources`, `energy`, `metal`), the effects and
   events it gives `Emit`, the argument array of `services.RecordSimEvent`, the `Vec3` of a position, the
-  `MissionParams` (124 bytes; the module reads `lavaWorld`, the sixth 32-bit field, at offset 20), the id
+  `MissionParams` (124 bytes; the respawn reads `lavaWorld`, the sixth 32-bit field, at offset 20, and `InitPlayerResources` reads `startMetal[p]`
+  at 44 + 4·*p* and `startEnergy[p]` at 84 + 4·*p*), the id
   buffer of `map.UnitsInRange` (256 unsigned 16-bit ids), the pass's path event buffer (28 bytes, a
   `PathfindingFinished`) and waypoint buffer (64 `PathPoint`s, 256 bytes) and the NUL-terminated names given to
   `units.FindUnitTypeId`. A name given to `units.FindUnitTypeId` may also be the field itself in the block
@@ -217,10 +269,10 @@ The module's slots record these kinds through `services.RecordSimEvent`, with fl
 - `SIM_EVENT_WATCH_MODE_NOTICE` (kind 26), arguments `[p]`: on the same path, when an active AI player is left and at
   least one combat player.
 
-`InitPlayers` records no sim event.
+`InitPlayers` and the seven setup slots record no sim event.
 
 The terms "unit flag 0x10000000", "unit flag 0x4000", "map flag 1", "map flag 2" and "info flag 0x40" are
-those of `kit:docs/sim-events.md`, Terms.
+those of the Terms section of the kit's sim events page (`kit:docs/sim-events.md`; "`docs/sim-events.md`, Terms"); this spec uses them as that section defines them.
 
 ### Kit gaps
 
@@ -233,12 +285,40 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
   makes it change nothing with outcome 0 (section 4, `Apply`).
 - **K8, a respawn whose `units.CreateUnit` gives null** has no defined result in the reference, and no
   gate can judge one, so this spec leaves it open (section 4, "The respawn").
-- **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: the entry lists no import that frees
-  (`services.SimFree`), so what becomes of an old array has no defined result. No load has a non-null `explored`, so
-  this spec leaves the case open (section 4, `InitPlayers`).
+- **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: closed at `interfaces-v266`, whose entry (the same in `interfaces-v268`) lists
+  `services.SimFree` (for the conditions). The reference frees an old array before it allocates the new one, and this spec has
+  the module do the same (section 4, `InitPlayers`). No load has a non-null `explored`, so no recording shows it.
 - **K10, a commander name for a `side` of 5 or more**: `Game.sideDefs` has 5 entries, so the respawn (section 4, "The
   respawn") and the conditions (section 4, "Conditions") have no name to read for such a `side`, and no gate can
   judge one, so this spec leaves it open.
+- **K11, the options table of `InitPlayerResources`**: in a game of game type 2 the slot reads the metal and the energy of each
+  player from the skirmish's options, which `Game.options` points at. `kit:layout.json` types the field as a pointer to a record it
+  does not hold (the same table that `specs/mission.md` reads the controllers from), `kit:docs/module-abi.md` section 7.1 says a
+  pointer stored in the block is a block offset but names only the `Ref` fields, and no recording holds a read of the table. This spec
+  states the entry's layout (section 2, "Arguments outside the block") from the reference and reads the field as a block offset (0 is
+  null), as section 7.1 says of a pointer stored in the block. A core that stores another kind of address there is outside what this
+  spec states. A null table in game type 2 has no defined result in the reference, and no gate reaches it: it is outside the contract. The rest of the game-type-2 branch of `InitPlayerResources` (step 3 of that slot) is required: the tick-1 traces of the skirmish scenarios judge it, and the module writes the values of step 3. The gap is what the kit does not show: no recording holds a read of the table, and the kit gives neither the record of the table nor the kind of address the field holds; this spec states the entry layout from the reference.
+- **K12, the language of the names**: `SetupPlayerSlot` writes the player names `Player`, `Arm` and `Core`. A game with a language table could give other texts for the names that go through it, and the entry lists no import that
+  translates (ABI 18.3, "The data language directory": the player's language is outside the contract). The module writes the three English
+  texts, and no recording or scenario of the kit has a table.
+- **K13, `PlayerInfo.memory`**: for a player of type 1 or 2, the reference sets this field of the slot's `info` record to the megabytes of
+  physical memory of the machine plus one. No import and no block field gives a module the machine's memory, no trace row hashes the
+  `PlayerInfo` record. The module does not write it, and a check
+  cannot see the difference; no recording holds it, so no gate reaches it, and `kit:interfaces/players.h` states nothing for it.
+- **K14, no recording holds a call of the seven setup slots**: the kit's schema marks each `record: false` (ABI 18.9), so only the traces
+  of the scenarios judge them, through a core that plays a match with the module (`kit:docs/core-gate.md`, "What judges a load"), and
+  the check of a blocked entry (the recordings route of ABI 15) plays no scenario. Each of section 4's subsections for them is
+  therefore stated from the reference and from the first reads of the recordings that follow the setup, and says which
+  recorded field confirms what.
+- **K15, the kit's own wording**: `kit:interfaces/players.h` says that `InitPlayerResources` gives every player "the metal and energy the
+  mission starts with", and `kit:docs/schedule.md` ("What the steps promise") calls it "no step, an `engine load` slot that runs after them",
+  while the entry exports it and `kit:docs/schedule.md` gives the three game types its work. This spec follows the entry and the game
+  types: the slot's work depends on the game type, and the header's sentence is the mission's case only. `kit:docs/replay-format.md`
+  likewise lists the setup slots among the `engine load` class, which the schema's reasons (`setup`) replace.
+- **K16, the texts of `RegisterConditions` that no mission has**: a `NAME,n` text that does not fit the shape of section 4
+  (a name of other characters than letters, no comma at once after it, a missing number), a name of 32 characters or more (the
+  `name` of a condition is 32 bytes), an integer beyond 32 bits and a mission file with no current record have no defined result. No stored mission has one, no recording holds one, so no gate reaches it, and
+  `kit:interfaces/players.h` states nothing for it: they are outside the contract.
 
 ## 3. State
 
@@ -257,19 +337,23 @@ slots that write it: `InitPlayers` sets the clocks of each player it sets up at 
 
 **`Player`** (the array `Game.players`, 331 bytes apart from offset 7011; the record past the ten players is
 element 10 of `Game.players_1b63`, the 11-element array at the same offset): `rank` (byte), `energy`, `metal` (floats; written by `PLAYERS_SET_STORE`),
-`type` (byte), `energyStorageBonus`, `metalStorageBonus` (floats) and bit 0 of `flags` (the respawn).
+`type` (byte), `energyStorageBonus`, `metalStorageBonus` (floats) and bit 0 of `flags` (set by the respawn and, in game type 1, by `InitPlayerResources`; cleared by `InitPlayers`).
 `InitPlayers` writes more of the record than the other slots (section 4, `InitPlayers`): the economy figures of
 the record (`energy`, `metal`, `energyIncome`, `energyUsage`, `energyCapacity`, `metalIncome`, `metalUsage`,
 `metalCapacity`, the six totals `totalEnergyProduced`, `totalMetalProduced`, `totalEnergyConsumed`,
 `totalMetalConsumed`, `energyWasted` and `metalWasted`, and `shareEnergy` and `shareMetal`), `econ`, `explored`,
 `exploredWidth`, `exploredHeight` and `exploredSize`, `displayTimer`, `kills`, `losses`, `commanderKills`,
-`commanderLosses`, and the two unnamed 16-bit words `unused_100` and `unused_102`. The 64-bit totals are
+`commanderLosses`, and the two unnamed 16-bit words `unused_100` and `unused_102`. `SetupPlayerSlot` writes the player's
+five 11-byte arrays `allied`, `alliedBy`, `shareLos`, `shareVision` and `shareMapping` (the first two with the slot's own entry set), `type`,
+`ai`, `index`, `rank`, `startPos`, `active`, `alliance`, `id`, `lobbyDataSynced`, `rejectReason`, and the 30-byte texts `name` and
+`fullName` (section 4, `SetupPlayerSlot`). `InitPlayerResources` writes `energy`, `metal`, `energyStorageBonus`, `metalStorageBonus` and bit 0 of
+`flags` of each of the ten players. The 64-bit totals are
 `double`s of the record. `econ` is a `Ref` to a **`UnitResources`**
 (52 bytes: twelve floats, then a `Ref<Player>`, `player`), whose fields economy owns and `InitPlayers` only
 allocates; `explored` is a `Ref` to a byte array of `exploredSize` bytes that nothing of this module reads.
 
-**`PlayerInfo`** (a player's `info`, a `Ref`): `kind` (byte, `PLAYERS_SET_TYPE`), `bit6` (info flag 0x40) and
-`watching` (bit 7 of `flags_9b`, `PLAYERS_SET_WATCHING`).
+**`PlayerInfo`** (a player's `info`, a `Ref`): `kind` (byte, `PLAYERS_SET_TYPE` and `SetupPlayerSlot`), `bit6` (info flag 0x40),
+`watching` (bit 7 of `flags_9b`, `PLAYERS_SET_WATCHING`) and `bit5` (bit 5 of `flags_9b`, which `SetupPlayerSlot` clears).
 
 **`Game`:** `endGameFlags` (16 bits: bit 2 *ended*, bit 5 *won*, bit 6 *lost*), `endGameVictory` (byte),
 `localPlayer`, `playerIndex` (bytes, the local and the viewed player), `uiOptionFlags` (16 bits) and bits 0 and
@@ -310,12 +394,12 @@ Offsets are bytes from the condition's start; `id` and `count` are unaligned. In
 after `celebrated` is at 16, and in `DefeatAllUnitsKilled` (16 bytes, no such field), bytes 12 to 15 hold a
 second class word: the table's entry for that class with a `base` (`UnitScanVisitor`, or
 `RadiusUnitVisitor` for `VictoryMoveUnitToRadius`; entries 7, 9, 11, 13, 32, 36, 38, 42, 45 and 47). The
-module reads it never, and writes it only in the condition it makes (section 4, "Checks"). A condition
+module reads it never, and writes it only in a condition it makes (section 4, "Checks" and `RegisterConditions`). A condition
 whose first word is no entry of these 18 has no defined result in the reference; this spec treats it as a
 class that acts on no notice and is met when its `satisfied` is not 0 (ozgb/btm#25). A `name` is NUL-terminated
 (empty for "any type" in the radius and passes classes). The module writes a class word only in a condition it
-makes, and never writes a `name`, an
-`x`, a `z`, a `radius` or an `endTick`. A radius condition's `pos` holds the centre's x and z as given, and y
+makes, and writes a `name`, an `x`, a `z`, a `radius` or an `endTick` only in a condition that `RegisterConditions`
+makes, when it makes it. A radius condition's `pos` holds the centre's x and z as given, and y
 the marker 0x12345678 until the centre is put on the ground (section 4).
 
 ### Read
@@ -336,6 +420,11 @@ the marker 0x12345678 until the centre is put on the ground (section 4).
   `unitDefIndex` (16 bits; 0 is an empty slot), `motion` (`Ref`, null for a unit that doesn't move), `buildLeft`
   (float), `postTransferHoldoff` (int), `carrier` (`Ref<Unit>`), `cell` (`Point16`, signed `x`, `y`).
 - `UnitDef.unitname` (32 bytes, NUL-terminated).
+- By the setup slots: `Game.options` (a block offset to the options table, K11) and `Game.width`, `Game.height` (`InitPlayers`);
+  `Player.name` and `Player.fullName` (30 bytes each; `SetupPlayerSlot` copies `name`'s text into `fullName`); `Player.info`'s `side`,
+  `host`, `energy` and `metal`; `Player.ai` and `Player.type` (`RebuildAIFeatureCells`, `InitPlayers`); the conditions object's counts
+  and lists (`FreeConditions`, `DeleteConditions`); the class word table (entry *i* at 0x10100000 + 4·*i*, `RegisterConditions`);
+  and the mission file's `TdfFile` (its word at 4).
 
 ### Words used here
 
@@ -390,7 +479,7 @@ write. Without an `Init` it returns 0.
 The load slot (section 2). It takes no argument and returns nothing. It reads no file, draws from no stream, calls
 `LoadAlloc` never, records no sim event and publishes only the kind 0 event below. It runs once per match, after
 `Init`, so the region exists, and the `Game.ticks` it reads is the match's first (0 in every recording). Its imports
-are `services.SimAlloc`, `services.Emit` and the six of other subsystems below.
+are `services.SimAlloc`, `services.SimFree`, `services.Emit` and the six of other subsystems below.
 
 For each player slot *p* from 0 to 9, in order, whose `type` is not 0, the slot is *set up* as below; a slot whose
 `type` is 0 is left as it is (no import, no write; a recording may still list its fields, example 9). Any other value of `type` sets the slot up (a
@@ -409,7 +498,8 @@ returns null, and a size the block cannot hold, which a negative *n* is, ends th
 2. `Emit` of a kind 0 event (`ECONOMY_RESET`, 12 bytes): `kind` 0, `player` *p* (the slot number, not the `index`
    field), `unit` 0. Economy takes the event at once (section 2, `publishes`) and resets the record `econ` names, so
    `econ` is set before this `Emit`.
-3. When *n* below is not 0, `services.SimAlloc(*n*)`; `explored` is the allocation it returns (zero-filled; as a block offset).
+3. When `explored` is not null on entry, `services.SimFree` with its address (K9; a null `explored` needs no call, since `SimFree` of null does
+   nothing). Then, when *n* below is not 0, `services.SimAlloc(*n*)`; `explored` is the allocation it returns (zero-filled; as a block offset).
 4. `ai.CreateSquads` with the record of *p*.
 5. When *p*'s `active` is 0 or its `type` is not 3: `ai.CreateSquadManager` with the record of *p*, then
    `ai.CreatePlayerAI(i)`, `los_radar.CreateUnitIndex(i)` and `units.CreateFactoryIndex(i)`, with *i* the player's
@@ -428,12 +518,181 @@ And these writes, which carry no order among themselves or against the imports e
   become 0, and `unused_100` and `unused_102` become 0xffff.
 - *w* is `Game.width` ÷ 2 and *h* is `Game.height` ÷ 2 (signed 32 bits, truncating toward 0). `exploredWidth` becomes
   *w*, `exploredHeight` *h*, and `exploredSize` *n*, the product *h*·*w* plus 7 with its low three bits cleared
-  (signed 32 bits). When *n* is 0, `explored` becomes null and nothing is allocated. `explored` is null on entry in
-  every recording; a non-null `explored` on entry is left open (K9). The entry values of `exploredWidth`,
+  (signed 32 bits). When *n* is 0, `explored` becomes null and nothing is allocated (an old array was freed in step 3). `explored` is null on entry in
+  every recording, so no recording shows the free of step 3 (K9). The entry values of `exploredWidth`,
   `exploredHeight` and `exploredSize` change nothing: the three are set afresh.
 
 The set-ups follow each other in slot order, each with its imports in the order above. The recording `skirmish2` shows
 two set-ups (the players 0 and 1, `active` 1, `type` 2) and then `ai.LoadProfiles`; section 7, example 9, recomputes it.
+
+### `SetupPlayerSlot(player, type)`
+
+A setup slot (section 2; `kit:docs/module-abi.md`, section 18.9). It returns nothing, draws from no stream, publishes nothing, records no sim
+event and calls one import, `mission.GetGameType`. *s* is the low byte of `player` (the callers name 0 to 9; a slot above 10 is
+outside the contract: no recording holds it, so no gate reaches it, and `kit:interfaces/players.h` states nothing for it), *P* is the
+record of slot *s*, *I* its `info` record (the link is not written) and *u* the low 8 bits of `type`. `type` is the sign-extended
+byte the host passes (`-128` to `127`): the scenarios that judge the slot call it for each slot below the match's player count, in order, in any game type (a campaign's and a multiplayer's included), with 1 for a human, 2 for a computer and 0 for an open slot; in the scenarios a slot at or above the count is not called, which is why players 2 to 9 of `skirmish2` keep `active` 0, `type` 0 and `index` 10. No scenario passes a type of 3 (a player joining over a network is called with the type its slot holds, a slot that need not be below the count); the behaviour for each game type and each type value is the one the steps give, whatever the caller. A slot of type 0 that is called gets every write below, `active` 1 and `index` *s* included. It does, in this order:
+
+1. The 11 bytes of each of `allied`, `alliedBy`, `shareLos`, `shareVision` and `shareMapping` of *P* become 0.
+2. `type` of *P* becomes *u*. Unless the argument `type` is 3, `kind` of *I* becomes *u* too (so a slot of type 0 gets `kind` 0, and a
+   slot of type 3 keeps its `kind`).
+3. `alliedBy[s]` and `allied[s]` become 1, `ai` becomes null, `index`, `rank` and `startPos` become
+   *s*, `active` becomes 1, `alliance` becomes 5, `id` becomes *s* (32 bits), `lobbyDataSynced` and `rejectReason` become 0, and `bit5` of
+   *I* (bit 5 of its `flags`, the byte at 155) is cleared.
+4. `mission.GetGameType()`, *g*. When *g* is 1 or 2: with the argument `type` 1, `name` of *P* takes the text `Player`; with 2,
+   `name` takes `Arm` when `side` of *I* is 0 and `Core` otherwise; with any other type `name` is left. Then, for every type,
+   `fullName` takes the text of `name`, from its first byte to its terminator included. A text is written over the start of the field with its
+   NUL, and no other byte of the field changes (the bytes after the NUL are what the field held; a `name` with no NUL in its 30 bytes is
+   outside the contract: no recording holds it, so no gate reaches it, and `kit:interfaces/players.h` states nothing for it).
+5. For any other *g*, including 3, `name` and `fullName` are not written by this slot.
+
+The module writes no other field of *P* and none of *I* but `kind` and `bit5`; `memory` of *I* is left (K13). The game type is read through `mission.GetGameType`, a view read that nothing changes during the slot; no recording holds a call of the slot and no
+import line of it, and no gate compares the number of its calls, so a module may read it once or more than once. A slot set up twice takes the writes of the second call on what the first left, as the texts of step 4 say.
+
+**What the recordings show.** No recording holds a call line or an import line of the slot (K14), and none of the players recordings reads
+`name` or `fullName`: the traces of the scenarios hash both. The first reads of `kit:tests/replay/players/skirmish2.txt` (call at tick 0 of
+`InitPlayers`, after the setup) show the slots the setup filled and the ones it did not call: players 0 and 1 have `active` 1, `type` 2 and `index`
+0 and 1, and players 2 to 9, which the setup does not call, `active` 0, `type` 0 and `index` 10.
+
+### `InitPlayerResources()`
+
+A setup slot (section 2). It takes no argument and returns nothing, draws from no stream, publishes nothing and records no sim event. It
+takes the branch of no saved game and reads nothing of `Game.pendingSaveStore` (`kit:docs/schedule.md`, "What the steps promise"). For each
+player *p* from 0 to 9, in order (every slot, whatever its `type` and `active`), it makes these calls and writes:
+
+1. `mission.GetGameType()`, *g*.
+2. *g* 1: `mission.GetMissionParams` with a `MissionParams` of the module's own (section 2, "Arguments outside the block"); let *e* be
+   `startEnergy[p]` and *m* `startMetal[p]` of it, floats. Then bit 0 of `flags` of *p* becomes 1 (`storage`; the other bits are kept),
+   `energyStorageBonus` becomes the float of the signed 32-bit integer *max*(*E*, 200), with *E* the integer *e* truncates to toward 0
+   (the low 32 bits of the 64-bit truncation; NaN, an infinity or 2^63 or more gives 0), `metalStorageBonus` the same of *m*, `energy`
+   becomes *e* itself and `metal` becomes *m* itself (a float copy).
+3. *g* 2: `energy` becomes the float of the int at 16 of *p*'s entry of the options table and `metal` the float of the int at 12 (K11), the
+   conversion rounding to nearest even; no other field is written.
+4. *g* 3: *h* is the host slot, or *p* when there is none (section 3); `energy` becomes the float of `info.energy` of player *h* times 100,
+   and `metal` the float of its `info.metal` times 100, each product a signed 32-bit integer of a 16-bit value and 100; no other field is
+   written.
+5. Any other *g*: nothing is written for *p*.
+
+So the imports are, for each of the ten players, `mission.GetGameType` and, in game type 1 only, then `mission.GetMissionParams`: ten or
+twenty calls, in that order. Nothing else is read or written: in particular the slot does not write `energyStorageBonus` or `metalStorageBonus`
+in game types 2 and 3 (the commanders' creation sets them there: `specs/engine-play.md`, "The start units") and does not touch `flags` outside
+game type 1. The slot runs twice in a match of game type 2 and the second call writes the same fields again, so what the players phase of the
+load changed in `energy` and `metal` is overwritten (`kit:docs/schedule.md`, "What the steps promise").
+
+**What the recordings show.** No recording holds the slot (K14). The first reads of the three recordings of campaign missions
+`mission-capture`, `mission-defeat-all-units` and `mission-kill-of-type` of `kit:tests/replay/players/` (game type 1) read `flags` 1 on every
+player 0 to 9, `energyStorageBonus` and `metalStorageBonus` 1000.0 (`f32:0x447a0000`) on players 0 and 1 and 200.0 (`f32:0x43480000`) on players 2 to 9.
+That is step 2 for players whose bonuses show start values from 1000 up to but not including 1001 (players 0 and 1) and below 201 (the others, `max(0, 200)` is 200), and it shows that the slot writes the ten
+players and not the ones in play. The first reads of `commander-respawn` and `share-all` (game type 3) show `energy` 100000.0
+(`f32:0x47c35000`) on player 2, whose `active` and `type` are 0 in `commander-respawn`: the host's `info.energy` (1000 there) times 100, which step 4 gives
+every slot.
+
+### `RebuildAIFeatureCells()`
+
+A setup slot (section 2). It takes no argument and returns nothing, and publishes, draws and writes nothing itself. For each player slot *p*
+from 0 to 9, in order, whose `ai` is not null, it calls `ai.RebuildFeatureCells(p)` (the slot number as an int). That is all: it calls no other
+import, reads `type` and `active` of no player, and does not look at the game type. A slot whose `ai` is null (a slot that was never set up, or
+a player that is active with `type` 3, which `InitPlayers` gives no squad manager) is skipped, with no call.
+
+**What the recordings show.** No recording of players holds the slot (K14). The recordings of ai show the calls it makes: at tick 0 each of
+`kit:tests/replay/ai/ai-react.txt`, `console-sight.txt` and `ui-dialogs.txt` holds two calls of `RebuildFeatureCells` (players 0 and 1, in that
+order) and `kit:tests/replay/ai/ai-squads.txt` three (players 0, 1 and 2), each after the `CreatePlayerAI` calls of the load, one for each
+player whose `ai` is not null.
+
+### `NewConditions()`
+
+A setup slot (section 2). It takes no argument. It calls `services.SimAlloc(140)` (the size of a conditions object, section 3), whose zeroed bytes
+leave `victoryCount`, `defeatCount` and the two lists 0 and null, writes 1 to `active` (offset 136) and returns the address `SimAlloc` gave. No
+other import, no draw, no publication. The caller stores the result in `Game.list_391ed` as a block offset; the module does not. The object has no conditions: an empty list is legal between `NewConditions` and `RegisterConditions`.
+
+**What the recordings show.** No recording holds a call line (K14). The first reads of every recording of the victory and defeat checks show an
+object with `active` 1 whose lists hold what `RegisterConditions` made (below), and `kit:tests/replay/players/skirmish2.txt` and the others
+read `Game.list_391ed` as `MissionConditions#1`.
+
+### `RegisterConditions(conditions, mission)`
+
+A setup slot (section 2). *C* is the conditions object `NewConditions` made, with both counts 0 and `active` 1; the slot is called once on
+an object, and a call on an object that already holds conditions is outside the contract: no recording holds it, so no gate reaches it, and
+`kit:interfaces/players.h` states nothing for it. The slot returns nothing, draws from no stream and publishes and records nothing. *R* is the 32-bit
+word at offset 4 of the `TdfFile` at `mission`, the record the caller selected (the header record of the mission or map file, with its
+keys; a record that is 0 is outside the contract, K16). It reads only through two imports, with *R* as their first argument and the
+module's own buffers, and calls no other TDF service (ABI 18.3, "The one file read through the TDF services"):
+
+- **An integer key**: `services.TdfRecord_GetFieldInt(R, key, default)`; the import reads the key without regard to case and reads the text as
+  a C `atoi` does, and gives the default when the record has no such key. A key is read when the slot reaches it, whether or not an earlier
+  key made a condition.
+- **A text key**: `services.TdfRecord_GetFieldString(R, buffer, key, 256, default)`, with a 256-byte buffer of the module's own and the
+  address of a one-byte empty text as the default. It returns 1 when the record has the key (even with an empty value) and 0 when it has
+  none, and the key is *present* exactly when it returns 1.
+
+A condition is made, when the table says so, by `services.SimAlloc(size)` (zero-filled), then its first word becomes the class word table's entry of its
+class (section 3: the 32-bit word at 0x10100000 + 4·*i*, copied) and, for a class with a second base, the 32-bit word at offset 12 the entry of that base. Its
+other fields are zero except those the table names. Its address becomes the next entry of the list (the block offset: the address less
+`g_blockBase`) and the list's count grows by one. The keys are read in this order, each followed at once by the allocation of the condition it
+makes, so the imports are: the key's read, then its `SimAlloc` when it makes one. The spellings of the first column, case included, are those of the reference's reads. The TDF services
+find a key without regard to case (`kit:docs/files-gate.md`, "The TDF reading": the fields are kept sorted by name without regard to case, and a lookup returns the first field of the name), so the
+case of a key does not change the value an import gives; no recording holds the strings of a key (K14), and the module passes the spellings above.
+
+| Key (kind, default) | Class (list, size, entries) | Made when | Fields set |
+| --- | --- | --- | --- |
+| `KillEnemyCommander` (int, 0) | `VictoryKillEnemyCommander` (victory, 12, 39) | the value is not 0 | none |
+| `DestroyAllUnits` (int, 0) | `VictoryDestroyAllUnits` (victory, 12, 34) | the value is not 0 | none |
+| `KillAllMobileUnits` (int, 0) | `VictoryKillAllMobileUnits` (victory, 20, 35 and 36) | the value is not 0 | none (`numUnits` 0) |
+| `BuildUnitType` (text, empty) | `VictoryBuildUnitType` (victory, 50, 31 and 32) | present | `name` is the buffer's text; `id` 0 |
+| `CaptureUnitType` (text, empty) | `VictoryCaptureUnitType` (victory, 44, 33) | present | `name` is the buffer's text |
+| `KillAllOfType` (text, empty) | `VictoryKillAllOfType` (victory, 54, 37 and 38) | present | `name` is the buffer's text; `id` and `count` 0 |
+| `KillUnitType` (text, empty) | `VictoryKillUnitType` (victory, 48, 40) | present | `name` is *N*, `numLeftToKill` is *a* of `N,a` |
+| `MoveUnitToRadius` (text, empty) | `VictoryMoveUnitToRadius` (victory, 64, 41 and 42) | present | `name` is *N*, or empty when *N* is `ANYTYPE` in any case; `pos.x` is *a*, `pos.z` is *b*, `pos.y` is 0x12345678; `radius` is *c* shifted left by 16 (32 bits), of `N,a,b,c` |
+| `UnitTypePassesX` (text, empty) | `VictoryUnitTypePassesX` (victory, 52, 44 and 45) | present | `name` as for the radius; `x` is *a* shifted right by 4, arithmetically |
+| `UnitTypePassesZ` (text, empty) | `VictoryUnitTypePassesZ` (victory, 52, 46 and 47) | present | `name` as for the radius; `z` is *a* shifted right by 4 |
+| `VictoryTimerRunsOut` (int, 0) | `VictoryTimerRunsOut` (victory, 16, 43) | the value *t* is above 0 | `endTick` is *t* times 30 (32 bits) |
+| `CommanderKilled` (int, 0) | `DefeatCommanderKilled` (defeat, 12, 14) | the value is not 0 | none |
+| `AllUnitsKilled` (int, 0) | `DefeatAllUnitsKilled` (defeat, 16, 6 and 7) | the value is not 0 | none |
+| `AllUnitsKilledOfType` (text, empty) | `DefeatAllUnitsKilledOfType` (defeat, 54, 8 and 9) | present | `name` is the buffer's text; `id` and `count` 0 |
+| `UnitTypeKilled` (text, empty) | `DefeatUnitTypeKilled` (defeat, 48, 16) | present | `name` is *N*, `numLeftToKill` is *a* of `N,a` |
+| `DeathTimerRunsOut` (int, 0) | `DefeatDeathTimerRunsOut` (defeat, 16, 15) | the value *t* is above 0 | `endTick` is *t* times 30 |
+| `AnyUnitPassesX` (int, -1) | `DefeatAnyUnitPassesX` (defeat, 20, 10 and 11) | the value *t* is 0 or more | `x` is *t* shifted right by 4, arithmetically |
+| `AnyUnitPassesZ` (int, -1) | `DefeatAnyUnitPassesZ` (defeat, 20, 12 and 13) | the value *t* is 0 or more | `z` is *t* shifted right by 4 |
+
+After the last key: when `victoryCount` is 0, `services.SimAlloc(12)` makes a `VictoryDestroyAllUnits` (entry 34) as the victory list's first
+condition; then, when `defeatCount` is 0, `services.SimAlloc(16)` makes a `DefeatAllUnitsKilled` (entry 6, and entry 7 at offset 12) as the
+defeat list's first (the same conditions section 4, "Checks", names for an empty list). So a list is never empty after the slot. The slot writes
+nothing but these allocations, the class words and fields, the two lists, the two counts and nothing of `active`.
+
+The text of a parsed key has the shape `N,a` or `N,a,b,c`: *N* is the longest
+prefix of the letters `a` to `z` and `A` to `Z` (no blank is skipped before it), a comma follows it at once, and each integer is read after any blanks that precede it: an optional sign,
+then decimal digits, or `0x` or `0X` and hexadecimal digits, or a leading 0 and octal digits; a comma follows the first and the second integer of
+the radius text at once, and anything after the last integer is ignored. `N` is copied with its NUL into the 32-byte `name` (the whole text
+of a key whose class takes the buffer, cut to 255 characters); a name of 32 characters or more, and a text that does not fit the shape,
+are outside the contract (K16). The name `ANYTYPE` compares without regard to case and applies to the three classes the table names (the
+whole text of a whole-text key gets no such rule).
+
+**What the recordings show.** No recording holds a call line or an import line of the slot (K14). The first reads of the recordings of the victory and
+defeat checks show what it left. `kit:tests/replay/players/mission-defeat-passes-x.txt` (the first `Apply`): `Game.list_391ed` is a conditions object
+whose `victory[0]` is a `VictoryMoveUnitToRadius` with `victoryCount` 1, whose `defeat[0]` is a `DefeatAllUnitsKilled` and `defeat[1]` a
+`DefeatAnyUnitPassesX` with `defeatCount` 2, and every other entry null: the order of the table (victory list first, `AllUnitsKilled` before
+`AnyUnitPassesX`). The radius condition's later reads show (for a text of the shape above, no kit file holds the text) its `name` `CORFAV` (`x:434f524641560000...`), `posX` 8000, `posZ` 4700, `posY` 305419896
+(0x12345678, which the module writes until `los_radar.ClampWorldPosToTerrain` replaces it, section 4, "Checks") and `radius` 26214400, 400 shifted left by
+16; `DefeatAnyUnitPassesX`'s `x` reads 281, the key's value shifted right by 4 (a value from 4496 to 4511). In `kit:tests/replay/players/skirmish2.txt`
+`victory[0]` is a `VictoryDestroyAllUnits` with `satisfied` and `celebrated` 0: the object a list that no key filled gets.
+
+### `FreeConditions(conditions)`
+
+A match-end slot (section 2). `conditions` is the address of a conditions object (null is outside the contract: no recording holds it, so no gate
+reaches it, and `kit:interfaces/players.h` states nothing for it). It calls `services.SimFree` with the address of each condition of the victory list, from
+`victory[0]` to `victory[victoryCount - 1]`, then of the defeat list, `defeat[0]` to `defeat[defeatCount - 1]` (a `Ref` is the offset from `g_blockBase`, 0
+is null and `SimFree` of null does nothing). It frees the conditions of both lists and nothing else: it does not free the object itself. The slot writes nothing: the counts, the lists and `active` stay as they are. No caller calls it twice on one object (a second free of an address is refused, ABI 13). A count
+above 16 is outside the contract. No other import, no draw, no publication, no write.
+
+### `DeleteConditions(conditions)`
+
+A setup slot (section 2). With a null `conditions` (the first mission load of a process) it does nothing: no import, no write. Otherwise it does what
+`FreeConditions` does, with the same imports in the same order, and then calls `services.SimFree` with the address of the conditions object. It writes
+nothing, and `Game.list_391ed` is the caller's to replace.
+
+**What the recordings show for the three slots above.** No recording holds a call of `FreeConditions` or `DeleteConditions`, and the traces see no
+free (the schema's reason: "no trace row sees what it frees"): a bad free ends the run (ABI 13), and a second match in one run (`frontend-endgame`) shows a bad free at its load
+(`kit:docs/module-abi.md`, section 18.9). The calls and their order are the reference's.
 
 ### `UpdatePlayerHead(player)`
 
@@ -726,12 +985,12 @@ While a handler hears `MatchResult`, for whatever player, `UpdatePlayersFinish` 
 `PLAYERS_END_GAME` that isn't refused, when *L* is below 10 and the bit is clear. The fixed words are *L* and 1 for a victory or 2.
 
 **`PLAYERS_SET_ALLIED`** (`specs/hooks.md`, section 4.5), 20 bytes. `Apply` refuses it, with outcome 0 and no change, when `from` or `to` is above 9 (unsigned), the two are
-equal, `allied` is not 0 or 1, or one of the two players doesn't play. Otherwise `players[from].allied[to]` and `players[to].alliedBy[from]` become `allied`, and the outcome is 1. No import. What reads
+equal, `allied` is not 0 or 1, or one of the two players doesn't play. Otherwise the `allied` entry *to* of player `from` and the `alliedBy` entry `from` of player `to` become `allied`, and the outcome is 1. No import. What reads
 `allied` takes it from then on: the enemies a unit finds, the orders for a unit of that player, the sharing, and the end of the match. An order that a unit has already, and a weapon's target, stay until they end or are chosen again.
 
 ## 5. Exactness
 
-- **Random draws:** none in any recorded call, and none in `InitPlayers` (the load stream is not drawn from). Only the respawn draws, from `services.RandomInt` (the
+- **Random draws:** none in any recorded call, and none in `InitPlayers` or any of the seven setup slots (the load stream is not drawn from). Only the respawn draws, from `services.RandomInt` (the
   generator of `rng.seed`, not a game logic stream), two draws per try, x first; the ranges are
   `baseX − 2·(baseX / 10)` and `baseY − 2·(baseY / 10)`, 32-bit signed, the division truncating toward 0.
   `RandomInt` of a range below 2 gives 0.
@@ -741,6 +1000,15 @@ equal, `allied` is not 0 or 1, or one of the two players doesn't play. Otherwise
   max(·, 200) is a signed 32-bit comparison of *H*.energy·100 (a 16-bit value times 100, an int). The storage
   bonuses are the exact float of that int. The incomes are float(*H*.energy) × 100.0 in 32-bit float, rounded
   to nearest even.
+- **The starting resources** (`InitPlayerResources`): the integer of a mission's float start value is the truncation toward 0 (the low 32 bits of a
+  64-bit truncation: NaN, an infinity or a magnitude of 2^63 or more gives 0), the "at least 200" is a signed 32-bit comparison, and the
+  storage bonuses are the exact floats of those integers (to nearest even above 2^24). The start values themselves are copied as floats, bit for bit. In
+  game type 3, `info.energy` and `info.metal` are unsigned 16-bit values and the product with 100 is a signed 32-bit integer (at most 6553500), then a float. The
+  options' ints of game type 2 are signed 32-bit ints converted to float.
+- **The conditions' numbers** (`RegisterConditions`): `endTick` is *t* times 30 in 32 bits, wrapping (unsigned in the victory class, signed in the defeat class, the same
+  bits); `x` and `z` are the key's int shifted right by 4 as a signed 32-bit value; `radius` is the int shifted left by 16, wrapping; `pos.x` and `pos.z` are the
+  ints as read. The integers of a parsed text take an optional sign, then decimal digits, or `0x` or `0X` and hexadecimal digits, or a leading 0 and octal digits, and an integer that does not fit 32 bits is outside the
+  contract (K16).
 - **The explored map's size** is the product *h*·*w* plus 7 with its low three bits cleared, in signed 32-bit arithmetic, *w* and *h* the halves of
   `Game.width` and `Game.height` by integer division truncating toward 0 (224 × 102 gives 112, 51 and 5712). The
   clocks and `displayTimer` copy the 32 bits of `Game.ticks`; the last two words are 0xffff, which `unused_100` and
@@ -778,6 +1046,13 @@ equal, `allied` is not 0 or 1, or one of the two players doesn't play. Otherwise
 - **Q7.** `InitPlayers` makes the profiles call (`ai.LoadProfiles`) once after the slots, even when no slot is set up,
   and a player that is active with `type` 3 (a player on another machine) gets the call that makes its squads and none of
   the other four calls.
+- **Q8.** `InitPlayerResources` writes all ten players, whatever their `type` or `active`: in game type 1 every player gets the storage bonus of at
+  least 200 and bit 0 of `flags`, and in game type 3 every player gets the host's start values, so a slot nobody plays holds them.
+- **Q9.** In game types 1 and 2, `fullName` takes the text of `name` after step 4 for every type, an open slot included: the `fullName` of a slot of type 0 or 3 becomes
+  the text its `name` held, and the bytes of both fields past the terminators are whatever each held before (K12 for the texts).
+- **Q10.** `FreeConditions` frees the conditions of both lists and not the object, and `DeleteConditions` frees the object after the same frees; neither writes anything (the counts, the lists and `active` stay as they are), and neither is called
+  twice on one object, nor one after the other.
+- **Q11.** After `RegisterConditions` neither list is empty (it makes the default condition of an empty list itself). An empty list is legal between `NewConditions` and `RegisterConditions`.
 
 ## 7. Examples
 
@@ -866,7 +1141,22 @@ Each is taken from the kit's recordings and recomputed from this spec's definiti
     FOCUS_COMMANDER event; the countdown becomes −1 and the update clock goes from 360 to 390 (`w region 0:ffff 4:86`);
     the result is 2.
 
-Not covered by any recording: `UpdatePlayersOnStream`, `DeactivateConditions` and `Shutdown`; a
+11. `kit:tests/replay/players/mission-defeat-passes-x.txt`, the first `Apply`, what `RegisterConditions` left (K14: the slot is no recorded call).
+    A header with `AllUnitsKilled`, `MoveUnitToRadius` and `AnyUnitPassesX` set, and no other key of the table that makes a condition, runs the reads in the table's order. The
+    victory keys give one condition, the radius one: `SimAlloc(64)`, word 0 entry 41, word 3 entry 42, then `victory[0]`. No other victory key
+    is present, so no other victory condition. The defeat keys: `AllUnitsKilled` reads a value that is not 0, `SimAlloc(16)` (entry 6 and 7) is
+    `defeat[0]`; `AnyUnitPassesX` reads *t* of at least 0, `SimAlloc(20)` (entries 10 and 11) is `defeat[1]` with `x` = *t* shifted right by 4, which the
+    recording shows as 281. Neither list is empty, so the default conditions are not made, `victoryCount` is 1 and `defeatCount` 2, and the recording
+    reads exactly that. The recording's fields are those the rules above give for a radius text naming `CORFAV` with 8000, 4700 and 400; they are `name` `CORFAV`, `pos.x` 8000, `pos.z` 4700, `pos.y` 0x12345678 (305419896)
+    and `radius` 400·65536 = 26214400, the values the recording's `r` lines hold.
+12. `kit:tests/replay/players/mission-defeat-all-units.txt`, the first reads (game type 1): `InitPlayerResources` ran once. Players 0 and 1 show
+    `energyStorageBonus` and `metalStorageBonus` of 1000.0 (`f32:0x447a0000`), so their start values are from 1000 up to but not including 1001
+    (the bonus is the truncated value, at least 200); players 2 to 9 show 200.0 (`f32:0x43480000`), so theirs are below 201; `flags` is 1 on all ten players (bit 0 set in each).
+13. `kit:tests/replay/players/commander-respawn.txt`, the first reads (game type 3): the host's `info.energy` is 1000 (`PlayerInfo#1.energy 1000`), so
+    `InitPlayerResources` gives each of the ten players `energy` and `metal` of 1000 · 100 = 100000.0, `f32:0x47c35000`; player 2, with `active` 0 and `type` 0, shows
+    `energy` `f32:0x47c35000`, and the flags and the storage bonuses of player 2 (0.0) are untouched by the slot in this game type.
+
+Not covered by any recording: `UpdatePlayersOnStream`, `DeactivateConditions` and `Shutdown`; the seven setup slots (K14: their first reads above are the evidence); a
 `c players.Apply` delivery inside the pass; a `Poll` answer above 28;
 watch mode, and a respawn with `lavaWorld` 0, a try that fails a test or a null unit; `PLAYERS_SET_CHEATS`,
 `PLAYERS_LEAVE_GAME`, `PLAYERS_COMPACT_RANKS` and every refusal of `Apply`; SEND_UNIT and the refusals of the hand-over; an unannounced transfer and the zero amount;
@@ -890,18 +1180,26 @@ lines give 0 after the call, and the block holds 0 there. The halving of an odd 
 
 ## 8. Kit version
 
-Kit `interfaces-v209` and `reference-traces-v106`, with players at `kit:interfaces/players.h` version 5.5, whose entry
-exports the load slot `InitPlayers`, lists the imports of other subsystems and `services.LoadAlloc` for it (section 2) and
-gives provisional budgets, and whose header has `PLAYERS_SET_WATCHING` (kind 206). The load recording is `skirmish2` (`kit:tests/replay/loads.json`),
-and the other recordings of `kit:tests/replay/players/` start after the load; `commander-respawn` is the recording of the
-respawn (section 7, example 10).
+Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against, with players at `kit:interfaces/players.h` version 5.5
+(with `PLAYERS_SET_WATCHING`, kind 206). The imports are against `players` 5, `mission` 2, `units` 7, `map` 9, `features` 5, `network` 2,
+`los_radar` 5, `pathfinding` 4, `movement` 5, `ai` 6, `economy` 5 and `services` 4. The entry exports the load slot `InitPlayers` and, since `interfaces-v266` (#1966), the seven setup slots
+(ABI section 18.9), lists the imports of other subsystems and `services.LoadAlloc` for the load (section 2), adds `ai.RebuildFeatureCells`,
+`services.SimFree`, `services.TdfRecord_GetFieldInt` and `services.TdfRecord_GetFieldString` for the setup slots, and has 9 `engine` slots. The
+load recording is `skirmish2` (`kit:tests/replay/loads.json`), and the other recordings of `kit:tests/replay/players/` start after the load;
+`commander-respawn` is the recording of the respawn (section 7, example 10).
+The NaNs rule is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3), and the manifest entry's budgets of
+section 2 are the entry's at the pin (provisional, since the entry is `blocked`). The pin above holds for the rest of this spec.
 
-The NaNs rule and the manifest entry's budgets of section 2 are stated at `interfaces-v237`, the first kit that has the
-canonical-NaN rule (ABI section 3.3). The pin above holds for the rest of this spec.
+What the entry of `interfaces-v266` to `interfaces-v268` settles, which this spec relies on:
 
-What `interfaces-v209` settles, which this spec relies on:
-
-- `InitPlayerResources` is an engine slot that no module runs, and a module's load takes the branch of no saved game
-  (`kit:docs/schedule.md`, "What the steps promise"), so `InitPlayers` reads and writes nothing of the starting resources;
+- the seven setup slots are exports of the module, and the host runs the native default of a slot only for an entry whose module it does not load
+  (ABI 18.9); no recording holds a call of one, and the traces of the scenarios that reach each judge it (section 2, "Kit gaps", K14);
+- a setup slot makes no `LoadAlloc` and keeps what it keeps in the block (ABI 18.2), and a load takes the branch of no saved game
+  (`kit:docs/schedule.md`, "What the steps promise"), so `InitPlayers` reads and writes nothing of the starting resources, which `InitPlayerResources`
+  gives after the steps of the load;
+- `RegisterConditions` reads only the record its caller selected in the file its caller passes, with `TdfRecord_GetFieldInt` and
+  `TdfRecord_GetFieldString`, and calls no other TDF service (ABI 18.3);
 - the replayer compares `services.SimAlloc` calls in order by size, and answers a load publish at once
   (`kit:docs/replay-format.md`, "The imports of a load", "The calls of a load into other subsystems").
+
+What the kit and its recordings leave open is in section 2, "Kit gaps" (K4, K7 to K16).

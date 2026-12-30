@@ -21,7 +21,7 @@ fn key_area_full<C: AsContextMut<Data = Host>, T, E>(c: &mut C, loaded: &Result<
     Ok(())
 }
 
-fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
+pub(super) fn werr<C: AsContextMut<Data = Host>>(c: &mut C, e: crate::wasm::Error) -> String {
     host(c).fatal.clone().unwrap_or_else(|| e.to_string())
 }
 
@@ -469,7 +469,7 @@ fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<()
             for (k, slot) in placed.iter().enumerate() {
                 make_commander(c, st, *slot, order[k])?;
             }
-            super::eslots_players::init_player_resources(c);
+            super::eslots_players::init_player_resources(c).map_err(|e| werr(c, e))?;
         }
         3 => {
             let (bx, by) = {
@@ -871,11 +871,9 @@ fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: 
     // row 18: the load region is sealed
     load_end(c, crate::engine::LOAD_MATCH);
     // row 19
-    super::eslots_players::init_player_resources(c);
+    step!(c, super::eslots_players::init_player_resources(c));
     // row 20
-    if let Some(r) = super::engine_slots::call_engine_slot(c, Module::Players, "RebuildAIFeatureCells", &[], &mut []) {
-        step!(c, r);
-    }
+    step!(c, call_void(c, Module::Players, "RebuildAIFeatureCells", &[]));
     // `Game.fogGrid` (the trace's `spotField_1421f`, a pointer hashed as non-null or null): the original's map load allocates the fog grid, which
     // no module owns; here it is an allocation of the block (a table of row pointers, never read).
     {

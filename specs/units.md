@@ -343,7 +343,7 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   type or a category by name) is the module's slot from `interfaces-v268` and reads the module's own table of category names
   (section 4, "The category names"). `FreeUnitCategories` is still an engine slot, and it works on the engine's own table of
   category names, which after this load holds nothing. The masks are in the block and are judged; the names are not
-  published, and the table stays in the module's statics (K16). The maintainer decides whether `FreeUnitCategories` moves to the module.
+  published, and the table stays in the module's statics (section 2, "Settled at `interfaces-v269`"). The maintainer decides whether `FreeUnitCategories` moves to the module.
 - **K11, the texture words of a model.** The binding of textures to the faces of a model is not the module's (the maintainer's decision, 2026-12-13): the
   faces of a model keep the file's words, and the picture words that ABI 7.1 and 18.5 describe are the host's and
   presentation's. The recording's `bind` lines are the replayer's. Weapons' debris reads words 0 (fill colour), 16, 20 and 24 (the picture, kind and sequence; the one at 24 is `DebrisFace.texTeamSrc`) and 28 (flags) of a model's faces, and with the file's words left in place what it reads there, flags included, is not judged by any units recording.
@@ -357,12 +357,6 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   movement class and each type's model, which after this load are addresses of the load region (ABI 18.4: never freed). The
   core makes them no-ops for an address of the region, or the entry moves the slots to the module.
 
-- **K16, the category table across a reload** (decided by the maintainer, #1966). The module keeps the table of category names in its statics. The match
-  load fills it, and a reload (`ReloadUnitType`, section 4) extends it with a category text that no earlier read has met, inside the reload
-  bracket (`kit:docs/module-abi.md`, sections 18.4 and 18.6); at every other time the table is only read. `kit:docs/module-abi.md`, section 12,
-  says the host hashes the statics after each tick, takes the first hash as the baseline and ends a test-mode run on a later hash that differs, and
-  sections 18.4 to 18.6 say nothing of statics: so at `interfaces-v268` the kit reads as forbidding the change a reload makes to the statics, and
-  does not exempt a load bracket. The module does what this bullet says.
 - **K17, no recording of the five setup slots.** `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`,
   `ReloadUnitType` and `FindMissionUnit` are `record: false` in `kit:data/replay_schema.json`, and no recording of the kit holds a
   call of one. The ticks are those of the ABI: no stored recording of `units` holds an `Apply` of kind 396 or 397 (KILL_ALL or
@@ -382,6 +376,9 @@ Settled at `interfaces-v212` (once K14 and K15): the entry lists `orders.Mission
 `size_budget` is 100000, and the entry exports the five setup slots and lists `mission.CountMissionUnits` and `mission.GetMissionUnit`
 among its `imports`. The load's readers (the exact number parsing, the TDF and FBI text, the 3DO tree) count against the budget,
 and the module stays within it.
+Settled at `interfaces-v269` (#1994): the module keeps the table of category names in its statics, fills it in the match load and extends it in a
+reload (`ReloadUnitType`) inside the reload bracket with a category text that no earlier read has met, and the kit allows the change to the statics in a
+load bracket (`kit:docs/module-abi.md`, sections 12 and 18.6); at every other time the table is only read.
 
 ## 3. State
 
@@ -537,7 +534,7 @@ The bits of the type's words that the module reads:
 ### Between ticks
 
 Everything is in the block: the unit table, the players' counters, the factory index and its vectors, the
-references. The module keeps nothing in its window between calls of the tick slots; what the load keeps (the table of category names, section 4) is made by the load, in its statics, and read by the load's own slots (`LoadUnitTypes`) and by `UnitTypeSetAddTypeOrCategory`; `ReloadUnitType` extends it inside the reload bracket, and the slots of a tick only read it (section 2, K16). `rng.seed`, the state of
+references. The module keeps nothing in its window between calls of the tick slots; what the load keeps (the table of category names, section 4) is made by the load, in its statics, and read by the load's own slots (`LoadUnitTypes`) and by `UnitTypeSetAddTypeOrCategory`; `ReloadUnitType` extends it inside the reload bracket, and the slots of a tick only read it (`kit:docs/module-abi.md`, sections 12 and 18.6). `rng.seed`, the state of
 `services.RandomInt`, is the engine's.
 
 ## 4. Behaviour
@@ -1435,7 +1432,7 @@ first use: for each type, its four category fields in the order of the table abo
 type's mask fields hold the block offset of the mask. The masks are the only state of the table that anyone judges, by
 which fields share one and by the bits each holds at the end of the call (a mask holds the ids of the types whose
 `category` words, or `ALL`, name it). The table itself is the module's (section 2, K10): it holds at least 64 texts of at most 99 bytes each (the unit files name 57; a module may hold more), in
-the module's statics (made by the load, extended by `ReloadUnitType` for a text first met there, and otherwise only read: section 2, K16).
+the module's statics (made by the load, extended by `ReloadUnitType` for a text first met there inside the reload bracket, and otherwise only read: `kit:docs/module-abi.md`, sections 12 and 18.6).
 
 **Making a model.** The file read whole is the model's data, a tree of nodes (`kit:docs/files-gate.md`, "COB, GAF and 3DO", gives
 the layout; ABI 7.1 gives it as 3.1c holds it). With the file's base address *b*, the node at offset 0 is the model (a node's `vertexCount` is its word at byte 4, `faceCount` at byte 8 and `firstFace` at byte 12), and:
@@ -1871,7 +1868,7 @@ example `Order#N.link.owner`).
 
 ## 8. Kit version
 
-Kit `interfaces-v268` and `reference-traces-v128`.
+Kit `interfaces-v269` and `reference-traces-v128`.
 
 The canonical-NaN rule (ABI section 3.3) is in the kit from `interfaces-v237` on, and the pin above holds for the rest of this spec.
 
@@ -1879,7 +1876,7 @@ The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINO
 `scripts` 4 (4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, and `scripts.LoadScript` loads a
 type's script from units' load).
 
-**The pin.** This spec is judged at `interfaces-v268` and `reference-traces-v128`. `interfaces-v212` and `reference-traces-v108` are the first tags that carry the change of
+**The pin.** This spec is judged at `interfaces-v269` and `reference-traces-v128`. `interfaces-v212` and `reference-traces-v108` are the first tags that carry the change of
 #1753: the entry of `units` lists the five load slots, with `files` among its majors; its `imports` include
 `orders.MissionTypeFromName` (the lookup of the `defaultmissiontype` text is a seam call of orders, not units' read of
 orders' table: the maintainer's decision of 2026-12-13) and so do `files.FindFirst`, `FindNext` and
@@ -1888,7 +1885,9 @@ recorded, and the recording `orders-guard-reclaim` is recorded again; and a repl
 a field of the `alloc` kind that holds an address of the load region as `?load`. `interfaces-v268` carries the change of #1966: the entry
 exports `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` (ABI 18.6 and 18.9) and has 11
 `engine` slots, it lists `mission.CountMissionUnits` and `mission.GetMissionUnit` among its `imports`, and its `size_budget` is 100000. The nine
-recordings of `units` of the kit are the ones of `interfaces-v212`.
+recordings of `units` of the kit are the ones of `interfaces-v212`. `interfaces-v269` carries the change of #1994: a module may change its statics
+inside a load bracket (a match load or a reload), and the host takes the baseline hash again at the first hash after the bracket closes
+(`kit:docs/module-abi.md`, sections 12 and 18.6); the entry of `units` is the one of `interfaces-v268`.
 
 **What `interfaces-v212` settles.** The load slots (ABI 18): `LoadAlloc` for what the load keeps; a code field is the
 entry's number plus 1 and 0 for none; a pointer to load data is a linear address (ABI 7.1) and a block pointer is an
@@ -1902,4 +1901,4 @@ starts and the host copies them into the region; ABI 18.4 and 18.7 say a module 
 itself, in 3.1c's layout. This spec follows 18.4 and 18.7: units owns the unit types' models and makes them as "Making a
 model" says.
 
-The kit gaps of section 2 (K10 to K13, K16 to K19) are the maintainer's to route.
+The kit gaps of section 2 (K10 to K13, K17 to K19) are the maintainer's to route.
