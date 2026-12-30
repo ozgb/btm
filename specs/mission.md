@@ -14,8 +14,8 @@ inside the tick, and nothing in the tick writes it.
 The module also builds the record. Its seven setup slots (`kit:docs/module-abi.md`, section 18.9) make an empty record
 of a game type, load a campaign, a map or a mission of a campaign from the game's files, pick the schema of a map
 file for the players of the match, build the list of maps and place a start unit. For that the module reads the files
-itself, through the files service, and parses them as TDF text, as ABI section 18.3 says of a load slot (the one
-file it makes with the TDF services is the mission file it hands to players' conditions). Nothing it does runs in a
+itself, through the files service, and parses the map files as TDF text; it makes the mission file it hands to players' conditions with
+the TDF services, loads the campaign file into the record's `list` with them and reads a file the caller parsed through them (section 2, "Kit gaps", K5). Nothing it does runs in a
 tick, and it keeps nothing between calls outside the block.
 
 ## 2. Interface
@@ -41,7 +41,7 @@ called outside any tick.
 | `ComputeMapChecksum`, `GetTerrainLength`, `GetTerrainSizeTier` | engine slots: the lobby's map check |
 | `CountMissions`, `GetCampaignMissionName` | engine slots: the campaign menus' list of missions |
 | `GetBriefing`, `GetDescription`, `GetPlanet`, `GetTranslatedName`, `GetMemory`, `GetNumPlayers` | engine slots: the menus' map and mission screens |
-| `SelectSchema` | a setup slot: the engine's list of maps (the skirmish selector and the lobby), with a map file it has parsed (section 2, "Kit gaps", K5) |
+| `SelectSchema` | a setup slot: the engine's list of maps (the skirmish selector and the lobby), with a map file it has parsed (section 4, "`SelectSchema`") |
 | `GetMissionParams` | whenever a subsystem needs the map's figures, inside the tick and out |
 | `CountMissionUnits`, `GetMissionUnit` | at the load of a match, to create the mission's units; units' lookup of a mission unit |
 | `SetMissionUnitPosition` | a setup slot: after the steps of the load, once for each unit the load places, with the position snapped to the unit's footprint |
@@ -113,7 +113,7 @@ field's offset, or 0 for "none". `HasMissionName` returns 0 or 1.
 
 | Import | Kinds | Used for |
 | --- | --- | --- |
-| `files.LengthByName` | `[linear] -> int` | the size of every file the module reads (the campaign file, a map file, the briefing), and the terrain file's size for `exists` (section 4, "File names" for `exists`, "Reading a file" for the others) |
+| `files.LengthByName` | `[linear] -> int` | the size of every file the module reads itself (a map file, the briefing), and the terrain file's size for `exists` (section 4, "File names" for `exists`, "Reading a file" for the others) |
 | `files.ReadAt` | `[linear, linear, int, int] -> linear` | the bytes of those files, from position 0, into a buffer of the module's own |
 | `files.FindFirst` | `[linear, linear, int, int] -> int` | `RefreshMapList`: the search of `Maps\*.ota` (the find record of a 280-byte buffer of the module's own) |
 | `files.FindNext` | `[int, linear] -> int` | `RefreshMapList`: each entry after the first |
@@ -124,11 +124,13 @@ field's offset, or 0 for "none". `HasMissionName` returns 0 or 1.
 | `wind_meteors.LoadMeteorDefaults` | `[linear] -> void` | a load: the meteor shower's figures when the schema gives none or an incomplete set |
 | `services.FatalError` | `[linear] -> void` | the choice of a schema in a file that has no `GlobalHeader`; a file that can't be parsed (section 4, "Reading a file") |
 | `services.TdfFile_Construct` | `[linear] -> void` | a load: the `TdfFile` of the mission file, a 12-byte object of the module's own memory |
-| `services.TdfFile_Destruct` | `[linear] -> void` | a load: the end of that file |
-| `services.TdfFile_LoadFile` | `[linear, linear] -> int` | a load: the mission file, for `players.RegisterConditions` alone |
-| `services.TdfFile_SelectRecord` | `[linear, linear] -> int` | a load: the header record of that file, selected before `players.RegisterConditions` |
+| `services.TdfFile_Destruct` | `[linear] -> void` | a load: the end of that file; `LoadCampaign` and the freeing of the record: the campaign file of `list` |
+| `services.TdfFile_LoadFile` | `[linear, linear] -> int` | a load: the mission file, for `players.RegisterConditions` alone; `LoadCampaign`: the campaign file, into the record's `list` |
+| `services.TdfFile_SelectRecord` | `[linear, linear] -> int` | a load: the header record of the mission file, selected before `players.RegisterConditions`; the campaign file's mission records in `list`; the records of a caller's file in `SelectSchema` |
+| `services.TdfRecord_GetFieldString` | `[handle, linear, linear, int, linear] -> int` | the text keys of a mission record of `list` (`missionname`, `missionfile`), and the keys `type` and `specialwhat` of a caller's file in `SelectSchema` (record, destination, key, size, default) |
 | `services.SimAlloc` | `[int] -> linear` | the record, the tables of a load, the briefing, the list of maps, and the buffers a file is read into |
 | `services.SimFree` | `[linear] -> void` | what a load or `SetMissionType` replaces, and the buffers of a read |
+| `services.TdfFile_SelectRecordAt` | `[linear, int] -> int` | `SelectSchema`: the sub-records of a `specials` record of a caller's file, by index |
 | `services.Emit` | `[linear, int] -> void` | a load: the three wind_meteors events (`publishes`) |
 
   The calls, their order in each slot and their arguments are in section 4. A recording shows a publish (`services.Emit`) as a line with
@@ -142,7 +144,7 @@ field's offset, or 0 for "none". `HasMissionName` returns 0 or 1.
   `MeteorShowerParams` (4 + 48 = 52 bytes). The module has no outbox of its own: its `Emit` in a setup slot is judged and
   delivered as the engine's publish of the same bytes (ABI 18.3, "Publishes", "An entry with no outbox of its own"), and an
   `Emit` of any other kind is refused. The module publishes them only in a load (section 4, "The meteor shower").
-- `fuel_budget` 88930 and `size_budget` 7000 (ABI 11.3), provisional for a blocked entry: the gate does not judge them.
+- `fuel_budget` 4000000 and `size_budget` 7000 (ABI 11.3). The `fuel_budget` is sized by the largest map file a load of the module parses, not by the scenarios (ABI 11.3), and both are provisional for a blocked entry: the gate does not judge them.
 - `blocked`: `true` in the kit's entry (ABI 4.2). The gate judges a module of it on the recordings route, without budgets (ABI
   section 15, "A blocked entry is judged without budgets"): every recording of `kit:tests/replay/mission/`, with
   `budgets: not_judged`. The seven setup slots have no recording (section 2, "Kit gaps", K1), so that route never calls
@@ -162,8 +164,7 @@ field's offset, or 0 for "none". `HasMissionName` returns 0 or 1.
 The engine's slots reach these engine calls, which no import of the module's entry offers. The list is for ozgb/btm#43, which moves the
 slots into the module: the module of this spec exports none of them.
 
-1. **The parser's records:** the campaign file, parsed and kept between calls in the record's `list` (while ABI 8.1 makes handles last one outermost
-   call), the count of its mission records and a mission record's text keys; and the checksum the parser keeps for a record's text, which
+1. **The parser's records:** the campaign file, which the module loads into the record's `list` and the host keeps for the engine's slots (ABI 8.1, "A file the engine keeps"), the count of its mission records and a mission record's text keys, which the engine's slots read from it; and the checksum the parser keeps for a record's text, which
    the module writes into `headerChecksum` itself (section 4, "The header").
 2. **The language:** the player's preferred language, the language prefix the translation table uses for localised keys, the
    translation of a key, and the key whose translation equals a text. The module has none of them (K2).
@@ -172,7 +173,7 @@ slots into the module: the module of this spec exports none of them.
 
 ### Kit gaps
 
-At `interfaces-v268` the kit and its recordings leave these open; each is stated below as the spec treats it. The numbers are this spec's own.
+At `interfaces-v270` the kit and its recordings leave these open; each is stated below as the spec treats it. The numbers are this spec's own. The kit settles, at `interfaces-v270`, the campaign file the engine's slots read in the record's `list` (ABI 8.1, "A file the engine keeps"), `SelectSchema` for a file the caller parsed (ABI 8.1, "A file the caller parsed"), the `fuel_budget` (ABI 11.3) and the address kind of the pointer fields `Game.options` and `Mission.mapList` (ABI 7.1, "A raw pointer field of the block is a linear address"); each is stated where it is used.
 
 - **K1, no recording holds a call of the seven setup slots.** The kit's schema marks each `record: false` (ABI 18.9), `kit:tests/replay/loads.json`
   has no recording of mission, and a search of `kit:tests/replay/` finds no call line and no import line of `SetMissionType`, `LoadCampaign`,
@@ -184,24 +185,20 @@ At `interfaces-v268` the kit and its recordings leave these open; each is stated
   this spec states them from the reference; no gate compares the rest. Each subsection of section 4 says which recorded field confirms what.
 - **K2, the language.** ABI 18.3, "The data language directory", puts the player's language outside the contract: no import gives it. The game's preferred language is English, and nothing changes because of the data: no translation table holds an English entry, and no campaign, map or header file holds a language-prefixed key. So the module builds each file name in the plain directory, reads a localised key as the key itself, and takes a text as its own translation; no text is the key of a translation (section 4, "File names", "Reading a file"). A game with another language or a table of translations is outside the contract.
 - **K3, the messages.** The entry has no import that shows a message box, and `services.FatalError` ends the game. The module shows no message for a failed load: it ends the load with the result and the writes that section 4 gives for the failure. No stored scenario reaches a failed load (a name the game data does not hold exits the scenario with status 2, `kit:docs/scenario-format.md`), so no gate sees a message.
-- **K4, the campaign file in `list`.** The engine's campaign slots (`CountMissions`, `MissionExists`, `GetCampaignMissionName` and `AdvanceMission`) stay in the engine and read the campaign file as a parsed `TdfFile` in the record's `list` (`kit:layout.json`, record `TdfFile`: 12 bytes, the root record's handle at 0, the current record's at 4, flags at 8). A module can fill such a record only with the handles `TdfFile_LoadFile` writes, which are valid until the outermost call returns (ABI 8.1), and the entry has no import that writes anything else: the kit gives the module no way to write what those slots read. So the module never loads `list`, its 12 bytes stay 0, and it reads the campaign file itself in each slot that needs it. After a load by the module, those engine slots answer for a list that holds nothing, which is the engine's answer and is not defined here, and `frontend-endmission`, which asks the engine's `MissionExists` for the next mission when the won mission's end screen is set up, gets the engine's answer for that list. When that answer is 0 and the won mission's header has no `nomovie` key (true of the scenario's mission), the engine takes the end-of-campaign path (a final screen and the main menu) in place of the end-of-mission screen with the next mission's briefing, so the frontend state first differs at that screen, after the `iwin` of tick 30, and the scenario's later clicks (Start, Previous, Difficulty) land on other screens. I read this from the scenario file and did not run it. The kit change that fixes this (an import or a layout rule for the campaign file) is filed as ozgb/byte-tactics-moddable#1999; until it lands the module differs there, and the module's merge waits for it. The campaign menu's mission list in its any-mission mode (a cheat key) and the save of a game also read the campaign file in `list`; no stored scenario reaches them. No trace row hashes `list`.
-- **K5, `SelectSchema` with a file of the caller's.** The slot's result for a `parser` that the caller parsed would be the one section 4, "The schema", states: the schema chosen by names and weighing, its record name copied into `schema`, and that schema left as the file's current record. The slot's `parser` is a `TdfFile` whose records are handles (ABI 8.1), and the entry's imports give a module `TdfFile_SelectRecord` but no call that reads a key of a record, so the slot cannot read a schema's `type` or `specialwhat` from it. The engine's list of maps, which the skirmish menu's map selector and the multiplayer lobby show, calls the slot this way for each map file it lists (type 3, no `schema` buffer). The scenarios that open the selector reach it: `frontend-skirmish`, `frontend-endgame`, `frontend-still-mouse` and `frontend-console-music`, and `frontend-music-orders`, `frontend-music-undo` and `frontend-menu-settings` with the same clicks later. The result decides which maps the list shows. The module cannot read the file's schemas, so the one result it gives for a caller's file is 1, whatever the file holds, and it writes nothing to `schema` and does not move the file's current record. With it the selector lists every map of the game's data (226, the maps of the archives mounted when the selector lists them: at most ten `.hpi` archives are mounted at the first mount, `kit:reference/files/mounting.json`) and not the 99 that have a `Network` schema (127 do not: 125 have `Easy`, `Medium` and `Hard`, one only `Easy` and one only `Hard`), and the click that picks `Coast To Coast` is expected to land on another map: the selector sorts the list by name ignoring case, and counted from 0 `Coast To Coast` is at 16 among the 99 and at 36 among the 226, and `Canal Crossing`, the map the menu opens on, at 12 and at 26. So those scenarios differ from the reference. The reference's `RefreshMapList` also fills the engine's cache of the map names and sets the busy cursor while it lists; the module can do neither (no import), so the engine makes the list at the selector with this slot. The cursor line of the display logs of the frontend scenarios is for the maintainer to check. The engine's selector does not read the record's `mapList`: its list is the engine's own, made from the listing of the map files and this slot's result for each. In each of the seven scenarios the click on the `Coast To Coast` row then picks another map, so the map the scenario loads at Start is another one and the first trace difference is at tick 1 in the mission record (its counts and figures) and what follows from it; the frames before it, which show the menu, differ in the list of maps it draws. I read this from the scenario files and did not run them. The kit change that fixes this (a key read for a `TdfFile` the caller parsed) is filed as ozgb/byte-tactics-moddable#1999; until it lands the module differs there, and the module's merge waits for it. The module's own load chooses the schema on its own reading of the file, which is what the other traces judge (ABI 18.9).
-- **K6, the list of maps.** The module keeps no list between calls but the record's `mapList`, and builds the list in each call that needs one (section 4, "RefreshMapList"): the first usable map, whatever `multiplayer` is. The first map of the list is what the load takes from it, and the trace hashes `multi`, not the list or `mapCount`, so the list beyond its first usable name is not judged. The order of the host's listing (`kit:docs/files-gate.md`, "The order of a disk listing", for the disk, and each archive's own order after it) gives the first map, and the first map of that listing is `Canal Crossing`, the one both recordings read first. The kit holds no game data, so the order of the listing cannot be checked from the kit; what the kit shows is that name read at tick 0, not which slot made it. Which maps are usable does not depend on `Game.numPlayers` or `table_2c28`: the choice for the list is the type 3 choice, which those do not enter.
-- **K7, the mission file read twice.** ABI 18.3 says the module parses every file but the one it hands to `players.RegisterConditions`. That
-  file is the map's or mission's own, and the module needs the keys of its header and its schema as well, which the entry's imports can't read.
+- **K4, the list of maps.** The module keeps no list between calls but the record's `mapList`, and builds the list in each call that needs one (section 4, "RefreshMapList"): the first usable map, whatever `multiplayer` is. The first map of the list is what the load takes from it, and the trace hashes `multi`, not the list or `mapCount`, so the list beyond its first usable name is not judged. The order of the host's listing (`kit:docs/files-gate.md`, "The order of a disk listing", for the disk, and each archive's own order after it) gives the first map, and the first map of that listing is `Canal Crossing`, the one both recordings read first. The kit holds no game data, so the order of the listing cannot be checked from the kit; what the kit shows is that name read at tick 0, not which slot made it. The reference's `RefreshMapList` also fills the engine's cache of the map names and sets the busy cursor while it lists; the module can do neither (the entry has no import for either), so the engine makes its list at the selector with `SelectSchema`. The cursor line of the display logs of the frontend scenarios is for the maintainer to check. Which maps are usable does not depend on `Game.numPlayers` or `table_2c28`: the choice for the list is the type 3 choice, which those do not enter.
+- **K5, the TDF services in the load slots, and the mission file read twice.** ABI 18.3 says a `TdfFile_*` or `TdfRecord_*` call is a fault in a load slot, that the one file read through them is the mission file passed to `players.RegisterConditions`, and that no other setup or load slot reads a file through them. At `interfaces-v270` the entry imports `services.TdfRecord_GetFieldString` and `services.TdfFile_SelectRecordAt`, and ABI 8.1 ("A file the engine keeps", "A file the caller parsed") gives the module the campaign file in `list` and the file of a `SelectSchema` caller. This spec follows the entry and ABI 8.1: `LoadCampaign` calls `services.TdfFile_LoadFile` on the campaign file, `LoadCampaign`, `SelectMission` and `LoadMissionByName` (type 1) read it with `services.TdfFile_SelectRecord` and `services.TdfRecord_GetFieldString`, and `SelectSchema` reads the caller's file the same way. ABI 18.3 says otherwise; which text moves is for the maintainer to decide. The mission file passed to `players.RegisterConditions`
+  is the map's or mission's own, and the module needs the keys of its header and its schema as well, which the entry's imports can't read.
   So the module reads and parses it itself, and also makes it with `TdfFile_Construct`, `TdfFile_LoadFile` and `TdfFile_SelectRecord` for the
-  conditions (section 4, "Loading the mission"). The two readings give the same file, since both read the same path.
-- **K8, the order of the imports and of the allocations.** No recording holds a setup slot. What a core can observe, and so what is required: the calls of `players` (`DeleteConditions` of the old object before the record's frees, `NewConditions` before `RegisterConditions`, which comes between `waterdamage` and `killmul` of the header), the three publishes (kinds, sizes and the order of section 4, "The meteor shower", delivered at once in the order of the calls), and what the calls leave in the record and in the `Game` fields. The module may choose the order and timing of the file reads, the sizes and order of its `SimAlloc` and `SimFree` calls, the buffers it reads files into and the order of the writes that no import call lies between: the trace hashes no address, so no gate sees the sizes or the offsets of the block's allocations (`kit:docs/trace-format.md`, section 8.20). Where section 4 states an order of allocations, it is the reference's where it has one, and is a suggestion, not a requirement.
-- **K9, the budgets (held by ozgb/byte-tactics-moddable#1999).** `fuel_budget` 88930 and `size_budget` 7000 are provisional for a blocked entry (ABI 11.3) and no gate judges them. They are
-  ten times the larger of the load window and the busiest tick, and 1.3 times the size, of the clean-room module the game ran, which may have stopped early. `LoadCampaign`, `SelectMission` and `LoadMissionByName` parse a whole map file, about one loop iteration per byte (ABI 11.1), and the map files the campaign scenarios' loads read are, among them, 173272 bytes (`mission-timer`, Brawler Buildup), 104915 (`mission-build-unit`, Ice Base Baryn), 99130 (`mission-kill-of-type`) and 83431 (`mission-kill-mobile`), 98196 (`EXP1CC01`, `mission-cc-skeeters`, read by `LoadCampaign` and `LoadMissionByName`) and 93725 (Zipper Attack, the first mission of Battle Tactics - Arm Short, read by `LoadCampaign` in `mission-build-unit`, `mission-kill-of-type` and `mission-passes-z`), against a `fuel_budget` of 88930 for the whole load window, before the checksum pass over the header, the comment pass, and the second load of `LoadCampaign` then `LoadMissionByName`. A module that follows this spec cannot stay within the entry's budget on those scenarios if the host enforces it (ABI 4.2). The skirmish loads (maps of about 1.7 KB) are not affected, and `RefreshMapList` stops at the first usable map (K6). The kit raises the module's `fuel_budget` as a task of ozgb/byte-tactics-moddable#1999, so the budget of section 2 is the kit's now and moves with the pin to the tag of #1999; the manifest lines of section 2 stay the `interfaces-v268` entry until then.
-- **K10, the skirmish options (no kit issue; open for the maintainer).** `Game.options` points at a table that `kit:layout.json` does not describe, and no recording holds a read of it. This spec states the entry the schema's choice reads: the entry of player *p*, for *p* from 0 to 9, is 24 bytes at 24 × *p* of the table, six 32-bit ints, and the controller is the first. The layout types the field as a raw pointer, and no recording reads it. The module reads `Game.options` as a block offset to the options table, 0 meaning null, the way `specs/players.md` (K11 there) reads the same field: this spec and the players spec both require the engine to store a block offset in it. That is the choice of the two specs, not a kit text (ABI 7.1 says a pointer stored in the block is a block offset but names only the `Ref` fields), and it is open for the maintainer. `mapList` is a raw pointer to a buffer the module makes with `services.SimAlloc`, which the engine frees by that address: the module writes its linear address, 0 for none, as its own choice (consistent with `SimAlloc` and `SimFree` working in linear addresses); no kit text supports it, and no gate reads it. The address kind of `Game.options` is open for the maintainer, and every skirmish scenario depends on it through the schema's weighing. If the field holds another kind of address than the module reads, the module reads a wrong table, the players' count *P* is wrong, the schema the weighing chooses is another one, and the start resources, the surface metal, the AI profile and the meteor shower of every skirmish load can differ at tick 1 (and the start-up settings load the same way). A null table in a skirmish has no defined result: it is outside the contract.
-- **K11, outside the contract.** No recording holds it, so no gate reaches it, and `kit:interfaces/mission.h` states nothing for it: a text of 256
+  conditions (section 4, "Loading the mission"). The two readings give the same file, since both read the same path. The entry's `services.TdfRecord_GetFieldString` and `services.TdfFile_SelectRecordAt` serve the campaign file and a caller's file; the keys of the map file are also ints and doubles, which the entry has no import for, so the module still parses the map file itself.
+- **K6, the order of the imports and of the allocations.** No recording holds a setup slot. What a core can observe, and so what is required: the calls of `players` (`DeleteConditions` of the old object before the record's frees, `NewConditions` before `RegisterConditions`, which comes between `waterdamage` and `killmul` of the header), the three publishes (kinds, sizes and the order of section 4, "The meteor shower", delivered at once in the order of the calls), and what the calls leave in the record and in the `Game` fields. The module may choose the order and timing of the file reads, the sizes and order of its `SimAlloc` and `SimFree` calls, the buffers it reads files into and the order of the writes that no import call lies between: the trace hashes no address, so no gate sees the sizes or the offsets of the block's allocations (`kit:docs/trace-format.md`, section 8.20). Where section 4 states an order of allocations, it is the reference's where it has one, and is a suggestion, not a requirement.
+- **K7, outside the contract.** No recording holds it, so no gate reaches it, and `kit:interfaces/mission.h` states nothing for it: a text of 256
   bytes or more where a slot takes a name; `SelectMission` or `LoadCampaign` on a record that is not of type 1 (or with no campaign); a file that can't be
   parsed as TDF text, and a schema choice in a file with no `GlobalHeader` (the module ends the game with `services.FatalError`, whose text no
-  gate compares); a number in a `specialwhat` beyond the int range; and a `SetMissionUnitPosition` with a null `pos`.
+  gate compares); a number in a `specialwhat` beyond the int range; a `SetMissionUnitPosition` with a null `pos`; a campaign of more than 29 missions (the walk of `LoadMissionByName` over its mission records holds a handle for each, and ABI 8.1 limits a call to 32); and the weighing form of `SelectSchema` on a caller's file for a map with many `Network` schemas (it keeps a handle for each schema, its `specials` record and every child, past 32 on the largest maps). A record with no campaign calls no import in `SelectMission` and `LoadMissionByName`.
 
-- **K12, the callers of the setup slots.** The ABI 18.9 row of `LoadMissionByName` says it is judged by tick 1 of every scenario that is not a campaign's. This spec reads the campaign scenarios as callers of it too: `kit:docs/scenario-format.md` says `map` is the mission's name in the campaign under game type 1, and the campaign scenarios load their mission through `LoadCampaign` and then `LoadMissionByName` with that name (and the menus through `SelectMission`). The spec differs from the ABI row there; the spec's reading is the one the reference's flow gives.
-- **K13, the results of `SelectMission`, `LoadMissionByName` and `SelectSchema`.** `kit:interfaces/mission.h` says the first two return 1 "when it exists" and the third 1 when the map has a schema. Where a load fails after the mission exists, the header does not say what they return. This spec's decision: `SelectMission` and `LoadMissionByName` return the load's own result (0 for a failed load, whether or not the mission exists), as the reference does, and `SelectSchema` returns 1 for a caller's file (K5). `AdvanceMission` (the engine's) returns 1 when the next mission exists whatever its load gives (Q9). No recording or gate holds any of these.
+- **K8, the callers of the setup slots.** The ABI 18.9 row of `LoadMissionByName` says it is judged by tick 1 of every scenario that is not a campaign's. This spec reads the campaign scenarios as callers of it too: `kit:docs/scenario-format.md` says `map` is the mission's name in the campaign under game type 1, and the campaign scenarios load their mission through `LoadCampaign` and then `LoadMissionByName` with that name (and the menus through `SelectMission`). The spec differs from the ABI row there; the spec's reading is the one the reference's flow gives.
+- **K9, the results of `SelectMission`, `LoadMissionByName` and `SelectSchema`.** `kit:interfaces/mission.h` says the first two return 1 "when it exists" and the third 1 when the map has a schema. Where a load fails after the mission exists, the header does not say what they return. This spec's decision: `SelectMission` and `LoadMissionByName` return the load's own result (0 for a failed load, whether or not the mission exists), as the reference does. `AdvanceMission` (the engine's) returns 1 when the next mission exists whatever its load gives (Q9). No recording or gate holds any of these.
+- **K10, `mapList` and ABI 7.1.** ABI 7.1 says a module "never writes" a raw pointer field of the block and names `Mission.mapList` among the two it reads. This spec has the module write `mapList`: the address `services.SimAlloc` gave for the buffer that holds the first usable map's name, which the engine frees by that address (section 4, "`RefreshMapList`"). The spec takes this option because the record's `mapList` and `mapCount` are the reference's. No gate reads `mapList` or `mapCount` (the trace hashes `multi`, not them). Which text moves, or whether the module is to leave `mapList` 0, is for the maintainer to decide.
 
 ### Arguments outside the block
 
@@ -213,8 +210,9 @@ At `interfaces-v268` the kit and its recordings leave these open; each is stated
   but `name`, `ident` and `initialMission` are linear addresses (0 for none), not block offsets.
 - **`MissionFeatureInfo`** (`GetMissionFeature`): 12 bytes: `name` (a linear address), `x`, `y` (int).
 - **`Vec3`** (`GetStartPosition`, `SetMissionUnitPosition`): `kit:layout.json` record `Vec3`, three ints.
+- **The options table** (`Game.options`) is a raw pointer field of the block and holds a linear address, 0 for null (`kit:docs/module-abi.md`, section 7.1, "A raw pointer field of the block is a linear address"; the field is not a `Ref`). It is the `SkirmishOptionsTable` of `kit:layout.json`, 556 bytes: 11 entries of 24 bytes (`SkirmishPlayer`: six 32-bit ints, the controller, the side, the ally group, the metal, the energy and the colour), then the mission option flags, the fixed locations flag, the map name, the gadget count, the current entry and the difficulty. The module reads the controller of the entry of player *p*, for *p* from 0 to 9, at 24 × *p*, and never writes the table. A null table in a skirmish has no defined result: it is outside the contract (K7). `Mission.mapList` is a raw pointer field too and holds a linear address (the same rule): the module writes the address `services.SimAlloc` gave, 0 for none (K10: ABI 7.1 says a module never writes it).
 - **Texts** given to a slot (`LoadCampaign`, `LoadMissionByName`) are NUL-terminated strings in shared memory.
-- **The parsed file of `SelectSchema`** is the caller's `TdfFile` (ABI 8.1); K5 says what the slot can do with it. Its `schema` argument is a
+- **The parsed file of `SelectSchema`** is the caller's `TdfFile` (ABI 8.1, "A file the caller parsed"); section 4, "`SelectSchema`", says what the slot does with it. Its `schema` argument is a
   buffer the slot writes the chosen schema's record name to, or 0; the header's "by name when schema is given" means the weighing of section 4
   runs only when it is given, for types 2 and 3.
 - **What the module builds for an import** lives on its stack or in its window, or is a buffer of `services.SimAlloc` that it frees before the
@@ -247,7 +245,7 @@ section 2, "The manifest entry", `publishes`.
 | `campaign` | char[256] | the campaign file's name as given, or empty |
 | `names` | char[9][256] | the file names by slot (below), each empty for none |
 | `exists` | int | the length in bytes of the file `names[1]` names, 0 for none or a missing file |
-| `list` | `TdfFile` | the campaign file, parsed by the engine; the module never loads it and leaves its 12 bytes 0 (K4) |
+| `list` | `TdfFile` | the campaign file, a `TdfFile` of 12 bytes (the root record's word at 0, the current record's at 4, flags at 8: the engine's records between calls, handles only inside a call) that lies in the block at offset 2568 of the record. `LoadCampaign` loads it with `services.TdfFile_LoadFile`, and it is the engine's own file, which the host keeps after the call for the engine's campaign slots (ABI 8.1, "A file the engine keeps"); zero in a new record, and empty after `LoadCampaign` with an empty name or a file that doesn't load |
 | `missionName` | char[256] | the mission's name |
 | `text_b14` | char[256] | the map's name in the player's language |
 | `briefing` | `Ref<char>` | the briefing's text, NUL-terminated, or null |
@@ -255,7 +253,7 @@ section 2, "The manifest entry", `publishes`.
 | `tntChecksum` | int | the terrain file's checksum, 0 while not computed |
 | `headerChecksum` | int | the checksum the parser keeps for the map file's `GlobalHeader` record |
 | `description`, `planet` | char[128] | the map's description and planet |
-| `mapList`, `mapCount` | `char *`, int | the list of maps and its length (`mapList` is a raw pointer, not a `Ref`: the module writes the linear address of a `SimAlloc` buffer of the names, each NUL-terminated, one after the other, and a last empty name; 0 for none) |
+| `mapList`, `mapCount` | `char *`, int | the list of maps and its length (`mapList` is a raw pointer, not a `Ref`: the module writes the linear address of a `SimAlloc` buffer of the names, each NUL-terminated, one after the other, and a last empty name; 0 for none (K10: ABI 7.1)) |
 | `multi` | int | the list of maps is for multiplayer |
 | `surfaceMetal`, `minWindSpeed`, `maxWindSpeed`, `gravity` | int | the map's figures; −1 for "the terrain file's" |
 | `tidalStrength` | float | the tidal strength; −1.0 for "the terrain file's" |
@@ -284,13 +282,12 @@ hint, 5 the glamour picture, 6 the use-only unit list, 7 the AI profile, 8 the g
 
 ### Read
 
-`Game.numPlayers` (unsigned short), `Game.difficulty` (int), `Game.table_2c28` (int[10]) and `Game.options` (a block offset to the options table, K10)
-(section 2, "Kit gaps", K10), by the schema's choice in a load; `Game.net` and `Game.list_391ed`, by every slot that changes the record.
+`Game.numPlayers` (unsigned short), `Game.difficulty` (int), `Game.table_2c28` (int[10]) and `Game.options` (a linear address of the options table, section 2, "Arguments outside the block"), by the schema's choice in a load; `Game.net` and `Game.list_391ed`, by every slot that changes the record.
 
 ### Between ticks
 
 The module keeps nothing outside the record, the tables and texts it points at, and the `Game` fields above: every slot reads what the
-last one left; a slot that needs the campaign file reads it again (K4). The trace hashes the record at tick 1
+last one left; a slot that needs the campaign file reads it through `list`. The trace hashes the record at tick 1
 (`kit:docs/trace-format.md`, section 8.20, and the tables `MissionData` and `MissionStartRest` of
 `kit:data/trace_schema.json`), so these must hold what section 4 says a load leaves:
 
@@ -374,7 +371,7 @@ ten `startMetal` and ten `startEnergy` values. Floats are copied as their 32 bit
 
 A setup slot, called after the steps of the load, once for each mission unit whose type the load finds, before the unit is made, with the position the
 load snapped to the unit's footprint (ABI 18.9; units' load calls it, `kit:interfaces/mission.h`). `pos` is the address of a `Vec3` in shared
-memory (a null `pos` is outside the contract, K11). When 0 ≤ `index` < `unitCount`, the unit `units[index]` gets `x`, `y`, `z` = `pos.x`, `pos.y`,
+memory (a null `pos` is outside the contract, K7). When 0 ≤ `index` < `unitCount`, the unit `units[index]` gets `x`, `y`, `z` = `pos.x`, `pos.y`,
 `pos.z`. Otherwise nothing changes. No import, no other write, no result. A unit whose type the load did not find keeps the position it was read
 with, since the slot is not called for it.
 
@@ -389,12 +386,12 @@ which a load treats as "other" (section 4, "Loading the mission").
 - When `Game.net` isn't null and the record's `type` equals `type`: nothing changes, and no import is called.
 - The start-up sequence is therefore: the call with 2 makes a fresh record of type 2 (a record of another type is freed); `RefreshMapList` loads the first map into it, so `missionName` holds that map's name; the caller copies that name into its own settings; the call with 0 frees the record and makes a fresh, empty one of type 0, in which `missionName` is empty. The name does not stay in the record: it stays in the caller's copy, as in the reference.
 - Otherwise the record, if there is one, is freed ("Freeing the record", below), and `Game.net` becomes a new record: `services.SimAlloc(3780)`
-  (zeroed), stored as the address less `g_blockBase`, with `type` = `type`. Every text of the new record is empty, every count 0, every `Ref` null, `mapList` 0, `list` 0 (K4)
+  (zeroed), stored as the address less `g_blockBase`, with `type` = `type`. Every text of the new record is empty, every count 0, every `Ref` null, `mapList` 0, `list` all zero
   and `exists` 0. The new record holds no campaign (as `LoadCampaign` with an empty name leaves it), and `missionIndex` and the checksums are 0.
 
 **Freeing the record**, in this order: when `Game.list_391ed` isn't null, `players.DeleteConditions` is called with the object's address (it
 frees each condition and then the object, `specs/players.md`) and `Game.list_391ed` becomes null. Then `services.SimFree` is called with `units`, `rules`, `features` and `briefing`
-(each when not null), then with `mapList` when it isn't 0, and last with the record's address.
+(each when not null), then with `mapList` when it isn't 0, then, when `campaign` isn't empty, `services.TdfFile_Destruct` with the address of `list` (the record's linear address plus 2568), which frees the campaign file's records, and last `services.SimFree` with the record's address. The engine's own slot `FreeOtaEnumCacheAndMission` frees the record the same way.
 
 What the recordings and scenarios show: no recording holds a call (K1). Both recordings of mission read `type` as 0 and then 2 at tick 0
 (section 7, "The game type"), and every scenario's tick 1 hashes `type` and the counts of the record this slot made and the later loads filled.
@@ -412,13 +409,13 @@ null.
 - Otherwise the path is *dir*, a backslash, *name*, with everything from the last `.` of that text on removed, then `.` and *ext*, and `names[i]`
   becomes the path. The module builds the path in *dir* alone (K2).
 - Whenever `names[1]` changes, `exists` becomes `files.LengthByName` of it, or 0 when it is empty. (No other name is looked at: no file of
-  slots 0, 2 to 8 is opened but the briefing's and the campaign file, which are read.)
+  slots 0, 2 to 8 is opened by the module but the briefing's; the campaign file is read by the host through `services.TdfFile_LoadFile`.)
 
 An empty *dir* gives a path that starts with the backslash. Paths are at most 255 characters; a longer one is undefined.
 
 ### Reading a file
 
-The module reads two kinds of file: the campaign file and a map's or mission's own file, which are TDF text, and the briefing, which is copied. Each reading is done in the call that needs it, and
+The module reads a map's or mission's own file as TDF text itself, and copies the briefing; it loads the campaign file with `services.TdfFile_LoadFile` ("`LoadCampaign`"), and the host reads that file. Each reading is done in the call that needs it, and
 all it allocates besides the briefing's copy is freed with `services.SimFree` before the call returns, on every path (ABI 18.3).
 
 - **The calls.** `files.LengthByName(path)` gives the size *n*; 0 (a missing file, and an empty one) means the file doesn't load. Then `services.SimAlloc(n + 1)` and
@@ -426,7 +423,7 @@ all it allocates besides the briefing's copy is freed with `services.SimFree` be
 - **The reading.** The module reads the bytes as TDF text, exactly as `kit:docs/files-gate.md`, "The TDF reading", and `specs/files.md` state it: the text ends at the first 0 byte; comments
   are removed; a record is `[name]{` to `}` with records and `key=value;` fields inside it, trimmed of blanks, and the top level (the root) holds records; the fields of a record
   are kept sorted ignoring case, and a repeated key and the lookup of a key follow `kit:docs/files-gate.md`, "The TDF reading" (a key of the same case replaces the stored value; keys that differ in case are kept, and the lookup returns the first kept). A file that can't be parsed ends the game: the module calls `services.FatalError` with a
-  text of its own (no gate compares it, K11).
+  text of its own (no gate compares it, K7).
 - **A record** of a record, or of the file: the first of its sub-records, in the order of the file, whose name equals the given name ignoring case (section 5, "Case"). "Sub-record *k*" is the *k*th, from 0.
 - **A key** of a record: the looked-up value. A *text key* read into *n* bytes (section 5) is *present* when the record has a field of that name, even with an empty value; when it is absent the text is the
   default, or empty. An *int key* is C's `atoi` of the value, and the default when absent; a *double key* is the `atof` of the value (both as `kit:docs/files-gate.md` gives them), and the default when absent.
@@ -438,16 +435,14 @@ all it allocates besides the briefing's copy is freed with `services.SimFree` be
 A setup slot: called from the scenario setup of test mode (with the scenario's campaign, the way the campaign scenarios judged at tick 1 reach it, `kit:docs/scenario-format.md`), the menus and the saved game, with the campaign's name, or an empty text to empty the campaign. `file` is a NUL-terminated text of at most 255
 characters. The slot has no result.
 
-1. The name `file` holds is read before the record's own text is emptied (the caller may pass the record's own `campaign` text). `campaign` becomes a copy of it, and all nine `names` become empty (so `exists` becomes 0). The slot never touches `list` (K4).
+1. The name `file` holds is read before the record's own text is emptied (the caller may pass the record's own `campaign` text). When the record's `campaign` isn't empty (it is non-empty exactly when `list` holds a file), `services.TdfFile_Destruct` is called with the address of `list` (the record's linear address plus 2568), which frees the records of the campaign file and leaves it empty; with an empty `campaign` no import is called. Then `campaign` becomes a copy of the name, and all nine `names` become empty (so `exists` becomes 0).
 2. When `file` is empty, the slot ends.
-3. Otherwise slot 0 is named from (`camps`, `campaign`, `TDF`), and the campaign file `names[0]` names is read (section 4, "Reading a file"; one
-   `files.LengthByName`, and when it is above 0, one `services.SimAlloc` and one `files.ReadAt`).
-   - When it doesn't load: no message (K3), and the record ends as `LoadCampaign` with an empty name leaves it: `campaign` and all nine `names` empty, `exists` 0, and `missionIndex` and
+3. Otherwise slot 0 is named from (`camps`, `campaign`, `TDF`), and `services.TdfFile_LoadFile` is called with the address of `list` and `names[0]`: the host reads and parses the file, and the module reads nothing of it itself.
+   - When it gives 0 (no such file, or an empty one): no message (K3), and the record ends as `LoadCampaign` with an empty name leaves it: `campaign` and all nine `names` empty, `exists` 0, `list` empty, and `missionIndex` and
      `tntChecksum` as they were.
-   - When it loads: `tntChecksum` and `missionIndex` become 0, and the mission is loaded ("Loading the mission") from the reading just made, whose
-     result is ignored. The buffers are freed when the slot ends.
+   - When it gives 1: `tntChecksum` and `missionIndex` become 0, and the mission is loaded ("Loading the mission") from `list`, whose result is ignored. The file stays loaded in `list` when the slot returns: the host keeps its records for the engine's campaign slots (ABI 8.1, "A file the engine keeps"), and the module never destroys it but in this slot's first step and in the freeing of the record. The 12 bytes of `list` are the engine's own file, so the module reads or writes them only through the `TdfFile_*` imports and the one write the next section names.
 
-A record of a type other than 1 is given a non-empty campaign by no caller (K11).
+A record of a type other than 1 is given a non-empty campaign by no caller (K7).
 
 What the recordings and scenarios show: no recording holds a call (K1). `kit:tests/replay/mission/long/mission-build-unit.txt` reads, at tick 0, the record the load of
 the campaign `Battle Tactics - Arm Short` left: `names[0]` is `camps\Battle Tactics - Arm Short.TDF` (the recording writes the backslash doubled), `names[1]` `Maps\Ice Base Baryn.TNT`,
@@ -456,9 +451,8 @@ The campaign scenarios (`mission-build-unit` and the other `mission-*` of the ti
 
 ### Campaign records
 
-"Mission record *n*" is the top-level record named `MISSION`*n* (*n* in decimal, from 0) of the campaign file. "The campaign's count" is 0 when `campaign` is empty, and
-otherwise the number of mission records 0, 1, 2, ... that exist before the first missing one. A module's slot that needs these reads the campaign file for them (K4); the engine's slots read
-`list`, and a lookup of a mission record by an engine slot leaves it as `list`'s current record; nothing else reads that.
+"Mission record *n*" is the top-level record named `MISSION`*n* (*n* in decimal, from 0) of the campaign file in `list`. "The campaign's count" is 0 when `campaign` is empty, and
+otherwise the number of mission records 0, 1, 2, ... that exist before the first missing one. The engine's slots below read `list` as the reference's own do; the module's slots read it with the same steps. **To read mission record *n*** the module writes 0 into the current-record word of `list` (offset 4 of the file, so that no record is current and the select looks in the root) and calls `services.TdfFile_SelectRecord` with `list` and the text `MISSION`*n*; it gives 1 when the record exists, and the current-record word then holds a handle of it, which `services.TdfRecord_GetFieldString` takes as its record. The word is a handle only within the call (ABI 8.1). ABI 8.1 names a write of 0 into the current word only for a file the caller parsed; for the file the engine keeps, the write is this spec's reading of it, since the module has no import that clears the current record. At the first select of a call the word holds the engine's record: it is overwritten, never read. A slot of the module that reads a mission record this way leaves in `list` the current record its last select left, as the engine's slots do, and the engine's slots reset it before each use, so nothing depends on it.
 
 | Slot | Result | Writes |
 | --- | --- | --- |
@@ -468,10 +462,8 @@ otherwise the number of mission records 0, 1, 2, ... that exist before the first
 
 ### `SelectMission(index)`
 
-A setup slot: called from the campaign menus and the end of a mission, for a record of type 1 that holds a campaign. `tntChecksum` becomes 0, `missionIndex` becomes `index`, the campaign file
-`names[0]` names is read ("Reading a file"), and the mission is loaded ("Loading the mission"). The result is the load's: 0 when mission record `index` is missing, and also
-when its files don't load (the header's "returns 1 when it exists" means a load that succeeds), else 1. A campaign file that doesn't load has no mission record: the result is 0 and
-the writes are those of the load's first row (K3). A record with no campaign (`names[0]` empty), or of another type, is outside the contract (K11).
+A setup slot: called from the campaign menus and the end of a mission, for a record of type 1 that holds a campaign. `tntChecksum` becomes 0, `missionIndex` becomes `index`, and the mission is loaded ("Loading the mission") from `list`; the campaign file is not read again. The result is the load's: 0 when mission record `index` is missing, and also
+when its files don't load (the header's "returns 1 when it exists" means a load that succeeds), else 1. A record with no campaign (`names[0]` empty), or of another type, is outside the contract (K7): the module calls no import then, and nothing more is defined.
 
 What the recordings and scenarios show: no recording holds a call (K1). ABI 18.9 gives the scenario `frontend-endmission` for it: the next mission's briefing, which the menus start,
 and the mission load it shares with `LoadCampaign`.
@@ -492,12 +484,12 @@ rule for the mission names of `LoadMissionByName` and `missionName`.
 ### `LoadMissionByName(name)`
 
 A setup slot: called by the scenario setup of test mode (with the scenario's map or mission name, the way every scenario judged at tick 1 reaches it, `kit:docs/scenario-format.md`), the menus, the lobby and the saved game with a map's name (types 2 and 3) or a mission's name in the campaign (type 1). `name` is a NUL-terminated text
-of at most 255 characters (K11). `tntChecksum` becomes 0 in every outcome. As for `SelectMission`, the header's "returns 1 when it exists" means a load
+of at most 255 characters (K7). `tntChecksum` becomes 0 in every outcome. As for `SelectMission`, the header's "returns 1 when it exists" means a load
 that succeeds: the result is the load's, 0 also when the map exists but its files don't load.
 
 | `type` | Effect | Result |
 | --- | --- | --- |
-| 1 | The campaign file `names[0]` names is read ("Reading a file"); when it doesn't load, or `campaign` is empty, no mission has a name and nothing else changes. The campaign's mission names are the localised `missionname` of mission records 0 to count − 1, each read into 256 bytes with the fallback text of `GetCampaignMissionName`'s last outcome. For the first index *i* whose name equals `name`, ignoring case: `missionIndex` = *i*, and the mission is loaded, from the same reading. No such index: nothing else changes | the load's result, or 0 |
+| 1 | `list` is read ("Campaign records"); when `campaign` is empty, no import is called, no mission has a name and nothing else changes. The campaign's mission names are the localised `missionname` of mission records 0 to count − 1, each read into 256 bytes with the fallback text of `GetCampaignMissionName`'s last outcome. For the first index *i* whose name equals `name`, ignoring case: `missionIndex` = *i*, and the mission is loaded, from `list`. No such index: nothing else changes | the load's result, or 0 |
 | 2, 3 | The mission is loaded with `name` as the map. Then `text_b14` becomes `name` (Q7) | the load's result |
 | other | nothing else | 0 |
 
@@ -524,16 +516,16 @@ entry in that order, but the entries named `.` and `..`, with *f* the entry's na
   the entry is passed over.
 - The module chooses a schema as `SelectSchema` does for type 3 with no `schema` buffer (below, "The schema"): the entry is listed when the result is 1, and passed over when 0. A file with no
   top-level `GlobalHeader` ends the game, as in "The schema".
-- The entry's list name is *f* with everything from the last `.` on removed. The list is that name with its NUL and one more 0 byte, the count is 1, and the search ends there, whatever `multiplayer` is: no recording or trace reads `mapList` or `mapCount`, so the names after the first usable one are not listed (K6).
+- The entry's list name is *f* with everything from the last `.` on removed. The list is that name with its NUL and one more 0 byte, the count is 1, and the search ends there, whatever `multiplayer` is: no recording or trace reads `mapList` or `mapCount`, so the names after the first usable one are not listed (K4).
 
 The module makes no other use of the translation of a name (K2), and the buffers the module read are freed before the slot returns.
 
-What the recordings and scenarios show: no recording holds a call (K1). `console-ilose` reads `missionName` `Canal Crossing` at tick 0, before the scenario's own map is loaded by name, and the recording does not say which slot loaded it. The first map of the host's listing is `Canal Crossing`, the map both recordings read first (K6). ABI 18.9 gives tick 1 of every scenario for the slot, through the map
+What the recordings and scenarios show: no recording holds a call (K1). `console-ilose` reads `missionName` `Canal Crossing` at tick 0, before the scenario's own map is loaded by name, and the recording does not say which slot loaded it. The first map of the host's listing is `Canal Crossing`, the map both recordings read first (K4). ABI 18.9 gives tick 1 of every scenario for the slot, through the map
 the setup takes from the list.
 
 ### Loading the mission
 
-The load is the work of `LoadMissionByName` (types 2 and 3), `LoadCampaign` and `SelectMission` (type 1). It takes the map's name for types 2 and 3 and nothing for type 1, and gives 1 when it succeeds
+The load is the work of `LoadMissionByName` (types 2 and 3), `LoadCampaign` and `SelectMission` (type 1; from `list`). It takes the map's name for types 2 and 3 and nothing for type 1, and gives 1 when it succeeds
 and 0 when it doesn't. Every load starts with these writes and calls, whatever follows:
 
 - `players.DeleteConditions` with the address of the object `Game.list_391ed` holds (0 when it is null), then `players.NewConditions()`, whose result less `g_blockBase` becomes
@@ -543,15 +535,15 @@ and 0 when it doesn't. Every load starts with these writes and calls, whatever f
   released (`services.SimFree` of each that isn't null), with `unitCount`, `ruleCount`, `featureCount` = 0 and the three `Ref`s and `briefing` null.
 
 A load that gives 0 ends there, with what it wrote so far (Q8), and shows no message (K3). "The map file" is a file the load reads in the call, in the module's memory ("Reading a file"). The load also makes the mission file as a `TdfFile`
-for players' conditions (K7): as soon as the path of the map file is known (type 1: once the key `missionfile` is read; types 2 and 3: at once) it calls `services.TdfFile_Construct` on a 12-byte `TdfFile` of the module's own memory, then
+for players' conditions (K5): as soon as the path of the map file is known (type 1: once the key `missionfile` is read; types 2 and 3: at once) it calls `services.TdfFile_Construct` on a 12-byte `TdfFile` of the module's own memory, then
 `services.TdfFile_LoadFile` with that `TdfFile` and the path, whose result says whether the map file loads. Only a file that loads is read with `files.LengthByName` and `files.ReadAt`. The load ends, on every path after the construct,
-with `services.TdfFile_Destruct` on the `TdfFile`. A load that ends before a path is known calls no `TdfFile_*` import.
+with `services.TdfFile_Destruct` on the `TdfFile`. A load that ends before the map file's path is known calls none of `TdfFile_Construct`, `TdfFile_LoadFile` and `TdfFile_Destruct` on that `TdfFile`; for type 1 the select of mission record `missionIndex` in `list` and the reads of its keys come first, and they are calls of `services.TdfFile_SelectRecord` and `services.TdfRecord_GetFieldString`.
 
 **Finding the map file**, by type. The path is built as "File names" says (`Maps`, the text, `OTA`); "the map file loads" when `TdfFile_LoadFile` gives non-zero for it (a file that is missing or empty gives 0):
 
 | `type` | Outcome | Writes, then | Result |
 | --- | --- | --- | --- |
-| 1 | mission record `missionIndex` is missing (of the campaign file already read) | nothing | 0 |
+| 1 | mission record `missionIndex` is missing (of `list`) | nothing | 0 |
 | 1 | it has no `missionfile` key (read into 256 bytes, not localised) | `missionName` = its localised `missionname` (empty when it has none) | 0 |
 | 1 | the file `Maps\<missionfile>.OTA` doesn't load | `missionName` as above | 0 |
 | 1 | it loads but has no top-level `GlobalHeader` record | `missionName` as above | 0 |
@@ -560,7 +552,7 @@ with `services.TdfFile_Destruct` on the `TdfFile`. A load that ends before a pat
 | 2, 3 | it doesn't (the module has no translation to try instead, K2) | `exists` = 0; `missionName` = `name` | 0 |
 | 0, other | | | 0 |
 
-The texts are read into 256 bytes.
+The texts are read into 256 bytes. In type 1 the keys of mission record `missionIndex` are read with `services.TdfRecord_GetFieldString` ("Campaign records"): `missionname` with a null default (the destination is zeroed first, so a missing key gives the empty text) and `missionfile` with an empty default, whose result 1 means the key is present.
 
 **The header.** When the map file has no top-level `GlobalHeader` record: result 0 and no message (K3). Otherwise, from that record ("the header"):
 
@@ -644,7 +636,7 @@ and the features it leaves (section 7). The scenario traces judge the hashed fie
 
 ### `SelectSchema(type, parser, schema)`
 
-A setup slot. The module's own load runs the choice below on its reading of the map file, whenever it loads a map ("Loading the mission") and when it builds the list of maps (`RefreshMapList`). The exported slot, called with a `TdfFile` the caller parsed, is K5: it returns 1 and writes nothing, and the rest of this subsection is what the module does on a file it has read itself. The slot has no import of its own beyond `services.FatalError`.
+A setup slot. The module's own load runs the choice below on its reading of the map file, whenever it loads a map ("Loading the mission") and when it builds the list of maps (`RefreshMapList`); the exported slot, called with a `TdfFile` the caller parsed (the engine's list of maps calls it so, for each map file it lists), makes the same choice on that file with the reads of "On a file the caller parsed", below, and the two give the same result for the same file.
 
 The *names* to look for, in order:
 
@@ -658,16 +650,23 @@ The *names* to look for, in order:
 
 *P*, the players of the match: `Game.numPlayers`, then for type 3 one more than the highest *i* (0 to 9) whose
 `Game.table_2c28[i]` is neither −1 nor 0, and for type 2 one more than the highest *i* whose skirmish options'
-player *i* has a controller that isn't 0 (section 2, "Kit gaps", K10). With no such *i*, *P* stays `Game.numPlayers`.
+player *i* has a controller that isn't 0 (section 2, "Arguments outside the block", the options table). With no such *i*, *P* stays `Game.numPlayers`.
 
 **Schema *n*** is the record named `Schema <n>` (*n* in decimal, from 0) under the top-level `GlobalHeader`. When `GlobalHeader` is missing,
-`services.FatalError` is called with a text of the module's own (K11). For each name in order, the schemas 0, 1, 2, ... are taken until the first missing one, with no upper limit on their count. A
+`services.FatalError` is called with a text of the module's own (K7). For each name in order, the schemas 0, 1, 2, ... are taken until the first missing one, with no upper limit on their count. A
 schema matches the name when its `type` key (read into 32 bytes) exists and equals the name, ignoring case.
 
 | Case | Outcome |
 | --- | --- |
 | `type` is 1, or `schema` is 0 | the first matching schema (names in order, schemas in order) is the chosen one, its record name (`Schema <n>`) is copied into `schema` when `schema` isn't 0, and the result is 1. With none, the result is 0 |
 | `type` is 2 or 3 and `schema` isn't 0 | every matching schema of every name is weighed in that order, with *best* none and *top* 0 at the start. A schema's count *c* is the number of sub-records of its `specials` sub-record whose `specialwhat` (read into 16 bytes) is present and starts with `StartPos`, ignoring case (0 when it has none). A schema with *c* ≠ 0 and (*c* = *P*, or *P* = 0, or (*c* > *top* and *top* ≠ *P*)) becomes *best*, *top* = *c*, and its record name is copied into `schema`. At the end, *best* is the chosen one when there is one; the result is 1 when there is one, else 0 |
+
+**On a file the caller parsed** (ABI 8.1, "A file the caller parsed"), `parser` is the address of the caller's `TdfFile`. The module reads it with `services.TdfFile_SelectRecord`, `services.TdfFile_SelectRecordAt` and `services.TdfRecord_GetFieldString`, and it moves the file's current record by writing 0 or a handle of a record of that file into the current-record word (offset 4):
+
+- To start a look from the root, 0 is written into the current-record word. Each step of the choice starts so, and then selects `GlobalHeader` (a missing record calls `services.FatalError`, as above), then `Schema <n>` inside it.
+- The key `type` is read from the schema record with `services.TdfRecord_GetFieldString` (the handle in the current-record word, 32 bytes, an empty default); the schema doesn't match when the key is absent (the call gives 0).
+- For the weighing, `specials` is selected inside the schema, and each sub-record *i* of it, from 0, is selected with `services.TdfFile_SelectRecordAt` (it gives 0 past the last, which ends the count), its `specialwhat` is read into 16 bytes with an empty default (present when the call gives 1), and the handle of `specials` is written back into the current-record word before the next index. The handle of the schema record is kept for the choice.
+- The result and the writes are the table's. When a schema is chosen by the weighing, the schema record is made the current record (its handle is written into the current-record word); when the first match is returned, the record selected for it is the current one; when there is no schema, no record is current. With `type` 0 or another type nothing is read and the file is left as it was.
 
 What the recordings and scenarios show: no recording holds a call (K1). ABI 18.9 gives tick 1 of every scenario, through the schema's settings in the record (the figures of section 7 come from the chosen schema: `console-ilose`'s `startMetal` and `startEnergy` of players 0 and 1 are 1000.0).
 
@@ -781,13 +780,12 @@ leaves in the record (section 3).
 
 ## 8. Kit version
 
-Kit `interfaces-v268` (ozgb/byte-tactics-moddable 523e3a03a) and `reference-traces-v128` (92c134a0e), the versions
-the gate judges against. Services 4.8. Interface `mission` 2.0. The imports are against `files` 3, `players` 5, `wind_meteors` 3 and `services` 4.
+Kit `interfaces-v270` (ozgb/byte-tactics-moddable 1fe7ad43e) and `reference-traces-v129` (the same commit), the versions
+the gate judges against. Services 4.9. Interface `mission` 2.0. The imports are against `files` 3, `players` 5, `wind_meteors` 3 and `services` 4.
 
-The entry of `interfaces-v266` to `interfaces-v268` exports the seven setup slots of ABI 18.9 (#1966) (`SetMissionType`, `LoadCampaign`, `LoadMissionByName`, `RefreshMapList`, `SelectMission`, `SelectSchema` and
-`SetMissionUnitPosition`), has 15 `engine` slots (`AdvanceMission` stays an engine slot), imports the files, players, wind_meteors and services calls of section 2 and publishes kinds 64, 65 and 66. The NaNs rule is
+The entry of `interfaces-v266` to `interfaces-v268` exported the seven setup slots of ABI 18.9 (#1966) (`SetMissionType`, `LoadCampaign`, `LoadMissionByName`, `RefreshMapList`, `SelectMission`, `SelectSchema` and
+`SetMissionUnitPosition`), has 15 `engine` slots (`AdvanceMission` stays an engine slot), and publishes kinds 64, 65 and 66. `interfaces-v270` (#1999, #2001 and #2002) raises `fuel_budget` to 4000000, adds the imports `services.TdfRecord_GetFieldString` and `services.TdfFile_SelectRecordAt`, and settles in ABI 8.1 how a module leaves the campaign file in the record's `list` for the engine's slots and how `SelectSchema` reads a file the caller parsed, and in ABI 7.1 that `Game.options` and `Mission.mapList` hold linear addresses. The NaNs rule is
 stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3), and the manifest entry's budgets of section 2 are the entry's at the pin (provisional, since the entry is `blocked`). The
-pin above holds for the rest of this spec; the pin moves to the tag of ozgb/byte-tactics-moddable#1999 when it exists, and the manifest lines of section 2, the `fuel_budget` among them, are the `interfaces-v268` entry until then.
+pin above holds for the rest of this spec.
 
-What the kit and its recordings leave open is in section 2, "Kit gaps" (K1 to K13): chiefly that no recording holds a call of a setup slot, that the module has no language or message box, that the campaign file in `list` and the
-exported `SelectSchema` for a caller's file are not settled, and that the module reads the mission file twice.
+What the kit and its recordings leave open is in section 2, "Kit gaps" (K1 to K10): chiefly that no recording holds a call of a setup slot, that the module has no language or message box, and that the module reads the mission file twice.
