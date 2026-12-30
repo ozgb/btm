@@ -408,6 +408,8 @@ record! {
         description: [u8; 64] = 64,
         object_name: Name = 128,
         side: [u8; 30] = 160,
+        /// The text of the profile lines that a downloadable type adds.
+        ai_weight: [u8; 64] = 190,
         /// The columns and rows of the footprint.
         footprint: [i16; 2] = 330,
         /// A byte for each cell of the footprint.

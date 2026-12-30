@@ -115,7 +115,7 @@ pub struct Args {
     pub mods: engine_core::mods::input::LaunchArgs,
 }
 
-pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin\n  --rejoin-secs N: a host holds a lost player's seat this long (300; 0: not at all)\n  --rejoin: with --join and the same --out, come back to the seat a lost connection left\n  --watchers N: a host lets N watch (0 to 8, default 0), --watch-delay SECS behind the match (120)\n  --watch: with --join, watch a match that runs";
+pub const USAGE: &str = "usage: btm-netplay --game DIR --out DIR --host scenario.txt [--players N] (--lan | --advertise IP | --stun HOST:PORT) [--port P] [--lobby]\n       btm-netplay --game DIR --out DIR --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--player-colors RRGGBB,-,...] [--ai SLOTS] [--computers -,M:NAME,...] [--commander-death 0|1] [--start-positions fixed|random] [--mapping mapped|unmapped] [--line-of-sight true|circular|permanent] [--difficulty easy|medium|hard] [--start-metal N] [--start-energy N] [--ticks N] (--lan | ...)\n       btm-netplay --game DIR --out DIR --join [CODE] [--port P]     (with no code, it is asked for: prefer that, it keeps the code out of the shell's history)\n       btm-netplay --game DIR --out DIR --replay FILE\n       btm-netplay --version\n  --lobby: the host waits for `start` on its terminal (there also `map NAME`, `kick SLOT`, `players`) instead of starting when --players have joined\n  --secret -: the host reads its secret, 10 hex digits, from the first line of stdin\n  --rejoin-secs N: a host holds a lost player's seat this long (300; 0: not at all)\n  --rejoin: with --join and the same --out, come back to the seat a lost connection left\n  --watchers N: a host lets N watch (0 to 8, default 0), --watch-delay SECS behind the match (120)\n  --watch: with --join, watch a match that runs";
 
 /// A match made of the host's flags (`--map`), not of a file: people in the first slots, a side each. The lobby makes its text again
 /// for the people present when the match starts, so that no slot of somebody absent is left in it.
@@ -134,6 +134,11 @@ pub struct Generated {
     pub fixed: bool,
     pub mapping: u32,
     pub los: u8,
+    /// how well the game's computer players play: 0 easy, 1 medium, 2 hard
+    pub difficulty: u8,
+    /// what every player starts with
+    pub metal: u32,
+    pub energy: u32,
     /// by lobby slot, as `sides`: the colour (0 to 9, distinct among the seats taken), the team (0 none, 1 to 4: the same team is
     /// allies) and whether the seat is a computer player's (the game's battle room sets these; a match of the command line has the
     /// defaults: colour of the slot, no team, nobody a computer)
@@ -145,6 +150,52 @@ pub struct Generated {
     /// by lobby slot, as `sides`: the place of the mod in the match's list, from 1, and the name of its AI that plays the seat in the
     /// place of the game's (`--computers`)
     pub computers: Vec<Option<(usize, String)>>,
+}
+
+/// The metal and energy a player starts with, as the skirmish screen has them.
+const START_RESOURCES: std::ops::RangeInclusive<u32> = 200..=10_000;
+const DEFAULT_RESOURCES: u32 = 1000;
+
+/// The flags of the skirmish screen's options, which `btm-netplay` and `btm-playtest` take alike. None is one not given.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MatchOptions {
+    fixed: Option<bool>,
+    mapping: Option<u32>,
+    los: Option<u8>,
+    difficulty: Option<u8>,
+    metal: Option<u32>,
+    energy: Option<u32>,
+}
+
+impl MatchOptions {
+    pub const FLAGS: &str = "--start-positions, --mapping, --line-of-sight, --difficulty, --start-metal and --start-energy";
+
+    /// False when `flag` is none of them.
+    pub fn take(&mut self, flag: &str, value: &mut dyn FnMut() -> Result<String, String>) -> Result<bool, String> {
+        // the place of the value among those the flag takes
+        let mut one_of = |names: &[&str]| -> Result<usize, String> {
+            let v = value()?;
+            names.iter().position(|n| *n == v).ok_or_else(|| format!("{flag} takes {}, not {v:?}", names.join(", ")))
+        };
+        match flag {
+            "--start-positions" => self.fixed = Some(one_of(&["fixed", "random"])? == 0),
+            "--mapping" => self.mapping = Some(one_of(&["mapped", "unmapped"])? as u32),
+            "--line-of-sight" => self.los = Some(one_of(&["true", "circular", "permanent"])? as u8),
+            "--difficulty" => self.difficulty = Some(one_of(&["easy", "medium", "hard"])? as u8),
+            "--start-metal" | "--start-energy" => {
+                let v = value()?;
+                let n = v.parse().ok().filter(|n| START_RESOURCES.contains(n));
+                let n = n.ok_or_else(|| format!("{flag} is {} to {}, not {v:?}", START_RESOURCES.start(), START_RESOURCES.end()))?;
+                *(if flag == "--start-metal" { &mut self.metal } else { &mut self.energy }) = Some(n);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// One value of `--computers`: `M:NAME`, or `-` for the game's AI. None when it is neither.
@@ -235,7 +286,20 @@ impl Generated {
             fixed: true,
             mapping: 1,
             los: 0,
+            difficulty: 1,
+            metal: DEFAULT_RESOURCES,
+            energy: DEFAULT_RESOURCES,
         })
+    }
+
+    /// An option that isn't given leaves the default.
+    pub fn set_options(&mut self, o: &MatchOptions) {
+        self.fixed = o.fixed.unwrap_or(self.fixed);
+        self.mapping = o.mapping.unwrap_or(self.mapping);
+        self.los = o.los.unwrap_or(self.los);
+        self.difficulty = o.difficulty.unwrap_or(self.difficulty);
+        self.metal = o.metal.unwrap_or(self.metal);
+        self.energy = o.energy.unwrap_or(self.energy);
     }
 
     /// The seats of the command line: `teams` and `colors` a value per seat in slot order, `ai` the slots of computer players. An
@@ -343,6 +407,9 @@ impl Generated {
             2 => t.push_str("line_of_sight 0\n"),
             _ => {}
         }
+        if self.difficulty != 1 {
+            t.push_str(&format!("difficulty {}\n", self.difficulty));
+        }
         // a program without the feature mods can't play the key
         let team = |s: &u8| self.teams.get(*s as usize).copied().filter(|k| (1..=4).contains(k));
         if cfg!(feature = "mods") && lobby_slots.iter().enumerate().any(|(p, s)| team(s).is_some_and(|k| lobby_slots[..p].iter().any(|o| team(o) == Some(k)))) {
@@ -360,6 +427,11 @@ impl Generated {
             }
             if let Some(k) = self.teams.get(*s as usize).filter(|k| (1..=4).contains(*k)) {
                 t.push_str(&format!("player{p}.team {k}\n"));
+            }
+            for (key, n) in [("metal", self.metal), ("energy", self.energy)] {
+                if n != DEFAULT_RESOURCES {
+                    t.push_str(&format!("player{p}.{key} {n}\n"));
+                }
             }
         }
         t
@@ -545,6 +617,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
     let (mut map, mut sides, mut commander_death, mut ticks): (Option<String>, Vec<String>, u32, Option<u32>) = (None, Vec::new(), 1, None);
     let (mut teams, mut colors, mut ai): (Vec<u8>, Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new(), Vec::new());
     let (mut player_colors, mut computers) = (String::new(), String::new());
+    let mut options = MatchOptions::default();
     let mut it = v.iter().peekable();
     while let Some(opt) = it.next() {
         // `--join` may stand with no value
@@ -601,6 +674,7 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
             "--lobby" => a.auto_start = false,
             "--auto-start" => a.auto_start = true,
             s if take_session_flag(&mut a, s, &mut val)? => {}
+            s if options.take(s, &mut val)? => {}
             s if s.starts_with("--") => return Err(format!("unknown option {s}\n{USAGE}")),
             s => a.scenario = Some(s.to_string()),
         }
@@ -619,10 +693,13 @@ pub fn parse_args(v: &[String]) -> Result<Args, String> {
         g.set_seats(&teams, &colors, &ai)?;
         g.set_player_colors(&player_colors)?;
         g.set_computers(&computers)?;
+        g.set_options(&options);
         g.check_host_slot(a.slot)?;
         a.generate = Some(g);
     } else if !(teams.is_empty() && colors.is_empty() && ai.is_empty() && player_colors.is_empty() && computers.is_empty()) {
         return Err("--teams, --colors, --ai, --player-colors and --computers are for a host with --map".to_string());
+    } else if !options.is_empty() {
+        return Err(format!("{} are for a host with --map", MatchOptions::FLAGS));
     }
     if a.host == a.join.is_some() || (a.host && a.scenario.is_none() && a.generate.is_none()) {
         return Err(USAGE.to_string());
@@ -3284,6 +3361,30 @@ mod tests {
         assert!(Generated::new("Painted Desert", 11, &[], 0, None).is_err());
         assert!(Generated::new("  ", 2, &[], 0, None).is_err());
         assert_eq!(Generated::new("\"Red Hot Lava\"", 2, &[], 0, None).unwrap().map, "Red Hot Lava");
+    }
+
+    #[test]
+    fn the_options_of_the_flags_are_in_the_matchs_text() {
+        let made = |flags: &str| {
+            let v: Vec<String> = format!("--game G --out O --host --lan --map M --players 2 {flags}").split_whitespace().map(str::to_string).collect();
+            parse_args(&v).map(|a| {
+                let mut g = a.generate.unwrap();
+                g.seeds = [1, 2, 3];
+                g.full_text()
+            })
+        };
+        let plain = made("").unwrap();
+        assert_eq!(made("--start-positions fixed --mapping unmapped --line-of-sight true --difficulty medium --start-metal 1000 --start-energy 1000").unwrap(), plain);
+        let t = made("--start-positions random --mapping mapped --line-of-sight circular --difficulty hard --start-metal 200 --start-energy 10000").unwrap();
+        for line in ["start_positions random", "mapping 0", "los_type 0", "difficulty 2", "player0.metal 200", "player1.metal 200", "player0.energy 10000", "player1.energy 10000"] {
+            assert!(t.lines().any(|l| l == line) && !plain.lines().any(|l| l == line), "{line}");
+        }
+        assert!(made("--line-of-sight permanent").unwrap().contains("line_of_sight 0\n"));
+        for bad in ["--mapping 1", "--line-of-sight none", "--start-positions", "--difficulty 3", "--start-metal 199", "--start-energy 10001", "--start-metal x"] {
+            assert!(made(bad).is_err(), "{bad}");
+        }
+        let join: Vec<String> = "--game G --out O --join --mapping mapped".split_whitespace().map(str::to_string).collect();
+        assert!(parse_args(&join).is_err());
     }
 
     #[test]

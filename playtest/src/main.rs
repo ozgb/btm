@@ -49,10 +49,13 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
   --host --map NAME [--players N] [--sides ARM,CORE,...] [--teams 1,2,...] [--colors 0,1,...] [--ai SLOTS]
          [--player-colors RRGGBB,-,...] [--computers -,M:NAME,...] [--commander-death 0|1]
+         [--start-positions fixed|random] [--mapping mapped|unmapped] [--line-of-sight true|circular|permanent]
+         [--difficulty easy|medium|hard] [--start-metal N] [--start-energy N]
          host a match, or: --host --scenario FILE. --players counts every seat, computer players too; --sides, --teams (0 is
          none, 1 to 4) and --colors (0 to 9, all different) give a value per seat in slot order; --ai names the computers' slots; --player-colors
          gives each seat the red, green and blue every player sees it in, such as D4FF1E, or - for the game's colour; --computers gives
          a computer's seat the AI NAME of the match's M-th mod (in a build with mods), or - for the game's own AI
+         --mapping unmapped (the default) keeps the map black until it is explored; --start-metal and --start-energy are 200 to 10000
          one of --lan (the invite code holds this machine's address on its network), --advertise IP, --stun HOST:PORT, --no-stun
          [--port P] [--secret HEX | --secret -] [--auto-start]: the host's terminal is the lobby: type start to begin (players,
          map NAME, kick SLOT also work); with --auto-start the match starts by itself when every seat that is not a computer's
@@ -477,6 +480,7 @@ struct Args {
     player_colors: String,
     computers: String,
     commander_death: u32,
+    options: btm_netplay::MatchOptions,
     #[cfg(feature = "mods")]
     mods: engine_core::mods::input::LaunchArgs,
     /// Start with the mods' costs shown, and write them when a match ends.
@@ -521,6 +525,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         player_colors: String::new(),
         computers: String::new(),
         commander_death: 1,
+        options: Default::default(),
         #[cfg(feature = "mods")]
         mods: Default::default(),
         #[cfg(feature = "mods")]
@@ -604,6 +609,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             #[cfg(feature = "mods")]
             "--log-changes" => a.log_changes = true,
             k if btm_netplay::take_session_flag(&mut n, k, &mut v)? => {}
+            k if a.options.take(k, &mut v)? => {}
             _ => return Err(format!("unknown argument {k}")),
         }
     }
@@ -650,6 +656,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             g.set_seats(&a.teams, &a.colors, &a.ai)?;
             g.set_player_colors(&a.player_colors)?;
             g.set_computers(&a.computers)?;
+            g.set_options(&a.options);
             g.check_host_slot(n.slot)?;
             n.scenario_text = Some(g.full_text());
             n.generate = Some(g);
@@ -686,6 +693,9 @@ fn check_net_flags(a: &Args, n: &btm_netplay::Args) -> Result<(), String> {
     let seats = !(a.teams.is_empty() && a.colors.is_empty() && a.ai.is_empty() && a.player_colors.is_empty() && a.computers.is_empty());
     if seats && (!n.host || a.map.is_none() || n.scenario.is_some()) {
         return Err("--teams, --colors, --ai, --player-colors and --computers are for --host --map".into());
+    }
+    if !a.options.is_empty() && (!n.host || a.map.is_none() || n.scenario.is_some()) {
+        return Err(format!("{} are for --host --map", btm_netplay::MatchOptions::FLAGS));
     }
     if n.secret_stdin && !n.host {
         return Err("--secret - is for --host: a guest reads its invite code from stdin".into());
@@ -1714,7 +1724,9 @@ mod tests {
         let n = parse("--join --port 4001 --no-stun --slot 2 --name B").unwrap().net.unwrap();
         assert_eq!((n.port, n.no_stun, n.slot, n.join.as_deref()), (4001, true, 2, Some("")));
         assert_eq!(parse("--host --map M --lan --secret 00ff00ff00").unwrap().net.unwrap().secret, Some(vec![0, 255, 0, 255, 0]));
-        for bad in ["--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12", "--host --map M --players 4 --ai 3 --slot 3", "--host --map M --slot 1", "--host --scenario S --lan --players 0", "--host --scenario S --lan --players 1", "--host --scenario S --lan --players 11"] {
+        let n = parse("--host --map M --lan --mapping mapped --line-of-sight permanent --start-metal 5000").unwrap().net.unwrap();
+        assert!(["mapping 0\n", "line_of_sight 0\n", "player1.metal 5000\n"].iter().all(|l| n.scenario_text.as_ref().unwrap().contains(l)));
+        for bad in ["--mapping mapped", "--join --difficulty hard", "--host --scenario S --lan --start-energy 500", "--host --map M --lan --mapping 1", "--join --secret -", "--join --ai 1", "--host --scenario S --lan --teams 1,2", "--host --map M --colors 1,1", "--host --map M --ai 0", "--host --map M --secret 12", "--host --map M --players 4 --ai 3 --slot 3", "--host --map M --slot 1", "--host --scenario S --lan --players 0", "--host --scenario S --lan --players 1", "--host --scenario S --lan --players 11"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

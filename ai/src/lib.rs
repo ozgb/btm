@@ -16,6 +16,7 @@ mod hooks;
 mod import;
 mod math;
 mod place;
+mod profile;
 mod setup;
 mod sine;
 mod squad;
@@ -68,6 +69,16 @@ pub extern "C" fn RebuildFeatureCells(player: i32) {
 }
 
 #[no_mangle]
+pub extern "C" fn ParseDownloadableAiWeightScripts(player: i32) {
+    profile::parse_downloadable(player);
+}
+
+#[no_mangle]
+pub extern "C" fn ReparseAiWeightScriptsIfLimitNotSticky(player: i32) {
+    profile::reparse_if_not_sticky(player);
+}
+
+#[no_mangle]
 pub extern "C" fn CreateSquads(player: Player) {
     setup::create_squads(player);
 }
@@ -103,4 +114,9 @@ pub extern "C" fn CreateSquadManager(player: Player) {
 #[no_mangle]
 pub extern "C" fn FreeSquadManager(player: Player) {
     setup::free_manager(player);
+}
+
+#[no_mangle]
+pub extern "C" fn LoadProfiles() {
+    profile::load();
 }

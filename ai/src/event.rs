@@ -118,18 +118,26 @@ fn types_if_enabled(types: Field<[u8; 64]>) -> Option<UnitTypeSet> {
 
 fn weight(payload: Weight) -> Option<()> {
     let types = types_if_enabled(payload.types())?;
-    let (scale, fix) = (payload.scale().get(), payload.fix().get() != 0);
-    for ai in PlayerId::all().filter(|player| !game().player(*player).ai().get().is_null()).filter_map(ai_of) {
-        tables::scale_weights(ai, types, scale, fix);
-    }
+    scale_all(types, payload.scale().get(), payload.fix().get() != 0);
     Some(())
 }
 
 fn limit(payload: Limit) -> Option<()> {
     let types = types_if_enabled(payload.types())?;
-    let (limit, fix) = (payload.limit().get(), payload.fix().get() != 0);
+    limit_all(types, payload.limit().get(), payload.fix().get() != 0);
+    Some(())
+}
+
+/// The scaling of a WEIGHT event, or of a `weight` line, for each player that has an AI.
+pub fn scale_all(types: UnitTypeSet, scale: f32, fix: bool) {
+    for ai in PlayerId::all().filter(|player| !game().player(*player).ai().get().is_null()).filter_map(ai_of) {
+        tables::scale_weights(ai, types, scale, fix);
+    }
+}
+
+/// The limit setting of a LIMIT event, or of a `limit` line.
+pub fn limit_all(types: UnitTypeSet, limit: i32, fix: bool) {
     for ai in tables::computers() {
         tables::set_limits(ai, types, limit, fix);
     }
-    Some(())
 }

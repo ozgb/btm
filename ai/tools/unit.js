@@ -38,6 +38,8 @@ w32(G('width'), 224); w32(G('height'), 102); dv().setUint16(G('maxUnitsSetting')
 
 let rngQueue = [], rngLog = [], emitted = [], calls = [];
 const imports = {
+  files: { LengthByName: () => 0, ReadAt: () => 0 },
+  units: { UnitTypeSetAddTypeOrCategory: () => {} },
   orders: { GetOrderType: (m, u, t, p) => { calls.push(['GetOrderType', m, u ? (u - unitsBase) / 280 : 0, t ? (t - unitsBase) / 280 : 0, p ? [r32(p), r32(p + 4), r32(p + 8)] : null]); return 100 + m; } },
   mission: { GetGameType: () => 2, GetNameSlot: () => 0, GetMissionParams: (o) => { w32(o, 3); } },
   los_radar: { GetMapCell: () => 0, IsPointVisible: (p, pos) => { calls.push(['IsPointVisible']); return visible ? 1 : 0; },

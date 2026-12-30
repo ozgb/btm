@@ -196,3 +196,16 @@ Details are in `players/IMPLEMENTATION-NOTES.md` ("The seven setup slots") and `
 - Verdict: req1 `equal` on all 12 recordings (module 37742 bytes, kit interfaces-v268; budgets, scenarios, digest and view not judged: blocked entry).
 - `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes`. Two builds in `/tmp/b1/work` and `/tmp/b2/work` are byte for byte equal (sha256 0e41cc83...).
 - `python3 -I tools/manifest.py check` exit 0; core `cargo clippy --locked --all-targets -- -D warnings` clean (built with `RUSTFLAGS=-C target-feature=-crt-static`, this host being musl). Core unit tests: 153 pass, 3 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` (known, fail on main) and `the_multiplayer_presentation_fits` (presentation binary imports `netlobby.Act`; not touched by this change). `cargo fmt --check` differs in `core/build.rs`, a file this change does not touch.
+
+## ai: profile slots exported (spec-ai-slots)
+`LoadProfiles`, `ParseDownloadableAiWeightScripts` and `ReparseAiWeightScriptsIfLimitNotSticky` are exports of the ai module; the core no longer registers them (`python3 -I tools/manifest.py check` exits 0). Details in `ai/IMPLEMENTATION-NOTES.md`.
+- Verdicts: req1 `equal` on all 6 ai recordings and all 58 scenarios (kit interfaces-v268).
+- `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 39206 -> 38916 bytes`.
+- Unclear: no recording holds a call or import of the three slots; the task names `spec-ai`, the repository has `spec-ai-slots`.
+- Review round: the weight scale reader is now exact (bignum), and zeroes its work areas before returning (ABI 12 statics hash; req1 and req3 failed without it). Verdicts: req1 `failed`, req2 `equal` (control), req3 `failed`, req4 `equal` on all 6 recordings and 58 scenarios (47272 bytes). `ai/build.sh` exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 43026 -> 42883 bytes`; manifest check exit 0.
+
+## ai: merge of origin/main
+Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` exit 0 (last line `wrapped /tmp/tmp.*/raw.wasm: 41310 -> 41464 bytes`), manifest check exit 0, new verdict req1 `equal` on all recordings and scenarios. `cargo test` cannot build the no_std crate on the host (pre-existing, no tests exist). See `ai/IMPLEMENTATION-NOTES.md`.
+
+## ai: name section dropped
+`ai/build.sh` now runs `wasm-tools strip --delete "^name$" module.wasm -o module.wasm` after the fuel pass, before the manifest embed. The producers and target_features sections stay. Build exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41384 -> 41538 bytes`. A clean build in /work/ai and one in a copy of the tree at /tmp/cp (tools, abi, ai, core) give byte-identical modules, sha256 4fa493ce...be546 (43801 bytes), so no path remap was needed. Verdict req1 `equal` on all 6 recordings and all scenarios.
