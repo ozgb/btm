@@ -62,7 +62,7 @@ pub fn record() -> u32 {
 }
 
 /// The linear address a block offset in a field refers to, 0 for null.
-pub fn follow(field: u32) -> u32 {
+pub fn follow_field(field: u32) -> u32 {
     match rd32(field) {
         0 => 0,
         off => base().wrapping_add(off),
@@ -76,7 +76,7 @@ pub fn set_ref(field: u32, address: u32) {
 
 /// Frees what the `Ref` field refers to and makes it null.
 pub fn free_ref(field: u32) {
-    let a = follow(field);
+    let a = follow_field(field);
     if a != 0 {
         imp::free(a);
     }
@@ -92,9 +92,18 @@ pub fn put_text(dst: u32, n: u32, src: Span) {
     fill(dst + k, n - k, 0);
 }
 
-/// A key's text read into `n` bytes: the default's when the key is absent.
+/// A key's text read into `n` bytes: the default's when the key is absent, and then only the default and its 0 are written.
 pub fn put_key(dst: u32, n: u32, value: Span, default: &[u8]) {
-    put_text(dst, n, if value.present() { value } else { Span::of(default) });
+    if value.present() {
+        put_text(dst, n, value);
+    } else {
+        let src = Span::of(default);
+        let k = src.len().min(n - 1);
+        if k > 0 {
+            copy(dst, src.s, k);
+        }
+        wr8(dst + k, 0);
+    }
 }
 
 /// Makes the path `dir\name.ext` in the 256 bytes at `dst`, the name cut at its last `.`: empty when the name is. Whether it is not empty.

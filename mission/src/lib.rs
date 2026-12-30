@@ -86,7 +86,7 @@ fn entry<R: Record>(table: BlockRef<R>, count: i32, index: i32) -> Option<R> {
 }
 
 /// The rules that are start positions, in the table's order.
-fn start_positions() -> impl Iterator<Item = MissionRule> {
+fn rule_positions() -> impl Iterator<Item = MissionRule> {
     const START_POSITION: i32 = 1;
     let mission = mission();
     let (first, count) = follow(mission.rules().get()).map_or((0, 0), |first| (first.addr(), mission.rule_count().get()));
@@ -123,12 +123,12 @@ pub extern "C" fn HasMissionName() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn CountStartPositions() -> i32 {
-    start_positions().count() as i32
+    rule_positions().count() as i32
 }
 
 #[no_mangle]
 pub extern "C" fn GetStartPosition(out: Position, id: i32) -> i32 {
-    let rule = start_positions().find(|rule| rule.id().get() == id);
+    let rule = rule_positions().find(|rule| rule.id().get() == id);
     if let Some(rule) = rule {
         out.xyz().set([fixed(rule.x().get()), 0, fixed(rule.z().get())]);
     }

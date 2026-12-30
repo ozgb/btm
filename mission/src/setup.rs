@@ -1,15 +1,15 @@
 //! The setup slots (`specs/mission.md`, section 4).
+use crate::tdf::{eq_spans_ic, Span};
 use crate::imp;
 use crate::load::*;
 use crate::mem::*;
 use crate::rec::*;
-use crate::tdf::Span;
 use crate::game;
 
 /// Frees the record and what it points at, as `SetMissionType` does.
 fn free_record(rec: u32) {
     let g = game();
-    let list = follow(g + G_CONDITIONS);
+    let list = follow_field(g + G_CONDITIONS);
     if list != 0 {
         imp::conditions_delete(list);
         wr32(g + G_CONDITIONS, 0);
@@ -120,8 +120,6 @@ fn load_by_name(rec: u32, name: Span) -> i32 {
     }
 }
 
-use crate::tdf::eq_spans_ic;
-
 pub fn load_mission_by_name(name: u32) -> i32 {
     load_by_name(record(), Span::of_cstr(name))
 }
@@ -197,7 +195,7 @@ pub fn set_unit_position(index: i32, pos: u32) {
     if pos == 0 || index < 0 || index as u32 >= rd32(rec + M_UNIT_COUNT) {
         return;
     }
-    let unit = follow(rec + M_UNITS) + 36 * index as u32;
+    let unit = follow_field(rec + M_UNITS) + 36 * index as u32;
     wr32(unit + 12, rd32(pos));
     wr32(unit + 16, rd32(pos + 4));
     wr32(unit + 20, rd32(pos + 8));

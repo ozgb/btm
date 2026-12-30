@@ -103,18 +103,13 @@ const MEDIUM_FIRST: [&[u8]; 3] = [b"Medium", b"Easy", b"Hard"];
 const HARD_FIRST: [&[u8]; 3] = [b"Hard", b"Medium", b"Easy"];
 const NETWORK: [&[u8]; 4] = [b"Network 1", b"Network 2", b"Network 3", b"Network 4"];
 
-const MAX_SCHEMAS: usize = 16;
-
-/// The address of the skirmish options table, or 0. The layout types the field as a raw pointer and the engine may store a block offset
-/// in it, so a value below the block's base is taken as an offset.
+/// The address of the skirmish options table, or 0: `Game.options` holds a block offset (spec K10).
 fn options_table() -> u32 {
     let v = rd32(game() + G_OPTIONS);
     if v == 0 {
         0
-    } else if v < base() {
-        base().wrapping_add(v)
     } else {
-        v
+        base().wrapping_add(v)
     }
 }
 
@@ -180,25 +175,16 @@ pub fn choose_schema(doc: &Doc, ty: i32, weigh: bool) -> Option<Span> {
         imp::fatal(NO_HEADER);
         return None;
     };
-    // `Schema <n>`, by n: the first record of each name.
-    let mut schemas = [Span::NONE; MAX_SCHEMAS];
-    let mut it = doc.iter(header);
-    while let Some(item) = it.next() {
-        if let Item::Record(name, body) = item {
-            if let Some(n) = schema_number(name) {
-                if !schemas[n].present() {
-                    schemas[n] = body;
-                }
-            }
-        }
-    }
     let p = if weigh && ty != 1 { players(ty) } else { 0 };
     let mut best = Span::NONE;
     let mut top = 0u32;
     for name in names {
-        let mut n = 0;
-        while n < MAX_SCHEMAS && schemas[n].present() {
-            let schema = schemas[n];
+        let mut n = 0u32;
+        loop {
+            let schema = schema_record(doc, header, n);
+            if !schema.present() {
+                break;
+            }
             n += 1;
             let [kind] = doc.keys(schema, [b"type"]);
             if !kind.present() || !eq_ic(kind.clamp(31), name) {
@@ -217,26 +203,38 @@ pub fn choose_schema(doc: &Doc, ty: i32, weigh: bool) -> Option<Span> {
     best.present().then_some(best)
 }
 
-/// The n of a record name `Schema <n>`.
-fn schema_number(name: Span) -> Option<usize> {
-    if !starts_ic(name, b"Schema ") || name.len() < 8 || name.len() > 9 {
-        return None;
+/// The body of the first record of the header named `Schema <n>` (n in decimal, no leading zeros), or none.
+fn schema_record(doc: &Doc, header: Span, n: u32) -> Span {
+    let mut it = doc.iter(header);
+    while let Some(item) = it.next() {
+        if let Item::Record(name, body) = item {
+            if is_schema_name(name, n) {
+                return body;
+            }
+        }
+    }
+    Span::NONE
+}
+
+fn is_schema_name(name: Span, n: u32) -> bool {
+    if !starts_ic(name, b"Schema ") || name.len() < 8 {
+        return false;
     }
     let digits = Span { s: name.s + 7, e: name.e };
-    let mut n = 0usize;
+    if digits.len() > 10 || (digits.len() > 1 && digits.byte(0) == b'0') {
+        return false;
+    }
+    let mut v = 0u64;
     let mut i = 0;
     while i < digits.len() {
         let b = digits.byte(i);
         if !b.is_ascii_digit() {
-            return None;
+            return false;
         }
-        n = n * 10 + (b - b'0') as usize;
+        v = v * 10 + (b - b'0') as u64;
         i += 1;
     }
-    if digits.len() > 1 && digits.byte(0) == b'0' {
-        return None;
-    }
-    (n < MAX_SCHEMAS).then_some(n)
+    v == n as u64
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -290,7 +288,7 @@ fn load_steps(rec: u32, name: Span, campaign: Option<&Doc>, st: &mut State) -> i
     let w = st.work;
     let ty = rd32(rec + M_TYPE) as i32;
 
-    imp::conditions_delete(follow(g + G_CONDITIONS));
+    imp::conditions_delete(follow_field(g + G_CONDITIONS));
     set_ref(g + G_CONDITIONS, imp::conditions_new());
     wr32(rec + M_SURFACE_METAL, -1i32 as u32);
     wr32(rec + M_MIN_WIND, -1i32 as u32);
@@ -423,7 +421,7 @@ fn load_steps(rec: u32, name: Span, campaign: Option<&Doc>, st: &mut State) -> i
     wr32(rec + M_WATER_DAMAGES, atoi(h[19]) as u32);
     wr32(rec + M_WATER_DAMAGE, atoi(h[20]) as u32);
     imp::tdf_select(tdf, b"GlobalHeader\0");
-    imp::conditions_register(follow(g + G_CONDITIONS), tdf);
+    imp::conditions_register(follow_field(g + G_CONDITIONS), tdf);
     wr32(rec + M_TIDAL, float_bits(atof(h[21])));
     wr32(rec + M_KILL_MUL, float_bits(atof(h[22])));
     wr32(rec + M_TIME_MUL, float_bits(atof(h[23])));
