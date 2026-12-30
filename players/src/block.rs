@@ -55,9 +55,34 @@ pub fn conditions() -> Option<MissionConditions> {
 /// The unit an event names, or `None` when that is not a unit of the pool.
 pub fn pool_unit(unit: BlockRef<Unit>) -> Option<Unit> {
     let first = game().units().get().offset();
-    let place = unit.offset().wrapping_sub(first);
-    let last = game().units_end().get().offset().wrapping_sub(first);
-    follow(unit).filter(|_| place.is_multiple_of(Unit::SIZE) && place <= last)
+    let end = game().units_end().get().offset();
+    follow(unit).filter(|_| in_pool(unit.offset(), first, end))
+}
+
+/// Whether `offset` is `first` + `Unit::SIZE` k, up to and including `end` (never for `end` below `first`).
+fn in_pool(offset: u32, first: u32, end: u32) -> bool {
+    offset >= first && offset <= end && (offset - first).is_multiple_of(Unit::SIZE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pool_range_does_not_wrap() {
+        let (first, size) = (1000, Unit::SIZE);
+        assert!(in_pool(first, first, first + 3 * size));
+        assert!(in_pool(first + 3 * size, first, first + 3 * size));
+        assert!(!in_pool(first + 4 * size, first, first + 3 * size));
+        assert!(!in_pool(first + 1, first, first + 3 * size));
+        assert!(!in_pool(first - size, first, first + 3 * size));
+        // `unitsEnd` below `units`, or 0.
+        assert!(!in_pool(size, first, first - size));
+        assert!(!in_pool(first, first, first - size));
+        assert!(!in_pool(size, first, 0));
+        assert!(!in_pool(first, first, 0));
+        assert!(!in_pool(0, first, 0));
+    }
 }
 
 /// The records of a player's slice of the pool, empty ones included.

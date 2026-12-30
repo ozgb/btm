@@ -15,7 +15,12 @@ pub fn respawn(local: PlayerId) {
     // K10: a side past the five has no commander, and nothing comes back.
     let Some(side) = game().side(side) else { return };
     let unit_type = import::unit_type_named(side.commander());
-    let Some(def) = follow(game().unit_defs().get().nth(unit_type as u32)) else { return };
+    // The type must be one of the engine's unit types, and `Game.defs` set.
+    let defs = game().unit_defs().get();
+    if defs.is_null() || i32::from(unit_type) >= game().unit_def_count().get() {
+        return;
+    }
+    let Some(def) = follow(defs.nth(unit_type as u32)) else { return };
     let pos = find_place(def);
     let commander = import::create_commander(local, unit_type, &pos);
 

@@ -1,5 +1,5 @@
 //! The players module (`specs/players.md`): the slots of its manifest entry.
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 
 mod block;
 mod conditions;
@@ -24,6 +24,7 @@ pub static g_extTdf: Word = Word::new(0);
 #[used]
 static TABLE_IMPORT: extern "C" fn() = UpdatePlayers;
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()

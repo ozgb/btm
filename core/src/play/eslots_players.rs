@@ -14,6 +14,8 @@ engine_slots! {
 /// them, of which the module reads the metal and the energy.
 pub mod opt {
     pub const SIZE: u32 = 24;
+    /// The size of the whole `SkirmishOptionsTable` record (`layout.json`): eleven entries, then the flags, the map name and the difficulty.
+    pub const TABLE_SIZE: u32 = 556;
     pub const CONTROLLER: u32 = 0; // 0 open, 1 human, 2 computer
     pub const SIDE: u32 = 4;
     pub const TEAM: u32 = 8; // 5 none
@@ -228,7 +230,7 @@ mod tests {
     fn fixture(_mem: &mut Vec<u8>, game_type: u32) -> Store<Host> {
         let mut st = crate::play::machine::test_store();
         let m = sim_alloc(&mut st, L::Mission::SIZE).unwrap();
-        let o = sim_alloc(&mut st, 10 * opt::SIZE).unwrap();
+        let o = sim_alloc(&mut st, opt::TABLE_SIZE).unwrap();
         let h = host(&mut st);
         h.mem.w32(m + L::Mission::type_, game_type);
         h.gw32(L::Game::net, h.off(m));
