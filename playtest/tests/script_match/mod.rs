@@ -134,6 +134,12 @@ impl Dir {
         self.play_with(scenario, &["--mod-set", &set], input, Some(shots), more)
     }
 
+    /// Plays 600 ticks of `scenario` with player 0 giving `orders` and no match mod: all that the run wrote.
+    pub fn no_match_mod(&self, scenario: &str, orders: &str) -> String {
+        let client = self.client_mod(orders);
+        self.play_with(scenario, &["--client-mod", &client], "", None, |_| ())
+    }
+
     fn run(&self, scenario: &str, orders: &str, set: &str, input: &str, shots: Option<&str>) -> String {
         self.run_with(scenario, orders, set, input, shots, |_| ())
     }

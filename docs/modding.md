@@ -348,7 +348,7 @@ A limit above 1638 also takes more memory, up to about 585 MiB at 6553.
 
 ### Rules in the manifest
 
-Two rules of the game need no script:
+Three rules of the game need no script. These are two of them:
 
 ```json
 "requires": {"options": 1},
@@ -357,6 +357,8 @@ Two rules of the game need no script:
 
 - `unit_number_delay` is for how many ticks (30 a second) the number of a dead unit stays unused, from 0 to 18000. The game gives the next new unit the lowest free number of its player, so without this a number can be taken again at once. When every free number is still held back, the new unit gets the one that has been free longest: the unit limit stays what it was.
 - `no_allied_jamming`: with 1, an ally's radar or sonar jammer no longer hides anything from your radar and sonar. An enemy's still does, and your own never did.
+
+The third is `"options": {"pass_own_units": 1}`, as [Right of Way](../mods/right-of-way/README.md) has it: a player's own units get past each other. Units that meet head on in a narrow road drive through each other, an idle unit near a goal changes places with the one that comes, and a unit whose spot is taken settles beside it. Buildings, wrecks and the units of allies and enemies block as ever. See the [spec](../specs/movement.md) for the exact rules.
 
 Everyone in a match has the same numbers, as with all match mods. When two mods set one, the larger counts.
 

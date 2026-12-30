@@ -10,6 +10,11 @@ crate-type = ["cdylib"]
 [dependencies]
 btm-abi = { path = "../abi" }
 
+[features]
+# The rules of specs/movement.md by which a player's units get past each other, with the option `pass_own_units` of specs/mods.md, and the data
+# word g_modRegion (manifest_mods.json).
+mods = []
+
 [profile.release]
 panic = "abort"
 opt-level = 3

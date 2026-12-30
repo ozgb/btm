@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "Right of Way",
+  "version": "1.0",
+  "requires": {"options": 1},
+  "parts": [],
+  "options": {"pass_own_units": 1}
+}

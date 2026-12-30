@@ -209,15 +209,18 @@ fn the_largest_number_delay_counts_and_any_mod_turns_allied_jamming_off() {
 }
 
 #[test]
-fn any_mod_of_the_set_turns_on_building_over_ones_own_units() {
-    let t = TestStore::new("over-own");
+fn any_mod_of_the_set_turns_on_the_rules_about_ones_own_units() {
+    let t = TestStore::new("own-units");
     let b = base(&[]);
-    let put = |name: &str, options: &str| t.put(format!(r#"{}, "options": {options}}}"#, manifest(name, "")).as_bytes());
-    let on = put("On", r#"{"build_over_own_units": 1}"#);
-    let off = put("Off", r#"{"build_over_own_units": 0}"#);
-    let word = |list: &[Entry]| resolve(list, &t.store(), &b, None).unwrap().options[OPTION_BUILD_OVER_OWN_UNITS];
-    assert_eq!(word(&[entry(off)]), 0);
-    assert_eq!(word(&[entry(on), entry(off)]), 1);
+    let put = |name: &str, options: String| t.put(format!(r#"{}, "options": {{{options}}}}}"#, manifest(name, "")).as_bytes());
+    for (option, word) in [("build_over_own_units", OPTION_BUILD_OVER_OWN_UNITS), ("pass_own_units", OPTION_PASS_OWN_UNITS)] {
+        let [on, off] = [("On", 1), ("Off", 0)].map(|(name, value)| put(name, format!(r#""{option}": {value}"#)));
+        let options = |list: &[Entry]| resolve(list, &t.store(), &b, None).unwrap().options;
+        assert_eq!(options(&[entry(off)])[1..], [0; 15], "{option}");
+        let mut only = [0; 15];
+        only[word - 1] = 1;
+        assert_eq!(options(&[entry(on), entry(off)])[1..], only, "{option}");
+    }
 }
 
 #[test]
