@@ -209,3 +209,11 @@ Main was already an ancestor of `impl/ai`; nothing new to merge. `ai/build.sh` e
 
 ## ai: name section dropped
 `ai/build.sh` now runs `wasm-tools strip --delete "^name$" module.wasm -o module.wasm` after the fuel pass, before the manifest embed. The producers and target_features sections stay. Build exit 0, last line `wrapped /tmp/tmp.*/raw.wasm: 41384 -> 41538 bytes`. A clean build in /work/ai and one in a copy of the tree at /tmp/cp (tools, abi, ai, core) give byte-identical modules, sha256 4fa493ce...be546 (43801 bytes), so no path remap was needed. Verdict req1 `equal` on all 6 recordings and all scenarios.
+
+## players: merge of origin/main (release 0.6.1)
+Merge commit `Merge: Bring main into impl/players`; the only conflict was this file, resolved by keeping both sides' notes. Nothing else changed.
+- `players/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/players.wasm: 38067 -> 36462 bytes` (module 37742 bytes, same sha256 0e41cc83... as before the merge).
+- `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --locked --all-targets -- -D warnings` exit 0 (`RUSTFLAGS=-C target-feature=-crt-static`, musl host).
+- Core unit tests: 153 pass, 2 fail: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`. The same two failed on main before this merge (noted in the earlier players round); I did not rerun a clean checkout of main now. The first run failed many tests ("nothing provides ai.LoadProfiles") only because my local `core/modules/*.wasm` were stale; `core/build_modules.sh` fixed that.
+- Verdicts, in order: req1 `refused` (my mistake: `build_modules.sh` had left the mods build, with `hooks.Raise` and the extra data words, in `players/module.wasm`; I submitted that file), req2 `equal` on all 12 recordings after `build.sh` rebuilt the plain module (budgets, scenarios, digest, view not judged: blocked entry).
+- Unclear: nothing new. Note that `core/build_modules.sh` overwrites `players/module.wasm` with the mods build.
