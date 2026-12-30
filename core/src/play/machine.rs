@@ -380,6 +380,13 @@ fn log_call<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str) {
 fn invoke_slot<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let m = s.module;
     log_call(c, m, s.name);
+    // the game registers the rest of its data archives before it loads a campaign (the files service mounts ten `.hpi` files at a time);
+    // the module cannot, so the engine does it for every caller of the slot (the menus and the scenario setup alike)
+    if m == Module::Mission && s.name == "LoadCampaign" {
+        if let Some(f) = host(c).files.as_mut() {
+            f.mount();
+        }
+    }
     match s.extra {
         Extra::None => {}
         Extra::SweetSpot => return sweet_spot(c, s, args, results),
