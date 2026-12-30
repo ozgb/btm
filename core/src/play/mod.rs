@@ -43,6 +43,8 @@ pub mod viewer;
 pub mod netlobby;
 #[cfg(test)]
 mod read_fields_test;
+#[cfg(test)]
+mod savegame_test;
 #[cfg(feature = "mods")]
 pub mod client;
 pub mod client_kind;

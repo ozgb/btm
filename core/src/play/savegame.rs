@@ -28,14 +28,14 @@ pub(super) const PRES_WINDOW: (u32, u32) = (688_128, 32_768);
 const PAGE: usize = 4096;
 
 /// Why a call of the group did not do what it was asked: its code and the sentence for the player.
-type Refusal = (i32, String);
+pub(super) type Refusal = (i32, String);
 
-const NOT_A_SAVE: i32 = 1;
-const OTHER_VERSION: i32 = 2;
-const OTHER_MODS: i32 = 3;
-const NOT_HERE: i32 = 4;
+pub(super) const NOT_A_SAVE: i32 = 1;
+pub(super) const OTHER_VERSION: i32 = 2;
+pub(super) const OTHER_MODS: i32 = 3;
+pub(super) const NOT_HERE: i32 = 4;
 const NOT_WRITTEN: i32 = 5;
-const BAD_NAME: i32 = 6;
+pub(super) const BAD_NAME: i32 = 6;
 
 fn no<T>(code: i32, why: impl Into<String>) -> Result<T, Refusal> {
     Err((code, why.into()))
@@ -347,7 +347,7 @@ fn mods_differ(saved: &[u8]) -> Option<String> {
 }
 
 impl Saved {
-    fn to_file(&self, game: &str) -> Vec<u8> {
+    pub(super) fn to_file(&self, game: &str) -> Vec<u8> {
         let r = &self.rec;
         let player = |p: &MatchPlayer| json!([p.controller, p.side, p.team, p.color, p.metal, p.energy]);
         let mut head = json!({
@@ -377,7 +377,7 @@ impl Saved {
     }
 
     /// The header of a saved game's file, and what is after it.
-    fn header(file: &[u8]) -> Option<(Value, &[u8])> {
+    pub(super) fn header(file: &[u8]) -> Option<(Value, &[u8])> {
         let (n, rest) = file.strip_prefix(MAGIC)?.split_first_chunk::<4>()?;
         let n = u32::from_le_bytes(*n) as usize;
         let (head, body) = rest.split_at_checked(n).filter(|_| n <= HEADER_MAX)?;
@@ -413,7 +413,7 @@ impl Saved {
         known.then_some(Saved { rec, summary, game: None, camera: (int(&v["camera"][0])?, int(&v["camera"][1])?), kept })
     }
 
-    fn of_file(file: &[u8], game: &str) -> Result<Saved, Refusal> {
+    pub(super) fn of_file(file: &[u8], game: &str) -> Result<Saved, Refusal> {
         const BROKEN: &str = "Invalid savegame file";
         let Some((v, body)) = Saved::header(file) else { return no(NOT_A_SAVE, BROKEN) };
         let Some(mut saved) = Saved::of_header(&v) else { return no(NOT_A_SAVE, BROKEN) };
@@ -441,7 +441,7 @@ impl Saved {
         Ok(saved)
     }
 
-    fn row(&self, name: &str, time: u32) -> [u8; ROW] {
+    pub(super) fn row(&self, name: &str, time: u32) -> [u8; ROW] {
         let mut b = [0; ROW];
         let mut text = |at: usize, n: usize, s: &str| {
             for (d, c) in b[at..at + n - 1].iter_mut().zip(s.chars()) {
@@ -461,7 +461,7 @@ impl Saved {
 }
 
 /// The file of the saved game `name`. The names that a system keeps for its devices are refused on every system.
-fn file(name: &[u8]) -> Result<PathBuf, Refusal> {
+pub(super) fn file(name: &[u8]) -> Result<PathBuf, Refusal> {
     let ok = |c: &u8| c.is_ascii_alphanumeric() || b"_ '".contains(c);
     let text = String::from_utf8_lossy(name).trim().to_string();
     let upper = text.to_ascii_uppercase();
