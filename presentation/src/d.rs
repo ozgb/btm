@@ -174,8 +174,8 @@ pub unsafe fn match_start() {
     s.uic_ok = 0;
     s.tex_state = 0;
     s.tex_n = 0;
-    for i in 0..TEX_CACHE {
-        s.tex_cache[i][0] = 0;
+    for entry in &mut s.tex_cache {
+        entry[0] = 0;
     }
     fx_init();
     make_shadows();
@@ -195,7 +195,7 @@ pub unsafe fn match_end() {
 pub unsafe fn announce_draw(kind: u32, a0: i32) {
     if kind == frame::EV_PLAYER_LEFT {
         let view = latest_view();
-        if view == 0 || a0 < 0 || a0 >= 10 || r8(view + V_PLAYERS + a0 as usize * P_SIZE + P_ACTIVE) == 0 {
+        if view == 0 || !(0..10).contains(&a0) || r8(view + V_PLAYERS + a0 as usize * P_SIZE + P_ACTIVE) == 0 {
             return;
         }
     }
@@ -216,13 +216,13 @@ pub unsafe fn event(ev: usize, tick: i32) {
         frame::EV_THRUST => thrust_new(a(8), (a(0), a(1), a(2)), (a(3), a(4), a(5)), a(6), a(7), tick),
         frame::EV_WAKE => wake_new(a(7), (a(0), a(1), a(2)), (a(3), a(4), a(5)), a(6), 1, tick),
         frame::EV_BUBBLES => wake_new(a(7), (a(0), a(1), a(2)), (a(3), a(4), a(5)), a(6), -1, tick),
-        frame::EV_WEAPON_SMOKE => smoke_new(a(3), (a(0), a(1), a(2)), 3, 1, 30, 0, 1, tick),
+        frame::EV_WEAPON_SMOKE => smoke_new(a(3), (a(0), a(1), a(2)), Smoke { l: 3, e: 1, h: 30, lt: 0, anim: 1 }, tick),
         frame::EV_TIMED_SUB => plume_new(a(3), (a(0), a(1), a(2)), tick),
         frame::EV_FORCES_DESTROYED => announce_draw(kind, a(0)),
         frame::EV_PLAYER_LEFT => announce_draw(kind, a(0)),
-        frame::EV_SMOKE => smoke_new(a(5), (a(0), a(1), a(2)), 0, a(3), 0, a(4), 1, tick),
-        frame::EV_WHITE_SMOKE => smoke_new(a(3), (a(0), a(1), a(2)), 0, 1, 0, 0, 1, tick),
-        frame::EV_BLACK_SMOKE => smoke_new(a(3), (a(0), a(1), a(2)), 0, 1, 0, 0, 2, tick),
+        frame::EV_SMOKE => smoke_new(a(5), (a(0), a(1), a(2)), Smoke { l: 0, e: a(3), h: 0, lt: a(4), anim: 1 }, tick),
+        frame::EV_WHITE_SMOKE => smoke_new(a(3), (a(0), a(1), a(2)), Smoke { l: 0, e: 1, h: 0, lt: 0, anim: 1 }, tick),
+        frame::EV_BLACK_SMOKE => smoke_new(a(3), (a(0), a(1), a(2)), Smoke { l: 0, e: 1, h: 0, lt: 0, anim: 2 }, tick),
         _ => {}
     }
 }
@@ -290,16 +290,7 @@ unsafe fn new_system(list: i32, kind: i32, deadline: i32) -> Option<usize> {
     if s.alive >= SYS_MAX as i32 {
         return None;
     }
-    let mut slot = SYS_MAX;
-    for i in 0..SYS_MAX {
-        if s.used[i] == 0 {
-            slot = i;
-            break;
-        }
-    }
-    if slot == SYS_MAX {
-        return None;
-    }
+    let slot = s.used.iter().position(|&used| used == 0)?;
     s.used[slot] = 1;
     s.alive += 1;
     zero(POOL + slot * SLOT, SYS_SIZE);
@@ -351,9 +342,18 @@ fn fx_frames_of(anim: i32) -> i32 {
     unsafe { st().fx_frames[if anim == 2 { FX_SMOKE2 } else { FX_SMOKE1 }] as i32 }
 }
 
-/// A smoke system (4.D.4.3): `L`, `E`, `h` and `Lt` as 4.D.3 names them.
+/// What a smoke system is made with: `L`, `E`, `h` and `Lt` as 4.D.3 names them.
+struct Smoke {
+    l: i32,
+    e: i32,
+    h: i32,
+    lt: i32,
+    anim: i32,
+}
+
+/// A smoke system (4.D.4.3).
 #[inline(never)]
-unsafe fn smoke_new(list: i32, p: (i32, i32, i32), l: i32, e: i32, h: i32, lt: i32, anim: i32, t: i32) {
+unsafe fn smoke_new(list: i32, p: (i32, i32, i32), Smoke { l, e, h, lt, anim }: Smoke, t: i32) {
     let slot = match new_system(list, K_SMOKE, t.wrapping_add(lt)) {
         Some(s) => s,
         None => return,
@@ -790,11 +790,9 @@ pub unsafe fn draw_layer(n: u32) {
                         display::Fill(x0, y0, x0 + 2, y0 + 2, r.val);
                     }
                 }
-                K_TELEPORT | K_THRUST => {
-                    if b::in_sight(r.x, r.y, r.z) {
-                        let (x, y) = (sx_of(r.x, scx), sy_of(r.y, r.z, scy));
-                        display::SpriteBlend(fx_pic(FX_FLAME, r.frame), x, y);
-                    }
+                K_TELEPORT | K_THRUST if b::in_sight(r.x, r.y, r.z) => {
+                    let (x, y) = (sx_of(r.x, scx), sy_of(r.y, r.z, scy));
+                    display::SpriteBlend(fx_pic(FX_FLAME, r.frame), x, y);
                 }
                 _ => {}
             }
@@ -819,7 +817,7 @@ pub unsafe fn frame_creations() {
         let trail = r8(p + X_TRAIL);
         let pos = (ri32(p + X_X), ri32(p + X_Y), ri32(p + X_Z));
         if trail & 1 != 0 {
-            smoke_new(9, pos, 0, 1, 0, 0, 1, t);
+            smoke_new(9, pos, Smoke { l: 0, e: 1, h: 0, lt: 0, anim: 1 }, t);
         }
         if trail & 2 != 0 {
             if let Some(slot) = new_system(9, K_THRUST, 0) {
@@ -1042,8 +1040,8 @@ unsafe fn lightning(p: usize, color: i32) {
                 st_.1.wrapping_add(dd[1].wrapping_mul(k)),
                 st_.2.wrapping_add(dd[2].wrapping_mul(k)),
             ];
-            for c3 in 0..3 {
-                pt[c3] = pt[c3].wrapping_add((scale(11) - 5) << 16);
+            for at in &mut pt {
+                *at = at.wrapping_add((scale(11) - 5) << 16);
             }
             let cur = (pt[0], pt[1], pt[2]);
             let x1 = whole(prev.0) - scx + 128;
@@ -1071,7 +1069,7 @@ unsafe fn explosion_pic(idx: u32, frame: i32) -> i32 {
         return fx_pic(CATALOG[idx as usize], frame);
     }
     let w = ((idx - 9) / 2) as i32;
-    let splash = (idx - 9) % 2 == 0;
+    let splash = (idx - 9).is_multiple_of(2);
     let (tdf, node) = match defs::weapon(w) {
         Some(x) => x,
         None => return 0,
@@ -1256,8 +1254,8 @@ unsafe fn draw_shard(p: usize, scx: i32, scy: i32) {
     let oz = ri32(p + D_Z).wrapping_sub(scy.wrapping_shl(16));
     let first = r32(p + D_FIRST_VERTEX) as usize;
     let s = st();
-    for k in 0..24 {
-        s.corners[k] = ri32(view + V_DEBRIS_VERTICES + first * 12 + k * 4);
+    for (k, corner) in s.corners.iter_mut().enumerate() {
+        *corner = ri32(view + V_DEBRIS_VERTICES + first * 12 + k * 4);
     }
     display::Shard(picture, colour, ox, ri32(p + D_Y), oz, ri16(p + D_ROT_X), ri16(p + D_ROT_Y), ri16(p + D_ROT_Z), s.corners.as_ptr() as i32);
 }
@@ -1298,8 +1296,8 @@ unsafe fn tex_build() {
     } else if fs::exists(b"textures\\logos.gaf") {
         // the logos' file, when a listing does not hold it
     }
-    for k in 0..cnt {
-        let fname = fs::list_name(arr, order[k]);
+    for &place in order.iter().take(cnt) {
+        let fname = fs::list_name(arr, place);
         tex_scan(fname);
     }
     tmp_release(tm);
@@ -1359,8 +1357,7 @@ unsafe fn tex_scan(fname: &[u8]) {
 unsafe fn tex_file(name: &[u8]) -> Option<&'static [u8]> {
     let s = st();
     // the cache
-    for i in 0..TEX_CACHE {
-        let c = &s.tex_cache[i];
+    for c in &s.tex_cache {
         if c[0] != 0 {
             let nl = c[1] as usize;
             if nl == name.len() && eq_ci(bytes(c.as_ptr() as usize + 4, nl), name) {
@@ -1379,13 +1376,7 @@ unsafe fn tex_file(name: &[u8]) -> Option<&'static [u8]> {
             break;
         }
     }
-    let mut slot = TEX_CACHE;
-    for i in 0..TEX_CACHE {
-        if s.tex_cache[i][0] == 0 {
-            slot = i;
-            break;
-        }
-    }
+    let slot = s.tex_cache.iter().position(|entry| entry[0] == 0).unwrap_or(TEX_CACHE);
     let path = found.map(|fi| cstr_n(s.tex_files as usize + fi * 64, 63));
     if slot < TEX_CACHE && name.len() < 32 {
         let c = &mut s.tex_cache[slot];
@@ -1463,8 +1454,8 @@ unsafe fn shadow_name(anim: usize, frame: usize) -> Option<i32> {
         return None;
     }
     let mut idx = frame;
-    for a in 0..anim {
-        idx += ANIMS[a].0;
+    for earlier in &ANIMS[..anim] {
+        idx += earlier.0;
     }
     let sh = &mut st().shadow[idx];
     if sh.pix == 0 {

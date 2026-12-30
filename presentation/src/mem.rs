@@ -549,7 +549,7 @@ unsafe fn needs_spelling(mut q: usize) -> bool {
             let w = *(q as *const u64);
             // a byte below 0x21 (the NUL too), above 0x7e, or `%` (exact as to whether the word has one)
             let low = w.wrapping_sub(ONES * 0x21) & !w & HIGH;
-            let high = (w.wrapping_add(ONES * (0x7f - 0x7e)) | w) & HIGH;
+            let high = (w.wrapping_add(ONES) | w) & HIGH;
             let pc = w ^ (ONES * b'%' as u64);
             let pct = pc.wrapping_sub(ONES) & !pc & HIGH;
             if low | high | pct == 0 {
@@ -562,7 +562,7 @@ unsafe fn needs_spelling(mut q: usize) -> bool {
                 if c == 0 {
                     return false;
                 }
-                if c < 0x21 || c > 0x7e || c == b'%' {
+                if !(0x21..=0x7e).contains(&c) || c == b'%' {
                     return true;
                 }
                 q += 1;
@@ -573,7 +573,7 @@ unsafe fn needs_spelling(mut q: usize) -> bool {
         if c == 0 {
             return false;
         }
-        if c < 0x21 || c > 0x7e || c == b'%' {
+        if !(0x21..=0x7e).contains(&c) || c == b'%' {
             return true;
         }
         q += 1;
@@ -593,7 +593,7 @@ pub unsafe fn spell(p: i32) -> i32 {
         if c == 0 {
             break;
         }
-        if c < 0x21 || c > 0x7e || c == b'%' {
+        if !(0x21..=0x7e).contains(&c) || c == b'%' {
             b.c(b'%');
             let h = b"0123456789ABCDEF";
             b.c(h[(c >> 4) as usize]);

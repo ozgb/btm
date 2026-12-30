@@ -279,9 +279,8 @@ unsafe fn undo_music() {
     let t = s();
     set_play_order(t.bk.order);
     // tracks 1 to N only (4.7): nothing is written when N is 0
-    for k in 0..crate::music::tracks().min(103) as usize {
-        dlg::d().cat[k + 1] = t.bk.cat[k];
-    }
+    let tracks = crate::music::tracks().min(103) as usize;
+    dlg::d().cat[1..=tracks].copy_from_slice(&t.bk.cat[..tracks]);
     crate::music::undo(t.bk.order, t.bk.cd, t.bk.locked, t.bk.mvol);
 }
 
@@ -447,7 +446,7 @@ unsafe fn difficulty() -> i32 {
 /// The match's map (4.D.9, `Map:`; 4.D.10, the mission's name): the record's, for a match the module did not start `PresentationLoad.map`.
 #[inline(never)]
 unsafe fn map_name() -> &'static [u8] {
-    if record().map_or(false, |r| r32(r) == 1) {
+    if record().is_some_and(|r| r32(r) == 1) {
         // a campaign match the module started: the loaded mission's `missionname` (the record's `map` is the settings' name, 4.B.9)
         return crate::fe_camp::mission_name();
     }
@@ -627,14 +626,14 @@ pub unsafe fn on_close(l: &mut Layer) -> bool {
         return false;
     }
     let t = s();
-    if !(k >= K_SPEED && k <= K_VISUAL && t.keep_bd != 0) {
+    if !((K_SPEED..=K_VISUAL).contains(&k) && t.keep_bd != 0) {
         fe::free_backing(l);
     }
     if k == K_PANEL {
         panel_cleanup();
         t.open = 0;
         t.page = 0;
-    } else if k >= K_SPEED && k <= K_VISUAL {
+    } else if (K_SPEED..=K_VISUAL).contains(&k) {
         t.page = 0;
         if k == K_MUSIC {
             crate::music::page_close(true);
@@ -654,7 +653,7 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
     if k == 0 {
         return None;
     }
-    let r = if k >= K_PANEL && k <= K_VISUAL {
+    let r = if (K_PANEL..=K_VISUAL).contains(&k) {
         panel_selected(l, gi, k)
     } else if k == K_HELP {
         help_selected(l, gi)
@@ -1081,7 +1080,7 @@ unsafe fn run_rules(l: &mut Layer, k: i32) {
 #[inline(never)]
 pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
     let k = kind_of(l);
-    if k < K_SPEED || k > K_VISUAL {
+    if !(K_SPEED..=K_VISUAL).contains(&k) {
         return;
     }
     let (v, n) = {
@@ -1093,7 +1092,7 @@ pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
     if n == text!("GAME") {
         // 4.D.4: unless the local player is in watch mode (never, before a match), `Speed(s)` with s = max(1, value) and at most 20,
         // which becomes the game speed option; the right end also adds the speed line
-        let sp = v.max(1).min(20);
+        let sp = v.clamp(1, 20);
         interface::Speed(sp);
         st.speed_held = sp;
         if v >= 21 {
@@ -1383,7 +1382,7 @@ unsafe fn settings_labels(l: &mut Layer) {
     // the local slot's starting metal and energy: the record's (a match the module did not start: 1000 each)
     let (metal, energy) = match rec {
         Some(r) => {
-            let local = ri32(r + 40).max(0).min(9) as usize;
+            let local = ri32(r + 40).clamp(0, 9) as usize;
             let p = r + 44 + local * 24;
             (ri32(p + 16), ri32(p + 20))
         }
@@ -1566,7 +1565,7 @@ pub unsafe fn open_briefing() {
 unsafe fn brief_text(l: &mut Layer) -> bool {
     let campaign = rec_str(4);
     let mission = rec_str(8);
-    let camp = record().map_or(false, |r| r32(r) == 1);
+    let camp = record().is_some_and(|r| r32(r) == 1);
     if campaign.is_empty() || (mission.is_empty() && !camp) {
         return false;
     }
@@ -1579,7 +1578,7 @@ unsafe fn brief_text(l: &mut Layer) -> bool {
 #[inline(never)]
 unsafe fn brief_text_inner(l: &mut Layer, campaign: &[u8], mission: &[u8]) -> bool {
     let mut file: &[u8] = b"";
-    if record().map_or(false, |r| r32(r) == 1) {
+    if record().is_some_and(|r| r32(r) == 1) {
         // a campaign match the module started: the mission's file the start branch kept (4.B.9; the record's `map` is the settings')
         file = cstr_at(g().map_file.as_ptr() as usize);
     } else {
@@ -1638,7 +1637,7 @@ unsafe fn brief_text_inner(l: &mut Layer, campaign: &[u8], mission: &[u8]) -> bo
     copy(t.txt.as_mut_ptr() as usize, p, len);
     t.txt[len] = 0;
     // the text's font is the side's (font number side + 1); the labels and the text region take it
-    let side = t.br_side.max(0).min(1);
+    let side = t.br_side.clamp(0, 1);
     let fname: &[u8] = if side == 0 { text!("armfont") } else { text!("corefont") };
     if let Some(i) = gui::find_exact(l, text!("TextRegion")) {
         gad(l, i).fontnum = side + 1;
@@ -1723,7 +1722,7 @@ fn page_start(w: &[u8], p: i32, n: i32) -> Option<usize> {
 #[inline(never)]
 unsafe fn brief_page(l: &mut Layer) {
     let t = s();
-    let side = t.br_side.max(0).min(1);
+    let side = t.br_side.clamp(0, 1);
     let fname: &[u8] = if side == 0 { text!("armfont") } else { text!("corefont") };
     let height = match crate::fnt::open(fname) {
         Some(f) => f.height,

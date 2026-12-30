@@ -183,7 +183,7 @@ pub unsafe fn test(def: u32, cx: i32, cz: i32) -> (bool, i32) {
                     valid = false;
                     break 'outer;
                 }
-                if m & 0x06 != 0 && unit != 0 && eye_s == 1 && !leaves(unit as u32, x, y) {
+                if m & 0x06 != 0 && unit != 0 && eye_s == 1 && !leaves(unit, x, y) {
                     valid = false;
                     break 'outer;
                 }
@@ -308,7 +308,7 @@ pub unsafe fn click(shift: bool) {
         #[cfg(feature = "mods")]
         let [cx, cz] = s.site_cell;
         let pos = [(fx + 2 * cx).wrapping_mul(524288), s.site_h.wrapping_mul(65536), (fz + 2 * cz).wrapping_mul(524288)];
-        send::group_command(send::ORDERS_GROUP_BUILD, 0, 0, shift as i32, None, Some(pos), def as i32, 0);
+        send::group_command(send::ORDERS_GROUP_BUILD, 0, 0, shift as i32, None, Some(pos), [def as i32, 0]);
         crate::request_named(b"oktobuild", -585);
         if shift {
             s.ret_shift = 1;
@@ -371,7 +371,7 @@ unsafe fn leaves(unit: u32, x: i32, y: i32) -> bool {
     let v = g().view;
     let found = (0..r32(v + V_UNIT_COUNT) as usize).any(|i| {
         let u = v + V_UNITS + i * U_SIZE;
-        cell_entry(r16(u + U_ID) as u32) == unit
+        cell_entry(r16(u + U_ID)) == unit
             && r8(u + U_OWNER) == r8(v + V_CONTROLLER)
             && r8(u + U_IMMOBILE) == 0
             && r32(u + U_BUILD_LEFT) == 0

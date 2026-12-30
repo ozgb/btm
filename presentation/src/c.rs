@@ -426,8 +426,7 @@ unsafe fn item_bytes(p: &crate::pic::Posed, full: bool) -> u32 {
 
 /// The bytes of the shadow picture `32 + L` of a posed model (4.C.6a): `L` the bytes of its pixels compressed row by row.
 unsafe fn shadow_bytes(p: &crate::pic::Posed, rec: usize) -> u32 {
-    let n = 32 + crate::pic::shadow_len(p, r32(rec + R_MASK) as usize);
-    n
+    32 + crate::pic::shadow_len(p, r32(rec + R_MASK) as usize)
 }
 
 #[inline]
@@ -437,7 +436,7 @@ unsafe fn set_i(it: usize, off: usize, v: i32) {
 
 /// The common fields of an item: positions, colour, build, cloak, light, key.
 #[inline(never)]
-unsafe fn fill_common(it: usize, ux: i32, uy: i32, uz: i32, key_kind: u32, key: u32, cloak: bool, colour: u32, build: u32) {
+unsafe fn fill_common(it: usize, (ux, uy, uz): (i32, i32, i32), (key_kind, key): (u32, u32), cloak: bool, colour: u32, build: u32) {
     let sx = e::scroll_x();
     let sy = e::scroll_y();
     set_i(it, 8, whole(ux.wrapping_sub(sx.wrapping_shl(16))) + 128);
@@ -499,7 +498,7 @@ unsafe fn emit(u: usize, rec: usize, def: u32, cargo: bool) -> (u32, usize) {
     let act = r8(u + U_ACTIVATE_FLAGS);
     w32(it, ud.name.as_ptr() as u32);
     w32(it + 4, ud.obj.as_ptr() as u32);
-    fill_common(it, ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z), 0, id, act & 4 != 0, player_colour(owner), build);
+    fill_common(it, (ri32(u + U_X), ri32(u + U_Y), ri32(u + U_Z)), (0, id), act & 4 != 0, player_colour(owner), build);
     set_i(it, 28, ri16(rec + R_BANK));
     set_i(it, 32, ri16(rec + R_HEADING));
     set_i(it, 36, ri16(rec + R_PITCH));
@@ -797,17 +796,7 @@ pub unsafe fn draw_feature_model(f: usize) {
     mn.lower(obj);
     w32(it, tn.ptr() as u32);
     w32(it + 4, mn.ptr() as u32);
-    fill_common(
-        it,
-        ri32(f + F_X),
-        ri32(f + F_Y),
-        ri32(f + F_Z),
-        1,
-        spot & 0x7ff,
-        false,
-        player_colour(0),
-        0,
-    );
+    fill_common(it, (ri32(f + F_X), ri32(f + F_Y), ri32(f + F_Z)), (1, spot & 0x7ff), false, player_colour(0), 0);
     // pose angles: bank = rotZ, heading = rotY, pitch = rotX; the root piece has bit 2, so a turn clears the count
     if step_angles(rec, ri16(f + F_ROT_Z), ri16(f + F_ROT_Y), ri16(f + F_ROT_X)) {
         set_flag(rec, F_COUNT, false);

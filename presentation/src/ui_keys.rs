@@ -76,12 +76,7 @@ pub unsafe fn group_of(id: u32) -> Option<u32> {
     if s.squad_frame != g().frame {
         return None;
     }
-    for i in 0..s.squad_n as usize {
-        if s.squad[i][0] as u32 == id {
-            return Some(s.squad[i][1] as u32);
-        }
-    }
-    None
+    s.squad.iter().take(s.squad_n as usize).find(|squad| squad[0] as u32 == id).map(|squad| squad[1] as u32)
 }
 
 #[inline(never)]
@@ -130,11 +125,9 @@ unsafe fn recall_group(n: i32) {
             let in_group = (0..gn).any(|q| *grp.add(q) == id);
             let ur = row(id);
             let own = ur != 0 && own_selectable(ur);
-            if !own || in_group {
-                if kn < PLAYER_UNITS {
-                    *keep.add(kn) = id;
-                    kn += 1;
-                }
+            if (!own || in_group) && kn < PLAYER_UNITS {
+                *keep.add(kn) = id;
+                kn += 1;
             }
         }
         sel_clear();
@@ -220,7 +213,7 @@ unsafe fn self_destruct() {
     }
     if !any {
         let target = hover_unit();
-        send::group_command(send::ORDERS_GROUP_COMMAND, 0, 38, u().pass_shift, target, None, 0, 0);
+        send::group_command(send::ORDERS_GROUP_COMMAND, 0, 38, u().pass_shift, target, None, [0, 0]);
     }
 }
 
@@ -365,9 +358,9 @@ pub unsafe fn handle_code(code: u32) {
             let ctl = r8(v + V_CONTROLLER);
             let av = a::st();
             let mut any = false;
-            for i in 0..av.vis_n as usize {
-                let ur = row(av.vis[i] as u32);
-                if ur != 0 && r8(ur + U_OWNER) == ctl && own_selectable(ur) { #[cfg(feature = "mods")] if !crate::mods::shown(i) { continue; }
+            for (_i, &id) in av.vis.iter().enumerate().take(av.vis_n as usize) {
+                let ur = row(id as u32);
+                if ur != 0 && r8(ur + U_OWNER) == ctl && own_selectable(ur) { #[cfg(feature = "mods")] if !crate::mods::shown(_i) { continue; }
                     sel_add(r16(ur + U_ID));
                     any = true;
                 }

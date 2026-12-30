@@ -391,12 +391,9 @@ unsafe fn resolve_deferred() {
         if k & DEFERRED != 0 {
             let d = s.dk[(k & 0xff) as usize];
             let ctrl = if steps0 { s.ctrl != 0 } else { d[2] != 0 };
-            match code_of(1, d[0], ctrl, d[1] != 0) {
-                Some(c) => {
-                    s.keys[out] = c;
-                    out += 1;
-                }
-                None => {}
+            if let Some(c) = code_of(1, d[0], ctrl, d[1] != 0) {
+                s.keys[out] = c;
+                out += 1;
             }
         } else {
             s.keys[out] = k;
@@ -906,8 +903,8 @@ pub unsafe fn steps_2_to_4() {
             }
             interface::Select(n as i32, tmp as i32);
             s.last_sel_n = n as i32;
-            for k in 0..n {
-                s.last_sel[k] = *ids.add(k);
+            for (k, last) in s.last_sel.iter_mut().enumerate().take(n) {
+                *last = *ids.add(k);
             }
             s.last_sel_valid = 1;
         }
@@ -988,7 +985,7 @@ pub unsafe fn cursor_line() {
         b"cursorpickup", b"cursorteleport", b"cursorrevive", b"cursorreclamate", b"cursorload", b"cursorunload", b"cursormove",
         b"cursorselect", b"cursorfindsite", b"cursorred", b"cursorgrn", b"cursornormal", b"cursorhourglass",
     ];
-    let m = (mode.max(1).min(20) - 1) as usize;
+    let m = (mode.clamp(1, 20) - 1) as usize;
     let mut nb = Sb::new();
     nb.s(b"anims/cursors.gaf:").s(names[m]);
     // a frame that drew nothing of its own (no `after_draw`) shows the position as it stands
@@ -1012,8 +1009,7 @@ pub unsafe fn flush_speech() {
     let s = u();
     let n = s.sq_n as usize;
     s.sq_n = 0;
-    for i in 0..n {
-        let e = s.sq[i];
+    for e in s.sq.iter().take(n) {
         crate::queue_select(e[0], e[1]);
     }
 }

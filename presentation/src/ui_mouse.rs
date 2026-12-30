@@ -16,7 +16,7 @@ pub unsafe fn on_minimap(x: i32, y: i32) -> bool {
         return false;
     }
     let (px, py, rw, rh) = e::minimap_rect();
-    rw > 0 && x >= px && x <= px + rw - 1 && y >= py && y <= py + rh - 1
+    rw > 0 && x >= px && x < px + rw && y >= py && y < py + rh
 }
 
 /// The ground point P in 16.16 and its whole parts.
@@ -30,8 +30,8 @@ pub(crate) unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
     let a = crate::a::st(); let (mx, my) = crate::screen::to_battle(mx, my);
     let mut best: i64 = i64::MAX;
     let mut found = -1;
-    for i in 0..a.vis_n as usize {
-        let id = a.vis[i] as u32;
+    for &id in a.vis.iter().take(a.vis_n as usize) {
+        let id = id as u32;
         let ur = row(id);
         if ur == 0 {
             continue;
@@ -58,7 +58,7 @@ pub(crate) unsafe fn pick_unit(mx: i32, my: i32) -> i32 {
         let size_x = (16 * fx as i64) << 16;
         let size_z = (16 * fz as i64) << 16;
         let size_y = h as i64;
-        let pick = (((size_y * 32768) >> 16) + size_z) * size_x >> 16;
+        let pick = ((((size_y * 32768) >> 16) + size_z) * size_x) >> 16;
         if pick < best {
             best = pick;
             found = id as i32;
@@ -228,7 +228,7 @@ unsafe fn box_select(shift: bool) {
 pub unsafe fn give_order(mode: i32, p: (i32, i32, i32), queue: i32) {
     let s = u();
     let target = if s.hover_unit >= 0 { Some(s.hover_unit as u32) } else { None };
-    send::group_command(send::ORDERS_GROUP_COMMAND, mode, 0, queue, target, Some([p.0, p.1, p.2]), 0, 0);
+    send::group_command(send::ORDERS_GROUP_COMMAND, mode, 0, queue, target, Some([p.0, p.1, p.2]), [0, 0]);
 }
 
 #[inline(never)]

@@ -1307,9 +1307,7 @@ unsafe fn model_from_view() {
         x.allied_by = [0; 10];
         let nm = v + crate::view::V_PLAYER_NAMES + i * 32;
         x.name = [0; 32];
-        for k in 0..31 {
-            x.name[k] = r8(nm + k) as u8;
-        }
+        x.name[..31].copy_from_slice(bytes(nm, 31));
     }
     // L's `allied[i]` is the view's `allied` (1 for a player allied to the viewer)
     let loc = lloc();
@@ -1519,14 +1517,14 @@ unsafe fn build_slots(l: &mut Layer) {
         l.ngad = s.base;
     }
     let mut ti = [0usize; 10];
-    for k in 0..10 {
-        ti[k] = gui::find_exact(l, template_name(k)).unwrap_or(0);
+    for (k, at) in ti.iter_mut().enumerate() {
+        *at = gui::find_exact(l, template_name(k)).unwrap_or(0);
     }
     let sz = core::mem::size_of::<Gadget>();
     for p in 0..10 {
-        for k in 0..10 {
+        for (k, &from) in ti.iter().enumerate() {
             let Some(ni) = new_gadget(l) else { continue };
-            copy(gad(l, ni) as *mut Gadget as usize, gad(l, ti[k]) as *mut Gadget as usize, sz);
+            copy(gad(l, ni) as *mut Gadget as usize, gad(l, from) as *mut Gadget as usize, sz);
             let g = gad(l, ni);
             let mut nm = Sb::new();
             let tn = g.name();
@@ -2279,7 +2277,7 @@ unsafe fn start_frame_room() {
     wi32(rec + 40, s.local);
     let m = tmp_mark();
     let sd = tdf::load_tmp(t!("gamedata/sidedata.tdf"));
-    for i in 0..10 {
+    for (i, side) in s.sides.iter_mut().enumerate() {
         let x = lc_i(i);
         let p = rec + 44 + i * 24;
         let ctl = if x.ty == 1 || (x.ty == 3 && x.kind == 1) {
@@ -2299,8 +2297,8 @@ unsafe fn start_frame_room() {
                 nm = tf.get(sec, t!("name")).unwrap_or(b"");
             }
         }
-        put(&mut s.sides[i], nm);
-        wi32(p + 4, s.sides[i].as_ptr() as i32);
+        put(side, nm);
+        wi32(p + 4, side.as_ptr() as i32);
         wi32(p + 8, x.team);
         wi32(p + 12, if x.color == 255 { -1 } else { x.color });
         wi32(p + 16, hg().metal * 100);
@@ -2335,12 +2333,7 @@ unsafe fn lowest_color() -> i32 {
             used[(sl(n).color.max(0) as usize).min(9)] = true;
         }
     }
-    for c in 0..10 {
-        if !used[c] {
-            return c as i32;
-        }
-    }
-    0
+    used.iter().position(|&is_used| !is_used).unwrap_or(0) as i32
 }
 
 /// `PLAYER<i>`, i not L (4.G.2.8).
@@ -2527,11 +2520,7 @@ unsafe fn slot_click(l: &mut Layer, gi: usize, k: usize, p: usize) {
                 st().dirty = 1;
             }
         }
-        K_READY => {
-            if local_human(p) {
-                click_ready(l, p, gi);
-            }
-        }
+        K_READY if local_human(p) => click_ready(l, p, gi),
         _ => {}
     }
     if nplayers() != 10 {
@@ -3124,7 +3113,7 @@ unsafe fn apply_list_file(name: &[u8]) {
                 let (crc, v) = (r32(p + off), ri32(p + off + 4));
                 let mut best: Option<usize> = None;
                 for r in 0..s.n_rows as usize {
-                    if row(r).crc == crc && best.map_or(true, |b| row(r).idx < row(b).idx) {
+                    if row(r).crc == crc && best.is_none_or(|b| row(r).idx < row(b).idx) {
                         best = Some(r);
                     }
                 }

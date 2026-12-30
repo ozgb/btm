@@ -242,8 +242,8 @@ pub unsafe fn build_units(use_only: Option<Tdf>) {
     if let Some(mi) = load_perm(b"gamedata\\moveinfo.tdf") {
         dd.moveinfo = mi;
         dd.moveinfo_ok = 1;
-        for i in 0..count {
-            let u = &mut *(dd.defs[i] as *mut UnitDef);
+        for &def in dd.defs.iter().take(count) {
+            let u = &mut *(def as *mut UnitDef);
             let mc = match u.key(b"movementclass") {
                 Some(s) => s,
                 None => continue,
@@ -446,7 +446,7 @@ pub unsafe fn choose_schema(game_type: u32, difficulty: i32, players: usize) -> 
     let mut ns = 0usize;
     for k in 0..32 {
         let mut nb = Sb::new();
-        nb.s(b"schema ").i(k as i32);
+        nb.s(b"schema ").i(k);
         let s = t.sec(gh, nb.bytes());
         if s == 0 {
             break;
@@ -462,11 +462,9 @@ pub unsafe fn choose_schema(game_type: u32, difficulty: i32, players: usize) -> 
             _ => [b"easy", b"medium", b"hard"],
         };
         for o in order.iter() {
-            for i in 0..ns {
-                if eq_ci(ty(list[i]), o) {
-                    dd.schema = list[i];
-                    return list[i];
-                }
+            if let Some(&found) = list.iter().take(ns).find(|&&schema| eq_ci(ty(schema), o)) {
+                dd.schema = found;
+                return found;
             }
         }
         return 0;
@@ -478,18 +476,18 @@ pub unsafe fn choose_schema(game_type: u32, difficulty: i32, players: usize) -> 
     for k in 1..=4 {
         let mut nb = Sb::new();
         nb.s(b"network ").i(k);
-        for i in 0..ns {
-            if eq_ci(ty(list[i]), nb.bytes()) {
-                let n = start_pos_count(&t, list[i]);
+        for &schema in list.iter().take(ns) {
+            if eq_ci(ty(schema), nb.bytes()) {
+                let n = start_pos_count(&t, schema);
                 if n == 0 {
                     continue;
                 }
                 if n == players {
-                    last_eq = list[i];
+                    last_eq = schema;
                 }
                 if n > best_n {
                     best_n = n;
-                    best = list[i];
+                    best = schema;
                 }
             }
         }
@@ -614,7 +612,7 @@ pub unsafe fn load_map(mw: usize, mh: usize) {
     let featoff = r32(hdr + 32) as usize;
     let entry = if version == 0x1020 { 8 } else { 4 };
     // the attribute table, in blocks
-    let rows_per = 64usize.max(1);
+    let rows_per = 64usize;
     let blk = tmp_alloc(rows_per * mw * entry + 16);
     let mut y = 0usize;
     while y < mh {

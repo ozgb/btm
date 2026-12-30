@@ -48,7 +48,7 @@ const SET: usize = 512;
 /// An `OrdersGroupCommand` (112 bytes) for the selection, its set starting at the first unit slot of the controller's range. A selected
 /// unit past that set (a unit limit above 500) is named by a further command, whose set starts `SET` slots later, and so on: one command
 /// for each set that holds a selected unit, and the first set's when none does.
-pub unsafe fn group_command(kind: i32, mode: i32, ty: i32, queue: i32, target: Option<u32>, pos: Option<[i32; 3]>, p0: i32, p1: i32) {
+pub unsafe fn group_command(kind: i32, mode: i32, ty: i32, queue: i32, target: Option<u32>, pos: Option<[i32; 3]>, numbers: [i32; 2]) {
     let first = first_slot();
     let sets = PLAYER_UNITS.div_ceil(SET);
     let bits = zbuf(sets * SET / 8);
@@ -80,8 +80,8 @@ pub unsafe fn group_command(kind: i32, mode: i32, ty: i32, queue: i32, target: O
             wi32(b + 32, p[1]);
             wi32(b + 36, p[2]);
         }
-        wi32(b + 40, p0);
-        wi32(b + 44, p1);
+        wi32(b + 40, numbers[0]);
+        wi32(b + 44, numbers[1]);
         copy(b + 48, bits + q * SET / 8, SET / 8);
         go(b, 112);
     }

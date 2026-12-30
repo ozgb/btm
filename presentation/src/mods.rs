@@ -101,8 +101,8 @@ pub unsafe fn match_start() {
     SITE_FRESH = false;
     PICKED = ([-1; 5], -1);
     BUILDS = [(0, false); 256];
-    for i in 0..7 {
-        NANO[i] = NANO_FIRST + i as i32;
+    for (i, colour) in NANO.iter_mut().enumerate() {
+        *colour = NANO_FIRST + i as i32;
     }
 }
 
@@ -111,7 +111,7 @@ pub unsafe fn match_start() {
 
 /// The minimap is to be drawn in this frame, which may have no radar event: a paused match has none.
 pub unsafe fn blanked() -> bool {
-    BLANKED == g().frame as i32
+    BLANKED == g().frame
 }
 
 pub fn view_size() -> Option<(i32, i32)> {
@@ -234,11 +234,11 @@ unsafe fn rescale() {
     // the battle rect in pixels of the match's size
     let (rw, rh) = ((w - 128) as i64 * bw as i64 / w as i64, (h - 64) as i64 * bh as i64 / h as i64);
     let fits = |r: i64, max: i64| ((r * 1000 + max - 1) / max) as i32;
-    ZOOM = ASKED.1.unwrap_or(ZOOM).min(4000).max(250).max(fits(rw, screen::MAX_W as i64 - 128)).max(fits(rh, screen::MAX_H as i64 - 64));
+    ZOOM = ASKED.1.unwrap_or(ZOOM).clamp(250, 4000).max(fits(rw, screen::MAX_W as i64 - 128)).max(fits(rh, screen::MAX_H as i64 - 64));
     let view = if SCALE == 1000 && ZOOM == 1000 && MARGIN == 0 {
         None
     } else {
-        Some((of(rw as i32, ZOOM).min(screen::MAX_W - 128).max(64), of(rh as i32, ZOOM).min(screen::MAX_H - 64).max(64)))
+        Some((of(rw as i32, ZOOM).clamp(64, screen::MAX_W - 128), of(rh as i32, ZOOM).clamp(64, screen::MAX_H - 64)))
     };
     let was = (screen::vw(), screen::vh());
     let at = ANCHOR.map_or((was.0 / 2, was.1 / 2), |(x, y)| ((x - 128).max(0).min(was.0), (y - 32).max(0).min(was.1)));
@@ -254,7 +254,7 @@ unsafe fn rescale() {
     if resized {
         crate::fe::light_bars();
         crate::panels::draw_again();
-        BLANKED = g().frame as i32;
+        BLANKED = g().frame;
         for i in 0..gui::window().n.get() as usize {
             gui::layer(i).dirty = 1;
         }
@@ -501,8 +501,8 @@ pub unsafe fn frame_begin() -> bool {
         rescale();
         (ASKED, ANCHOR) = ((None, None), None);
     }
-    for i in 0..7 {
-        NANO[i] = client::Nano(NANO_FIRST + i as i32) & 255;
+    for (i, colour) in NANO.iter_mut().enumerate() {
+        *colour = client::Nano(NANO_FIRST + i as i32) & 255;
     }
     COVERED = client::Covers(state()) != 0;
     if COVERED {
@@ -545,7 +545,7 @@ unsafe fn act(a: usize, room: usize) {
         7 if n >= 1 => (ASKED.1, ANCHOR) = (Some(w(0)), if n >= 3 { Some((w(1), w(2))) } else { None }),
         8 if n >= 1 => (KEEP_PANEL, REOPEN) = (w(0) != 0, REOPEN && w(0) != 0),
         10 if n >= 1 => {
-            MARGIN = w(0).max(0).min(screen::MARGIN);
+            MARGIN = w(0).clamp(0, screen::MARGIN);
             // the view takes a surface of its own, or gives it up
             ASKED.1 = ASKED.1.or(Some(ZOOM));
             b::fog_touch();
@@ -711,7 +711,7 @@ unsafe fn thing(kind: i32, key: i32, seen: bool, p: Point) {
 /// What is drawn from here on is the shadow of the thing told last, or no longer.
 pub unsafe fn shadow(on: bool) {
     let (kind, key, flags, p) = THING;
-    scene::Thing(kind, key, flags | on as i32 * SHADOW, p.0, p.1, p.2);
+    scene::Thing(kind, key, flags | (on as i32 * SHADOW), p.0, p.1, p.2);
 }
 
 unsafe fn point(a: usize) -> Point {
@@ -866,7 +866,7 @@ pub unsafe fn order_point(mode: i32, p: (i32, i32, i32)) -> (i32, i32, i32) {
 /// The count to use for a click on the build button of the type.
 #[inline(never)]
 pub unsafe fn build_count(def: u32, count: i32) -> i32 {
-    client::BuildCount(state(), def as i32, count).max(-1000).min(1000)
+    client::BuildCount(state(), def as i32, count).clamp(-1000, 1000)
 }
 
 /// The site tests of the mods, by the test of the site preview.

@@ -595,8 +595,8 @@ unsafe fn sel_rows_fill() {
         s.sel_ids[n] = x.id;
         n += 1;
     }
-    for k in n..SEL_ROWS {
-        s.sel_rows[k] = [0; SEL_LEN];
+    for row in s.sel_rows.iter_mut().skip(n) {
+        *row = [0; SEL_LEN];
     }
     s.nsel = n as i32;
 }
@@ -779,7 +779,7 @@ unsafe fn text_box(kind: i32) {
     let wd = wrap + 20;
     let ht = step * n as i32 + okh + 45;
     let mut y = 20;
-    for k in 0..n {
+    for &(a, b) in lines.iter().take(n) {
         let Some(at) = new_gadget(l) else { break };
         let gd = gad(l, at);
         gd.kind = gui::K_LABEL;
@@ -790,7 +790,6 @@ unsafe fn text_box(kind: i32) {
         gd.h = 15;
         gd.colorf = 15;
         gd.attribs = 2;
-        let (a, b) = lines[k];
         gd.text[..b - a].copy_from_slice(&t[a..b]);
         gd.tlen = (b - a) as i32;
         y += step;
@@ -1107,10 +1106,10 @@ unsafe fn room_open() {
     }
     // the seats: a copy of each template for each seat, 20 pixels apart
     let mut ti = [0usize; PER_SEAT];
-    for k in 0..PER_SEAT {
-        ti[k] = gui::find_exact(l, template(k)).unwrap_or(0);
-        if ti[k] != 0 {
-            gad(l, ti[k]).active = 0;
+    for (k, at) in ti.iter_mut().enumerate() {
+        *at = gui::find_exact(l, template(k)).unwrap_or(0);
+        if *at != 0 {
+            gad(l, *at).active = 0;
         }
     }
     // where the team's button goes: the place of the game's team icon
@@ -1124,9 +1123,9 @@ unsafe fn room_open() {
     s.base = l.ngad;
     let sz = core::mem::size_of::<Gadget>();
     for p in 0..10 {
-        for k in 0..PER_SEAT {
+        for (k, &from) in ti.iter().enumerate() {
             let Some(ni) = new_gadget(l) else { continue };
-            copy(gad(l, ni) as *mut Gadget as usize, gad(l, ti[k]) as *mut Gadget as usize, sz);
+            copy(gad(l, ni) as *mut Gadget as usize, gad(l, from) as *mut Gadget as usize, sz);
             let g = gad(l, ni);
             let mut nm = Sb::new();
             let tn = g.name();
@@ -1217,7 +1216,7 @@ unsafe fn room_refresh(l: &mut Layer) {
     let host = s.role == ROLE_HOST;
     let base = s.base as usize;
     for p in 0..10usize {
-        if base + p * PER_SEAT + PER_SEAT - 1 >= l.ngad as usize {
+        if base + p * PER_SEAT + PER_SEAT > l.ngad as usize {
             break;
         }
         let used = (p as i32) < s.nseats;

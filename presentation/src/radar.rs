@@ -374,7 +374,7 @@ unsafe fn units_event(data: usize, size: usize, load: bool, tick: i32) {
         if flags & 1 == 0 || bl != 0 {
             display::Sprite(fx_name(b"radlogo", r8(u + 12)).ptr(), bx, by);
         }
-        if hover.map_or(false, |h| h & 0xffff == id) {
+        if hover.is_some_and(|h| h & 0xffff == id) {
             display::Sprite(fx_name(b"radlogohigh", 0).ptr(), bx, by);
         }
         if crate::sel_has(id) {

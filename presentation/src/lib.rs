@@ -131,6 +131,7 @@ import_group!(dispraw, "display", {
 
 /// The display calls as the rest of the module makes them: a name or a text goes to the host spelled (spec section 2:
 /// a byte below 0x21 or above 0x7e, and `%`, as `%` and two upper-case hexadecimal digits), whatever its source.
+#[expect(clippy::too_many_arguments, reason = "the calls take what the host's do")]
 pub mod display {
     use crate::dispraw as r;
     pub use crate::dispraw::{Circle, CircleDashed, Cursor as CursorRaw, FrameBegin, FrameEnd, Palette, Pixel, Polygon};
@@ -152,7 +153,7 @@ pub mod display {
             let mut i = 0;
             while i < 32 && *((p + i) as *const u8) != 0 {
                 let c = *((p + i) as *const u8);
-                if c < 0x21 || c > 0x7e || c == b'%' {
+                if !(0x21..=0x7e).contains(&c) || c == b'%' {
                     plain = false;
                 }
                 i += 1;
@@ -566,7 +567,7 @@ unsafe fn pc() -> i32 {
 unsafe fn skip_ws() -> i32 {
     loop {
         let c = pc();
-        if c < 0 || c > 32 {
+        if !(0..=32).contains(&c) {
             return c;
         }
     }
@@ -987,7 +988,6 @@ static mut CACHE_NEXT: usize = 0;
 static mut DEFCAT: [u16; UD_MAX + 1] = [0; UD_MAX + 1];
 static mut CAT_NAME: [u8; 40] = [0; 40];
 /// What the unit definition's file says besides the category: 1 resolved, plus 1 for a builder; 0 not resolved yet.
-
 /// Byte offset of `PresentationLoad.map` (seven ints before it, interfaces/presentation.h).
 const LOAD_MAP_OFFSET: usize = 28;
 const UD_MAX: usize = crate::defs::MAX_DEFS;
@@ -1212,10 +1212,8 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
     if tick < COOLDOWN[k] {
         return;
     }
-    for i in 0..QLEN {
-        if QUEUE[i].kind == kind {
-            return;
-        }
+    if QUEUE.iter().take(QLEN).any(|line| line.kind == kind) {
+        return;
     }
     if QLEN == 8 {
         let last = QUEUE[7];
@@ -1223,13 +1221,7 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
         play_line(last, false, tick);
     }
     let prio = PRIO[k];
-    let mut at = QLEN;
-    for i in 0..QLEN {
-        if QUEUE[i].prio < prio {
-            at = i;
-            break;
-        }
-    }
+    let at = QUEUE.iter().take(QLEN).position(|line| line.prio < prio).unwrap_or(QLEN);
     let mut i = QLEN;
     while i > at {
         QUEUE[i] = QUEUE[i - 1];
@@ -1241,9 +1233,9 @@ unsafe fn queue_line(unit: u32, def: u32, kind: u32, tick: u32, text: u32) {
 
 unsafe fn remove_unit(unit: u32) {
     let mut w = 0;
-    for i in 0..QLEN {
-        if QUEUE[i].unit != unit {
-            QUEUE[w] = QUEUE[i];
+    for line in QUEUE.into_iter().take(QLEN) {
+        if line.unit != unit {
+            QUEUE[w] = line;
             w += 1;
         }
     }
@@ -1322,13 +1314,7 @@ static mut SCAN_SEEN: bool = false;
 static mut CLICK_ADDS: [u32; 8] = [0; 8];
 
 unsafe fn note_click_add(tick: u32) {
-    let mut at = 0;
-    for i in 0..CLICK_ADDS.len() {
-        if CLICK_ADDS[i] == 0 {
-            at = i;
-            break;
-        }
-    }
+    let at = CLICK_ADDS.iter().position(|&added| added == 0).unwrap_or(0);
     CLICK_ADDS[at] = tick + 1;
 }
 
@@ -1351,10 +1337,10 @@ unsafe fn new_build_orders(view: u32, tick: u32) {
             continue;
         }
         let mut explained = false;
-        for k in 0..CLICK_ADDS.len() {
-            let t = CLICK_ADDS[k];
-            if t != 0 && t + 2 >= created + 1 && t <= created + 3 {
-                CLICK_ADDS[k] = 0;
+        for added in &mut CLICK_ADDS {
+            let t = *added;
+            if t != 0 && t + 2 > created && t <= created + 3 {
+                *added = 0;
                 explained = true;
                 break;
             }
@@ -1363,9 +1349,9 @@ unsafe fn new_build_orders(view: u32, tick: u32) {
             request_named(b"addbuild", -585);
         }
     }
-    for k in 0..CLICK_ADDS.len() {
-        if CLICK_ADDS[k] != 0 && CLICK_ADDS[k] + 6 < tick {
-            CLICK_ADDS[k] = 0;
+    for added in &mut CLICK_ADDS {
+        if *added != 0 && *added + 6 < tick {
+            *added = 0;
         }
     }
 }

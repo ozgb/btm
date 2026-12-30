@@ -508,7 +508,7 @@ fn fl(b: u32) -> f32 {
 /// The bar of a store: `r = trunc((x2 - x1) * shown / capacity + x1)`, the fill and the share mark.
 #[inline(never)]
 unsafe fn store_bar(sd: &Sd, k: usize, col: i32, shown: f32, cap: f32, share: f32, have: f32) {
-    if !(cap > 0.0) {
+    if cap <= 0.0 || cap.is_nan() {
         return;
     }
     let [x1, y1, x2, y2] = sd.r[k];
@@ -594,26 +594,14 @@ fn order_idx(kind: u32) -> u32 {
 
 #[inline(never)]
 fn order_name(idx: u32) -> &'static [u8] {
-    let mut k = 0;
-    for part in ORDER_NAMES.split(|&c| c == 0) {
-        if k == idx {
-            return part;
-        }
-        k += 1;
-    }
-    b""
+    ORDER_NAMES.split(|&c| c == 0).nth(idx as usize).unwrap_or(b"")
 }
 
 /// The row of unit `id` in the view's units.
 #[inline(never)]
 unsafe fn find_unit(v: usize, id: u32) -> Option<usize> {
     let n = (r32(v + V_UNIT_COUNT) as usize).min(V_UNIT_ROWS);
-    for i in 0..n {
-        if r16(v + V_UNITS + i * U_SIZE + U_ID) == id {
-            return Some(i);
-        }
-    }
-    None
+    (0..n).find(|i| r16(v + V_UNITS + i * U_SIZE + U_ID) == id)
 }
 
 #[inline(never)]
@@ -682,8 +670,8 @@ unsafe fn snapshot(v: usize, viewer: u32) -> Snap {
             s.kills = r16(u + U_KILL_COUNT);
             s.order = order_idx(r8(u + U_ORDER_KIND));
             let def: Option<&defs::UnitDef> = defs::unit(r16(u + U_UNIT_DEF_INDEX)).map(|d| &*d);
-            for k in 0..3 {
-                s.reload[k] = slot_reload(v, row, def, k);
+            for (k, reload) in s.reload.iter_mut().enumerate() {
+                *reload = slot_reload(v, row, def, k);
             }
             s.make = [r32(u + U_METAL_MAKE), r32(u + U_METAL_USE), r32(u + U_ENERGY_MAKE), r32(u + U_ENERGY_USE)];
             if r8(u + U_OWNER) == viewer {
@@ -817,9 +805,9 @@ unsafe fn hover_unit_items(sd: &Sd, c: &Ctx, v: usize, viewer: u32, id: u32) {
     if row.is_none() {
         return;
     }
-    let seen = row.map_or(false, |r| r8(v + V_UNITS + r * U_SIZE + U_RELATION) & 16 == 0);
+    let seen = row.is_some_and(|r| r8(v + V_UNITS + r * U_SIZE + U_RELATION) & 16 == 0);
     if !seen {
-        let sonar = find_blip(v, id).map_or(false, |b| r8(b + B_FLAGS) & 2 != 0);
+        let sonar = find_blip(v, id).is_some_and(|b| r8(b + B_FLAGS) & 2 != 0);
         let s: &[u8] = if sonar { b"S: Unidentified object" } else { b"R: Unidentified object" };
         centred(c, PANEL_FORE, sd.r[UNITNAME][0], sd.r[UNITNAME][1].wrapping_add(c.yo), s);
         return;
@@ -1083,8 +1071,8 @@ pub unsafe fn draw_score_panel() {
     }
     // the panel ranks of a frame with ticks
     if gg.steps > 0 {
-        for p in 0..10 {
-            s.rank[p] = r8(v + V_PLAYERS + p * P_SIZE + P_RANK) as i32;
+        for (p, rank) in s.rank.iter_mut().enumerate().take(10) {
+            *rank = r8(v + V_PLAYERS + p * P_SIZE + P_RANK) as i32;
         }
     }
     // 2. the slide
@@ -1133,13 +1121,7 @@ pub unsafe fn draw_score_panel() {
     let mut y = 47;
     let mut moved = false;
     for i in 0..n {
-        let mut holder = None;
-        for p in 0..10 {
-            if counted(v + V_PLAYERS + p * P_SIZE) && s.rank[p] == i {
-                holder = Some(p);
-                break;
-            }
-        }
+        let holder = (0..10).find(|&p| counted(v + V_PLAYERS + p * P_SIZE) && s.rank[p] == i);
         match holder {
             Some(p) => {
                 if shown {
@@ -1163,10 +1145,10 @@ pub unsafe fn draw_score_panel() {
                 y += 40;
             }
             None => {
-                for q in 0..10 {
+                for (q, rank) in s.rank.iter_mut().enumerate().take(10) {
                     // "above" the gap is a higher place number; "down" is towards place 0
-                    if counted(v + V_PLAYERS + q * P_SIZE) && s.rank[q] > i {
-                        s.rank[q] -= 1;
+                    if counted(v + V_PLAYERS + q * P_SIZE) && *rank > i {
+                        *rank -= 1;
                         moved = true;
                     }
                 }

@@ -60,9 +60,7 @@ pub unsafe fn load() {
     zero(R_FE + 0xF_0000, core::mem::size_of::<End>());
     let e = en();
     e.state = -1;
-    for i in 0..25 {
-        e.status[i] = b'U';
-    }
+    e.status[..25].fill(b'U');
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -120,9 +118,7 @@ pub unsafe fn ended() {
             }
             r.made = 1;
             let nm = view + V_PLAYER_NAMES + i * 32;
-            for k in 0..30 {
-                r.name[k] = r8(nm + k) as u8;
-            }
+            r.name[..30].copy_from_slice(bytes(nm, 30));
             let kills = ri16(p + P_KILLS);
             let losses = ri16(p + P_LOSSES);
             let tick = e.tick;

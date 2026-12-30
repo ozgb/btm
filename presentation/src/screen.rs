@@ -73,7 +73,7 @@ pub fn in_battle(x: i32, y: i32) -> bool {
 
 /// A size brought into what this module can show.
 pub fn limit(w: i32, h: i32) -> (i32, i32) {
-    (w.max(MENU_W).min(MAX_W), h.max(MENU_H).min(MAX_H))
+    (w.clamp(MENU_W, MAX_W), h.clamp(MENU_H, MAX_H))
 }
 
 /// The match's size is taken without a call to the host: the arrays and rules of the battle view use it from here on, while the

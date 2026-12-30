@@ -612,7 +612,7 @@ unsafe fn draw_pic(f: &Feat, rec: u32, frame: usize, x: i32, y: i32, blend: bool
         b.s(b"anims/").lower(f.fname()).s(b".gaf:").s(en.name()).c(b':');
         let n = b.bytes().len();
         if rec != 0 && n <= PREFIX_MAX {
-            let ok = b.bytes().iter().all(|&c| c >= 0x21 && c <= 0x7e && c != b'%');
+            let ok = b.bytes().iter().all(|&c| (0x21..=0x7e).contains(&c) && c != b'%');
             copy(e + 16, b.ptr() as usize, n);
             w32(e, rec);
             w32(e + 4, f.fname);
@@ -1016,17 +1016,24 @@ fn edges(a: &mut Masks, gx0: i32, gy0: i32, mw: i32, mh: i32) {
     }
 }
 
+/// How the fog over a tile is drawn.
+enum Fog {
+    Black,
+    Gray,
+    /// Every other pixel, by the parity.
+    Dithered(i32),
+}
+
 #[inline(never)]
-unsafe fn fog_pic(sprite: bool, name: &[u8], v: i32, mask: u8, x: i32, y: i32, parity: i32, erase: bool) {
+unsafe fn fog_pic(fog: Fog, v: i32, mask: u8, (x, y): (i32, i32)) {
+    let name: &[u8] = if let Fog::Black = fog { b"Black" } else { b"Gray" };
     let mut b = Sb::new();
     b.s(b"anims/fog.gaf:").s(name).i(v + 1).c(b':').i(mask as i32 - 1);
     // the name is letters, digits and signs: it needs no spelling
-    if sprite {
-        display::Sprite_plain(b.ptr(), x, y);
-    } else if erase {
-        display::SpriteErase_plain(b.ptr(), x, y, parity);
-    } else {
-        display::SpriteGray_plain(b.ptr(), x, y);
+    match fog {
+        Fog::Black => display::Sprite_plain(b.ptr(), x, y),
+        Fog::Dithered(parity) => display::SpriteErase_plain(b.ptr(), x, y, parity),
+        Fog::Gray => display::SpriteGray_plain(b.ptr(), x, y),
     }
 }
 
@@ -1066,7 +1073,7 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
     let s = st();
     let viewer = r8(v + V_VIEWER);
     // a change of the viewer takes nothing by rules 2, 5 or 6 (4.B.6): the masks kept are drawn, and this frame becomes the baseline
-    let switched = s.have_prev != 0 && s.prev_viewer != viewer as u32;
+    let switched = s.have_prev != 0 && s.prev_viewer != viewer;
     let mut anew = s.have_prev == 0 || s.fog_dirty != 0 || (!switched && (s.prev_len as usize != n || s.prev_opts != opts));
     // the viewer's unit numbers now, against those of the last frame that drew the fog
     let nu = r32(v + V_UNIT_COUNT) as usize;
@@ -1095,7 +1102,7 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
         // the sight grid itself
         anew = sight_differs(src, s.prev_grid as usize, n);
     }
-    s.prev_viewer = viewer as u32;
+    s.prev_viewer = viewer;
     if anew || switched {
         if n > 0 && s.prev_grid != 0 {
             copy(s.prev_grid as usize, src, n);
@@ -1109,7 +1116,7 @@ unsafe fn take_anew(v: usize, src: usize, n: usize, opts: u32, los: bool) -> boo
 }
 
 #[inline(never)]
-unsafe fn take_masks(src: usize, gx0: i32, gy0: i32, gw: i32, gh: i32, mw: i32, mh: i32, los: bool) {
+unsafe fn take_masks(src: usize, (gx0, gy0): (i32, i32), (gw, gh): (i32, i32), (mw, mh): (i32, i32), los: bool) {
     let s = st();
     let t = tiles();
     s.lo[..t.0 * t.1].fill(0);
@@ -1170,7 +1177,7 @@ pub unsafe fn stage_fog() {
     let n = (gw.max(0) as usize) * (gh.max(0) as usize);
     let los = opts & 2 != 0;
     if take_anew(v, src, n, opts, los) {
-        take_masks(src, gx0, gy0, gw, gh, mw, mh, los);
+        take_masks(src, (gx0, gy0), (gw, gh), (mw, mh), los);
     }
     let q = (sx + 16) / 32 + (sy + 16) / 32;
     let parity = (sx.wrapping_add(sy)) & 1;
@@ -1187,8 +1194,8 @@ pub unsafe fn stage_fog() {
                 continue;
             }
             let vv = (q + i + j) & 3;
-            if hi >= 1 && hi <= 14 {
-                fog_pic(false, b"Gray", vv, hi, l, tp, parity, dith);
+            if (1..=14).contains(&hi) {
+                fog_pic(if dith { Fog::Dithered(parity) } else { Fog::Gray }, vv, hi, (l, tp));
             } else if hi == 15 {
                 if dith {
                     display::Dither(l, tp, l + 32, tp + 32, parity);
@@ -1196,8 +1203,8 @@ pub unsafe fn stage_fog() {
                     display::Gray(l, tp, l + 32, tp + 32);
                 }
             }
-            if lo >= 1 && lo <= 14 {
-                fog_pic(true, b"Black", vv, lo, l, tp, 0, false);
+            if (1..=14).contains(&lo) {
+                fog_pic(Fog::Black, vv, lo, (l, tp));
             }
         }
     }

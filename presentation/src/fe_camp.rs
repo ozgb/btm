@@ -202,12 +202,7 @@ fn base_name(f: &[u8]) -> &[u8] {
             a = i + 1;
         }
     }
-    let mut e = f.len();
-    for i in a..f.len() {
-        if f[i] == b'.' {
-            e = i;
-        }
-    }
+    let e = f.iter().skip(a).rposition(|&c| c == b'.').map_or(f.len(), |dot| a + dot);
     unsafe { sl(f, a, e) }
 }
 
@@ -934,9 +929,7 @@ unsafe fn ng_start(l: &mut Layer) -> bool {
     let s = st();
     play(text!("BIGBUTTON"));
     let e = en();
-    for i in 0..25 {
-        e.status[i] = b'U';
-    }
+    e.status[..25].fill(b'U');
     e.status[25] = 0;
     let name: &[u8] = if s.variant == 0 || s.simple == 0 {
         selected_campaign(l)
@@ -1395,7 +1388,7 @@ unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], lx: i32, y: i32, side: u
                     e += 1;
                 }
                 let x = lx + font.map_or(0, |f| f.width(sl(out, 0, o)));
-                add_blink(sl(raw, a, e), x, y, colour(idx), 94, 1.0, 0.25, t);
+                add_blink(sl(raw, a, e), (x, y), (colour(idx), 94), (1.0, 0.25), t);
                 inside = true;
             }
             continue;
@@ -1414,7 +1407,7 @@ unsafe fn add_line(l: &mut Layer, k: usize, raw: &[u8], lx: i32, y: i32, side: u
 
 /// Adds a blink word (4.B.7.3); nothing when 15 exist.
 #[inline(never)]
-unsafe fn add_blink(word: &[u8], x: i32, y: i32, a: i32, b: i32, pa: f32, pb: f32, t: i32) {
+unsafe fn add_blink(word: &[u8], (x, y): (i32, i32), (a, b): (i32, i32), (pa, pb): (f32, f32), t: i32) {
     let s = st();
     if s.nblink as usize >= NB {
         return;
@@ -1679,7 +1672,7 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
     let g = gi as i32;
     let ww = gui::window();
     s.sel_gi = g;
-    s.sel_key = !matches!(ww.point_msg.get(), 2 | 3 | 4 | 5) as i32;
+    s.sel_key = !matches!(ww.point_msg.get(), 2..=5) as i32;
     if g == s.bi[B_START] {
         play(text!("BIGBUTTON"));
         release_cursor();
@@ -2047,8 +2040,8 @@ pub unsafe fn end_fill_missions(l: &mut Layer) {
     // the mission is selected again in the data of 4.B (its glamour and brief come from there)
     load_mission(e.mission);
     let n = (s.cn as usize).min(25);
-    for k in 0..n {
-        let mark: &[u8] = match e.status[k] {
+    for (k, status) in e.status.iter().enumerate().take(n) {
+        let mark: &[u8] = match status {
             b'L' => &[255, 32],
             b'W' => &[254, 32],
             b'U' => &[253, 32],
