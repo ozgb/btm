@@ -69,6 +69,23 @@ struct Extra {
     got: bool,
     /// It defines a mutable i32 global of its own, after its data words.
     own_global: bool,
+    /// It defines a memory of its own of one page.
+    own_memory: bool,
+    /// Where it holds a reference to `__fuel_set`.
+    fuel_set_in: Option<Held>,
+}
+
+/// The places a module can hold a function reference in without naming the function in its code.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    /// An active element segment of a table of its own, by index and by expression.
+    Active,
+    ActiveExpression,
+    /// A passive element segment.
+    Passive,
+    /// The value a table of its own starts with.
+    Table,
+    Global,
 }
 
 fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
@@ -114,6 +131,9 @@ fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
     }
     if x.own_global {
         globals.global(GlobalType { val_type: ValType::I32, mutable: true, shared: false }, &ConstExpr::i32_const(0));
+    }
+    if x.fuel_set_in == Some(Held::Global) {
+        globals.global(GlobalType { val_type: ValType::Ref(RefType::FUNCREF), mutable: false, shared: false }, &ConstExpr::ref_func(first));
     }
     let step = [
         Instruction::GlobalGet(fuel),
@@ -173,10 +193,21 @@ fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
     let last_handler = first + 1 + handlers.len() as u32;
     let mut m = wasm_encoder::Module::new();
     m.section(&types).section(&im).section(&funcs);
-    if x.own_table.is_some() {
-        let mut tables = TableSection::new();
-        tables.table(TableType { element_type: RefType::FUNCREF, minimum: 4, maximum: None, table64: false, shared: false });
+    let mut tables = TableSection::new();
+    let four = TableType { element_type: RefType::FUNCREF, minimum: 4, maximum: None, table64: false, shared: false };
+    if x.own_table.is_some() || matches!(x.fuel_set_in, Some(Held::Active | Held::ActiveExpression)) {
+        tables.table(four);
+    }
+    if x.fuel_set_in == Some(Held::Table) {
+        tables.table_with_init(four, &ConstExpr::ref_func(first));
+    }
+    if !tables.is_empty() {
         m.section(&tables);
+    }
+    if x.own_memory {
+        let mut memories = MemorySection::new();
+        memories.memory(MemoryType { minimum: 1, maximum: None, memory64: false, shared: false, page_size_log2: None });
+        m.section(&memories);
     }
     m.section(&globals).section(&exports);
     let mut el = ElementSection::new();
@@ -185,6 +216,19 @@ fn build(imports: &[&str], handlers: &[(&str, Body)], x: &Extra) -> Vec<u8> {
     }
     if let Some((_, at)) = x.imported_table {
         el.active(None, &plus(got - 1, at), Elements::Functions(std::borrow::Cow::Owned(vec![last_handler])));
+    }
+    let fuel_set = || Elements::Functions(std::borrow::Cow::Owned(vec![first]));
+    match x.fuel_set_in {
+        Some(Held::Active) => {
+            el.active(None, &ConstExpr::i32_const(0), fuel_set());
+        }
+        Some(Held::ActiveExpression) => {
+            el.active(None, &ConstExpr::i32_const(0), Elements::Expressions(RefType::FUNCREF, std::borrow::Cow::Owned(vec![ConstExpr::ref_func(first)])));
+        }
+        Some(Held::Passive) => {
+            el.passive(fuel_set());
+        }
+        _ => {}
     }
     if !el.is_empty() {
         m.section(&el);
@@ -702,6 +746,92 @@ fn a_handler_module_imports_places_and_meters_only_as_its_entry_and_the_fuel_rul
     assert_eq!(checked(&with(Extra { own_global: true, ..Default::default() }), &[]).unwrap_err(), "has mutable global 8, which its entry doesn't allow", "a stack pointer of its own could not be reset");
     let grow: Body = || vec![Instruction::I32Const(1), Instruction::MemoryGrow(0)];
     assert_eq!(checked(&handler_module(&[], &[("h", grow)]), &[]).unwrap_err(), "has memory.grow in function 2, which its entry doesn't allow");
+    assert_eq!(checked(&with(Extra { own_memory: true, ..Default::default() }), &[]).unwrap_err(), "has memory 1, which its entry doesn't allow", "no hash or save would hold it");
+}
+
+#[test]
+fn only_the_engine_reaches_the_fuel_setter_of_a_handler_module() {
+    let zero: Body = || vec![Instruction::I32Const(0)];
+    let in_function = "has fuel metering in function 2, which its entry doesn't allow";
+    let bodies: [Body; 3] = [
+        || vec![Instruction::I64Const(1000), Instruction::Call(0), Instruction::I32Const(0)],
+        || vec![Instruction::I64Const(1000), Instruction::ReturnCall(0)],
+        || vec![Instruction::RefFunc(0), Instruction::Drop, Instruction::I32Const(0)],
+    ];
+    for body in bodies {
+        assert_eq!(checked(&handler_module(&[], &[("h", body)]), &[]).unwrap_err(), in_function);
+    }
+    for place in [Held::Active, Held::ActiveExpression, Held::Passive, Held::Table, Held::Global] {
+        let wasm = build(&[], &[("h", zero)], &Extra { fuel_set_in: Some(place), ..Default::default() });
+        assert_eq!(checked(&wasm, &[]).unwrap_err(), "has fuel metering in function 0, which its entry doesn't allow");
+    }
+    let reads: Body = || vec![Instruction::Call(1), Instruction::Drop, Instruction::I32Const(0)];
+    assert_eq!(checked(&handler_module(&[], &[("h", reads)]), &[]), Ok(()), "what is left of its fuel is no secret");
+}
+
+/// A metered loop of 300,000 turns, three times the budget that `manifest` gives, that asks for more fuel at each turn.
+fn refuels() -> Vec<Instruction<'static>> {
+    let step = [
+        Instruction::GlobalGet(FUEL),
+        Instruction::I64Const(1),
+        Instruction::I64Sub,
+        Instruction::GlobalSet(FUEL),
+        Instruction::GlobalGet(FUEL),
+        Instruction::I64Const(0),
+        Instruction::I64LtS,
+        Instruction::If(BlockType::Empty),
+        Instruction::Unreachable,
+        Instruction::End,
+    ];
+    let mut v = vec![Instruction::Loop(BlockType::Empty)];
+    v.extend(step);
+    v.extend([
+        Instruction::I64Const(1000),
+        Instruction::Call(0),
+        Instruction::LocalGet(6),
+        Instruction::I32Const(1),
+        Instruction::I32Add,
+        Instruction::LocalTee(6),
+        Instruction::I32Const(300_000),
+        Instruction::I32LtU,
+        Instruction::BrIf(0),
+        Instruction::End,
+        Instruction::I32Const(0),
+    ]);
+    v
+}
+
+/// Counts its calls in the second memory of its module and answers the count.
+fn counts_in_its_own_memory() -> Vec<Instruction<'static>> {
+    let own = MemArg { memory_index: 1, ..MEM };
+    vec![
+        Instruction::I32Const(0),
+        Instruction::I32Const(0),
+        Instruction::I32Load(own),
+        Instruction::I32Const(1),
+        Instruction::I32Add,
+        Instruction::I32Store(own),
+        Instruction::LocalGet(4),
+        Instruction::I32Const(0),
+        Instruction::I32Load(own),
+        Instruction::I32Store(MEM),
+        Instruction::I32Const(0),
+    ]
+}
+
+#[test]
+fn a_mod_that_refuels_itself_or_keeps_a_memory_of_its_own_does_not_start_a_match() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let ts = TestStore::new("hooks-escapes");
+    let own_memory = Extra { own_memory: true, ..Default::default() };
+    let cases: [(Body, Extra, &str); 2] = [(refuels, Extra::default(), "fuel metering in function 2"), (counts_in_its_own_memory, own_memory, "memory 1")];
+    for (body, extra, item) in cases {
+        let set_ = resolve_built(&ts, &[Spec { name: "Escapes", imports: &[], handlers: vec![("CobGetValue", "on_get", "", body)], sends: "", store: 0 }], &[extra]);
+        activate(Some(Session { set: Some(Arc::new(set_.clone())), ..Default::default() }));
+        let e = Machine::new().err();
+        activate(None);
+        assert_eq!(e.expect("refused"), format!("mods: {}: module h has {item}, which its entry doesn't allow", set_.mods[0].label()));
+    }
 }
 
 #[test]
