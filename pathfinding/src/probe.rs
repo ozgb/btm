@@ -1,9 +1,10 @@
 //! The probe: a walk straight at the goal that follows the walls it meets.
-use crate::grid::{Dir, Ground, PROBED};
+use crate::grid::{Dir, Ground, Look, PROBED};
 use crate::region::{Pos, Region};
 
 struct Probe {
     region: Region,
+    look: Look,
     /// The best estimate so far.
     best: i32,
 }
@@ -28,8 +29,9 @@ enum WallEnd {
 /// The best estimate on the way from the search's start to its aim, 0 when the way reaches a goal cell.
 pub fn probe(region: Region) -> i32 {
     let mut at = region.start().get().into();
-    let mut probe = Probe { region, best: region.estimate(at) };
-    if region.ground(at) == Ground::Blocked {
+    let look = region.look();
+    let mut probe = Probe { region, look, best: look.estimate(at) };
+    if look.ground(at) == Ground::Blocked {
         return probe.best;
     }
     loop {
@@ -61,7 +63,7 @@ impl Probe {
                 Dir::UP
             };
             let next = at.plus(dir.step());
-            if self.region.ground(next) == Ground::Blocked {
+            if self.look.ground(next) == Ground::Blocked {
                 return Some(dir);
             }
             *at = next;
@@ -78,14 +80,14 @@ impl Probe {
         let mut started = false;
         loop {
             self.count_turn();
-            if !a.face_open(self.region) || (started && a.meets(b)) {
+            if !a.face_open(&self.look) || (started && a.meets(b)) {
                 return WallEnd::Stuck;
             }
             started = true;
             if let Some(end) = self.advance(&mut a, from) {
                 return end;
             }
-            if !b.face_open(self.region) || a.meets(b) {
+            if !b.face_open(&self.look) || a.meets(b) {
                 return WallEnd::Stuck;
             }
             if let Some(end) = self.advance(&mut b, from) {
@@ -114,15 +116,15 @@ impl Probe {
 
     /// Marks a cell as probed, and returns whether it is a goal cell.
     fn visit(&self, at: Pos, dir: Dir) -> bool {
-        self.region.mark_dirty(at);
-        let cell = self.region.cell(at);
+        self.look.mark_dirty(at);
+        let cell = self.look.cell(at);
         cell.dir().set(dir);
         cell.flags().set(cell.flags().get() | PROBED);
         cell.is_goal()
     }
 
     fn note(&mut self, at: Pos) {
-        self.best = self.best.min(self.region.estimate(at));
+        self.best = self.best.min(self.look.estimate(at));
     }
 }
 
@@ -139,10 +141,10 @@ impl Walker {
 
     /// Turns towards the wall, then away from it until the way is open. Returns false when no way is.
     #[inline(always)]
-    fn face_open(&mut self, region: Region) -> bool {
+    fn face_open(&mut self, look: &Look) -> bool {
         let last = self.dir.turned(-3 * self.side);
         self.dir = self.dir.turned(-2 * self.side);
-        while region.ground(self.next()) == Ground::Blocked {
+        while look.ground(self.next()) == Ground::Blocked {
             if self.dir == last {
                 return false;
             }

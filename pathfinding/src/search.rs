@@ -1,7 +1,7 @@
 //! The search: its start, the expansion of its nodes, its route, and the turns of a step.
 use crate::events::{Outcome, PathEvent, MAX_POINTS};
 use crate::goal::Goal;
-use crate::grid::{Dir, Ground, BLOCKED, CLOSED, GOAL, MARK, OPEN, PROBED, UNVISITED};
+use crate::grid::{Dir, Ground, Look, BLOCKED, CLOSED, GOAL, MARK, OPEN, PROBED, UNVISITED};
 use crate::import::{self, PathClass, PathUnit, UnitState, PLAYERS};
 use crate::open_list::NodeData;
 use crate::probe::probe;
@@ -75,10 +75,10 @@ impl Region {
 
         let start = Pos::from(state.cell);
         self.mark_goal(goal, start);
-        let estimate = self.estimate(start);
+        let estimate = self.look().estimate(start);
         let (direct, goes_on) = if goal.contains(start) {
             (true, false)
-        } else if !self.on_grid(start) {
+        } else if !self.look().on_grid(start) {
             (false, false)
         } else {
             let best = probe(self);
@@ -103,9 +103,10 @@ impl Region {
             }
             left -= 1;
             let cell = Pos::from(Point::from(cell));
-            if self.on_grid(cell) {
-                self.cell(cell).flags().set(GOAL);
-                self.mark_dirty(cell);
+            let look = self.look();
+            if look.on_grid(cell) {
+                look.cell(cell).flags().set(GOAL);
+                look.mark_dirty(cell);
             }
             let distance = start.square_distance(cell);
             if nearest.is_none_or(|nearest| distance < nearest) {
@@ -118,8 +119,9 @@ impl Region {
 
     fn open_start(self, start: Pos, estimate: i32, dir: Dir) {
         self.clear_open_list();
-        self.mark_dirty(start);
-        let cell = self.cell(start);
+        let look = self.look();
+        look.mark_dirty(start);
+        let cell = look.cell(start);
         cell.flags().set(cell.flags().get() | OPEN);
         cell.dir().set(dir);
         let node = self.push(NodeData { cell: start.into(), g: 0, f: estimate, penalty: 0, steps: 100 });
@@ -139,15 +141,16 @@ impl Region {
     }
 
     fn search(self) {
+        let look = self.look();
         while self.open_count() > 0 {
             self.steps().set(self.steps().get() + 1);
             let node = self.take().data().get();
             let at = Pos::from(node.cell);
-            if self.cell(at).is_goal() {
+            if look.cell(at).is_goal() {
                 self.finish(at);
                 return;
             }
-            self.expand(at, node);
+            self.expand(&look, at, node);
             self.range().set(2);
             if self.steps().get() >= TURN_STEPS {
                 return;
@@ -155,9 +158,9 @@ impl Region {
         }
     }
 
-    fn expand(self, at: Pos, node: NodeData) {
+    fn expand(self, look: &Look, at: Pos, node: NodeData) {
         const SHORT_RUN: i16 = 5;
-        let from = self.cell(at);
+        let from = look.cell(at);
         from.flags().set(CLOSED);
         let range = self.range().get();
         let probe = self.probe().get();
@@ -165,7 +168,7 @@ impl Region {
             let turned = Dir::UP.turned(turn);
             let dir = from.dir().get().turned(turn);
             let to = at.plus(dir.step());
-            if !self.on_grid(to) {
+            if !look.on_grid(to) {
                 continue;
             }
             let straight = turned == Dir::UP;
@@ -174,17 +177,17 @@ impl Region {
             if !straight && node.steps < SHORT_RUN {
                 cost += 75;
             }
-            let cell = self.cell(to);
+            let cell = look.cell(to);
             let flags = cell.flags().get();
             match flags & MARK {
                 UNVISITED => {
-                    self.mark_dirty(to);
-                    let ground = self.ground(to);
+                    look.mark_dirty(to);
+                    let ground = look.ground(to);
                     if ground == Ground::Blocked && flags & PROBED == 0 {
                         cell.flags().set(flags | BLOCKED);
                         continue;
                     }
-                    let estimate = self.estimate(to);
+                    let estimate = look.estimate(to);
                     // Near enough is a goal (Q4).
                     cell.flags().set(flags | if estimate <= probe { OPEN | GOAL } else { OPEN });
                     cell.dir().set(dir);
@@ -223,10 +226,11 @@ impl Region {
             count += 1;
         };
         add(found);
+        let look = self.look();
         let mut at = found;
-        let mut dir = self.cell(found).dir().get();
+        let mut dir = look.cell(found).dir().get();
         while at != start {
-            let entered = self.cell(at).dir().get();
+            let entered = look.cell(at).dir().get();
             if entered != dir {
                 dir = entered;
                 add(at);
