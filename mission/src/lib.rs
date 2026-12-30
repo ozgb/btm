@@ -3,6 +3,13 @@
 
 use btm_abi::{address_or_null, record, BlockRef, Game, Mission, MissionRule, Record, Word};
 
+mod imp;
+mod load;
+mod mem;
+mod rec;
+mod setup;
+mod tdf;
+
 #[no_mangle]
 pub static g_game: Word = Word::new(0);
 #[no_mangle]
@@ -42,6 +49,16 @@ record! {
         x: i32 = 4,
         y: i32 = 8,
     }
+}
+
+/// The address of the `Game` record.
+pub(crate) fn game() -> u32 {
+    g_game.get()
+}
+
+/// The address of the state block.
+pub(crate) fn base() -> u32 {
+    g_blockBase.get()
 }
 
 fn mission() -> Mission {
@@ -159,4 +176,41 @@ pub extern "C" fn GetMissionFeature(index: i32, out: MissionFeatureInfo) -> i32 
         out.y().set(feature.y().get());
     }
     feature.is_some() as i32
+}
+
+#[no_mangle]
+pub extern "C" fn SetMissionType(ty: i32) {
+    setup::set_mission_type(ty)
+}
+
+#[no_mangle]
+pub extern "C" fn LoadCampaign(file: u32) {
+    setup::load_campaign(file)
+}
+
+#[no_mangle]
+pub extern "C" fn LoadMissionByName(name: u32) -> i32 {
+    setup::load_mission_by_name(name)
+}
+
+#[no_mangle]
+pub extern "C" fn SelectMission(index: i32) -> i32 {
+    setup::select_mission(index)
+}
+
+#[no_mangle]
+pub extern "C" fn RefreshMapList(multiplayer: i32) {
+    setup::refresh_map_list(multiplayer)
+}
+
+/// A file the caller parsed has records that are handles, and the module has no call that reads a key of one (K5): the one result it
+/// gives is 1, and it writes nothing.
+#[no_mangle]
+pub extern "C" fn SelectSchema(_ty: i32, _parser: u32, _schema: u32) -> i32 {
+    1
+}
+
+#[no_mangle]
+pub extern "C" fn SetMissionUnitPosition(index: i32, pos: u32) {
+    setup::set_unit_position(index, pos)
 }

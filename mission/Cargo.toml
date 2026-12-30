@@ -12,7 +12,7 @@ btm-abi = { path = "../abi" }
 
 [profile.release]
 panic = "abort"
-opt-level = 3
+opt-level = "z"
 lto = true
 codegen-units = 1
 debug = false

@@ -1,38 +1,275 @@
 {
   "name": "mission",
   "interface": "mission",
-  "majors": {"mission": 2},
+  "majors": {
+    "mission": 2,
+    "files": 3,
+    "players": 5,
+    "wind_meteors": 3,
+    "services": 4
+  },
   "layout": 1,
-  "fuel_budget": 55620,
+  "fuel_budget": 88930,
   "size_budget": 7000,
   "exports": [
     "GetGameType",
     "GetNameSlot",
+    "SetMissionType",
     "GetMissionIndex",
     "GetMissionName",
     "GetStartPosition",
+    "LoadCampaign",
+    "LoadMissionByName",
+    "RefreshMapList",
+    "SelectMission",
     "CountStartPositions",
     "HasMissionName",
+    "SelectSchema",
     "GetMissionParams",
     "CountMissionUnits",
     "GetMissionUnit",
+    "SetMissionUnitPosition",
     "CountMissionFeatures",
     "GetMissionFeature"
   ],
-  "data": ["g_game", "g_simGlobals", "g_extTdf", "g_blockBase"],
+  "data": [
+    "g_game",
+    "g_simGlobals",
+    "g_extTdf",
+    "g_blockBase"
+  ],
   "slots": {
-    "GetGameType": [[], "int"],
-    "GetNameSlot": [["int"], "linear"],
-    "GetMissionIndex": [[], "int"],
-    "GetMissionName": [[], "linear"],
-    "GetStartPosition": [["linear", "int"], "int"],
-    "CountStartPositions": [[], "int"],
-    "HasMissionName": [[], "int"],
-    "GetMissionParams": [["linear"], "void"],
-    "CountMissionUnits": [[], "int"],
-    "GetMissionUnit": [["int", "linear"], "int"],
-    "CountMissionFeatures": [[], "int"],
-    "GetMissionFeature": [["int", "linear"], "int"]
+    "GetGameType": [
+      [],
+      "int"
+    ],
+    "GetNameSlot": [
+      [
+        "int"
+      ],
+      "linear"
+    ],
+    "SetMissionType": [
+      [
+        "int"
+      ],
+      "void"
+    ],
+    "GetMissionIndex": [
+      [],
+      "int"
+    ],
+    "GetMissionName": [
+      [],
+      "linear"
+    ],
+    "GetStartPosition": [
+      [
+        "linear",
+        "int"
+      ],
+      "int"
+    ],
+    "LoadCampaign": [
+      [
+        "linear"
+      ],
+      "void"
+    ],
+    "LoadMissionByName": [
+      [
+        "linear"
+      ],
+      "int"
+    ],
+    "RefreshMapList": [
+      [
+        "int"
+      ],
+      "void"
+    ],
+    "SelectMission": [
+      [
+        "int"
+      ],
+      "int"
+    ],
+    "CountStartPositions": [
+      [],
+      "int"
+    ],
+    "HasMissionName": [
+      [],
+      "int"
+    ],
+    "SelectSchema": [
+      [
+        "int",
+        "linear",
+        "linear"
+      ],
+      "int"
+    ],
+    "GetMissionParams": [
+      [
+        "linear"
+      ],
+      "void"
+    ],
+    "CountMissionUnits": [
+      [],
+      "int"
+    ],
+    "GetMissionUnit": [
+      [
+        "int",
+        "linear"
+      ],
+      "int"
+    ],
+    "SetMissionUnitPosition": [
+      [
+        "int",
+        "linear"
+      ],
+      "void"
+    ],
+    "CountMissionFeatures": [
+      [],
+      "int"
+    ],
+    "GetMissionFeature": [
+      [
+        "int",
+        "linear"
+      ],
+      "int"
+    ]
   },
-  "imports": {}
+  "imports": {
+    "files": {
+      "LengthByName": [
+        [
+          "linear"
+        ],
+        "int"
+      ],
+      "ReadAt": [
+        [
+          "linear",
+          "linear",
+          "int",
+          "int"
+        ],
+        "linear"
+      ],
+      "FindFirst": [
+        [
+          "linear",
+          "linear",
+          "int",
+          "int"
+        ],
+        "int"
+      ],
+      "FindNext": [
+        [
+          "int",
+          "linear"
+        ],
+        "int"
+      ],
+      "FindClose": [
+        [
+          "int"
+        ],
+        "int"
+      ]
+    },
+    "players": {
+      "RegisterConditions": [
+        [
+          "linear",
+          "linear"
+        ],
+        "void"
+      ],
+      "DeleteConditions": [
+        [
+          "linear"
+        ],
+        "void"
+      ],
+      "NewConditions": [
+        [],
+        "linear"
+      ]
+    },
+    "wind_meteors": {
+      "LoadMeteorDefaults": [
+        [
+          "linear"
+        ],
+        "void"
+      ]
+    },
+    "services": {
+      "FatalError": [
+        [
+          "linear"
+        ],
+        "void"
+      ],
+      "TdfFile_Construct": [
+        [
+          "linear"
+        ],
+        "void"
+      ],
+      "TdfFile_Destruct": [
+        [
+          "linear"
+        ],
+        "void"
+      ],
+      "TdfFile_LoadFile": [
+        [
+          "linear",
+          "linear"
+        ],
+        "int"
+      ],
+      "TdfFile_SelectRecord": [
+        [
+          "linear",
+          "linear"
+        ],
+        "int"
+      ],
+      "SimAlloc": [
+        [
+          "int"
+        ],
+        "linear"
+      ],
+      "SimFree": [
+        [
+          "linear"
+        ],
+        "void"
+      ],
+      "Emit": [
+        [
+          "linear",
+          "int"
+        ],
+        "void"
+      ]
+    }
+  },
+  "publishes": {
+    "64": 4,
+    "65": 4,
+    "66": 52
+  }
 }
