@@ -206,10 +206,10 @@ fn view_at(q: QuadOut) -> vec4<f32> {
 const TILES_ACROSS: u32 = 256u;
 const TILES_ACROSS_BITS: u32 = 8u;
 
-// The map's tiles, each of 32 by 32 pixels. The quad's cells are the size of the tile map.
+// The map's tiles, each of 32 by 32 pixels, and nothing left of the map and above it. The quad's cells are the size of the tile map.
+// It doesn't discard: Direct3D's older compiler then misses a value that it returns.
 fn terrain_at(f: vec2<f32>, q: QuadOut) -> vec4<f32> {
     let m = vec2<i32>(f) + vec2<i32>(q.how.xy);
-    if (m.x < 0 || m.y < 0) { discard; }
     let on = vec2<u32>(m);
     let at = on >> vec2<u32>(5u);
     var tile = 0u;
@@ -217,14 +217,17 @@ fn terrain_at(f: vec2<f32>, q: QuadOut) -> vec4<f32> {
         tile = textureLoad(tile_map, at, 0).r;
     }
     let c = (vec2<u32>(tile & (TILES_ACROSS - 1u), tile >> TILES_ACROSS_BITS) << vec2<u32>(5u)) | (on & vec2<u32>(31u));
-    return vec4<f32>(g.pal[textureLoad(tiles, c, 0).r].rgb, 1.0);
+    let there = select(1.0, 0.0, m.x < 0 || m.y < 0);
+    return vec4<f32>(g.pal[textureLoad(tiles, c, 0).r].rgb, there);
 }
 
 @fragment
 fn terrain_fs(q: QuadOut) -> @location(0) vec4<f32> {
     let f = floor(q.pos.xy / g.scale);
     if (cut(f, q.clip)) { discard; }
-    return terrain_at(f, q);
+    let ground = terrain_at(f, q);
+    if (ground.a == 0.0) { discard; }
+    return ground;
 }
 
 // Source over: the colour comes premultiplied.
@@ -254,7 +257,9 @@ fn over_pixel(q: QuadOut) -> vec4<f32> {
             if (index == ((q.what.z >> 16u) & 255u)) { discard; }
         }
         case TERRAIN: {
-            return terrain_at(f, q);
+            let ground = terrain_at(f, q);
+            if (ground.a == 0.0) { discard; }
+            return ground;
         }
         case DARKEN: {
             return vec4<f32>(0.0, 0.0, 0.0, q.how.y);
