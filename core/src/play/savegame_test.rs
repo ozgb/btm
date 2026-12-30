@@ -75,7 +75,7 @@ fn a_saved_game_comes_back_from_its_file() {
     let _held = no_mods();
     let game = Folder::new("save-file");
     let file = saved_at(BLOCK).to_file(game.path());
-    let back = Saved::of_file(&file, game.path()).ok().expect("a saved game");
+    let Ok(back) = Saved::of_file(&file, game.path()) else { panic!("a saved game") };
     assert_eq!((back.rec, back.summary, back.camera, back.kept), (record(), saved_at(BLOCK).summary, (-5, 900), vec![0, 255, 16]));
     let (start, state) = back.game.expect("a state");
     let (was, state_was) = saved_at(BLOCK).game.unwrap();
@@ -145,6 +145,8 @@ fn a_row_of_the_list_says_what_was_saved() {
     let row = saved_at(BLOCK).row("My game", 5400);
     let int = |at: usize| i32::from_le_bytes(row[at..at + 4].try_into().unwrap());
     assert_eq!((&row[..8], int(32), int(36), int(40), int(44)), (&b"My game\0"[..], 2, 2, 1, 5400));
+    let campaign = Saved { rec: MatchRecord { game_type: 1, players: vec![MatchPlayer::default(); 10], ..record() }, ..saved_at(BLOCK) }.row("x", 0);
+    assert_eq!(campaign[36], 1, "a campaign's record names no player");
     assert_eq!((&row[48..52], &row[80..89], &row[144..153]), (&b"ARM\0"[..], &b"Two \xe9les\0"[..9], &b"Two \xe9les\0"[..9]));
 }
 

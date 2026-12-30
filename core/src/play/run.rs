@@ -276,6 +276,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     if let Ok(f) = std::env::var("CORE_LOAD") {
         let b = std::fs::read(&f).map_err(|e| format!("cannot read {f}: {e}"))?;
         super::savegame::State::of_bytes(&b).ok_or("the state is damaged")?.restore(store)?;
+        super::savegame::record_radar(store)?;
+        tick::drain(store, &mut Digest::unread(), "load");
     }
     for n in host(store).tick + 1..=sc.ticks {
         host(store).set_game_tick(n);
