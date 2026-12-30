@@ -3,9 +3,12 @@
 
 use btm_abi::{address_or_null, record, BlockRef, Game, Mission, MissionRule, Record, Word};
 
+mod atoi_core;
 mod imp;
 mod load;
 mod mem;
+mod num;
+mod pow10;
 mod rec;
 mod setup;
 mod tdf;

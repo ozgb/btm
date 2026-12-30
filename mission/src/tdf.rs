@@ -4,7 +4,10 @@
 //! walk the text with the same tokenizer and keep no tree. A key's value is that of the last assignment of the name in the record (the
 //! reading keeps a case variant in front of the earlier ones and a repeat of the same case in place, so the last assignment is the one a
 //! lookup finds).
+use crate::atoi_core::atoi_at;
+use crate::imp;
 use crate::mem::*;
+use crate::num::atof_bits;
 
 /// A run of bytes of the memory, `s` to `e` (exclusive). `s` of 0 is none: no text lies at address 0.
 #[derive(Clone, Copy, Default)]
@@ -247,15 +250,32 @@ pub struct Doc {
     pub header: Span,
 }
 
-/// The schemas the walk of a header keeps: `Schema 0` to `Schema 31`.
-pub const MAX_SCHEMAS: u32 = 32;
 /// What the walk keeps of a schema, in words: its body, its `type` key, and the bodies of its `specials`, `units` and `features`.
 pub const SCHEMA_WORDS: u32 = 10;
 pub const SCHEMA_BYTES: u32 = 4 * SCHEMA_WORDS;
-/// The bytes of the table of the schemas of a header.
-pub const SCHEMA_TABLE: u32 = SCHEMA_BYTES * MAX_SCHEMAS;
-/// The words of an entry of the table: `Schema` is word 0 and 1 (`s`, `e`), `type` 2 and 3, then the sub-records.
 const SUB_NAMES: [&[u8]; 3] = [b"specials", b"units", b"features"];
+
+/// The table of the schemas of a header: an entry for each *n* below the number of `Schema` records the header has (the schemas 0, 1, 2, ...
+/// that a choice takes stop at the first missing one, so a larger *n* is never reached). An allocation of the block, zeroed.
+#[derive(Clone, Copy)]
+pub struct Schemas {
+    at: u32,
+    cap: u32,
+}
+
+impl Schemas {
+    /// Counts the records `Schema <n>` of the header and allocates the table.
+    pub fn new(doc: &Doc) -> Schemas {
+        let cap = doc.count_schemas();
+        let at = imp::alloc(SCHEMA_BYTES * cap + 1);
+        fill(at, SCHEMA_BYTES * cap + 1, 0);
+        Schemas { at, cap }
+    }
+
+    pub fn free(self) {
+        imp::free(self.at);
+    }
+}
 
 /// The `Schema` the table holds for `n`, or none (no `Schema n` in the header, or an *n* the table doesn't hold).
 #[derive(Clone, Copy)]
@@ -271,12 +291,12 @@ fn span_at(a: u32) -> Span {
     Span { s: rd32(a), e: rd32(a + 4) }
 }
 
-/// The schema `n` of the table at `table` (zeroed before the walk).
-pub fn schema_at(table: u32, n: u32) -> Option<Schema> {
-    if n >= MAX_SCHEMAS {
+/// The schema `n` of the table (zeroed before the walk).
+pub fn schema_at(table: Schemas, n: u32) -> Option<Schema> {
+    if n >= table.cap {
         return None;
     }
-    let a = table + SCHEMA_BYTES * n;
+    let a = table.at + SCHEMA_BYTES * n;
     let body = span_at(a);
     body.present().then(|| Schema { body, kind: span_at(a + 8), specials: span_at(a + 16), units: span_at(a + 24), features: span_at(a + 32) })
 }
@@ -327,9 +347,9 @@ impl Doc {
     }
 
     /// One walk of the header: the values of the keys `names` of the header itself (the last assignment of each), and the table at `table`
-    /// (zeroed, `SCHEMA_TABLE` bytes) of its records `Schema n`, the first of each *n*: the `type` key (the last assignment) and the first
+    /// (zeroed) of its records `Schema n`, the first of each *n*: the `type` key (the last assignment) and the first
     /// `specials`, `units` and `features` of each.
-    pub fn header_walk<const N: usize>(&self, names: [&[u8]; N], table: u32) -> [Span; N] {
+    pub fn header_walk<const N: usize>(&self, names: [&[u8]; N], table: Schemas) -> [Span; N] {
         let mut out = [Span::NONE; N];
         let header = self.header;
         let (mut p, mut depth) = (header.s, 0u32);
@@ -355,8 +375,8 @@ impl Doc {
                 Tok::Open { name, body } => {
                     if depth == 0 {
                         if let Some(n) = schema_index(name) {
-                            if n < MAX_SCHEMAS as u64 && rd32(table + SCHEMA_BYTES * n as u32) == 0 {
-                                entry = table + SCHEMA_BYTES * n as u32;
+                            if n < table.cap as u64 && rd32(table.at + SCHEMA_BYTES * n as u32) == 0 {
+                                entry = table.at + SCHEMA_BYTES * n as u32;
                                 wr32(entry, body);
                             }
                         }
@@ -391,6 +411,46 @@ impl Doc {
             }
         }
         out
+    }
+
+    /// The number of records `Schema <n>` at the top of the header.
+    pub fn count_schemas(&self) -> u32 {
+        let header = self.header;
+        let (mut p, mut depth, mut count) = (header.s, 0u32, 0u32);
+        while p < header.e {
+            match tok(p, self.end) {
+                Tok::Field { next, .. } => p = next,
+                Tok::Open { name, body } => {
+                    if depth == 0 && schema_index(name).is_some() {
+                        count += 1;
+                    }
+                    depth += 1;
+                    p = body;
+                }
+                Tok::Close { next, .. } => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                    p = next;
+                }
+                _ => break,
+            }
+        }
+        count
+    }
+
+    /// Whether the header holds the text `word` anywhere, ignoring case: a cheap test that no value of it can be `word`.
+    pub fn header_has(&self, word: &[u8]) -> bool {
+        let h = self.header;
+        let mut p = h.s;
+        while p + word.len() as u32 <= h.e {
+            if fold(rd8(p)) == fold(word[0]) && eq_ic(Span { s: p, e: p + word.len() as u32 }, word) {
+                return true;
+            }
+            p += 1;
+        }
+        false
     }
 
     pub fn iter(&self, body: Span) -> Iter {
@@ -482,114 +542,15 @@ pub fn atoi(sp: Span) -> i32 {
     if !sp.present() {
         return 0;
     }
-    let (mut p, e) = (sp.s, sp.e);
-    while p < e && matches!(rd8(p), b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
-        p += 1;
-    }
-    let mut neg = false;
-    if p < e && matches!(rd8(p), b'+' | b'-') {
-        neg = rd8(p) == b'-';
-        p += 1;
-    }
-    let mut m: u32 = 0;
-    while p < e && rd8(p).is_ascii_digit() {
-        m = m.wrapping_mul(10).wrapping_add((rd8(p) - b'0') as u32);
-        p += 1;
-    }
-    let v = m as i32;
-    if neg {
-        v.wrapping_neg()
-    } else {
-        v
-    }
+    atoi_at(sp.len(), |i| rd8(sp.s + i))
 }
 
-/// C's `atof` of the value, by the decimal digits it holds: exact for what a double holds exactly (up to 19 digits and a power of ten to
-/// 22), the nearest the arithmetic gives otherwise. 0.0 for an absent value.
+/// C's `atof` of the value (the kit's text-to-number rule, `num.rs`): 0.0 for an absent value.
 pub fn atof(sp: Span) -> f64 {
     if !sp.present() {
         return 0.0;
     }
-    let (mut p, e) = (sp.s, sp.e);
-    while p < e && matches!(rd8(p), b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
-        p += 1;
-    }
-    let mut neg = false;
-    if p < e && matches!(rd8(p), b'+' | b'-') {
-        neg = rd8(p) == b'-';
-        p += 1;
-    }
-    let mut m: u64 = 0;
-    let mut kept = 0u32;
-    let mut exp: i32 = 0;
-    let mut seen = false;
-    while p < e && rd8(p).is_ascii_digit() {
-        seen = true;
-        if kept < 19 {
-            m = m * 10 + (rd8(p) - b'0') as u64;
-            if m != 0 {
-                kept += 1;
-            }
-        } else {
-            exp += 1;
-        }
-        p += 1;
-    }
-    if p < e && rd8(p) == b'.' {
-        let mut q = p + 1;
-        while q < e && rd8(q).is_ascii_digit() {
-            seen = true;
-            if kept < 19 {
-                m = m * 10 + (rd8(q) - b'0') as u64;
-                if m != 0 {
-                    kept += 1;
-                }
-                exp -= 1;
-            }
-            q += 1;
-        }
-        p = q;
-    }
-    if !seen {
-        return 0.0;
-    }
-    if p < e && matches!(rd8(p), b'e' | b'E' | b'd' | b'D') {
-        let mut q = p + 1;
-        let mut eneg = false;
-        if q < e && matches!(rd8(q), b'+' | b'-') {
-            eneg = rd8(q) == b'-';
-            q += 1;
-        }
-        if q < e && rd8(q).is_ascii_digit() {
-            let mut v: i32 = 0;
-            while q < e && rd8(q).is_ascii_digit() {
-                if v < 5200 {
-                    v = v * 10 + (rd8(q) - b'0') as i32;
-                }
-                q += 1;
-            }
-            exp += if eneg { -v } else { v };
-        }
-    }
-    let mut v = m as f64;
-    if m != 0 && exp != 0 {
-        let mut n = exp.unsigned_abs();
-        let mut scale = 1.0f64;
-        let mut base = 10.0f64;
-        while n > 0 {
-            if n & 1 != 0 {
-                scale *= base;
-            }
-            base *= base;
-            n >>= 1;
-        }
-        v = if exp > 0 { v * scale } else { v / scale };
-    }
-    if neg {
-        -v
-    } else {
-        v
-    }
+    f64::from_bits(atof_bits(sp.len(), |i| rd8(sp.s + i)))
 }
 
 /// *n* of a record name `Schema <n>` (decimal, no leading zeros).

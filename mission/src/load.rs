@@ -6,18 +6,16 @@ use crate::tdf::*;
 use crate::game;
 
 /// The module's working memory of a slot, an allocation of the block that the slot frees before it returns.
-pub const WORK: u32 = 1280 + SCHEMA_TABLE;
+pub const WORK: u32 = 1280;
 pub const W_PATH: u32 = 0;
 pub const W_FILE: u32 = 256;
 pub const W_PARAMS: u32 = 528;
 pub const W_EVENT: u32 = 576;
 pub const W_TMP: u32 = 640;
 pub const W_FIND: u32 = 896;
-/// The table of the schemas of a header (`tdf::SCHEMA_TABLE` bytes).
-pub const W_SCHEMAS: u32 = 1280;
 
 const NOT_TDF: &[u8] = b"mission: a file that can't be parsed as TDF text\0";
-const NO_HEADER: &[u8] = b"mission: a map file with no GlobalHeader\0";
+pub const NO_HEADER: &[u8] = b"mission: a map file with no GlobalHeader\0";
 
 /// A file read into a buffer of the block and parsed.
 pub struct File {
@@ -64,24 +62,7 @@ pub fn select_mission_record(list: u32, index: i32, buf: u32) -> bool {
         return false;
     }
     wr32(list + 4, 0);
-    copy(buf, addr_of(b"MISSION"), 7);
-    let mut digits = [0u8; 10];
-    let mut n = 0;
-    let mut v = index as u32;
-    loop {
-        digits[n] = b'0' + (v % 10) as u8;
-        n += 1;
-        v /= 10;
-        if v == 0 {
-            break;
-        }
-    }
-    let mut k = 0;
-    while k < n {
-        wr8(buf + 7 + k as u32, digits[n - 1 - k]);
-        k += 1;
-    }
-    wr8(buf + 7 + n as u32, 0);
+    write_numbered(buf, b"MISSION", index as u64);
     imp::tdf_select_text(list, buf)
 }
 
@@ -174,7 +155,7 @@ fn schema_names(ty: i32) -> Option<&'static [&'static [u8]]> {
 
 /// The schema `SelectSchema` chooses for the type among the schemas of the table `table` (`Doc::header_walk`): for each name in turn, `Schema 0`,
 /// `Schema 1`, ... until the first missing one. `weigh` is a given `schema` buffer.
-pub fn choose_schema(doc: &Doc, table: u32, ty: i32, weigh: bool) -> Option<Schema> {
+pub fn choose_schema(doc: &Doc, table: Schemas, ty: i32, weigh: bool) -> Option<Schema> {
     let names = schema_names(ty)?;
     let p = if weigh && ty != 1 { players(ty) } else { 0 };
     let mut best = None;
@@ -190,7 +171,7 @@ pub fn choose_schema(doc: &Doc, table: u32, ty: i32, weigh: bool) -> Option<Sche
                 return Some(schema);
             }
             let c = start_positions(doc, &schema);
-            if c != 0 && (c == p || p == 0 || (c > top && top != p)) {
+            if outweighs(c, p, top) {
                 best = Some(schema);
                 top = c;
             }
@@ -199,9 +180,10 @@ pub fn choose_schema(doc: &Doc, table: u32, ty: i32, weigh: bool) -> Option<Sche
     best
 }
 
-/// Writes `Schema <n>` and a NUL at `at` (at most 18 bytes).
-fn schema_text(at: u32, n: u64) {
-    copy(at, addr_of(b"Schema "), 7);
+/// Writes `prefix`, then `n` in decimal and a NUL at `at` (`prefix` and at most 20 digits).
+fn write_numbered(at: u32, prefix: &[u8], n: u64) {
+    copy(at, addr_of(prefix), prefix.len() as u32);
+    let at = at + prefix.len() as u32;
     let mut digits = [0u8; 20];
     let (mut k, mut v) = (0, n);
     loop {
@@ -214,10 +196,20 @@ fn schema_text(at: u32, n: u64) {
     }
     let mut i = 0;
     while i < k {
-        wr8(at + 7 + i as u32, digits[k - 1 - i]);
+        wr8(at + i as u32, digits[k - 1 - i]);
         i += 1;
     }
-    wr8(at + 7 + k as u32, 0);
+    wr8(at + k as u32, 0);
+}
+
+/// Writes `Schema <n>` and a NUL at `at` (at most 28 bytes).
+fn schema_text(at: u32, n: u64) {
+    write_numbered(at, b"Schema ", n);
+}
+
+/// Whether a schema of `c` start positions becomes the best one of the weighing, when the best so far has `top` (*P* is `p`).
+fn outweighs(c: u32, p: u32, top: u32) -> bool {
+    c != 0 && (c == p || p == 0 || (c > top && top != p))
 }
 
 /// `SelectSchema` on a file the caller parsed (`specs/mission.md`, "On a file the caller parsed"): the same choice, read through the TDF
@@ -232,21 +224,13 @@ pub fn choose_schema_parsed(ty: i32, parser: u32, out: u32) -> i32 {
     let mut text = [0u8; 32];
     let (name_at, text_at) = (name.as_mut_ptr() as usize as u32, text.as_mut_ptr() as usize as u32);
     let (mut best, mut top) = (0u32, 0u32);
-    // `GlobalHeader` is selected from the root once; each step then starts from its handle, which the file keeps for the call: a step
-    // that selected it again would take a handle of the 32 a call has (ABI 8.1) for each schema it looks at.
-    let mut header = 0;
     for wanted in names {
         let mut n = 0u64;
         loop {
-            if header == 0 {
-                wr32(current, 0);
-                if !imp::tdf_select_text(parser, addr_of(b"GlobalHeader\0")) {
-                    imp::fatal(NO_HEADER);
-                    return 0;
-                }
-                header = rd32(current);
-            } else {
-                wr32(current, header);
+            wr32(current, 0);
+            if !imp::tdf_select_text(parser, addr_of(b"GlobalHeader\0")) {
+                imp::fatal(NO_HEADER);
+                return 0;
             }
             schema_text(name_at, n);
             if !imp::tdf_select_text(parser, name_at) {
@@ -281,7 +265,7 @@ pub fn choose_schema_parsed(ty: i32, parser: u32, out: u32) -> i32 {
                     i += 1;
                 }
             }
-            if c != 0 && (c == p || p == 0 || (c > top && top != p)) {
+            if outweighs(c, p, top) {
                 best = schema;
                 top = c;
                 schema_text(out, n - 1);
@@ -302,15 +286,19 @@ struct State {
     tdf: [u32; 3],
     tdf_open: bool,
     file: Option<File>,
+    schemas: Option<Schemas>,
 }
 
 /// Loads the mission of the record: a map by its name for the types 2 and 3, the current mission of the campaign file in `list` for the type 1.
 /// 1 when it loads.
 pub fn load(rec: u32, name: Span) -> i32 {
-    let mut st = State { work: imp::alloc(WORK), tdf: [0; 3], tdf_open: false, file: None };
+    let mut st = State { work: imp::alloc(WORK), tdf: [0; 3], tdf_open: false, file: None, schemas: None };
     let r = load_steps(rec, name, &mut st);
     if let Some(f) = st.file.take() {
         f.close();
+    }
+    if let Some(t) = st.schemas.take() {
+        t.free();
     }
     if st.tdf_open {
         imp::tdf_close(st.tdf.as_mut_ptr() as usize as u32);
@@ -410,7 +398,8 @@ fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
     if !header.present() {
         return 0;
     }
-    let table = w + W_SCHEMAS;
+    let table = Schemas::new(&doc);
+    st.schemas = Some(table);
     let h = doc.header_walk(
         [
             b"maxunits",

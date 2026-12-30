@@ -1,5 +1,5 @@
 //! The setup slots (`specs/mission.md`, section 4).
-use crate::tdf::{eq_spans_ic, Span};
+use crate::tdf::{eq_spans_ic, Schemas, Span};
 use crate::imp;
 use crate::load::*;
 use crate::mem::*;
@@ -127,17 +127,23 @@ pub fn load_mission_by_name(name: u32) -> i32 {
     load_by_name(record(), Span::of_cstr(name))
 }
 
-const MAPS: &[u8] = b"Maps\\*.OTA\0";
+const MAPS: &[u8] = b"Maps\\*.ota\0";
 
 /// Whether the map file has a schema for the type 3 choice (one walk of its header). A file with no `GlobalHeader` ends the game.
-fn usable_map(doc: &crate::tdf::Doc, table: u32) -> bool {
+fn usable_map(doc: &crate::tdf::Doc) -> bool {
     if !doc.header.present() {
-        imp::fatal(b"mission: a map file with no GlobalHeader\0");
+        imp::fatal(NO_HEADER);
         return false;
     }
-    fill(table, crate::tdf::SCHEMA_TABLE, 0);
+    // The type 3 choice takes a schema whose `type` is `Network <n>`: a header with no such text has none.
+    if !doc.header_has(b"network ") {
+        return false;
+    }
+    let table = Schemas::new(doc);
     doc.header_walk([], table);
-    choose_schema(doc, table, 3, false).is_some()
+    let usable = choose_schema(doc, table, 3, false).is_some();
+    table.free();
+    usable
 }
 
 /// The first usable map of the listing: its list name, in the buffer `name`.
@@ -154,7 +160,7 @@ fn first_map(work: u32) -> Option<Span> {
         let dots = name.len() <= 2 && (0..name.len()).all(|i| name.byte(i) == b'.');
         if !dots && make_path(path, b"Maps", name, b"OTA") {
             if let Some(f) = File::open(path) {
-                let usable = usable_map(&f.doc, work + W_SCHEMAS);
+                let usable = usable_map(&f.doc);
                 f.close();
                 if usable {
                     found = Some(name);
