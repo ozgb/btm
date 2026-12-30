@@ -20,6 +20,7 @@ pub mod unit_refs_gen;
 pub mod removal;
 pub mod gaf_tables;
 pub mod initial_missions;
+pub mod savegame;
 pub mod session;
 pub mod engine_slots;
 pub mod eslots_ai;

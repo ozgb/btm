@@ -70,6 +70,33 @@ fn computer_players_build_a_factory_and_units() {
     }
 }
 
+/// The state of a match, saved after a tick and restored in another process, gives the hashes of every later tick that the match itself
+/// gave (specs/saved-games.md, section 2).
+#[test]
+fn a_saved_match_goes_on_as_it_would_have() {
+    let dir = Dir::new("made-save");
+    let scenario = "ticks 4000\nplayer0.controller ai\nplayer1.controller ai\n";
+    let file = dir.0.join("state");
+    let hashes = |files: &[(String, Vec<u8>)]| -> Vec<String> {
+        let trace = &files.iter().find(|(name, _)| name == "trace.txt").expect("a trace").1;
+        String::from_utf8_lossy(trace).lines().filter(|l| l.contains(" tick ")).map(str::to_string).collect()
+    };
+    for at in [1, 2500] {
+        let (said, whole) = dir.play("whole", scenario, &[("CORE_NOPRES", "1"), ("CORE_SAVE", &format!("{at}:{}", file.display()))]);
+        assert!(said.contains(&format!("saved tick {at}:")), "{said}");
+        let (said, rest) = dir.play("rest", scenario, &[("CORE_NOPRES", "1"), ("CORE_LOAD", file.to_str().unwrap())]);
+        assert!(said.contains("testmode: reached tick 4000"), "{said}");
+        let (whole, rest) = (hashes(&whole), hashes(&rest));
+        assert_eq!((whole.len(), rest.len()), (4000, 4000 - at));
+        assert!(whole[at..] == rest, "the match went on another way after tick {at}");
+    }
+    // a file that is cut short is refused
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+    let core = Command::new(env!("CARGO_BIN_EXE_core")).args(["play", "--game"]).arg(dir.0.join("game")).arg(dir.0.join("scenario.txt")).arg("--out").arg(dir.0.join("cut")).env("CORE_NOPRES", "1").env("CORE_LOAD", &file).output().unwrap();
+    assert!(String::from_utf8_lossy(&core.stderr).contains("the state is damaged"), "{core:?}");
+}
+
 /// The gate's host logs a leave and does not act on it, and its answer about the graphics opens the main menu's warning.
 #[test]
 fn a_leave_under_the_gate_is_logged() {

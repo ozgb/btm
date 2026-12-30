@@ -115,7 +115,7 @@ fn latin1(b: &[u8]) -> String {
 }
 
 /// The basic checks of 4.7 of a `PresentationMatch`; the first fault, as a text.
-fn basic_checks(r: &MatchRecord, sides: &[String]) -> Option<String> {
+pub(crate) fn basic_checks(r: &MatchRecord, sides: &[String]) -> Option<String> {
     let bad = |s: &str| s.bytes().any(|b| b < 0x20 || b == 0x7f);
     let Some(map) = &r.map else { return Some("a null map".into()) };
     if bad(map) {
@@ -212,7 +212,7 @@ pub fn setup_text(r: &MatchRecord, sides: &[String]) -> String {
     o
 }
 
-fn read_match(c: &mut Caller<'_, Host>, a: u32) -> Result<MatchRecord, crate::wasm::Error> {
+pub(crate) fn read_match(c: &mut Caller<'_, Host>, a: u32) -> Result<MatchRecord, crate::wasm::Error> {
     if !host(c).mem.ok(a, 284) {
         return refuse(c, "StartMatch", "pointer argument 0 is outside the module memory");
     }

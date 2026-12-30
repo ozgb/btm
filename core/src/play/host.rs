@@ -135,6 +135,8 @@ pub struct Host {
     /// the records handed over by drains since the last `take_collected`, with the radar snapshot bytes of the radar kinds
     pub collect: bool,
     pub collected: Vec<(crate::events::Rec, Vec<u8>)>,
+    /// The session's saved games (savegame.rs).
+    pub saves: super::savegame::Saves,
     /// The mod region of the match (`specs/mods.md`, section 3): none with the base set.
     #[cfg(feature = "mods")]
     pub mod_region: Option<Box<crate::mods::region::Region>>,
@@ -191,6 +193,7 @@ impl Host {
             mod_max_units: 0,
             mod_search_steps: 0,
             present: None,
+            saves: Default::default(),
             collect: false,
             collected: Vec::new(),
             #[cfg(feature = "mods")]
