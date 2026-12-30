@@ -58,7 +58,7 @@ impl Path<'_> {
     }
 
     /// 0 for a file that is missing.
-    fn file_size(self) -> i32 {
+    pub fn file_size(self) -> i32 {
         // SAFETY: the import reads the path.
         unsafe { length_by_name(self.as_ptr()) }
     }
