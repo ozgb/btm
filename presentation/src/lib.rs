@@ -5,7 +5,7 @@
 //! files) and draws the battle view of every frame that has a view. It imports every call of its manifest entry, as the ABI asks
 //! (docs/module-abi.md, sections 9.1 and 17); the calls of the other parts of the module are linked by `keep_all` only.
 #![no_std]
-#![allow(static_mut_refs, non_snake_case, non_upper_case_globals, clippy::missing_safety_doc)]
+#![allow(static_mut_refs, non_snake_case, non_upper_case_globals)]
 
 use core::ptr::{read_unaligned, read_volatile};
 
@@ -132,9 +132,9 @@ import_group!(dispraw, "display", {
 /// The display calls as the rest of the module makes them: a name or a text goes to the host spelled (spec section 2:
 /// a byte below 0x21 or above 0x7e, and `%`, as `%` and two upper-case hexadecimal digits), whatever its source.
 #[expect(clippy::too_many_arguments, reason = "the calls take what the host's do")]
-pub mod display {
+mod display {
     use crate::dispraw as r;
-    pub use crate::dispraw::{Circle, CircleDashed, Cursor as CursorRaw, FrameBegin, FrameEnd, Palette, Pixel, Polygon};
+    pub use crate::dispraw::{Circle, CircleDashed, FrameBegin, FrameEnd, Palette, Pixel, Polygon};
     use crate::cap;
     /// The spelled copy of the NUL-ended string at `p` (the string itself when it needs none).
     pub unsafe fn sp(p: i32) -> i32 {
@@ -201,19 +201,15 @@ pub mod display {
     pub unsafe fn Cursor(a: i32, b: i32, c: i32) { r::Cursor(if a == 0 { 0 } else { sp(a) }, b, c) }
     pub unsafe fn Sprite_now(a: i32, b: i32, c: i32) { r::Sprite(sp(a), b, c) }
     pub unsafe fn Sprite(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } Sprite_now(a, b, c) }
-    pub unsafe fn SpriteOpaque(a: i32, b: i32, c: i32) { r::SpriteOpaque(sp(a), b, c) }
     pub unsafe fn SpriteBlend(a: i32, b: i32, c: i32) { r::SpriteBlend(sp(a), b, c) }
-    pub unsafe fn SpriteGray(a: i32, b: i32, c: i32) { r::SpriteGray(sp(a), b, c) }
     pub unsafe fn SpriteShadow(a: i32, b: i32, c: i32) { r::SpriteShadow(sp(a), b, c) }
     pub unsafe fn SpriteLit_now(a: i32, b: i32, c: i32, d: i32) { r::SpriteLit(sp(a), b, c, d) }
     pub unsafe fn SpriteLit(a: i32, b: i32, c: i32, d: i32) { if cap::on() { return cap::rec(cap::SPLIT, [a, b, c, d, 0, 0, 0, 0], 1) } SpriteLit_now(a, b, c, d) }
-    pub unsafe fn SpriteErase(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(sp(a), b, c, d) }
     // The same calls for a name the caller knows needs no spelling (`sp` would give it back as it is), without `sp`'s scan of it.
     pub unsafe fn Sprite_plain(a: i32, b: i32, c: i32) { if cap::on() { return cap::rec(cap::SP, [a, b, c, 0, 0, 0, 0, 0], 1) } r::Sprite(a, b, c) }
     pub unsafe fn SpriteBlend_plain(a: i32, b: i32, c: i32) { r::SpriteBlend(a, b, c) }
     pub unsafe fn SpriteGray_plain(a: i32, b: i32, c: i32) { r::SpriteGray(a, b, c) }
     pub unsafe fn SpriteErase_plain(a: i32, b: i32, c: i32, d: i32) { r::SpriteErase(a, b, c, d) }
-    pub unsafe fn Lens(a: i32, b: i32, c: i32) { r::Lens(sp(a), b, c) }
     pub unsafe fn Quad_now(a: i32, b: i32, c: i32) { r::Quad(sp(a), b, c) }
     pub unsafe fn Quad(a: i32, b: i32, c: i32) {
         if cap::on() {
@@ -1565,6 +1561,9 @@ pub(crate) unsafe fn speech_and_inputs() {
     music::ends_late();
 }
 
+/// # Safety
+///
+/// `load` is a `PresentationLoad`, with the arrays it points at.
 #[no_mangle]
 pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     OPT_EFFECTS = 27;
@@ -1630,6 +1629,9 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     0
 }
 
+/// # Safety
+///
+/// `inp` is a `PresentationFrameInput`, with the arrays it points at.
 #[no_mangle]
 pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     let p = inp as u32;
@@ -1681,6 +1683,9 @@ pub unsafe extern "C" fn Frame(inp: *const u32) -> i32 {
     (ui::quitting() || fe::quitting()) as i32
 }
 
+/// # Safety
+///
+/// It is called once, after the last frame.
 #[no_mangle]
 pub unsafe extern "C" fn Shutdown() {
     music::shutdown();
