@@ -6,14 +6,15 @@ use crate::tdf::*;
 use crate::game;
 
 /// The module's working memory of a slot, an allocation of the block that the slot frees before it returns.
-pub const WORK: u32 = 1280;
+pub const WORK: u32 = 1280 + SCHEMA_TABLE;
 pub const W_PATH: u32 = 0;
 pub const W_FILE: u32 = 256;
-pub const W_TDF: u32 = 512;
 pub const W_PARAMS: u32 = 528;
 pub const W_EVENT: u32 = 576;
 pub const W_TMP: u32 = 640;
 pub const W_FIND: u32 = 896;
+/// The table of the schemas of a header (`tdf::SCHEMA_TABLE` bytes).
+pub const W_SCHEMAS: u32 = 1280;
 
 const NOT_TDF: &[u8] = b"mission: a file that can't be parsed as TDF text\0";
 const NO_HEADER: &[u8] = b"mission: a map file with no GlobalHeader\0";
@@ -140,14 +141,14 @@ pub fn players(ty: i32) -> u32 {
 }
 
 /// The number of start positions of a schema: the sub-records of its `specials` whose `specialwhat` starts with `StartPos`.
-fn start_positions(doc: &Doc, schema: Span) -> u32 {
-    let Some(specials) = doc.record(schema, b"specials") else {
+fn start_positions(doc: &Doc, schema: &Schema) -> u32 {
+    if !schema.specials.present() {
         return 0;
-    };
+    }
     let mut c = 0;
-    let mut it = doc.iter(specials);
+    let mut it = doc.iter(schema.specials);
     while let Some(item) = it.next() {
-        if let Item::Record(_, body) = item {
+        if let Item::Record(body) = item {
             let [what] = doc.keys(body, [b"specialwhat"]);
             if what.present() && starts_ic(what.clamp(15), b"StartPos") {
                 c += 1;
@@ -171,39 +172,31 @@ fn schema_names(ty: i32) -> Option<&'static [&'static [u8]]> {
     }
 }
 
-/// The schema `SelectSchema` chooses for the type in the file, as the body of its record. `weigh` is a given `schema` buffer.
-pub fn choose_schema(doc: &Doc, ty: i32, weigh: bool) -> Option<Span> {
+/// The schema `SelectSchema` chooses for the type among the schemas of the table `table` (`Doc::header_walk`): for each name in turn, `Schema 0`,
+/// `Schema 1`, ... until the first missing one. `weigh` is a given `schema` buffer.
+pub fn choose_schema(doc: &Doc, table: u32, ty: i32, weigh: bool) -> Option<Schema> {
     let names = schema_names(ty)?;
-    let Some(header) = doc.record(doc.root, b"GlobalHeader") else {
-        imp::fatal(NO_HEADER);
-        return None;
-    };
     let p = if weigh && ty != 1 { players(ty) } else { 0 };
-    let mut best = Span::NONE;
+    let mut best = None;
     let mut top = 0u32;
     for name in names {
-        let mut first = Span::NONE;
-        each_schema(doc, header, |schema| {
-            let [kind] = doc.keys(schema, [b"type"]);
-            if !kind.present() || !eq_ic(kind.clamp(31), name) {
-                return false;
+        let mut n = 0;
+        while let Some(schema) = schema_at(table, n) {
+            n += 1;
+            if !schema.kind.present() || !eq_ic(schema.kind.clamp(31), name) {
+                continue;
             }
             if ty == 1 || !weigh {
-                first = schema;
-                return true;
+                return Some(schema);
             }
-            let c = start_positions(doc, schema);
+            let c = start_positions(doc, &schema);
             if c != 0 && (c == p || p == 0 || (c > top && top != p)) {
-                best = schema;
+                best = Some(schema);
                 top = c;
             }
-            false
-        });
-        if first.present() {
-            return Some(first);
         }
     }
-    best.present().then_some(best)
+    best
 }
 
 /// Writes `Schema <n>` and a NUL at `at` (at most 18 bytes).
@@ -239,14 +232,21 @@ pub fn choose_schema_parsed(ty: i32, parser: u32, out: u32) -> i32 {
     let mut text = [0u8; 32];
     let (name_at, text_at) = (name.as_mut_ptr() as usize as u32, text.as_mut_ptr() as usize as u32);
     let (mut best, mut top) = (0u32, 0u32);
+    // `GlobalHeader` is selected from the root once; each step then starts from its handle, which the file keeps for the call: a step
+    // that selected it again would take a handle of the 32 a call has (ABI 8.1) for each schema it looks at.
+    let mut header = 0;
     for wanted in names {
         let mut n = 0u64;
         loop {
-            // each step starts from the root
-            wr32(current, 0);
-            if !imp::tdf_select_text(parser, addr_of(b"GlobalHeader\0")) {
-                imp::fatal(NO_HEADER);
-                return 0;
+            if header == 0 {
+                wr32(current, 0);
+                if !imp::tdf_select_text(parser, addr_of(b"GlobalHeader\0")) {
+                    imp::fatal(NO_HEADER);
+                    return 0;
+                }
+                header = rd32(current);
+            } else {
+                wr32(current, header);
             }
             schema_text(name_at, n);
             if !imp::tdf_select_text(parser, name_at) {
@@ -292,61 +292,14 @@ pub fn choose_schema_parsed(ty: i32, parser: u32, out: u32) -> i32 {
     (best != 0) as i32
 }
 
-/// Calls `f` with the body of `Schema 0`, `Schema 1`, ... in that order, until the first missing one or until `f` returns true.
-/// One pass over the header when the records are in order; a record met before its turn waits for a further pass.
-fn each_schema(doc: &Doc, header: Span, mut f: impl FnMut(Span) -> bool) {
-    let mut m = 0u64;
-    loop {
-        let mut later = false;
-        let mut it = doc.iter(header);
-        while let Some(item) = it.next() {
-            if let Item::Record(name, body) = item {
-                match schema_index(name) {
-                    Some(n) if n == m => {
-                        if f(body) {
-                            return;
-                        }
-                        m += 1;
-                    }
-                    Some(n) if n > m => later = true,
-                    _ => {}
-                }
-            }
-        }
-        if !later {
-            return;
-        }
-    }
-}
-
-/// *n* of a record name `Schema <n>` (decimal, no leading zeros).
-fn schema_index(name: Span) -> Option<u64> {
-    if !starts_ic(name, b"Schema ") || name.len() < 8 {
-        return None;
-    }
-    let digits = Span { s: name.s + 7, e: name.e };
-    if digits.len() > 10 || (digits.len() > 1 && digits.byte(0) == b'0') {
-        return None;
-    }
-    let mut v = 0u64;
-    let mut i = 0;
-    while i < digits.len() {
-        let b = digits.byte(i);
-        if !b.is_ascii_digit() {
-            return None;
-        }
-        v = v * 10 + (b - b'0') as u64;
-        i += 1;
-    }
-    Some(v)
-}
-
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The load.
 
 /// What a load holds that it frees on every path.
 struct State {
     work: u32,
+    /// The load's own `TdfFile`: in the module's memory, as ABI 8.1 asks of a file that is not the engine's.
+    tdf: [u32; 3],
     tdf_open: bool,
     file: Option<File>,
 }
@@ -354,13 +307,13 @@ struct State {
 /// Loads the mission of the record: a map by its name for the types 2 and 3, the current mission of the campaign file in `list` for the type 1.
 /// 1 when it loads.
 pub fn load(rec: u32, name: Span) -> i32 {
-    let mut st = State { work: imp::alloc(WORK), tdf_open: false, file: None };
+    let mut st = State { work: imp::alloc(WORK), tdf: [0; 3], tdf_open: false, file: None };
     let r = load_steps(rec, name, &mut st);
     if let Some(f) = st.file.take() {
         f.close();
     }
     if st.tdf_open {
-        imp::tdf_close(st.work + W_TDF);
+        imp::tdf_close(st.tdf.as_mut_ptr() as usize as u32);
     }
     imp::free(st.work);
     r
@@ -413,7 +366,7 @@ fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
     wr32(rec + M_FEATURE_COUNT, 0);
 
     // The map file.
-    let tdf = w + W_TDF;
+    let tdf = st.tdf.as_mut_ptr() as usize as u32;
     let path = w + W_PATH;
     let map_name = match ty {
         1 => {
@@ -453,12 +406,12 @@ fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
     st.file = File::open(path);
     let Some(file) = st.file.as_ref() else { return 0 };
     let doc = file.doc;
-    let Some(header) = doc.record(doc.root, b"GlobalHeader") else {
+    let header = doc.header;
+    if !header.present() {
         return 0;
-    };
-
-    let h = doc.keys(
-        header,
+    }
+    let table = w + W_SCHEMAS;
+    let h = doc.header_walk(
         [
             b"maxunits",
             b"brief",
@@ -485,6 +438,7 @@ fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
             b"killmul",
             b"timemul",
         ],
+        table,
     );
     if ty == 1 {
         let v = if h[0].present() { atoi(h[0]) } else { 200 };
@@ -534,11 +488,11 @@ fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
     wr32(rec + M_TIME_MUL, float_bits(atof(h[23])));
 
     // The schema.
-    let Some(schema) = choose_schema(&doc, ty, true) else {
+    let Some(schema) = choose_schema(&doc, table, ty, true) else {
         return 0;
     };
     let s = doc.keys(
-        schema,
+        schema.body,
         [
             b"HumanMetal",
             b"HumanEnergy",
@@ -588,9 +542,9 @@ fn load_steps(rec: u32, name: Span, st: &mut State) -> i32 {
     emit(w, 66, params);
 
     // The tables.
-    load_units(&doc, schema, rec);
-    load_rules(&doc, schema, rec);
-    load_features(&doc, schema, rec);
+    load_units(&doc, schema.units, rec);
+    load_rules(&doc, schema.specials, rec);
+    load_features(&doc, schema.features, rec);
     1
 }
 
@@ -607,14 +561,14 @@ fn emit(work: u32, kind: u32, params: u32) {
     }
 }
 
-fn load_units(doc: &Doc, schema: Span, rec: u32) {
-    let units = doc.record(schema, b"units");
+fn load_units(doc: &Doc, units: Span, rec: u32) {
+    let units = units.present().then_some(units);
     let mut count = 0u32;
     let mut text = 0u32;
     if let Some(units) = units {
         let mut it = doc.iter(units);
         while let Some(item) = it.next() {
-            if let Item::Record(_, body) = item {
+            if let Item::Record(body) = item {
                 count += 1;
                 for v in doc.keys(body, [b"Unitname", b"Ident", b"InitialMission"]) {
                     if v.present() {
@@ -632,7 +586,7 @@ fn load_units(doc: &Doc, schema: Span, rec: u32) {
     let mut at = table + count * 36;
     let mut it = doc.iter(units);
     while let Some(item) = it.next() {
-        let Item::Record(_, body) = item else { continue };
+        let Item::Record(body) = item else { continue };
         let k = doc.keys(
             body,
             [
@@ -685,13 +639,13 @@ fn load_units(doc: &Doc, schema: Span, rec: u32) {
     }
 }
 
-fn load_rules(doc: &Doc, schema: Span, rec: u32) {
-    let specials = doc.record(schema, b"specials");
+fn load_rules(doc: &Doc, specials: Span, rec: u32) {
+    let specials = specials.present().then_some(specials);
     let mut count = 0u32;
     if let Some(sp) = specials {
         let mut it = doc.iter(sp);
         while let Some(item) = it.next() {
-            if let Item::Record(..) = item {
+            if let Item::Record(_) = item {
                 count += 1;
             }
         }
@@ -704,7 +658,7 @@ fn load_rules(doc: &Doc, schema: Span, rec: u32) {
     let mut unnumbered = 0i32;
     let mut it = doc.iter(sp);
     while let Some(item) = it.next() {
-        let Item::Record(_, body) = item else { continue };
+        let Item::Record(body) = item else { continue };
         let [what, x, z] = doc.keys(body, [b"specialwhat", b"XPos", b"ZPos"]);
         let what = what.clamp(255);
         if what.present() && starts_ic(what, b"StartPos") {
@@ -724,13 +678,13 @@ fn load_rules(doc: &Doc, schema: Span, rec: u32) {
     }
 }
 
-fn load_features(doc: &Doc, schema: Span, rec: u32) {
-    let features = doc.record(schema, b"features");
+fn load_features(doc: &Doc, features: Span, rec: u32) {
+    let features = features.present().then_some(features);
     let mut count = 0u32;
     if let Some(f) = features {
         let mut it = doc.iter(f);
         while let Some(item) = it.next() {
-            if let Item::Record(..) = item {
+            if let Item::Record(_) = item {
                 count += 1;
             }
         }
@@ -742,7 +696,7 @@ fn load_features(doc: &Doc, schema: Span, rec: u32) {
     let mut feature = table;
     let mut it = doc.iter(f);
     while let Some(item) = it.next() {
-        let Item::Record(_, body) = item else { continue };
+        let Item::Record(body) = item else { continue };
         let [name, x, z] = doc.keys(body, [b"Featurename", b"XPos", b"ZPos"]);
         let x = if x.present() { atoi(x) } else { -1 };
         let z = if z.present() { atoi(z) } else { -1 };

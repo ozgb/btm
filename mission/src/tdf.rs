@@ -95,13 +95,41 @@ fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | b'\n')
 }
 
+/// The address of the first `c` from `p` to `end`, or `end`: eight bytes a step.
+#[inline(never)]
+fn find(p: u32, end: u32, c: u8) -> u32 {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let pat = c as u64 * ONES;
+    let mut p = p;
+    while p.wrapping_add(8) <= end {
+        // SAFETY: eight bytes inside the text, which `end` bounds.
+        let x = unsafe { (p as usize as *const u64).read_unaligned() } ^ pat;
+        let t = x.wrapping_sub(ONES) & !x & (ONES << 7);
+        if t != 0 {
+            return p + (t.trailing_zeros() >> 3);
+        }
+        p += 8;
+    }
+    while p < end {
+        if rd8(p) == c {
+            return p;
+        }
+        p += 1;
+    }
+    end
+}
+
 fn trim(sp: Span) -> Span {
     let (mut s, mut e) = (sp.s, sp.e);
-    while s < e && is_ws(rd8(s)) {
-        s += 1;
+    if s < e && is_ws(rd8(s)) {
+        while s < e && is_ws(rd8(s)) {
+            s += 1;
+        }
     }
-    while e > s && is_ws(rd8(e - 1)) {
-        e -= 1;
+    if e > s && is_ws(rd8(e - 1)) {
+        while e > s && is_ws(rd8(e - 1)) {
+            e -= 1;
+        }
     }
     Span { s, e }
 }
@@ -134,10 +162,7 @@ fn tok(p: u32, end: u32) -> Tok {
             Tok::Close { at: p, next: q }
         }
         b'[' => {
-            let mut q = p + 1;
-            while q < end && rd8(q) != b']' {
-                q += 1;
-            }
+            let mut q = find(p + 1, end, b']');
             if q >= end {
                 return Tok::Bad;
             }
@@ -152,19 +177,14 @@ fn tok(p: u32, end: u32) -> Tok {
             Tok::Open { name, body: q + 1 }
         }
         _ => {
-            let mut q = p;
-            while q < end && rd8(q) != b'=' {
-                q += 1;
-            }
+            let mut q = find(p, end, b'=');
             if q >= end {
                 return Tok::Bad;
             }
             let key = trim(Span { s: p, e: q });
             q += 1;
             let vs = q;
-            while q < end && rd8(q) != b';' {
-                q += 1;
-            }
+            q = find(q, end, b';');
             if q >= end {
                 return Tok::Bad;
             }
@@ -178,17 +198,14 @@ fn tok(p: u32, end: u32) -> Tok {
 fn blank_comments(s: u32, len: u32) {
     let mut i = 0;
     while i < len {
-        if rd8(s + i) != b'/' {
-            i += 1;
-            continue;
+        i = find(s + i, s + len, b'/') - s;
+        if i >= len {
+            break;
         }
         let next = if i + 1 < len { rd8(s + i + 1) } else { 0 };
         if next == b'/' {
-            let mut j = i;
-            while j < len && rd8(s + j) != b'\n' {
-                wr8(s + j, b' ');
-                j += 1;
-            }
+            let j = find(s + i, s + len, b'\n') - s;
+            fill(s + i, j - i, b' ');
             i += 1;
         } else if next == b'*' {
             let mut end = len;
@@ -197,7 +214,11 @@ fn blank_comments(s: u32, len: u32) {
             }
             let mut j = i + 2;
             while j + 1 < len {
-                if rd8(s + j) == b'*' && rd8(s + j + 1) == b'/' {
+                j = find(s + j, s + len - 1, b'*') - s;
+                if j + 1 >= len {
+                    break;
+                }
+                if rd8(s + j + 1) == b'/' {
                     end = j + 2;
                     break;
                 }
@@ -222,8 +243,42 @@ fn blank_comments(s: u32, len: u32) {
 pub struct Doc {
     /// The end of the text.
     end: u32,
-    /// The records of the top level.
-    pub root: Span,
+    /// The body of the first top-level record `GlobalHeader`, or none.
+    pub header: Span,
+}
+
+/// The schemas the walk of a header keeps: `Schema 0` to `Schema 31`.
+pub const MAX_SCHEMAS: u32 = 32;
+/// What the walk keeps of a schema, in words: its body, its `type` key, and the bodies of its `specials`, `units` and `features`.
+pub const SCHEMA_WORDS: u32 = 10;
+pub const SCHEMA_BYTES: u32 = 4 * SCHEMA_WORDS;
+/// The bytes of the table of the schemas of a header.
+pub const SCHEMA_TABLE: u32 = SCHEMA_BYTES * MAX_SCHEMAS;
+/// The words of an entry of the table: `Schema` is word 0 and 1 (`s`, `e`), `type` 2 and 3, then the sub-records.
+const SUB_NAMES: [&[u8]; 3] = [b"specials", b"units", b"features"];
+
+/// The `Schema` the table holds for `n`, or none (no `Schema n` in the header, or an *n* the table doesn't hold).
+#[derive(Clone, Copy)]
+pub struct Schema {
+    pub body: Span,
+    pub kind: Span,
+    pub specials: Span,
+    pub units: Span,
+    pub features: Span,
+}
+
+fn span_at(a: u32) -> Span {
+    Span { s: rd32(a), e: rd32(a + 4) }
+}
+
+/// The schema `n` of the table at `table` (zeroed before the walk).
+pub fn schema_at(table: u32, n: u32) -> Option<Schema> {
+    if n >= MAX_SCHEMAS {
+        return None;
+    }
+    let a = table + SCHEMA_BYTES * n;
+    let body = span_at(a);
+    body.present().then(|| Schema { body, kind: span_at(a + 8), specials: span_at(a + 16), units: span_at(a + 24), features: span_at(a + 32) })
 }
 
 impl Doc {
@@ -233,50 +288,113 @@ impl Doc {
         let end = s + len;
         let mut p = s;
         let mut depth = 0u32;
-        let root_end;
+        let mut header = Span::NONE;
+        let mut in_header = false;
+        let mut seen = false;
         loop {
             match tok(p, end) {
                 Tok::Eof => {
                     if depth > 0 {
                         return None;
                     }
-                    root_end = end;
                     break;
                 }
                 Tok::Bad => return None,
                 Tok::Close { at, next } => {
                     if depth == 0 {
-                        root_end = at;
                         break;
                     }
                     depth -= 1;
+                    if depth == 0 && in_header {
+                        header.e = at;
+                        in_header = false;
+                    }
                     p = next;
                 }
-                Tok::Open { body, .. } => {
+                Tok::Open { name, body } => {
+                    if depth == 0 && !seen && eq_ic(name, b"GlobalHeader") {
+                        seen = true;
+                        in_header = true;
+                        header = Span { s: body, e: body };
+                    }
                     depth += 1;
                     p = body;
                 }
                 Tok::Field { next, .. } => p = next,
             }
         }
-        Some(Doc { end, root: Span { s, e: root_end } })
+        Some(Doc { end, header })
+    }
+
+    /// One walk of the header: the values of the keys `names` of the header itself (the last assignment of each), and the table at `table`
+    /// (zeroed, `SCHEMA_TABLE` bytes) of its records `Schema n`, the first of each *n*: the `type` key (the last assignment) and the first
+    /// `specials`, `units` and `features` of each.
+    pub fn header_walk<const N: usize>(&self, names: [&[u8]; N], table: u32) -> [Span; N] {
+        let mut out = [Span::NONE; N];
+        let header = self.header;
+        let (mut p, mut depth) = (header.s, 0u32);
+        // The entry of the schema being read, and the sub-record being read (0 to 2, 3 for none).
+        let (mut entry, mut sub) = (0u32, 3usize);
+        while p < header.e {
+            match tok(p, self.end) {
+                Tok::Field { key, val, next } => {
+                    if depth == 0 {
+                        let mut i = 0;
+                        while i < N {
+                            if eq_ic(key, names[i]) {
+                                out[i] = val;
+                            }
+                            i += 1;
+                        }
+                    } else if depth == 1 && entry != 0 && eq_ic(key, b"type") {
+                        wr32(entry + 8, val.s);
+                        wr32(entry + 12, val.e);
+                    }
+                    p = next;
+                }
+                Tok::Open { name, body } => {
+                    if depth == 0 {
+                        if let Some(n) = schema_index(name) {
+                            if n < MAX_SCHEMAS as u64 && rd32(table + SCHEMA_BYTES * n as u32) == 0 {
+                                entry = table + SCHEMA_BYTES * n as u32;
+                                wr32(entry, body);
+                            }
+                        }
+                    } else if depth == 1 && entry != 0 {
+                        let mut i = 0;
+                        while i < 3 {
+                            if eq_ic(name, SUB_NAMES[i]) && rd32(entry + 16 + 8 * i as u32) == 0 {
+                                sub = i;
+                                wr32(entry + 16 + 8 * i as u32, body);
+                            }
+                            i += 1;
+                        }
+                    }
+                    depth += 1;
+                    p = body;
+                }
+                Tok::Close { at, next } => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                    if depth == 1 && sub != 3 {
+                        wr32(entry + 20 + 8 * sub as u32, at);
+                        sub = 3;
+                    } else if depth == 0 && entry != 0 {
+                        wr32(entry + 4, at);
+                        entry = 0;
+                    }
+                    p = next;
+                }
+                _ => break,
+            }
+        }
+        out
     }
 
     pub fn iter(&self, body: Span) -> Iter {
         Iter { p: body.s, body_end: body.e, end: self.end }
-    }
-
-    /// The body of the first sub-record of the name.
-    pub fn record(&self, body: Span, name: &[u8]) -> Option<Span> {
-        let mut it = self.iter(body);
-        while let Some(item) = it.next() {
-            if let Item::Record(n, b) = item {
-                if eq_ic(n, name) {
-                    return Some(b);
-                }
-            }
-        }
-        None
     }
 
     /// The values of the keys in one pass over the record's fields: the last assignment of each.
@@ -306,8 +424,8 @@ impl Doc {
 pub enum Item {
     /// A field's key and value.
     Field(Span, Span),
-    /// A sub-record's name and body (between its braces).
-    Record(Span, Span),
+    /// A sub-record's body (between its braces).
+    Record(Span),
 }
 
 pub struct Iter {
@@ -326,7 +444,7 @@ impl Iter {
                 self.p = next;
                 Some(Item::Field(key, val))
             }
-            Tok::Open { name, body } => {
+            Tok::Open { body, .. } => {
                 let mut depth = 1u32;
                 let mut q = body;
                 loop {
@@ -335,7 +453,7 @@ impl Iter {
                             depth -= 1;
                             if depth == 0 {
                                 self.p = next;
-                                return Some(Item::Record(name, Span { s: body, e: at }));
+                                return Some(Item::Record(Span { s: body, e: at }));
                             }
                             q = next;
                         }
@@ -472,4 +590,26 @@ pub fn atof(sp: Span) -> f64 {
     } else {
         v
     }
+}
+
+/// *n* of a record name `Schema <n>` (decimal, no leading zeros).
+pub fn schema_index(name: Span) -> Option<u64> {
+    if !starts_ic(name, b"Schema ") || name.len() < 8 {
+        return None;
+    }
+    let digits = Span { s: name.s + 7, e: name.e };
+    if digits.len() > 10 || (digits.len() > 1 && digits.byte(0) == b'0') {
+        return None;
+    }
+    let mut v = 0u64;
+    let mut i = 0;
+    while i < digits.len() {
+        let b = digits.byte(i);
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        v = v * 10 + (b - b'0') as u64;
+        i += 1;
+    }
+    Some(v)
 }

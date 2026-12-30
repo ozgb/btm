@@ -568,11 +568,11 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     if mi.on_stack == 0 {
         mi.handles.clear();
         mi.keep.clear();
-        // the file a caller of `SelectSchema` parsed (docs/module-abi.md, 8.1)
-        mi.caller_file = match (m, slot, args.get(1)) {
-            (Module::Mission, "SelectSchema", Some(Val::I32(f))) => *f as u32,
-            _ => 0,
-        };
+        mi.caller_file = 0;
+    }
+    // the file a caller of `SelectSchema` parsed (docs/module-abi.md, 8.1): also when the module is already on the stack
+    if let (Module::Mission, "SelectSchema", Some(Val::I32(f))) = (m, slot, args.get(1)) {
+        mi.caller_file = *f as u32;
     }
     mi.on_stack += 1;
     let mark = h.scratch_top;

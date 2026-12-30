@@ -322,7 +322,15 @@ fn with_list_record<C: AsContextMut<Data = Host>, R>(c: &mut C, rec: u32, index:
     // no record is current, so that the select looks in the root
     h.mem.w32(list + 4, 0);
     let name = h.scratch_put(format!("MISSION{index}\0").as_bytes());
-    let found = name.is_some_and(|at| call_i(c, Module::Engine, "TdfFile_SelectRecord", &[list as i32, at as i32]).unwrap_or(0) != 0);
+    // an engine call that fails (the handle table full, say) ends the run with its error: it is not a missing record
+    let found = match name.map(|at| call_i(c, Module::Engine, "TdfFile_SelectRecord", &[list as i32, at as i32])) {
+        Some(Ok(v)) => v != 0,
+        Some(Err(e)) => {
+            host(c).fatal.get_or_insert(e.to_string());
+            false
+        }
+        None => false,
+    };
     let r = if found {
         let record = host(c).mem.r32(list + 4);
         Some(f(c, record))
@@ -351,7 +359,11 @@ fn list_string<C: AsContextMut<Data = Host>>(c: &mut C, record: u32, key: &str, 
             text.push(0);
             let Some(at) = host(c).scratch_put(&text) else { break };
             let args = [record as i32, buffer as i32, at as i32, n as i32, empty as i32];
-            if call_i(c, Module::Engine, "TdfRecord_GetFieldString", &args).unwrap_or(0) != 0 {
+            let got = call_i(c, Module::Engine, "TdfRecord_GetFieldString", &args).unwrap_or_else(|e| {
+                host(c).fatal.get_or_insert(e.to_string());
+                0
+            });
+            if got != 0 {
                 out = host(c).mem.cstr(buffer, n);
                 break;
             }

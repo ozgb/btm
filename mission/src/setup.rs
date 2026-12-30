@@ -73,7 +73,15 @@ pub fn select_mission(index: i32) -> i32 {
     let rec = record();
     wr32(rec + M_TNT_CHECKSUM, 0);
     wr32(rec + M_INDEX, index as u32);
+    if !has_campaign(rec) {
+        return 0;
+    }
     load(rec, Span::NONE)
+}
+
+/// Whether the record is of type 1 and holds a campaign: a slot that reads one calls no import on another (`specs/mission.md`, K7).
+fn has_campaign(rec: u32) -> bool {
+    rd32(rec + M_TYPE) == 1 && rd8(rec + M_CAMPAIGN) != 0
 }
 
 /// `LoadMissionByName` on a name that may be in the block's memory.
@@ -81,7 +89,7 @@ fn load_by_name(rec: u32, name: Span) -> i32 {
     wr32(rec + M_TNT_CHECKSUM, 0);
     match rd32(rec + M_TYPE) {
         1 => {
-            if rd8(rec + M_CAMPAIGN) == 0 {
+            if !has_campaign(rec) {
                 return 0;
             }
             let wanted = name.clamp(255);
@@ -121,6 +129,17 @@ pub fn load_mission_by_name(name: u32) -> i32 {
 
 const MAPS: &[u8] = b"Maps\\*.OTA\0";
 
+/// Whether the map file has a schema for the type 3 choice (one walk of its header). A file with no `GlobalHeader` ends the game.
+fn usable_map(doc: &crate::tdf::Doc, table: u32) -> bool {
+    if !doc.header.present() {
+        imp::fatal(b"mission: a map file with no GlobalHeader\0");
+        return false;
+    }
+    fill(table, crate::tdf::SCHEMA_TABLE, 0);
+    doc.header_walk([], table);
+    choose_schema(doc, table, 3, false).is_some()
+}
+
 /// The first usable map of the listing: its list name, in the buffer `name`.
 fn first_map(work: u32) -> Option<Span> {
     let find = work + W_FIND;
@@ -135,7 +154,7 @@ fn first_map(work: u32) -> Option<Span> {
         let dots = name.len() <= 2 && (0..name.len()).all(|i| name.byte(i) == b'.');
         if !dots && make_path(path, b"Maps", name, b"OTA") {
             if let Some(f) = File::open(path) {
-                let usable = choose_schema(&f.doc, 3, false).is_some();
+                let usable = usable_map(&f.doc, work + W_SCHEMAS);
                 f.close();
                 if usable {
                     found = Some(name);
