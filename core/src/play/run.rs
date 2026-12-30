@@ -907,7 +907,7 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
     em::set_mission_type(c, st.game_type as i32).map_err(|e| e.to_string())?;
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
-    super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);
+    super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission).map_err(|e| e.to_string())?;
     if sc.share_sight {
         super::eslots_players::share_sight(host(c));
     }
