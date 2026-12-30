@@ -13,6 +13,13 @@ const SKIRMISH: (i32, i32) = (320, 220);
 const START: (i32, i32) = (540, 410);
 const OPTIONS_EXIT: (i32, i32) = (64, 258);
 const OPTIONS_SAVE: (i32, i32) = (64, 318);
+const OPTIONS_LOAD: (i32, i32) = (64, 348);
+const SINGLE_LOAD: (i32, i32) = (320, 280);
+const NEW_CAMPAIGN: (i32, i32) = (320, 190);
+/// `SaveGame` of the end mission screen.
+const END_SAVE: (i32, i32) = (80, 360);
+/// `DELETE` of the save screen.
+const DELETE: (i32, i32) = (496, 244);
 const EXIT_TO_MENU: (i32, i32) = (384, 192);
 const YES: (i32, i32) = (292, 260);
 const MAIN_MENU: (i32, i32) = (320, 426);
@@ -22,6 +29,7 @@ const LARGER_BY: (i32, i32) = ((LARGER.0 - 640) / 2, (LARGER.1 - 480) / 2);
 const CTRL: u32 = 0x11;
 const F2: u32 = 0x71;
 const ENTER: u32 = 0xd;
+const ESC: u32 = 0x1b;
 
 /// A script for `--headless`: every step takes some frames, a tick each in a match.
 #[derive(Default)]
@@ -50,6 +58,12 @@ impl Script {
     fn key(&mut self, code: u32) {
         self.line(&format!("key down {code}"));
         self.line(&format!("key up {code}"));
+        self.wait(6);
+    }
+
+    /// A key that comes as a character, as Enter and Esc do.
+    fn typed(&mut self, code: u32) {
+        self.line(&format!("char {code}"));
         self.wait(6);
     }
 
@@ -156,27 +170,6 @@ fn a_skirmish_after_one_that_was_left_is_a_new_match() {
     s.wait(10);
     s.skirmish();
     s.play("left-match").two_new_matches();
-}
-
-/// btm writes no saved game: `Save Game` says so in a box, in place of a screen that closes as if it had saved.
-#[test]
-fn save_game_says_that_nothing_is_saved() {
-    let mut s = Script::default();
-    s.wait(6);
-    s.skirmish();
-    s.key(F2);
-    // the pointer where it clicks, for the pictures to differ by the box alone
-    s.line(&format!("mouse move {} {}", OPTIONS_SAVE.0, OPTIONS_SAVE.1));
-    s.wait(6);
-    s.shot();
-    s.click(OPTIONS_SAVE);
-    s.shot();
-    s.key(ENTER);
-    s.shot();
-    let p = s.play("save-game");
-    let [_, menu, said, closed] = &p.pictures[..] else { panic!("{}", p.text) };
-    assert!(said != menu, "no box: {}", p.text);
-    assert!(closed == menu, "OK did not leave the options menu as it was: {}", p.text);
 }
 
 #[test]
@@ -298,4 +291,199 @@ fn the_sparks_of_the_main_menu_move() {
     let played = s.play("sparks");
     let [first, second] = &played.pictures[..] else { panic!("{}", played.text) };
     assert!(first != second, "{}", played.text);
+}
+
+/// A folder of saved games that a test keeps over its runs.
+struct SaveFolder(Dir);
+
+impl SaveFolder {
+    fn new(name: &str) -> SaveFolder {
+        let dir = std::env::temp_dir().join(format!("btm-playtest-saves-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        SaveFolder(Dir(dir))
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.0 .0.join(format!("{name}.btmsave"))
+    }
+
+    fn files(&self) -> usize {
+        std::fs::read_dir(&self.0 .0).unwrap().count()
+    }
+
+    fn play(&self, script: Script, name: &str) -> Played {
+        script.play_with(name, |run, _| {
+            run.arg("--saves").arg(&self.0 .0);
+        })
+    }
+}
+
+impl Script {
+    /// A skirmish with its save screen open over it: the F2 menu's `Save Game`.
+    fn save_screen(&mut self) {
+        self.key(F2);
+        self.click(OPTIONS_SAVE);
+    }
+
+    /// Saves under the name the screen has, after `typed` is added to it, and leaves the F2 menu.
+    fn save(&mut self, typed: &str) {
+        self.save_screen();
+        for c in typed.chars() {
+            self.line(&format!("char {c}"));
+        }
+        self.typed(ENTER);
+        self.typed(ESC);
+    }
+
+    /// From the main menu: the load screen's newest game, loaded.
+    fn load_from_menus(&mut self) {
+        self.wait(6);
+        self.click(SINGLE);
+        self.click(SINGLE_LOAD);
+        self.typed(ENTER);
+        self.wait(30);
+    }
+}
+
+#[test]
+fn a_saved_skirmish_goes_on_in_a_new_run() {
+    let saves = SaveFolder::new("new-run");
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.wait(100);
+    s.key(F2);
+    // the F2 menu stands the match still: the tick that is saved
+    s.shot();
+    s.click(OPTIONS_SAVE);
+    for c in "one".chars() {
+        s.line(&format!("char {c}"));
+    }
+    s.typed(ENTER);
+    let p = saves.play(s, "save-new-run");
+    let saved = p.ticks[1];
+    assert!(saves.file("one").is_file(), "{}", p.text);
+
+    let mut s = Script::default();
+    s.load_from_menus();
+    s.shot();
+    let p = saves.play(s, "load-new-run");
+    let at = p.ticks[0];
+    assert!(at > saved && at < saved + 60, "saved at {saved}, at {at} after the load: {}", p.text);
+}
+
+#[test]
+fn a_load_inside_a_match_goes_back_to_the_save() {
+    let saves = SaveFolder::new("in-match");
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.save("one");
+    s.shot();
+    s.wait(200);
+    s.shot();
+    s.key(F2);
+    s.click(OPTIONS_LOAD);
+    s.typed(ENTER);
+    s.wait(30);
+    s.shot();
+    let p = saves.play(s, "load-in-match");
+    let [_, saved, later, again] = p.ticks[..] else { panic!("{}", p.text) };
+    assert!(later > saved + 150 && again >= saved - 20 && again < later - 100, "{:?}: {}", p.ticks, p.text);
+}
+
+#[test]
+fn a_save_under_a_name_that_is_there_takes_its_place_and_delete_removes_it() {
+    let saves = SaveFolder::new("replace");
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.save("one");
+    s.wait(200);
+    // the screen has the name of the selected game
+    s.save("");
+    s.shot();
+    let p = saves.play(s, "replace");
+    let second = p.ticks[1];
+    assert_eq!(saves.files(), 1, "{}", p.text);
+    let mut s = Script::default();
+    s.load_from_menus();
+    s.shot();
+    let p = saves.play(s, "replaced");
+    assert!(p.ticks[0] + 60 > second && p.ticks[0] > 200, "saved again by {second}, at {}: {}", p.ticks[0], p.text);
+
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.save_screen();
+    s.click(DELETE);
+    s.shot();
+    let p = saves.play(s, "delete");
+    assert_eq!(saves.files(), 0, "{}", p.text);
+}
+
+/// A save that is accepted and then cannot be restored leaves the session at the main menu, which says why.
+#[test]
+fn a_saved_game_that_cannot_be_restored_leaves_the_menus() {
+    let saves = SaveFolder::new("not-restored");
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    s.save("one");
+    let p = saves.play(s, "not-restored-save");
+    let file = saves.file("one");
+    let mut bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{e}: {}", p.text));
+    // the header's hash of the match as it loads: another one is not what the load gives
+    let key = b"\"load\":\"";
+    let at = bytes.windows(key.len()).position(|w| w == key).expect("the header") + key.len();
+    bytes[at..at + 16].iter_mut().for_each(|c| *c = if *c == b'0' { b'1' } else { b'0' });
+    std::fs::write(&file, &bytes).unwrap();
+
+    let mut s = Script::default();
+    s.load_from_menus();
+    s.wait(30);
+    // the box closes, and a skirmish starts from the menus
+    s.typed(ENTER);
+    s.skirmish();
+    let p = saves.play(s, "not-restored-load");
+    assert!(p.text.contains("saved games: "), "{}", p.text);
+    assert!(p.ticks[0] > 0, "{:?}: {}", p.ticks, p.text);
+}
+
+/// The end mission screen's `Save Game` keeps the start of the mission selected in its list: after a lost first mission, the first.
+#[test]
+fn a_save_after_a_mission_starts_that_mission_in_a_new_run() {
+    let saves = SaveFolder::new("mission");
+    let mut s = Script::default();
+    s.wait(6);
+    s.click(SINGLE);
+    s.click(NEW_CAMPAIGN);
+    s.wait(10);
+    // the new game screen's Start, then the briefing's
+    s.click(START);
+    s.wait(10);
+    s.click(START);
+    s.wait(60);
+    s.shot();
+    s.ctrl('C');
+    s.ctrl('D');
+    s.wait(500);
+    s.shot();
+    s.click(END_SAVE);
+    for c in "next".chars() {
+        s.line(&format!("char {c}"));
+    }
+    s.typed(ENTER);
+    s.shot();
+    let p = saves.play(s, "mission-save");
+    assert!(saves.file("next").is_file(), "{}", p.text);
+
+    let mut s = Script::default();
+    s.load_from_menus();
+    s.wait(30);
+    s.shot();
+    let p = saves.play(s, "mission-load");
+    assert!(p.ticks[0] > 0 && p.ticks[0] < 80, "{:?}: {}", p.ticks, p.text);
+    assert_eq!(p.matches.len(), 1, "{}", p.text);
 }

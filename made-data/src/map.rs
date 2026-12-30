@@ -91,4 +91,49 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
         });
     });
     out.push((format!("maps/{MAP}.ota"), ota));
+    campaign(out);
+}
+
+/// The made campaign, of two missions on the map above, each in files of its own: a commander against one.
+pub const CAMPAIGN: &str = "Arm Campaign";
+pub const MISSIONS: [&str; 2] = ["Made One", "Made Two"];
+
+fn campaign(out: &mut Vec<(String, Vec<u8>)>) {
+    let camp = tdf::file(|t| {
+        t.section("HEADER", |t| t.key("campaignside", "ALL"));
+        for (i, name) in MISSIONS.iter().enumerate() {
+            t.section(format!("MISSION{i}"), |t| {
+                t.key("missionname", name);
+                t.key("missionfile", format!("{name}.ota"));
+            });
+        }
+    });
+    out.push((format!("camps/{CAMPAIGN}.tdf"), camp));
+    let tnt = out.iter().find(|(p, _)| *p == format!("maps/{MAP}.tnt")).expect("the map").1.clone();
+    for name in MISSIONS {
+        let ota = tdf::file(|t| {
+            t.section("GlobalHeader", |t| {
+                t.key("missionname", name);
+                t.key("planet", "Made Planet");
+                t.keys("minwindspeed=5 maxwindspeed=20 gravity=112 tidalstrength=20 solarstrength=20 lavaworld=0 killmul=50 timemul=0");
+                t.section("Schema 0", |t| {
+                    t.key("Type", "Medium");
+                    t.key("aiprofile", "default");
+                    t.keys("SurfaceMetal=2 HumanMetal=1000 HumanEnergy=1000 ComputerMetal=1000 ComputerEnergy=1000");
+                    t.section("units", |t| {
+                        for (i, (unit, player, (x, z))) in [("ARMCOM", 1, STARTS[0]), ("CORCOM", 2, STARTS[1])].iter().enumerate() {
+                            t.section(format!("unit{i}"), |t| {
+                                t.key("Unitname", unit);
+                                t.key("Player", player);
+                                t.key("XPos", x);
+                                t.key("ZPos", z);
+                            });
+                        }
+                    });
+                });
+            });
+        });
+        out.push((format!("maps/{name}.tnt"), tnt.clone()));
+        out.push((format!("maps/{name}.ota"), ota));
+    }
 }

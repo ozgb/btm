@@ -11,6 +11,7 @@ use files::write::GafWriteFrame;
 enum Kind {
     Button = 1,
     List = 2,
+    Input = 3,
     Slider = 4,
     Label = 5,
     HotSpot = 6,
@@ -108,7 +109,7 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
         out.push(gui(&format!("{prefix}MAIN2"), panel, "", &[]));
         out.push(gui(&format!("{prefix}GEN"), panel, "", &[]));
     }
-    let options = [("PREFS", "Options"), ("MISSION", "Briefing"), ("EXIT", "Exit"), ("OK", "Resume"), ("SAVEGAME", "Save Game")];
+    let options = [("PREFS", "Options"), ("MISSION", "Briefing"), ("EXIT", "Exit"), ("OK", "Resume"), ("SAVEGAME", "Save Game"), ("LOADGAME", "Load Game")];
     out.push(gui("ARMOPT", panel, "crdefault=OK escdefault=OK defaultfocus=OK", &column([16, 60], NARROW, &options)));
     let exit = [("MAINMENU", "Exit to Menu"), ("EXITGAME", "Exit Game"), ("RESTART", "Restart"), ("CANCEL", "Cancel")];
     out.push(gui("EXITMENU", [300, 160, 150, 150], "escdefault=CANCEL", &column([15, 20], WIDE, &exit)));
@@ -116,8 +117,35 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     out.push(gui("YESORNO", [120, 190, 400, 100], "", &question));
     let message = [("TITLE", Label, [10, 10, 300, 40], "", ""), ("OK", Button, [112, 60, 96, 20], "OK", "")];
     out.push(gui("MSGBOX", [160, 190, 320, 100], "crdefault=OK escdefault=OK", &message));
+    // the saved games: the list, the name and the summary of the selected one
+    let saves = [
+        ("GAMES", List, [65, 71, 242, 176], "", ""),
+        ("LOAD", Button, [353, 324, 96, 20], "OK", ""),
+        ("CANCEL", Button, [353, 359, 96, 20], "Cancel", ""),
+        ("SLIDER", Slider, [317, 63, 16, 184], "", "range=178 knobsize=20"),
+        ("GAMENAME", Input, [111, 275, 230, 20], "", "maxchars=20"),
+        ("GAMETYPE", Label, [162, 315, 147, 12], "", ""),
+        ("MISSION", Label, [162, 346, 157, 12], "", ""),
+        ("TIME", Label, [162, 378, 155, 12], "", ""),
+        ("SIDE", Label, [162, 330, 157, 12], "", ""),
+        ("RADAR", HotSpot, [348, 71, 121, 113], "", ""),
+        ("DIFF", Label, [162, 362, 155, 12], "", ""),
+        ("DELETE", Button, [367, 207, 96, 20], "Delete Game", ""),
+    ];
+    out.push(gui("LOADGAME", [81, 27, 494, 420], "crdefault=LOAD escdefault=CANCEL", &saves));
+    // the campaign: its start, the briefing and, after a mission, the list of them
+    let new_game = [("Start", Button, [480, 400, 120, 20], "Start", ""), ("PrevMenu", Button, [40, 400, 120, 20], "Previous Menu", "")];
+    let lists = [("Campaign", List, [20, 20, 220, 100], "", ""), ("Missions", List, [20, 160, 220, 100], "", "")];
+    out.push(gui("NEWGAME", full, "crdefault=Start escdefault=PrevMenu", &[&new_game[..], &lists[..]].concat()));
+    out.push(gui("MSNBRIEF", full, "crdefault=Start escdefault=PrevMenu", &new_game));
     // the end of a match, whose handler sets the button's height on the screen
-    out.push(gui("ENDMSN", full, "escdefault=MainMenu", &[("MainMenu", Button, [260, 416, 120, 20], "Main Menu", "")]));
+    let end = [
+        ("MainMenu", Button, [260, 416, 120, 20], "Main Menu", ""),
+        ("Missions", List, [20, 40, 200, 100], "", ""),
+        ("LoadGame", Button, [20, 380, 120, 20], "Load Game", ""),
+        ("SaveGame", Button, [20, 350, 120, 20], "Save Game", ""),
+    ];
+    out.push(gui("ENDMSN", full, "escdefault=MainMenu", &end));
     pictures(out);
 }
 
