@@ -57,7 +57,7 @@ block, the region included (section 3). They are the engine's saved game slots (
 `SavePlayers`, `LoadConditions`, `SaveConditions`), the engine's freeing of the player slots at the end of a match
 (`FreePlayers`), `LoadDefaultAIScript` (no caller: it runs `ai.LoadProfiles` and nothing else, ABI 18.9, "What stays in
 `engine`"), `UpdateBlink` (presentation) and `WriteState` (a dump query, ABI 9.3, "What stays in the engine"). Since
-`interfaces-v266` (#1966) (the entry is the same from `interfaces-v266`) the seven setup slots of section 18.9 are the module's own exports: `SetupPlayerSlot`,
+`interfaces-v266` (#1966) (the entry is the same from `interfaces-v266` to `interfaces-v270`) the seven setup slots of section 18.9 are the module's own exports: `SetupPlayerSlot`,
 `InitPlayerResources`, `RebuildAIFeatureCells`, `NewConditions`, `RegisterConditions`, `DeleteConditions` and
 `FreeConditions`. `InitPlayers` is the module's own load slot (section 18.1), and the host runs the native default of
 a setup slot only for an entry whose module it does not load. This spec describes also what the engine's slots leave in
@@ -238,10 +238,9 @@ which a recording writes `Unit#n`.
   32-bit word at 4, the handle of the record the caller selected, and passes it, as it is, to the two TDF imports; it never reads through
   the handle and never writes the `TdfFile`. A handle is valid only inside the outermost call that holds it, and the call shares
   the table of the mission call that passes the file (ABI 18.3, "The one file read through the TDF services").
-- **The options table** (`InitPlayerResources`, game type 2): `Game.options` holds the table of the skirmish's options. `kit:layout.json`
-  gives the field as a pointer to a record it does not describe (K11). The module reads two of its ints for a player *p* from 0 to 9: the
+- **The options table** (`InitPlayerResources`, game type 2): `Game.options` is a raw pointer field of the block: it holds a linear address, 0 for null, not a block offset (`kit:docs/module-abi.md`, section 7.1, "A raw pointer field of the block is a linear address"). It addresses the table of the skirmish's options (`kit:layout.json`, `SkirmishOptionsTable`, which starts with 11 entries of `SkirmishPlayer`). The module reads two of its ints for a player *p* from 0 to 9: the
   entry of *p* is 24 bytes at 24·*p* of the table, six 32-bit ints (the controller, the side, the ally group, the metal, the energy and the
-  colour), and the module reads the metal at 12 and the energy at 16 of the entry.
+  colour), and the module reads the metal at 12 and the energy at 16 of the entry. The module reads the table and never writes it.
 - **What the module builds for an import** lives on its stack or in its window: the `EconomySpend` of
   `economy.Spend` (24 bytes: `kind` 3, `player`, `unit` 0, `resources`, `energy`, `metal`), the effects and
   events it gives `Emit`, the argument array of `services.RecordSimEvent`, the `Vec3` of a position, the
@@ -285,19 +284,14 @@ were closed by the kit at `interfaces-v110`, and K2 and K3 at `interfaces-v68`, 
   makes it change nothing with outcome 0 (section 4, `Apply`).
 - **K8, a respawn whose `units.CreateUnit` gives null** has no defined result in the reference, and no
   gate can judge one, so this spec leaves it open (section 4, "The respawn").
-- **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: closed at `interfaces-v266`, whose entry (the same in `interfaces-v268`) lists
+- **K9, `InitPlayers` of a slot whose `explored` is not null on entry**: closed at `interfaces-v266`, whose entry (the same through `interfaces-v270`) lists
   `services.SimFree` (for the conditions). The reference frees an old array before it allocates the new one, and this spec has
   the module do the same (section 4, `InitPlayers`). No load has a non-null `explored`, so no recording shows it.
 - **K10, a commander name for a `side` of 5 or more**: `Game.sideDefs` has 5 entries, so the respawn (section 4, "The
   respawn") and the conditions (section 4, "Conditions") have no name to read for such a `side`, and no gate can
   judge one, so this spec leaves it open.
 - **K11, the options table of `InitPlayerResources`**: in a game of game type 2 the slot reads the metal and the energy of each
-  player from the skirmish's options, which `Game.options` points at. `kit:layout.json` types the field as a pointer to a record it
-  does not hold (the same table that `specs/mission.md` reads the controllers from), `kit:docs/module-abi.md` section 7.1 says a
-  pointer stored in the block is a block offset but names only the `Ref` fields, and no recording holds a read of the table. This spec
-  states the entry's layout (section 2, "Arguments outside the block") from the reference and reads the field as a block offset (0 is
-  null), as section 7.1 says of a pointer stored in the block. A core that stores another kind of address there is outside what this
-  spec states. A null table in game type 2 has no defined result in the reference, and no gate reaches it: it is outside the contract. The rest of the game-type-2 branch of `InitPlayerResources` (step 3 of that slot) is required: the tick-1 traces of the skirmish scenarios judge it, and the module writes the values of step 3. The gap is what the kit does not show: no recording holds a read of the table, and the kit gives neither the record of the table nor the kind of address the field holds; this spec states the entry layout from the reference.
+  player from the skirmish's options, which `Game.options` points at. The kit settles the field and the record: `kit:docs/module-abi.md` section 7.1 says a raw (non-`Ref`) pointer field of the block holds a linear address, 0 for null, and names `Game.options`; `kit:layout.json` holds `SkirmishOptionsTable` (11 entries of 24 bytes, `SkirmishPlayer`: the controller, the side, the ally group, the metal at 12, the energy at 16 and the colour). The module reads entry *p* at 24·*p* of the linear address. What stays a gap is that no recording holds a read of the table: the tick-1 traces of the skirmish scenarios judge the branch, so the module writes the values of step 3 of `InitPlayerResources`. A null table in game type 2 has no defined result in the reference, and no gate reaches it: it is outside the contract.
 - **K12, the language of the names**: `SetupPlayerSlot` writes the player names `Player`, `Arm` and `Core`. A game with a language table could give other texts for the names that go through it, and the entry lists no import that
   translates (ABI 18.3, "The data language directory": the player's language is outside the contract). The module writes the three English
   texts, and no recording or scenario of the kit has a table.
@@ -420,7 +414,7 @@ the marker 0x12345678 until the centre is put on the ground (section 4).
   `unitDefIndex` (16 bits; 0 is an empty slot), `motion` (`Ref`, null for a unit that doesn't move), `buildLeft`
   (float), `postTransferHoldoff` (int), `carrier` (`Ref<Unit>`), `cell` (`Point16`, signed `x`, `y`).
 - `UnitDef.unitname` (32 bytes, NUL-terminated).
-- By the setup slots: `Game.options` (a block offset to the options table, K11) and `Game.width`, `Game.height` (`InitPlayers`);
+- By the setup slots: `Game.options` (a linear address of the options table, 0 for null, K11) and `Game.width`, `Game.height` (`InitPlayers`);
   `Player.name` and `Player.fullName` (30 bytes each; `SetupPlayerSlot` copies `name`'s text into `fullName`); `Player.info`'s `side`,
   `host`, `energy` and `metal`; `Player.ai` and `Player.type` (`RebuildAIFeatureCells`, `InitPlayers`); the conditions object's counts
   and lists (`FreeConditions`, `DeleteConditions`); the class word table (entry *i* at 0x10100000 + 4·*i*, `RegisterConditions`);
@@ -1180,7 +1174,7 @@ lines give 0 after the call, and the block holds 0 there. The halving of an odd 
 
 ## 8. Kit version
 
-Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against, with players at `kit:interfaces/players.h` version 5.5
+Kit `interfaces-v270` and `reference-traces-v129`, the versions the gate judges against, with players at `kit:interfaces/players.h` version 5.5
 (with `PLAYERS_SET_WATCHING`, kind 206). The imports are against `players` 5, `mission` 2, `units` 7, `map` 9, `features` 5, `network` 2,
 `los_radar` 5, `pathfinding` 4, `movement` 5, `ai` 6, `economy` 5 and `services` 4. The entry exports the load slot `InitPlayers` and, since `interfaces-v266` (#1966), the seven setup slots
 (ABI section 18.9), lists the imports of other subsystems and `services.LoadAlloc` for the load (section 2), adds `ai.RebuildFeatureCells`,
@@ -1190,7 +1184,7 @@ load recording is `skirmish2` (`kit:tests/replay/loads.json`), and the other rec
 The NaNs rule is stated at `interfaces-v237`, the first kit that has the canonical-NaN rule (ABI section 3.3), and the manifest entry's budgets of
 section 2 are the entry's at the pin (provisional, since the entry is `blocked`). The pin above holds for the rest of this spec.
 
-What the entry of `interfaces-v266` to `interfaces-v268` settles, which this spec relies on:
+What the entry of `interfaces-v266` to `interfaces-v270` settles (the players entry is the same in all of them), which this spec relies on:
 
 - the seven setup slots are exports of the module, and the host runs the native default of a slot only for an entry whose module it does not load
   (ABI 18.9); no recording holds a call of one, and the traces of the scenarios that reach each judge it (section 2, "Kit gaps", K14);
