@@ -10,7 +10,7 @@ engine_slots! {
     (Players, "UpdateBlink", update_blink),
 }
 
-/// The table `Game.options` points at (a linear address): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
+/// The table `Game.options` points at (a linear address, ABI 7.1): ten entries of six ints, as `specs/players.md` ("Arguments outside the block") has
 /// them, of which the module reads the metal and the energy.
 pub mod opt {
     pub const SIZE: u32 = 24;

@@ -52,6 +52,9 @@ pub fn resolve(name: &str) -> Option<Native> {
             layout_in(c, "TdfFile_Destruct", a)?;
             engine_slot(c, "TdfFile_Destruct", p, r)?;
             release_file(c, a);
+            // the file is empty now and its memory may be freed before the call returns: nothing is written back to it
+            let m = table_module(host(c));
+            host(c).mods[m as usize].keep.retain(|f| *f != a);
             Ok(())
         },
         "TdfFile_LoadFile" => |c, p, r| {
@@ -74,6 +77,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             engine_slot(c, "TdfFile_SelectRecord", p, r)?;
             layout_out(c, file)
         },
+        "TdfFile_SelectRecordAt" => select_record_at,
         "TdfRecord_GetFieldInt" => |c, p, r| {
             string(c, "TdfRecord_GetFieldInt", 1, au32(p, 1))?;
             record_slot(c, "TdfRecord_GetFieldInt", p, r)
@@ -89,9 +93,10 @@ pub fn resolve(name: &str) -> Option<Native> {
                 return refuse(c, "TdfRecord_GetFieldString", "the buffer size is below 1");
             }
             check(c, "TdfRecord_GetFieldString", 1, dst, size as usize)?;
-            let defv = string(c, "TdfRecord_GetFieldString", 4, def)?;
+            // a null default copies nothing
+            let defv = if def == 0 { Vec::new() } else { string(c, "TdfRecord_GetFieldString", 4, def)? };
             // copying the default whole must not pass the memory's end
-            if !host(c).mem.ok(dst, defv.len() + 1) {
+            if def != 0 && !host(c).mem.ok(dst, defv.len() + 1) {
                 return refuse(c, "TdfRecord_GetFieldString", "the default runs past the module memory");
             }
             record_slot(c, "TdfRecord_GetFieldString", p, r)
@@ -218,8 +223,45 @@ fn build_data_path(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result
 /// The table of handles of the module whose import is running: its outermost call's (docs/module-abi.md, 8.1).
 pub(super) fn table<'a, C: AsContextMut<Data = Host>>(c: &'a mut C) -> &'a mut Vec<Option<Handle>> {
     let h = host(c);
-    let m = h.stack.last().map(|x| x.0).unwrap_or(Module::Engine);
+    let m = table_module(h);
     &mut h.mods[m as usize].handles
+}
+
+/// The module whose table the running import uses.
+fn table_module(h: &Host) -> Module {
+    let mut m = h.stack.last().map(|x| x.0).unwrap_or(Module::Engine);
+    // `players.RegisterConditions`, called by the mission module with its own `TdfFile`, reads the records the mission module's calls made
+    if m == Module::Players && h.stack.len() >= 2 && h.stack[h.stack.len() - 2].0 == Module::Mission {
+        m = Module::Mission;
+    }
+    m
+}
+
+/// Whether the words of the file at `file` are the engine's records between calls (8.1): a layout in the block (the campaign file of the
+/// `Mission` record) or the `TdfFile` the caller of the running `SelectSchema` parsed.
+fn engine_file(h: &Host, file: u32) -> bool {
+    let m = table_module(h);
+    (file >= BLOCK_BASE && file < BLOCK_BASE + h.block_size) || (file != 0 && h.mods[m as usize].caller_file == file)
+}
+
+/// The outermost call of module `m` returns: the files it kept (8.1) take the engine's records back in their `root` and `current` words, and
+/// the handles are gone.
+pub(super) fn release_table(h: &mut Host, m: Module) {
+    let keep = std::mem::take(&mut h.mods[m as usize].keep);
+    for file in keep {
+        for off in [0, 4] {
+            let w = h.mem.r32(file + off);
+            if w == 0 {
+                continue;
+            }
+            if let Some(e) = h.mods[m as usize].handles.get(w as usize - 1).copied().flatten().filter(|e| e.file == file) {
+                h.mem.w32(file + off, e.addr);
+            }
+        }
+    }
+    let mi = &mut h.mods[m as usize];
+    mi.handles.clear();
+    mi.caller_file = 0;
 }
 
 /// The record of a handle, or the refusal of a null or unknown one.
@@ -272,18 +314,62 @@ fn mission_record(c: &mut Caller<'_, Host>, name: &str, p: &[Val], r: &mut [Val]
 
 /// Before a `TdfFile_*` slot: the handles in the layout's `root` and `current` words become the records' addresses.
 fn layout_in(c: &mut Caller<'_, Host>, name: &str, file: u32) -> Result<(), crate::wasm::Error> {
+    adopt(c, file)?;
     for off in [0, 4] {
         let hnd = host(c).mem.r32(file + off);
         if hnd != 0 {
             let addr = record_of(c, name, hnd)?;
+            // a handle in a file's word names a record of that file (8.1, "A file the caller parsed")
+            if table(c).get(hnd as usize - 1).copied().flatten().is_some_and(|e| e.file != file) {
+                return refuse(c, name, &format!("handle {hnd} names a record of another file"));
+            }
             host(c).mem.w32(file + off, addr);
         }
     }
     Ok(())
 }
 
+/// The first import this call that is given a file whose words are the engine's records takes them as handles (8.1, "A file the engine keeps").
+fn adopt(c: &mut Caller<'_, Host>, file: u32) -> Result<(), crate::wasm::Error> {
+    if engine_file(host(c), file) && !table(c).iter().flatten().any(|e| e.file == file) {
+        layout_out(c, file)?;
+    }
+    Ok(())
+}
+
+/// `TdfFile_SelectRecordAt(file, index)`: the child at `index` of the current record (of the root when none is current), answered by the host
+/// from the engine's records, whose first two words are the first child and the next sibling (`engine/src/tdf.rs`; the engine module has no slot for it).
+fn select_record_at(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
+    let name = "TdfFile_SelectRecordAt";
+    let (file, index) = (au32(p, 0), ai32(p, 1));
+    check(c, name, 0, file, 12)?;
+    layout_in(c, name, file)?;
+    let m = host(c).mem;
+    let current = m.r32(file + 4);
+    let from = if current != 0 { current } else { m.r32(file) };
+    let mut found = 0;
+    if from != 0 && index >= 0 {
+        found = m.r32(from);
+        let mut i = 0;
+        while found != 0 && i < index {
+            found = m.r32(found + 4);
+            i += 1;
+        }
+    }
+    m.w32(file + 4, found);
+    ret_i32(r, (found != 0) as i32);
+    layout_out(c, file)
+}
+
 /// After a `TdfFile_*` slot: the addresses it left in the layout become handles, a record's by first use.
 pub(super) fn layout_out<C: AsContextMut<Data = Host>>(c: &mut C, file: u32) -> Result<(), crate::wasm::Error> {
+    if engine_file(host(c), file) {
+        let m = table_module(host(c));
+        let keep = &mut host(c).mods[m as usize].keep;
+        if !keep.contains(&file) {
+            keep.push(file);
+        }
+    }
     for off in [0, 4] {
         let addr = host(c).mem.r32(file + off);
         if addr == 0 {
@@ -364,7 +450,8 @@ fn emit(c: &mut Caller<'_, Host>, p: &[Val], _r: &mut [Val]) -> Result<(), crate
             return refuse(c, "Emit", "the weapon slot is outside the table of weapons");
         }
     }
-    publish(c, caller, &effect)
+    // mission has no outbox of its own: its publishes (the three wind_meteors kinds of a load) are the engine's (docs/module-abi.md, 18.3)
+    publish(c, if caller == Module::Mission { Module::Engine } else { caller }, &effect)
 }
 
 /// The calls of the `network` group (`interfaces/network.h`), each answered by the engine module's slot of the same name: outside a net

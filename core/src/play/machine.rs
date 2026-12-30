@@ -380,6 +380,13 @@ fn log_call<C: AsContextMut<Data = Host>>(c: &mut C, m: Module, slot: &str) {
 fn invoke_slot<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Val], results: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let m = s.module;
     log_call(c, m, s.name);
+    // the game registers the rest of its data archives before it loads a campaign (the files service mounts ten `.hpi` files at a time);
+    // the module cannot, so the engine does it for every caller of the slot (the menus and the scenario setup alike)
+    if m == Module::Mission && s.name == "LoadCampaign" {
+        if let Some(f) = host(c).files.as_mut() {
+            f.mount();
+        }
+    }
     match s.extra {
         Extra::None => {}
         Extra::SweetSpot => return sweet_spot(c, s, args, results),
@@ -560,6 +567,12 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     let mi = &mut h.mods[m as usize];
     if mi.on_stack == 0 {
         mi.handles.clear();
+        mi.keep.clear();
+        mi.caller_file = 0;
+    }
+    // the file a caller of `SelectSchema` parsed (docs/module-abi.md, 8.1): also when the module is already on the stack
+    if let (Module::Mission, "SelectSchema", Some(Val::I32(f))) = (m, slot, args.get(1)) {
+        mi.caller_file = *f as u32;
     }
     mi.on_stack += 1;
     let mark = h.scratch_top;
@@ -611,7 +624,7 @@ fn invoke_slot_raw<C: AsContextMut<Data = Host>>(c: &mut C, s: &Slot, args: &[Va
     let mi = &mut h.mods[m as usize];
     mi.on_stack -= 1;
     if mi.on_stack == 0 {
-        mi.handles.clear();
+        super::services::release_table(h, m);
     }
     if let Err(e) = &r {
         if h.fatal.is_none() {
@@ -1293,6 +1306,8 @@ impl Machine {
                 fuel_set,
                 on_stack: 0,
                 handles: Vec::new(),
+                keep: Vec::new(),
+                caller_file: 0,
             });
             #[cfg(feature = "mods")]
             if let (Some(k), Some(raises)) = (self.store.data_mut().hooks.as_deref_mut(), own.manifest["raises"].as_array()) {
@@ -1327,6 +1342,8 @@ impl Machine {
                 fuel_set: None,
                 on_stack: 0,
                 handles: Vec::new(),
+                keep: Vec::new(),
+                caller_file: 0,
             });
             v.push(info);
         }

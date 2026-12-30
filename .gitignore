@@ -37,3 +37,4 @@ __pycache__/
 core/modules/
 core/tools/statehash-test/target/
 core/src/play/refcalls.txt
+mission/tools/hosttest/target/

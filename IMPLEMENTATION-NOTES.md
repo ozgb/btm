@@ -2,6 +2,32 @@
 
 units: see units/IMPLEMENTATION-NOTES.md.
 
+# mission implementation notes
+
+The mission module is updated to `specs/mission.md` (kit `interfaces-v270` when written, judged at `interfaces-v271` since the last section; later sections give the rounds up to the fourth review): the seven setup slots are exports now, with the manifest entry's new imports and publishes.
+Details are in `mission/IMPLEMENTATION-NOTES.md` and `mission/NONCONFORMANT.md`.
+
+## What was built
+- **Module** (`mission/`): the TDF reader and the load in `no_std` Rust over raw block access, the 12 queries kept, `build.sh` with the NaN and fuel passes and the name section dropped.
+- **Core** (`core/`): the natives of the seven slots, the native mission loader, the schema choice, the map list and the meteor publish are removed. `load_match_mission`, the scenario setup and
+  `AdvanceMission` call the module's exports; `Emit` of kinds 64, 65 and 66 by the mission module is published from the engine outbox (ABI 18.3); `core/manifest.json` leaves the seven slots out of
+  mission's `engine` list and declares `signatures.players` for the three conditions slots the module imports (players' entry still keeps them in `engine`); the combined manifest is regenerated.
+  The tests of the native loader run against the module.
+
+## Verdicts, in order
+1. req1: `equal` (both recordings of `mission`, recordings route, budgets not judged).
+
+## Checks before the hand-over
+- `sh mission/build.sh`: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21182 -> 20006 bytes`.
+- `python3 -I tools/manifest.py check`: exit 0.
+- `cargo clippy --target x86_64-unknown-linux-musl --locked --all-targets -- -D warnings` in `core/`: clean (the host's default target fails on this machine's proc-macro build, so the musl target is used).
+- `cargo test --target x86_64-unknown-linux-musl --locked` in `core/`: 148 passed, 1 failed: `the_multiplayer_presentation_fits`, because `core/modules/presentation_mp.wasm` is an empty placeholder in this checkout (the presentation variants were not built here); it does not involve mission.
+
+## Where the spec or kit was unclear
+- No recording holds a setup slot (K1): the slots are checked only by the core's tests above, which come from the old native loader's expectations.
+- The ABI 18.9 row of `players` lists the conditions slots as the module's exports, while the repository's players module (judged at an older pin) keeps them in `engine`: the core answers them natively and the mission module's imports of them need `signatures.players` in the core manifest.
+- K4, K5, K9 and the `mapList` write (formerly K10, now kit text) as in `mission/NONCONFORMANT.md`. The spec now has K1 to K9; its old K10 to K13 are kit text.
+
 # wind_meteors implementation notes
 
 ## What was built
@@ -255,6 +281,18 @@ Merge commit `Merge: Bring main into impl/players`; the only conflict was this f
 - Verdicts, in order: req1 `refused` (my mistake: `build_modules.sh` had left the mods build, with `hooks.Raise` and the extra data words, in `players/module.wasm`; I submitted that file), req2 `equal` on all 12 recordings after `build.sh` rebuilt the plain module (budgets, scenarios, digest, view not judged: blocked entry).
 - Unclear: nothing new. Note that `core/build_modules.sh` overwrites `players/module.wasm` with the mods build.
 
+## mission: merge of spec-mission and origin/main, review round, test-mode campaign load
+- **Merges.** `spec-mission` (one commit, `specs/mission.md` only): the schema list has no upper limit. `origin/main` (players and units v269): the one conflict was `core/src/play/eslots_mission.rs` (main moved the conditions slots to the `players` module in the same file where this branch had removed the mission's native slots); resolved by keeping main's calls of the players module and this branch's removal of the mission natives. Main's tests of the conditions natives became `conditions_calls_reach_the_players_module`. The core's `manifest.json` lost the `players` signatures this branch had added (they are the module's now; `manifest.py check` said "a slot of both"). Both sides' notes are kept.
+- **Review findings.** 1 (schema cap): fixed; the schemas are found by a rescan of the header for each n until the first missing one, with no limit; only `Schema <n>` in decimal with no leading zero counts. 2 (options kind): fixed by the spec change; `options_table` is always `base + value`. 3 (`put_key`): fixed, an absent key writes only the default and its NUL; NONCONFORMANT.md says what a present key does. 4 (nit): the `use` moved to the top, `rec::follow` is now `follow_field`, `lib::start_positions` is now `rule_positions`. The note that `rec.rs` repeats offsets `btm_abi` types: not changed; `rec.rs` addresses the record by raw offsets so that the module can walk a record it holds by address in the load window, and the offsets were checked against `layout.json` by the reviewer; moving them to typed access is a refactor with no behaviour to gain here.
+- **`play/mission-core-tanks` (`testmode: no mission named "1: The Commander Reactivated..."`).** Cause: the core's native `load_campaign` mounted the rest of the game's data archives (the files service mounts ten `.hpi` files at a time) before reading `camps/Core Campaign.TDF`; the module's `LoadCampaign` cannot, so the campaign file of the later archives was not found and `LoadMissionByName` found no mission. It is not the campaign file in `list` (K4): the module reads the campaign file itself, and the test mode does not need the list. Fix, in the core: `invoke_slot` mounts the archives before every call of `mission.LoadCampaign`, whoever calls it (test mode and the menus). I could not run the scenario (no game data here), so this is by reading the code and `kit:docs/scenario-format.md` ("The run registers the data archives before it loads the campaign").
+- **A second core fault found on the way.** After the merge, every mission load trapped in `players.RegisterConditions`: the module's `TdfFile` handles live in the mission module's handle table, and the `TdfRecord_*` services looked in the table of the module on top of the stack (players). `services::table` now uses the mission module's table when players is called by mission. The core's unit tests exposed it (8 failed before, all 151 lib tests pass now).
+- **Checks.** `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 20958 -> 19782 bytes`; module sha256 dce032e0... (21185 bytes). Rebuilt twice in `/work/mission` it gives the same hash; I did not do the second-directory build this session. `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean; core `cargo test --target x86_64-unknown-linux-musl` all pass (151 lib tests, none failing).
+- **Verdict.** req1 `equal` on both mission recordings (`console-ilose`, `long/mission-build-unit`); scenarios, budgets, digest and view not judged (blocked entry, recordings route).
+- **Unclear.** Whether `core/` should mount for `LoadCampaign` or the module should be given an import for it: the spec does not say; I chose the core, as the ABI's host owns the files.
+
+## mission (second review round)
+Review findings 1, 2, 4, 5, 6 fixed, 3 answered (see `mission/IMPLEMENTATION-NOTES.md`). req1 `equal` on both recordings (21252 bytes). `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes`; manifest check exit 0; core clippy -D warnings clean; core tests 151 passed. Handed over.
+
 ## units: merge of origin/main (players, units spec at interfaces-v269)
 - Merge commit `Merge: Bring main into impl/units`; the only conflict was this file, resolved by keeping both sides' notes. The spec diff (v268 to v269) is wording only: K16 became "Settled at `interfaces-v269`" (#1994), the kit allows statics changes in a load bracket, the entry of `units` is unchanged. No module change.
 - `units/build.sh` exit 0, last line `wrapped target/units-raw.wasm: 83636 -> 82467 bytes`; only the `name` custom section is dropped (target_features, producers and btm.manifest remain). `python3 -I tools/manifest.py check` exit 0.
@@ -262,6 +300,33 @@ Merge commit `Merge: Bring main into impl/players`; the only conflict was this f
 - New verdict (req1, module sha256 6ea8864e…, kit interfaces-v269): `equal` on all 9 recordings.
 - Unclear: nothing new.
 
+## mission: merge of origin/main (units, interfaces-v269)
+- Merge commit `Merge: Bring main into impl/mission`; the only conflict was this file, resolved by keeping both sides' notes. No other change.
+- `mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 21043 -> 19865 bytes` (module sha256 b6fc4b83...). `python3 -I tools/manifest.py check` exit 0. Core clippy `--locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings` clean. Core unit tests (after `core/build_modules.sh`; before it, many failed on stale local modules): 149 passed, 0 failed, 1 ignored.
+- Verdict (req1): `equal` on both recordings (`console-ilose`, `long/mission-build-unit`); budgets and digest not judged. The verdict's kit field says interfaces-v268.
+
+
+# mission: update to interfaces-v270
+
+- Merged `spec-mission` (v270 pin) into `impl/mission`; `origin/main` was already merged (its remote isn't reachable here, so no newer commit could be fetched). No merge conflicts.
+- Module: see `mission/IMPLEMENTATION-NOTES.md` ("Update to the v270 spec"). Verdict, req1: `equal` on both recordings.
+- Core (ABI 8.1, host side), `core/src/play/services.rs`, `machine.rs`: a `TdfFile` in the block (`Mission.list`) or the file the caller of `SelectSchema` parsed holds the engine's records between calls; the first TDF import of a call given it turns its words into handles, and when the outermost call returns they become records again (the file is kept). A handle in a file's word must name a record of that file. `TdfFile_SelectRecordAt` is answered by the host by walking the engine's records (the engine module has no slot for it); `TdfRecord_GetFieldString` takes a null default. `core/manifest.json` has the signature of `TdfFile_SelectRecordAt`; `mission/manifest.json` the entry's imports and budget.
+- Core campaign slots (`CountMissions`, `MissionExists`, `GetCampaignMissionName`, `AdvanceMission`) read the file the module left in `list`, through the engine module's parser; the dead native `list` helpers and `Host.tdf` are removed; freeing the record destroys the file. The `files.mount()` before `LoadCampaign` stays (the game registers its archives before a campaign loads; the module can't). `Game.options` is stored as a linear address (`setup.rs`, `eslots_players.rs`).
+- Core tests: `eslots_mission` tests extended (campaign slots after a module load, `SelectSchema` on a caller's file, options as a linear address).
+- Checks: `python3 -I tools/manifest.py check` exit 0; `cargo clippy --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean (`--all-features` doesn't build here, see below).
+- Core unit tests: see the v271 section at the end.
+- On `origin/main` itself (with the module its own source builds, which has no setup slots) `eslots_mission::campaign_mission_load_and_queries` and `size_tier_checksum_and_translation` fail in my checkout, because the module built there is the queries-only one; this is not a finding about main's CI.
+- `cargo clippy --all-features` doesn't compile here (`machine.rs` moves `store` out of a `Drop` type), which is code I didn't touch; not checked on main.
+- Last submission: req1 `equal` (sha256 ca769c9b…eec9b6, the module of the last commit; the later commits change notes only).
+
+## mission: third review round
+Same content as `mission/IMPLEMENTATION-NOTES.md`, "Third review (answers)": the schema gap loop fixed, load fuel from 5.6 M to about 1.1-1.5 M (RefreshMapList 1.7-2.2 M) on 210 KB maps, the load's TdfFile on the stack, no import for a record with no campaign, the core's caller-file and engine-error fixes. Verdicts in order for this module: req1 `equal`, req2 `equal` (recordings route). build.sh exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 23183 -> 21893 bytes`; `tools/manifest.py check` exit 0; core clippy -D warnings clean; core tests 147 passed, 2 failed (`skirmish_setup`, `the_same_events_well_formed_are_taken`).
+
+## mission: fourth review round
+Same content as `mission/IMPLEMENTATION-NOTES.md`, "Fourth review (answers)". Summary: no cap on the schema count (a table sized by the count of `Schema` records); `atof` and `atoi` ported from the kit's rule and run on the vectors in a host copy (`double_text.bin` 3203 records, 0 differing; `atoi.bin` 6703, 0 differing); the caller's-file choice follows the spec's call sequence (0, `GlobalHeader`, `Schema <n>` at each step); `RefreshMapList` stops at the first usable map and skips the schema pass of a map whose header has no `network ` text (fuel of the walk: 649,017 for each 210 KB map passed over; `size_budget` and `fuel_budget` are not judged for the blocked entry; module 27684 bytes against 7000); `Maps\*.ota`; shared helpers; stale notes updated.
+- Merge: `origin/main` merged (`Merge: Bring main into impl/mission`); it brought `specs/players.md` only.
+- Checks on the last commit: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 27572 -> 26126 bytes` (sha256 fab1c842…, 27684 bytes); two builds in two directories (`/work` and a `git worktree`) are byte for byte equal; `python3 -I tools/manifest.py check` exit 0; core clippy `--target x86_64-unknown-linux-musl --locked --all-targets -- -D warnings` clean; core unit tests 147 passed, 2 failed (the two named above).
+- Verdict: req1 `equal` on `mission/console-ilose` and `mission/long/mission-build-unit` (recordings route; budgets, digest and scenarios not judged).
 ## players: Game.options as a linear address (spec-players, interfaces-v270)
 - Merged `spec-players` (spec reads `Game.options` as a linear address; kit moves to interfaces-v270). The module reads entry *p* at `table + 24*p` with no block base added (0 is null). The core stores a linear address in `Game.options` in the setup load and reads it as linear in the players slots, the mission slots (`match_players`) and their fixtures; `Mission.mapList` unchanged. The btm-abi doc of `Game.options` says linear address. `Game.fogGrid` is stored as a linear address by `make_fog_grid` (the load's block, now a function), with test `fog_grid_is_a_linear_address`.
 - Checks: `players/build.sh` exit 0, only the `name` section dropped (producers kept), two builds in two directories byte for byte equal (sha256 2be1b0c3…, 37734 bytes). `python3 -I tools/manifest.py check` exit 0. Core `cargo clippy --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean (the host is musl, so `--target` is needed). Core `cargo test --lib --target x86_64-unknown-linux-musl`: 152 pass, 2 fail (`campaign_mission_load_and_queries`, `size_tier_checksum_and_translation`), and both fail on main too (checked without my change).
@@ -300,3 +365,17 @@ Merge commit `Merge: Bring main into impl/players`; the only conflict was this f
 - Finding 5 (answered, no change): `g_extTdf` is exported and unused by design (the module reads four of the five words, spec section 2); `LoadAlloc` is kept by the table for ABI 9.1. Nothing to change.
 - Checks: `players/build.sh` exit 0; two builds in two directories (`/work/players`, `/tmp/cp/players`) byte for byte equal, sha256 8037db36…, 37985 bytes. `python3 -I tools/manifest.py check` exit 0. Core clippy (`--locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings`) clean. Core unit tests (`cargo test --lib`, same target): 152 pass, 2 fail, 1 ignored: `campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`; both also fail on `origin/main` (rerun this round in a worktree). Players unit test: 1 pass.
 - Verdicts, in order: req4 `equal` on all 12 recordings (kit interfaces-v271, reference-traces-v129; module sha256 8037db36…; budgets, scenarios, digest, view not judged: blocked entry).
+
+## mission: merge of origin/main (players linear), judged at interfaces-v271
+- Merge commit `Merge: Bring main into impl/mission`. Conflicts: `core/src/play/eslots_mission.rs` (main's native `SelectSchema` helpers and test line vs. this branch's removal of the mission natives: kept this branch's; main's two-line `match_players` change merged cleanly), `core/src/play/eslots_players.rs` (doc comment: kept the one that names ABI 7.1), this file (both sides' notes kept). Spec files come from main. No module code change.
+- The kit is `interfaces-v271` with reference-traces-v129; the mission entry is unchanged from v270. Statements that the players module reads options as a block offset, or that tests fail because of it, are removed. The spec now has K1 to K9; its old K10 to K13 are kit text (ABI 7.1, 8.1, 18.3, 18.9). Older K-numbers in the sections above (K10 to K14) are the numbers of their time.
+- Checks: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 27572 -> 26126 bytes`; two builds in two directories (`/work`, a `git worktree`) byte for byte equal (sha256 fab1c842…, 27684 bytes). `python3 -I tools/manifest.py check` exit 0. Core clippy (`--locked --all-targets --target x86_64-unknown-linux-musl -- -D warnings`) clean. Core unit tests (after `core/build_modules.sh`): 150 passed, 0 failed, 1 ignored; `eslots_players::tests::skirmish_setup` and `malformed_test::the_same_events_well_formed_are_taken` pass. All other core test targets pass. No failing test, so none to compare with main.
+- Verdict, req1 (kit interfaces-v271, reference-traces-v129): `equal` on `mission/console-ilose` and `mission/long/mission-build-unit` (recordings route; budgets, digest, scenarios, view not judged: blocked entry).
+- Unclear: nothing new.
+
+## mission: CI fixes of the pull request (head 7f3ef778)
+- Licence check: `mission/tools/hosttest/Cargo.toml` gets `license = "MIT"` and `version = "0.6.1"` as the sibling test crates (`movement/mathtest`) declare; its `Cargo.lock` entry follows (version only).
+- Clippy `needless_range_loop` at `mission/src/num.rs:54`: the loop is `for (k, &v) in a.iter().take(6).enumerate()`, the same value (`a` has 7 words, the first six are used). No allow attribute. Clippy `-D warnings` is clean for `mission --target wasm32-unknown-unknown`, `mission/tools/hosttest --all-targets` (host target and wasm32).
+- test-core stack overflow: the stack is not held by an array of the test or of the slot code (the host reads files into heap buffers). It is the interpreter (`wasmi`, the `--no-default-features` run of the CI): in a debug build its translator compiles a module's function on its first call on the native stack, with frames of hundreds of KB (one frame of `Op::encode` is 483 KB); loading a map needs more than 100 MB of it with the dependency unoptimised, so no test thread of 2 MB holds it. `play::eslots_mission::tests::skirmish_map_load_leaves_the_record` was only the first to abort the run (`the_map_list_takes_the_first_usable_map...` overflows the same way). With the default (compiled) runtime they pass. Fix: `core/Cargo.toml` builds the four `wasmi*` crates with `opt-level = 1` in the dev profile (`[profile.dev.package.*]`); no test changes, nothing else changed. Measured on x86_64-unknown-linux-musl (`RUSTFLAGS="-C target-feature=-crt-static"`, RUST_MIN_STACK unset, the CI's `--skip` list): `cargo test --locked` 149 passed and `--no-default-features` 144 passed, 0 failed; the skirmish test passes in both. Before the fix it aborted with `has overflowed its stack` in the second.
+- Checks: `sh mission/build.sh` exit 0, last line `wrapped target/wasm32-unknown-unknown/release/mission.wasm: 27572 -> 26126 bytes`; two builds in two directories (`/work`, a copy in `/tmp/rb`) byte for byte equal (sha256 d260b780…). `python3 -I tools/manifest.py check` exit 0. Core clippy `-D warnings` clean (default, `--no-default-features`, `--features mods`, both).
+- Verdict, req1 (kit interfaces-v271, reference-traces-v129; module sha256 d260b780…, 27684 bytes): `equal` on `mission/console-ilose` and `mission/long/mission-build-unit` (recordings route; the rest not judged: blocked entry). Unclear: nothing new.

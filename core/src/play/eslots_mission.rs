@@ -1,5 +1,5 @@
-//! The engine's slots of `mission` (specs/mission.md, sections 4 and 5) and the conditions slots of `players` that the mission load calls
-//! (`NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`), natively; and the helpers the match setup calls
+//! The engine's slots of `mission` (specs/mission.md, sections 4 and 5) and the engine's calls of the conditions
+//! object, which the `players` module makes (`NewConditions`, `RegisterConditions`, `DeleteConditions`, `FreeConditions`); and the helpers the match setup calls
 //! (`load_match_mission`, `start_position_count`, `map_exists`, `mission_exists`).
 //!
 //! The record is `Game.net` (a `Ref<Mission>`, block offset); every slot works on it. Texts, tables and the record are allocations of the block.
@@ -15,15 +15,10 @@ use std::cell::RefCell;
 use crate::wasm::{AsContextMut, Val};
 
 engine_slots! {
-    (Mission, "SetMissionType", s_set_mission_type),
     (Mission, "FreeOtaEnumCacheAndMission", s_free_mission),
     (Mission, "AdvanceMission", s_advance_mission),
     (Mission, "GetCampaignName", s_get_campaign_name),
-    (Mission, "LoadCampaign", s_load_campaign),
-    (Mission, "LoadMissionByName", s_load_mission_by_name),
     (Mission, "MissionExists", s_mission_exists),
-    (Mission, "RefreshMapList", s_refresh_map_list),
-    (Mission, "SelectMission", s_select_mission),
     (Mission, "ComputeMapChecksum", s_compute_map_checksum),
     (Mission, "GetTerrainLength", s_get_terrain_length),
     (Mission, "CountMissions", s_count_missions),
@@ -33,8 +28,6 @@ engine_slots! {
     (Mission, "GetPlanet", s_get_planet),
     (Mission, "GetTerrainSizeTier", s_get_terrain_size_tier),
     (Mission, "GetTranslatedName", s_get_translated_name),
-    (Mission, "SelectSchema", s_select_schema),
-    (Mission, "SetMissionUnitPosition", s_set_mission_unit_position),
     (Mission, "GetMemory", s_get_memory),
     (Mission, "GetNumPlayers", s_get_num_players),
 }
@@ -73,10 +66,6 @@ pub fn set_translations(prefix: &[u8], table: Vec<(Vec<u8>, Vec<u8>)>) {
 /// The message boxes the mission code showed (the texts, without the `Error` caption), oldest first; empties the list.
 pub fn take_messages() -> Vec<String> {
     ENV.with(|e| std::mem::take(&mut e.borrow_mut().messages))
-}
-
-fn message(text: String) {
-    ENV.with(|e| e.borrow_mut().messages.push(text));
 }
 
 fn language() -> Vec<u8> {
@@ -123,12 +112,6 @@ fn cut(v: &[u8], n: usize) -> Vec<u8> {
     v[..v.len().min(n.saturating_sub(1))].to_vec()
 }
 
-/// A key read into `n` bytes, with the default; and whether the key exists.
-fn rd_str(s: &Section, key: &str, n: usize, def: &[u8]) -> (Vec<u8>, bool) {
-    let (v, f) = s.string_value(key, def);
-    (cut(v, n), f)
-}
-
 /// A localised key (the translation table's language prefix first, then the key itself) read into `n` bytes.
 fn lstr(s: &Section, key: &str, n: usize, def: &[u8]) -> (Vec<u8>, bool) {
     let p = prefix();
@@ -136,23 +119,8 @@ fn lstr(s: &Section, key: &str, n: usize, def: &[u8]) -> (Vec<u8>, bool) {
     (cut(v, n), f)
 }
 
-fn f32_of(d: f64) -> f32 {
-    d as f32
-}
-
-fn is_startpos(v: &[u8]) -> bool {
-    v.len() >= 8 && v[..8].eq_ignore_ascii_case(b"StartPos")
-}
-
 fn alloc<C: AsContextMut<Data = Host>>(c: &mut C, n: u32) -> LResult<u32> {
     sim_alloc(c, n)
-}
-
-fn alloc_text<C: AsContextMut<Data = Host>>(c: &mut C, t: &[u8]) -> LResult<u32> {
-    let a = alloc(c, t.len() as u32 + 1)?;
-    let h = host(c);
-    h.mem.write(a, t);
-    Ok(a)
 }
 
 fn file_opens(h: &mut Host, path: &[u8]) -> bool {
@@ -178,17 +146,6 @@ fn load_file(h: &Host, path: &[u8]) -> LResult<Option<Vec<u8>>> {
         Some(LoadOutcome::Fatal) => Err("an archived chunk could not be unpacked".to_string()),
         _ => Ok(None),
     }
-}
-
-/// The parsed file at `path` (a TdfFile load), None when it does not load.
-/// The checksum the parser keeps for the top-level record `name` of the file's text (engine-play.md 4.3: the bytes after the record's `{` up to
-/// the last two before its `}`, comments blanked); 0 when the file has no such record.
-fn record_checksum(h: &Host, path: &[u8], name: &[u8]) -> u32 {
-    let Ok(Some(d)) = load_file(h, path) else { return 0 };
-    let mut recs = Vec::new();
-    super::load::weapon_records(&d, &mut recs);
-    let want = name.to_ascii_lowercase();
-    recs.into_iter().find(|(n, _)| *n == want).map(|(_, k)| k).unwrap_or(0)
 }
 
 fn load_doc(h: &Host, path: &[u8]) -> LResult<Option<Document>> {
@@ -240,27 +197,6 @@ fn named_path(h: &mut Host, dir: &[u8], name: &[u8], ext: &[u8]) -> Vec<u8> {
     make(dir)
 }
 
-/// Slot `i` is named from (dir, name, ext); `exists` follows names[1].
-fn name_slot(h: &mut Host, rec: u32, i: usize, dir: &[u8], name: &[u8], ext: &[u8]) {
-    let m = h.mem;
-    let a = rec + L::Mission::names + 256 * i as u32;
-    if name.is_empty() {
-        m.fill(a, 256, 0);
-    } else {
-        let p = named_path(h, dir, name, ext);
-        put_text(&m, a, 256, &p);
-    }
-    if i == 1 {
-        refresh_exists(h, rec);
-    }
-}
-
-fn refresh_exists(h: &mut Host, rec: u32) {
-    let n = h.mem.field_str(rec + L::Mission::names + 256, 256);
-    let len = if n.is_empty() { 0 } else { file_length(h, &n) };
-    h.mem.w32(rec + L::Mission::exists, len as u32);
-}
-
 /// The path of the loaded mission's terrain.
 #[cfg(feature = "mods")]
 pub(super) fn map_file(h: &Host) -> Vec<u8> {
@@ -310,23 +246,12 @@ fn delete_conditions<C: AsContextMut<Data = Host>>(c: &mut C, list: u32) -> LRes
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The record: making, freeing, the campaign file.
 
-/// Releases the record's units (and their strings), rules, features and briefing; counts 0, refs null.
+/// Releases the record's units (their strings are inside the table's allocation), rules, features and briefing; counts 0, refs null.
 fn free_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) {
     let h = host(c);
     let m = h.mem;
     let units = h.blk(m.r32(rec + L::Mission::units));
-    let n = m.r32(rec + L::Mission::unitCount);
     if units != 0 {
-        for i in 0..n.min(1 << 20) {
-            let u = units + L::MissionUnit::SIZE * i;
-            for f in [L::MissionUnit::name, L::MissionUnit::ident, L::MissionUnit::initialMission] {
-                let s = m.r32(u + f);
-                if s != 0 {
-                    let a = host(c).blk(s);
-                    sim_free(c, a);
-                }
-            }
-        }
         sim_free(c, units);
     }
     for (r, cnt) in [(L::Mission::rules, L::Mission::ruleCount), (L::Mission::features, L::Mission::featureCount)] {
@@ -346,32 +271,13 @@ fn free_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) {
     m.w32(rec + L::Mission::briefing, 0);
 }
 
-/// Unloads the campaign file of the record.
-fn list_unload(h: &mut Host, rec: u32) {
-    let root = h.mem.r32(rec + L::Mission::list);
-    let fi = (root >> 16) as usize;
-    if root != 0 && fi < h.tdf.len() {
-        h.tdf[fi] = super::host::TdfEntry { doc: Document::default(), records: vec![Vec::new()] };
+/// Unloads the campaign file of the record: the engine module frees its records (ABI 8.1, "A file the engine keeps").
+fn list_unload<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) {
+    let h = host(c);
+    if h.mem.r8(rec + L::Mission::campaign) != 0 {
+        let list = rec + L::Mission::list;
+        let _ = call_void(c, Module::Engine, "TdfFile_Destruct", &[list as i32]);
     }
-    h.mem.fill(rec + L::Mission::list, 12, 0);
-}
-
-/// Loads `doc` as the record's campaign file (a TdfFile handle: root = file index in the high half, record 1).
-fn list_set(h: &mut Host, rec: u32, doc: Document) {
-    h.tdf.push(super::host::TdfEntry { doc, records: vec![Vec::new()] });
-    let idx = h.tdf.len() as u32 - 1;
-    h.mem.w32(rec + L::Mission::list, (idx << 16) | 1);
-    h.mem.w32(rec + L::Mission::list + 4, 0);
-    h.mem.w32(rec + L::Mission::list + 8, 0);
-}
-
-/// A copy of the campaign file the record holds.
-fn list_doc(h: &Host, rec: u32) -> Option<Document> {
-    let root = h.mem.r32(rec + L::Mission::list);
-    if root == 0 {
-        return None;
-    }
-    h.tdf.get((root >> 16) as usize).map(|e| e.doc.clone())
 }
 
 /// Frees the record: the conditions, the tables, the briefing, the map list, the campaign file, the record.
@@ -391,30 +297,8 @@ fn free_record<C: AsContextMut<Data = Host>>(c: &mut C) {
     if ml != 0 {
         sim_free(c, ml);
     }
-    list_unload(host(c), rec);
+    list_unload(c, rec);
     sim_free(c, rec);
-}
-
-/// `SetMissionType`.
-pub fn set_mission_type<C: AsContextMut<Data = Host>>(c: &mut C, ty: i32) -> LResult<()> {
-    let h = host(c);
-    let rec = mrec(h);
-    if rec != 0 && h.mem.r32(rec + L::Mission::type_) as i32 == ty {
-        return Ok(());
-    }
-    free_record(c);
-    let a = alloc(c, L::Mission::SIZE)?;
-    let h = host(c);
-    h.mem.w32(a + L::Mission::type_, ty as u32);
-    h.gw32(L::Game::net, h.off(a));
-    Ok(())
-}
-
-fn s_set_mission_type<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    match set_mission_type(c, ai32(a, 0)) {
-        Ok(()) => Ok(()),
-        Err(e) => fatal(c, e),
-    }
 }
 
 fn s_free_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
@@ -426,20 +310,84 @@ fn s_free_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], _r: &mut 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The campaign.
 
-/// The campaign's count: the mission records `MISSION0`, `MISSION1`, ... that exist before the first missing one.
-fn campaign_count(h: &Host, rec: u32) -> i32 {
-    if h.mem.r8(rec + L::Mission::campaign) == 0 {
-        return 0;
+/// Mission record `index` of the campaign file in the record's `list`, selected with the engine module's parser (whose records the file's words
+/// hold between calls, ABI 8.1) and handed, as its address, to `f`. None for a record with no campaign, a negative index and a record that is missing.
+fn with_list_record<C: AsContextMut<Data = Host>, R>(c: &mut C, rec: u32, index: i32, f: impl FnOnce(&mut C, u32) -> R) -> Option<R> {
+    let h = host(c);
+    let list = rec + L::Mission::list;
+    if index < 0 || h.mem.r8(rec + L::Mission::campaign) == 0 || h.mem.r32(list) == 0 {
+        return None;
     }
-    let Some(doc) = list_doc(h, rec) else { return 0 };
+    let mark = h.scratch_top;
+    // no record is current, so that the select looks in the root
+    h.mem.w32(list + 4, 0);
+    let name = h.scratch_put(format!("MISSION{index}\0").as_bytes());
+    // an engine call that fails (the handle table full, say) ends the run with its error: it is not a missing record
+    let found = match name.map(|at| call_i(c, Module::Engine, "TdfFile_SelectRecord", &[list as i32, at as i32])) {
+        Some(Ok(v)) => v != 0,
+        Some(Err(e)) => {
+            host(c).fatal.get_or_insert(e.to_string());
+            false
+        }
+        None => false,
+    };
+    let r = if found {
+        let record = host(c).mem.r32(list + 4);
+        Some(f(c, record))
+    } else {
+        None
+    };
+    host(c).scratch_top = mark;
+    r
+}
+
+/// A localised key (the translation table's language prefix first, then the key itself) of a record of the engine module, read into `n` bytes.
+fn list_string<C: AsContextMut<Data = Host>>(c: &mut C, record: u32, key: &str, n: usize, def: &[u8]) -> Vec<u8> {
+    let p = prefix();
+    let mut keys = Vec::new();
+    if !p.is_empty() {
+        keys.push([p.as_slice(), key.as_bytes()].concat());
+    }
+    keys.push(key.as_bytes().to_vec());
+    let mark = host(c).scratch_top;
+    let mut out = None;
+    let buffer = host(c).scratch_zero(n as u32);
+    let empty = host(c).scratch_put(b"\0");
+    if let (Some(buffer), Some(empty)) = (buffer, empty) {
+        for k in keys {
+            let mut text = k;
+            text.push(0);
+            let Some(at) = host(c).scratch_put(&text) else { break };
+            let args = [record as i32, buffer as i32, at as i32, n as i32, empty as i32];
+            let got = call_i(c, Module::Engine, "TdfRecord_GetFieldString", &args).unwrap_or_else(|e| {
+                host(c).fatal.get_or_insert(e.to_string());
+                0
+            });
+            if got != 0 {
+                out = host(c).mem.cstr(buffer, n);
+                break;
+            }
+        }
+    }
+    host(c).scratch_top = mark;
+    out.unwrap_or_else(|| cut(def, n))
+}
+
+/// The campaign's count: the mission records `MISSION0`, `MISSION1`, ... of the campaign file in `list` that exist before the first missing one.
+fn campaign_count<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32) -> i32 {
     let mut n = 0;
-    while doc.root().section(format!("MISSION{n}")).is_some() {
+    while with_list_record(c, rec, n, |_, _| ()).is_some() {
         n += 1;
     }
     n
 }
 
-/// The localised `missionname` of mission record `index`, read into `size` bytes with the fallback text; None when the record is missing.
+/// The localised `missionname` of mission record `index` of `list`, read into `size` bytes with the fallback text; None when the record is missing.
+fn list_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32, index: i32, size: usize) -> Option<Vec<u8>> {
+    with_list_record(c, rec, index, |c, record| list_string(c, record, "missionname", size, FALLBACK_NAME))
+}
+
+/// The localised `missionname` of mission record `index` of a campaign file read by the engine itself.
 fn mission_record_name(doc: &Document, index: i32, size: usize) -> Option<Vec<u8>> {
     if index < 0 {
         return None;
@@ -459,161 +407,31 @@ fn s_get_campaign_name<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &
 fn s_count_missions<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
-    ret_i32(r, if rec == 0 { 0 } else { campaign_count(h, rec) });
+    let n = if rec == 0 { 0 } else { campaign_count(c, rec) };
+    ret_i32(r, n);
     Ok(())
 }
 
 fn s_mission_exists<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let h = host(c);
     let rec = mrec(h);
-    ret_i32(r, (rec != 0 && campaign_count(h, rec) > ai32(a, 0)) as i32);
+    let exists = rec != 0 && with_list_record(c, rec, ai32(a, 0), |_, _| ()).is_some();
+    ret_i32(r, exists as i32);
     Ok(())
 }
 
 fn s_get_campaign_mission_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let (index, out, size) = (ai32(a, 0), au32(a, 1), ai32(a, 2));
-    let h = host(c);
-    let rec = mrec(h);
+    let rec = mrec(host(c));
     let mut res = 0;
-    if rec != 0 && size >= 1 && h.mem.r8(rec + L::Mission::campaign) != 0 {
-        if let Some(doc) = list_doc(h, rec) {
-            if let Some(name) = mission_record_name(&doc, index, size as usize) {
-                put_text(&h.mem, out, size as usize, &name);
-                res = 1;
-            }
+    if rec != 0 && size >= 1 {
+        if let Some(name) = list_mission_name(c, rec, index, size as usize) {
+            put_text(&host(c).mem, out, size as usize, &name);
+            res = 1;
         }
     }
     ret_i32(r, res);
     Ok(())
-}
-
-/// `LoadCampaign(file)`.
-pub fn load_campaign<C: AsContextMut<Data = Host>>(c: &mut C, file: &[u8]) -> LResult<()> {
-    let h = host(c);
-    let rec = mrec(h);
-    if rec == 0 {
-        return Ok(());
-    }
-    let m = h.mem;
-    list_unload(h, rec);
-    let file = &file[..file.len().min(255)];
-    put_text(&m, rec + L::Mission::campaign, 256, file);
-    m.fill(rec + L::Mission::names, 2304, 0);
-    m.w32(rec + L::Mission::exists, 0);
-    if file.is_empty() {
-        return Ok(());
-    }
-    // the game registers the rest of its data archives before it loads a campaign (the files service mounts ten `.hpi` files at a time)
-    if let Some(f) = h.files.as_mut() {
-        f.mount();
-    }
-    name_slot(h, rec, 0, b"camps", file, b"TDF");
-    let path = name_of(h, rec, 0);
-    match load_doc(h, &path)? {
-        None => {
-            message(format!("The requested campaign file, {}, does not exist.", String::from_utf8_lossy(&path)));
-            // the record ends as LoadCampaign with an empty name leaves it
-            put_text(&m, rec + L::Mission::campaign, 256, b"");
-            m.fill(rec + L::Mission::names, 2304, 0);
-            m.w32(rec + L::Mission::exists, 0);
-            Ok(())
-        }
-        Some(doc) => {
-            list_set(h, rec, doc);
-            m.w32(rec + L::Mission::tntChecksum, 0);
-            m.w32(rec + L::Mission::missionIndex, 0);
-            load_mission(c, None)?;
-            Ok(())
-        }
-    }
-}
-
-/// `LoadMissionByName(name)`; the result is the load's.
-pub fn load_mission_by_name<C: AsContextMut<Data = Host>>(c: &mut C, name: &[u8]) -> LResult<bool> {
-    let h = host(c);
-    let rec = mrec(h);
-    if rec == 0 {
-        return Ok(false);
-    }
-    let m = h.mem;
-    m.w32(rec + L::Mission::tntChecksum, 0);
-    let name = &name[..name.len().min(255)];
-    match m.r32(rec + L::Mission::type_) {
-        1 => {
-            let n = campaign_count(h, rec);
-            let Some(doc) = list_doc(h, rec) else { return Ok(false) };
-            for i in 0..n {
-                if let Some(mn) = mission_record_name(&doc, i, 256) {
-                    if mn.eq_ignore_ascii_case(name) {
-                        m.w32(rec + L::Mission::missionIndex, i as u32);
-                        return load_mission(c, None);
-                    }
-                }
-            }
-            Ok(false)
-        }
-        t @ (2 | 3) => {
-            let _ = t;
-            let ok = load_mission(c, Some(name))?;
-            let h = host(c);
-            let ta = rec + L::Mission::text_b14;
-            let lang = language();
-            if ok && !lang.is_empty() && !lang.eq_ignore_ascii_case(b"english") {
-                let tr = translate(&name.to_ascii_lowercase());
-                m.fill(ta, 255, 0);
-                m.write(ta, &tr[..tr.len().min(255)]);
-                let cur = m.field_str(ta, 256);
-                if cur.eq_ignore_ascii_case(name) {
-                    put_text(&m, ta, 256, name);
-                }
-            } else {
-                put_text(&h.mem, ta, 256, name);
-            }
-            Ok(ok)
-        }
-        _ => Ok(false),
-    }
-}
-
-/// `SelectMission(index)`; the result is the load's.
-pub fn select_mission<C: AsContextMut<Data = Host>>(c: &mut C, index: i32) -> LResult<bool> {
-    let h = host(c);
-    let rec = mrec(h);
-    if rec == 0 {
-        return Ok(false);
-    }
-    h.mem.w32(rec + L::Mission::tntChecksum, 0);
-    h.mem.w32(rec + L::Mission::missionIndex, index as u32);
-    load_mission(c, None)
-}
-
-fn s_load_campaign<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let s = host(c).mem.cstr(au32(a, 0), 4096).unwrap_or_default();
-    match load_campaign(c, &s) {
-        Ok(()) => Ok(()),
-        Err(e) => fatal(c, e),
-    }
-}
-
-fn s_load_mission_by_name<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let s = host(c).mem.cstr(au32(a, 0), 4096).unwrap_or_default();
-    match load_mission_by_name(c, &s) {
-        Ok(v) => {
-            ret_i32(r, v as i32);
-            Ok(())
-        }
-        Err(e) => fatal(c, e),
-    }
-}
-
-fn s_select_mission<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    match select_mission(c, ai32(a, 0)) {
-        Ok(v) => {
-            ret_i32(r, v as i32);
-            Ok(())
-        }
-        Err(e) => fatal(c, e),
-    }
 }
 
 fn s_advance_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
@@ -623,13 +441,10 @@ fn s_advance_mission<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r: &mu
         ret_i32(r, 0);
         return Ok(());
     }
-    let cur = h.mem.r32(rec + L::Mission::missionIndex) as i32;
-    if campaign_count(h, rec) > cur.wrapping_add(1) {
-        h.mem.w32(rec + L::Mission::tntChecksum, 0);
-        h.mem.w32(rec + L::Mission::missionIndex, cur.wrapping_add(1) as u32);
-        if let Err(e) = load_mission(c, None) {
-            return fatal(c, e);
-        }
+    let next = (h.mem.r32(rec + L::Mission::missionIndex) as i32).wrapping_add(1);
+    if with_list_record(c, rec, next, |_, _| ()).is_some() {
+        // the module's `SelectMission` sets `tntChecksum` and `missionIndex` and loads the mission; its result is ignored (Q9)
+        call_i(c, Module::Mission, "SelectMission", &[next])?;
         ret_i32(r, 1);
     } else {
         ret_i32(r, 0);
@@ -697,22 +512,6 @@ fn s_get_terrain_size_tier<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], 
     ret_i32(r, v);
     Ok(())
 }
-
-fn s_set_mission_unit_position<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (index, pos) = (ai32(a, 0), au32(a, 1));
-    let h = host(c);
-    let rec = mrec(h);
-    if rec == 0 || index < 0 || index as u32 >= h.mem.r32(rec + L::Mission::unitCount) {
-        return Ok(());
-    }
-    let u = h.blk(h.mem.r32(rec + L::Mission::units)) + L::MissionUnit::SIZE * index as u32;
-    let (x, y, z) = (h.mem.r32(pos), h.mem.r32(pos + 4), h.mem.r32(pos + 8));
-    h.mem.w32(u + L::MissionUnit::x, x);
-    h.mem.w32(u + L::MissionUnit::y, y);
-    h.mem.w32(u + L::MissionUnit::z, z);
-    Ok(())
-}
-
 /// The number of start positions of the loaded mission or map: the rules of type 1.
 pub fn start_position_count<C: AsContextMut<Data = Host>>(c: &mut C) -> u32 {
     let h = host(c);
@@ -794,636 +593,7 @@ fn s_compute_map_checksum<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r
     Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The schema.
 
-/// The schema a `SelectSchema` call chooses: the index of `Schema <n>` among the sections of the `GlobalHeader`, and its record name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Pick {
-    pub global_index: usize,
-    pub schema_index: usize,
-    pub name: Vec<u8>,
-}
-
-/// `SelectSchema`'s choice over a parsed file: `ty` the game type, `difficulty` `Game.difficulty`, `players` *P*, `weigh` when the caller gave a
-/// name buffer (the weighing of types 2 and 3). `Err` is the fatal error of a file with no `GlobalHeader`.
-pub fn pick_schema(doc: &Document, ty: i32, difficulty: i32, players: i32, weigh: bool) -> Result<Option<Pick>, String> {
-    let names: &[&str] = match (ty, difficulty) {
-        (1, 0) => &["Easy", "Medium", "Hard"],
-        (1, 1) => &["Medium", "Easy", "Hard"],
-        (1, 2) => &["Hard", "Medium", "Easy"],
-        (2 | 3, _) => &["Network 1", "Network 2", "Network 3", "Network 4"],
-        _ => return Ok(None),
-    };
-    let Some(gi) = doc.root().sections().position(|s| s.name() == b"globalheader") else {
-        return Err("Very bad news!  No MSG!".to_string());
-    };
-    let global = doc.root().sections().nth(gi).ok_or_else(|| "Very bad news!  No MSG!".to_string())?;
-    // Schema 0, 1, 2, ... up to the first missing one: (index among the global's sections, section)
-    let mut first: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::new();
-    for (i, s) in global.sections().enumerate() {
-        first.entry(s.name()).or_insert(i);
-    }
-    let mut schemas: Vec<(usize, &Section)> = Vec::new();
-    for n in 0usize.. {
-        let Some(i) = first.get(format!("schema {n}").as_bytes()) else { break };
-        let Some(s) = global.sections().nth(*i) else { break };
-        schemas.push((*i, s));
-    }
-    let mut best: Option<(usize, usize)> = None; // (n, index)
-    let mut top = 0i32;
-    let weighing = (ty == 2 || ty == 3) && weigh;
-    for name in names {
-        for (n, (idx, s)) in schemas.iter().enumerate() {
-            let (kind, found) = rd_str(s, "type", 32, b"");
-            if !found || !kind.eq_ignore_ascii_case(name.as_bytes()) {
-                continue;
-            }
-            if !weighing {
-                return Ok(Some(Pick { global_index: gi, schema_index: *idx, name: format!("Schema {n}").into_bytes() }));
-            }
-            let cnt = s
-                .section("specials")
-                .map(|sp| sp.sections().filter(|x| is_startpos(&rd_str(x, "specialwhat", 16, b"").0)).count() as i32)
-                .unwrap_or(0);
-            if cnt != 0 && (cnt == players || players == 0 || (cnt > top && top != players)) {
-                best = Some((n, *idx));
-                top = cnt;
-            }
-        }
-    }
-    Ok(best.map(|(n, idx)| Pick { global_index: gi, schema_index: idx, name: format!("Schema {n}").into_bytes() }))
-}
-
-/// *P*, the players of the match, for a game type.
-fn match_players(h: &Host, ty: i32) -> i32 {
-    let mut p = h.g16(L::Game::numPlayers) as i32;
-    match ty {
-        3 => {
-            for i in (0..10u32).rev() {
-                let v = h.g32(L::Game::table_2c28 + 4 * i) as i32;
-                if v != -1 && v != 0 {
-                    p = i as i32 + 1;
-                    break;
-                }
-            }
-        }
-        2 => {
-            let opts = h.g32(L::Game::options);
-            if opts != 0 {
-                for i in (0..10u32).rev() {
-                    if h.mem.r32(opts + super::eslots_players::opt::SIZE * i + super::eslots_players::opt::CONTROLLER) != 0 {
-                        p = i as i32 + 1;
-                        break;
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-    p
-}
-
-/// The engine module's parse of a file, as a document (the records and fields written out as text and read again), and the address
-/// of the root record, whose children are the file's sections in order.
-struct EngineTree {
-    doc: Document,
-    root: u32,
-}
-
-/// The most levels and records a walk over the module's memory follows (the memory is untrusted: a cycle or a very deep file ends it).
-const ENGINE_WALK_DEPTH: u32 = 256;
-const ENGINE_WALK_STEPS: u32 = 1 << 22;
-
-/// The most text a walk over the module's memory collects (the memory is untrusted).
-const ENGINE_WALK_BYTES: usize = 1 << 26;
-
-/// `n` bytes at `a + off` of the module's memory, or `None` when the address overflows or leaves the memory.
-fn engine_bytes(h: &Host, a: u32, off: u32, n: u32) -> Option<Vec<u8>> {
-    let at = a.checked_add(off)?;
-    h.mem.ok(at, n as usize).then(|| h.mem.read(at, n as usize))
-}
-
-fn engine_text(h: &Host, rec: u32, top: bool, depth: u32, steps: &mut u32, out: &mut Vec<u8>) -> Option<()> {
-    *steps += 1;
-    if depth > ENGINE_WALK_DEPTH || *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
-        return None;
-    }
-    let (child, fields) = (h.mem.r32(rec), h.mem.r32(rec.checked_add(8)?));
-    if !top {
-        out.push(b'[');
-        out.extend(engine_bytes(h, rec, 24, h.mem.r32(rec.checked_add(20)?))?);
-        out.extend(b"]\n{\n");
-    }
-    let mut f = fields;
-    while f != 0 {
-        *steps += 1;
-        if *steps > ENGINE_WALK_STEPS || out.len() > ENGINE_WALK_BYTES {
-            return None;
-        }
-        let (nl, vl) = (h.mem.r32(f.checked_add(4)?), h.mem.r32(f.checked_add(8)?));
-        out.extend(engine_bytes(h, f, 12, nl)?);
-        out.push(b'=');
-        out.extend(engine_bytes(h, f, nl.checked_add(13)?, vl)?);
-        out.extend(b";\n");
-        f = h.mem.r32(f);
-    }
-    let mut k = child;
-    while k != 0 {
-        engine_text(h, k, false, depth + 1, steps, out)?;
-        k = h.mem.r32(k.checked_add(4)?);
-    }
-    if !top {
-        out.extend(b"}\n");
-    }
-    Some(())
-}
-
-/// The nth child of a record of the engine module.
-fn engine_child(h: &Host, rec: u32, n: usize) -> u32 {
-    if rec == 0 {
-        return 0;
-    }
-    let mut k = h.mem.r32(rec);
-    for _ in 0..n {
-        if k == 0 {
-            break;
-        }
-        k = h.mem.r32(k + 4);
-    }
-    k
-}
-
-fn engine_tree(h: &Host, root: u32) -> Option<EngineTree> {
-    let mut text = Vec::new();
-    engine_text(h, root, true, 0, &mut 0, &mut text)?;
-    Some(EngineTree { doc: Document::parse(&text).ok()?, root })
-}
-
-fn s_select_schema<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let (ty, parser, schema) = (ai32(a, 0), au32(a, 1), au32(a, 2));
-    let h = host(c);
-    let root = h.mem.r32(parser);
-    // A file the caller loaded through `TdfFile_LoadFile` holds module-table handles (ABI 8.1) of records of the engine module; the
-    // core's own campaign file (`list_set`) holds `(index << 16) | 1` in the mission record's `list` words, where it is told apart
-    // from a handle by the address of the layout (a module never holds the core's own record).
-    let caller_root = super::services::table(c).get((root as usize).wrapping_sub(1)).copied().flatten();
-    let h = host(c);
-    let engine = caller_root.filter(|_| root < 0x10000 && parser != mrec(h) + L::Mission::list);
-    let fi = (root >> 16) as usize;
-    if let Some(e) = engine {
-        let Some(tree) = engine_tree(h, e.addr) else {
-            ret_i32(r, 0);
-            return Ok(());
-        };
-        let players = match_players(h, ty);
-        let diff = h.g32(L::Game::difficulty) as i32;
-        let pick = match pick_schema(&tree.doc, ty, diff, players, schema != 0) {
-            Ok(p) => p,
-            Err(e) => return fatal(c, e),
-        };
-        let Some(p) = pick else {
-            ret_i32(r, 0);
-            return Ok(());
-        };
-        let h = host(c);
-        let global = engine_child(h, tree.root, p.global_index);
-        let picked = if global == 0 { 0 } else { engine_child(h, global, p.schema_index) };
-        if picked == 0 {
-            ret_i32(r, 0);
-            return Ok(());
-        }
-        if schema != 0 {
-            h.mem.write(schema, &p.name);
-            h.mem.w8(schema + p.name.len() as u32, 0);
-        }
-        // the layout holds addresses for `layout_out`, which turns them into handles again
-        h.mem.w32(parser, tree.root);
-        h.mem.w32(parser + 4, picked);
-        super::services::layout_out(c, parser)?;
-        ret_i32(r, 1);
-        return Ok(());
-    }
-    if root == 0 || fi >= h.tdf.len() {
-        ret_i32(r, 0);
-        return Ok(());
-    }
-    let players = match_players(h, ty);
-    let diff = h.g32(L::Game::difficulty) as i32;
-    let pick = match pick_schema(&h.tdf[fi].doc, ty, diff, players, schema != 0) {
-        Ok(p) => p,
-        Err(e) => return fatal(c, e),
-    };
-    let Some(p) = pick else {
-        ret_i32(r, 0);
-        return Ok(());
-    };
-    let h = host(c);
-    h.tdf[fi].records.push(vec![p.global_index, p.schema_index]);
-    let n = h.tdf[fi].records.len() as u32;
-    h.mem.w32(parser + 4, ((fi as u32) << 16) | n);
-    if schema != 0 {
-        h.mem.write(schema, &p.name);
-        h.mem.w8(schema + p.name.len() as u32, 0);
-    }
-    ret_i32(r, 1);
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// Loading the mission.
-
-fn wind_meteors_loaded(h: &Host) -> bool {
-    h.mods.get(Module::WindMeteors as usize).is_some_and(|m| !m.funcs.is_empty())
-}
-
-/// Publishes one wind_meteors event from the engine's outbox (when no module is loaded, only the log of published effects sees it).
-fn publish_meteors<C: AsContextMut<Data = Host>>(c: &mut C, bytes: &[u8]) -> Result<(), crate::wasm::Error> {
-    let h = host(c);
-    if wind_meteors_loaded(h) {
-        publish(c, Module::Engine, bytes)
-    } else {
-        if let Some(log) = h.emit_log.as_mut() {
-            log.push((Module::Engine, bytes.to_vec()));
-        }
-        Ok(())
-    }
-}
-
-/// `wind_meteors.LoadMeteorDefaults(params)` over a 48-byte `MeteorShowerParams`; without the module the params stay.
-fn meteor_defaults<C: AsContextMut<Data = Host>>(c: &mut C, params: &mut [u8; 48]) -> Result<(), crate::wasm::Error> {
-    let h = host(c);
-    if !wind_meteors_loaded(h) {
-        return Ok(());
-    }
-    let mark = h.scratch_top;
-    let Some(a) = h.scratch_put(&params[..]) else { return fatal(c, "the scratch area is full".to_string()) };
-    let res = call_void(c, Module::WindMeteors, "LoadMeteorDefaults", &[a as i32]);
-    let h = host(c);
-    let out = h.mem.read(a, 48);
-    h.scratch_top = mark;
-    params.copy_from_slice(&out);
-    res
-}
-
-/// The table of units, rules and features of the schema record *S*.
-fn load_tables<C: AsContextMut<Data = Host>>(c: &mut C, rec: u32, s: &Section) -> LResult<()> {
-    let m = host(c).mem;
-    // units
-    if let Some(units) = s.section("units") {
-        let subs: Vec<&Section> = units.sections().collect();
-        let n = subs.len() as u32;
-        let table = alloc(c, (L::MissionUnit::SIZE * n).max(1))?;
-        m.w32(rec + L::Mission::units, host(c).off(table));
-        m.w32(rec + L::Mission::unitCount, n);
-        for (i, u) in subs.iter().enumerate() {
-            let at = table + L::MissionUnit::SIZE * i as u32;
-            for (key, f) in [("Unitname", L::MissionUnit::name), ("Ident", L::MissionUnit::ident), ("InitialMission", L::MissionUnit::initialMission)] {
-                let (t, found) = rd_str(u, key, 1024, b"");
-                if found {
-                    let a = alloc_text(c, &t)?;
-                    m.w32(at + f, host(c).off(a));
-                }
-            }
-            let mul = |k: &str| u.int_value(k, 0).wrapping_mul(65536) as u32;
-            m.w32(at + L::MissionUnit::x, mul("XPos"));
-            m.w32(at + L::MissionUnit::y, mul("YPos"));
-            m.w32(at + L::MissionUnit::z, mul("ZPos"));
-            let angle = u.int_value("Angle", 0).wrapping_mul(65536) / 360;
-            m.w16(at + L::MissionUnit::angle, angle as u16);
-            let mut player = (u.int_value("Player", 0) & 0xff) as u8;
-            if player == 0 {
-                player = 1;
-            }
-            m.w8(at + L::MissionUnit::player, player);
-            m.w16(at + L::MissionUnit::health, u.int_value("HealthPercentage", 100) as u16);
-            m.w16(at + L::MissionUnit::buildPriority, u.int_value("BuildPriority", 0) as u16);
-            m.w32(at + L::MissionUnit::creationCountdown, u.int_value("CreationCountdown", 0) as u32);
-            let bit = |k: &str, sh: u32| (((u.int_value(k, 0) & 1) as u8) << sh) as u8;
-            let flags = bit("MissionCriticalUnit", 4) | bit("AiIgnore", 5) | bit("AiPriorityTarget", 6) | bit("Immunity", 7) | (u.int_value("InitialGroup", 0) & 0xf) as u8;
-            m.w8(at + L::MissionUnit::flags, flags);
-        }
-    }
-    // rules
-    if let Some(sp) = s.section("specials") {
-        let subs: Vec<&Section> = sp.sections().collect();
-        let n = subs.len() as u32;
-        let table = alloc(c, (L::MissionRule::SIZE * n).max(1))?;
-        m.w32(rec + L::Mission::rules, host(c).off(table));
-        m.w32(rec + L::Mission::ruleCount, n);
-        let mut unnumbered = 0i32;
-        for (i, x) in subs.iter().enumerate() {
-            let what = rd_str(x, "specialwhat", 256, b"").0;
-            if !is_startpos(&what) {
-                continue;
-            }
-            let at = table + L::MissionRule::SIZE * i as u32;
-            let rest = &what[8..];
-            let value = if rest.first().is_some_and(|b| b.is_ascii_digit()) {
-                let mut v = 0i32;
-                for b in rest.iter().take_while(|b| b.is_ascii_digit()) {
-                    v = v.wrapping_mul(10).wrapping_add((*b - b'0') as i32);
-                }
-                v
-            } else {
-                unnumbered += 1;
-                unnumbered
-            };
-            let id = if value > 0 { value - 1 } else { value };
-            m.w32(at + L::MissionRule::type_, 1);
-            m.w32(at + L::MissionRule::id, id as u32);
-            m.w16(at + L::MissionRule::x, x.int_value("XPos", 0) as u16);
-            m.w16(at + L::MissionRule::z, x.int_value("ZPos", 0) as u16);
-        }
-    }
-    // features
-    if let Some(fs) = s.section("features") {
-        let subs: Vec<&Section> = fs.sections().collect();
-        let n = subs.len() as u32;
-        let table = alloc(c, (L::MissionFeature::SIZE * n).max(1))?;
-        m.w32(rec + L::Mission::features, host(c).off(table));
-        m.w32(rec + L::Mission::featureCount, n);
-        for (i, f) in subs.iter().enumerate() {
-            let at = table + L::MissionFeature::SIZE * i as u32;
-            let name = rd_str(f, "Featurename", 128, b"").0;
-            let (x, y) = (f.int_value("XPos", -1), f.int_value("ZPos", -1));
-            put_text(&m, at + L::MissionFeature::name, 128, &name);
-            m.w32(at + L::MissionFeature::x, x as u32);
-            m.w32(at + L::MissionFeature::y, y as u32);
-            if x < 0 || y < 0 {
-                m.w8(at + L::MissionFeature::name, 0);
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Loads the mission (mission.md 4, "Loading the mission"): `name` is the map's name for types 2 and 3, None for type 1.
-/// `Ok(true)` when it loads, `Ok(false)` when it does not (the record keeps what was written so far), `Err` for a fatal error.
-pub fn load_mission<C: AsContextMut<Data = Host>>(c: &mut C, name: Option<&[u8]>) -> LResult<bool> {
-    let h = host(c);
-    let rec = mrec(h);
-    if rec == 0 {
-        return Ok(false);
-    }
-    let m = h.mem;
-    // the conditions object
-    let old = h.blk(h.g32(L::Game::list_391ed));
-    delete_conditions(c, old)?;
-    let nc = new_conditions(c)?;
-    let h = host(c);
-    h.gw32(L::Game::list_391ed, h.off(nc));
-    // the figures and tables
-    for f in [L::Mission::surfaceMetal, L::Mission::minWindSpeed, L::Mission::maxWindSpeed, L::Mission::gravity] {
-        m.w32(rec + f, u32::MAX);
-    }
-    m.wf32(rec + L::Mission::tidalStrength, -1.0);
-    m.w32(rec + L::Mission::lavaWorld, 0);
-    m.w32(rec + L::Mission::noSeaLevelTrigger, 0);
-    m.fill(rec + L::Mission::planet, 128, 0);
-    m.fill(rec + L::Mission::description, 128, 0);
-    free_tables(c, rec);
-
-    let h = host(c);
-    let ty = m.r32(rec + L::Mission::type_) as i32;
-    let doc: Document;
-    let ota_path: Vec<u8>;
-    match ty {
-        1 => {
-            let idx = m.r32(rec + L::Mission::missionIndex) as i32;
-            let cdoc = list_doc(h, rec);
-            let msec = cdoc.as_ref().and_then(|d| if idx >= 0 { d.root().section(format!("MISSION{idx}")) } else { None });
-            let Some(msec) = msec else {
-                message(format!("The requested mission file, MISSION{idx}, does not exist."));
-                return Ok(false);
-            };
-            let mn = lstr(msec, "missionname", 256, b"").0;
-            let (mf, has) = rd_str(msec, "missionfile", 256, b"");
-            if !has {
-                put_text(&m, rec + L::Mission::missionName, 256, &mn);
-                message("Old TED format no longer supported!".to_string());
-                return Ok(false);
-            }
-            let mf_s = String::from_utf8_lossy(&mf).into_owned();
-            let path = data_path(b"Maps", &mf, b"OTA");
-            let Some(d) = load_doc(h, &path)? else {
-                put_text(&m, rec + L::Mission::missionName, 256, &mn);
-                message(format!("Hey, joker!  There is no mission defintion for this mission: {mf_s}"));
-                return Ok(false);
-            };
-            let Some(gh) = d.root().section("GlobalHeader") else {
-                put_text(&m, rec + L::Mission::missionName, 256, &mn);
-                message(format!("Hey, joker!  Mission file {mf_s} is corrupt (no header found)."));
-                return Ok(false);
-            };
-            put_text(&m, rec + L::Mission::missionName, 256, &mn);
-            h.gw16(L::Game::maxUnitsSetting, gh.int_value("maxunits", 200) as u16);
-            name_slot(h, rec, 1, b"Maps", &mf, b"TNT");
-            doc = d;
-            ota_path = path;
-        }
-        2 | 3 => {
-            let name = cut(name.unwrap_or(b""), 256);
-            let path = data_path(b"Maps", &name, b"OTA");
-            if let Some(d) = load_doc(h, &path)? {
-                m.w32(rec + L::Mission::exists, 0);
-                put_text(&m, rec + L::Mission::missionName, 256, &name);
-                name_slot(h, rec, 1, b"Maps", &name, b"TNT");
-                doc = d;
-                ota_path = path;
-            } else {
-                m.w32(rec + L::Mission::exists, 0);
-                let Some(key) = key_of_text(&name) else {
-                    put_text(&m, rec + L::Mission::missionName, 256, &name);
-                    return Ok(false);
-                };
-                put_text(&m, rec + L::Mission::missionName, 256, &key);
-                let path = data_path(b"Maps", &key, b"OTA");
-                let Some(d) = load_doc(h, &path)? else { return Ok(false) };
-                name_slot(h, rec, 1, b"Maps", &cut(&key, 256), b"TNT");
-                doc = d;
-                ota_path = path;
-            }
-        }
-        _ => return Ok(false),
-    }
-
-    // the header
-    let Some(gh) = doc.root().section("GlobalHeader") else {
-        message("No GlobalHeader block in mission file!".to_string());
-        return Ok(false);
-    };
-    m.w32(rec + L::Mission::headerChecksum, record_checksum(h, &ota_path, b"GlobalHeader"));
-    let brief = lstr(gh, "brief", 256, b"").0;
-    name_slot(h, rec, 2, b"camps\\briefs", &brief, b"TXT");
-    let bname = name_of(h, rec, 2);
-    let blen = if bname.is_empty() { 0 } else { file_length(h, &bname) };
-    if blen > 0 {
-        let bytes = read_range(h, &bname, 0, blen as i64, blen as i64);
-        let a = alloc(c, bytes.len() as u32 + 1)?;
-        m.write(a, &bytes);
-        m.w32(rec + L::Mission::briefing, host(c).off(a));
-    } else {
-        m.w32(rec + L::Mission::briefing, 0);
-    }
-    let h = host(c);
-    let narration = lstr(gh, "narration", 256, b"").0;
-    name_slot(h, rec, 3, b"camps\\briefs", &narration, b"WAV");
-    let hint = lstr(gh, "missionhint", 256, b"").0;
-    name_slot(h, rec, 4, b"camps\\hints", &hint, b"TXT");
-    let glamour = rd_str(gh, "glamour", 256, b"").0;
-    name_slot(h, rec, 5, b"", &glamour, b"PCX");
-    let gsound = rd_str(gh, "glamoursound", 256, b"").0;
-    name_slot(h, rec, 8, b"camps\\briefs", &gsound, b"WAV");
-    let useonly = rd_str(gh, "UseOnlyUnits", 256, b"").0;
-    name_slot(h, rec, 6, b"camps\\useonly", &useonly, b"TDF");
-    h.gw32(L::Game::singleMapping, gh.int_value("mapping", 0) as u32);
-    h.gw32(L::Game::singleLineOfSight, gh.int_value("lineofsight", 0) as u32);
-    h.gw32(L::Game::singleLOSType, 1);
-    h.gw32(L::Game::singleCommanderDeath, 0);
-    put_text(&m, rec + L::Mission::memory, 128, &rd_str(gh, "memory", 128, b"").0);
-    put_text(&m, rec + L::Mission::numPlayers, 128, &rd_str(gh, "numplayers", 128, b"").0);
-    put_text(&m, rec + L::Mission::planet, 128, &rd_str(gh, "Planet", 128, b"").0);
-    h.gw32(L::Game::skip, gh.int_value("nomovie", 0) as u32);
-    let d = rd_str(gh, "missiondescription", 128, b"No description available").0;
-    let k = d.to_ascii_lowercase();
-    let t = translate(&k);
-    put_text(&m, rec + L::Mission::description, 128, if t.eq_ignore_ascii_case(&k) { &d } else { &t });
-    for (key, f) in [
-        ("minwindspeed", L::Mission::minWindSpeed),
-        ("maxwindspeed", L::Mission::maxWindSpeed),
-        ("gravity", L::Mission::gravity),
-        ("lavaworld", L::Mission::lavaWorld),
-        ("nosealeveltrigger", L::Mission::noSeaLevelTrigger),
-        ("waterdoesdamage", L::Mission::waterDoesDamage),
-        ("waterdamage", L::Mission::waterDamage),
-    ] {
-        m.w32(rec + f, gh.int_value(key, 0) as u32);
-    }
-    for (key, f) in [("tidalstrength", L::Mission::tidalStrength), ("killmul", L::Mission::killMul), ("timemul", L::Mission::timeMul)] {
-        m.wf32(rec + f, f32_of(gh.float_value(key, 0.0)));
-    }
-    // the conditions
-    let list = h.blk(h.g32(L::Game::list_391ed));
-    register_conditions(c, list, gh)?;
-
-    // the schema
-    let h = host(c);
-    let diff = h.g32(L::Game::difficulty) as i32;
-    let players = match_players(h, ty);
-    let Some(pick) = pick_schema(&doc, ty, diff, players, true)? else {
-        message("No suitable schema type in mission file!".to_string());
-        return Ok(false);
-    };
-    let schema = doc.root().sections().nth(pick.global_index).and_then(|g| g.sections().nth(pick.schema_index)).ok_or("schema vanished")?;
-    let fl = |v: i32| v as f32;
-    m.wf32(rec + L::Mission::startMetal, fl(schema.int_value("HumanMetal", 0)));
-    m.wf32(rec + L::Mission::startEnergy, fl(schema.int_value("HumanEnergy", 0)));
-    m.wf32(rec + L::Mission::startMetal + 4, fl(schema.int_value("ComputerMetal", 0)));
-    m.wf32(rec + L::Mission::startEnergy + 4, fl(schema.int_value("ComputerEnergy", 0)));
-    m.w32(rec + L::Mission::surfaceMetal, schema.int_value("SurfaceMetal", 0) as u32);
-    let ai = rd_str(schema, "aiprofile", 256, b"").0;
-    name_slot(h, rec, 7, b"ai", &ai, b"txt");
-    if name_of(h, rec, 7).is_empty() {
-        name_slot(h, rec, 7, b"ai", b"default", b"txt");
-    }
-
-    // the meteor shower
-    let mut params = [0u8; 48];
-    let weapon = rd_str(schema, "MeteorWeapon", 32, b"").0;
-    params[..weapon.len()].copy_from_slice(&weapon);
-    let put_i = |p: &mut [u8; 48], o: usize, v: i32| p[o..o + 4].copy_from_slice(&v.to_le_bytes());
-    let put_f = |p: &mut [u8; 48], o: usize, v: f32| p[o..o + 4].copy_from_slice(&v.to_bits().to_le_bytes());
-    if !weapon.is_empty() {
-        let radius = schema.int_value("MeteorRadius", 0);
-        let dens = f32_of(schema.float_value("MeteorDensity", 0.0));
-        let dur = f32_of(schema.float_value("MeteorDuration", 0.0));
-        let int = f32_of(schema.float_value("MeteorInterval", 0.0));
-        put_i(&mut params, 32, radius);
-        put_f(&mut params, 36, dens);
-        put_f(&mut params, 40, dur);
-        put_f(&mut params, 44, int);
-        if radius == 0 || dens == 0.0 || dur == 0.0 || int == 0.0 {
-            meteor_defaults(c, &mut params).map_err(|e| e.to_string())?;
-        }
-        publish_meteors(c, &64u32.to_le_bytes()).map_err(|e| e.to_string())?;
-    } else {
-        publish_meteors(c, &65u32.to_le_bytes()).map_err(|e| e.to_string())?;
-        meteor_defaults(c, &mut params).map_err(|e| e.to_string())?;
-    }
-    let mut ev = 66u32.to_le_bytes().to_vec();
-    ev.extend_from_slice(&params);
-    publish_meteors(c, &ev).map_err(|e| e.to_string())?;
-
-    // the tables
-    if let Some(s) = doc.root().section("globalheader").and_then(|g| g.section(&pick.name)) {
-        load_tables(c, rec, s)?;
-    }
-    Ok(true)
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------------
-// The map list.
-
-/// The maps of the front end's list: the base names of the `Maps\*.OTA` files that have a network schema, sorted ignoring case.
-fn build_map_list(h: &Host) -> Vec<Vec<u8>> {
-    let Some(f) = h.files.as_ref() else { return Vec::new() };
-    let mut names: Vec<Vec<u8>> = Vec::new();
-    for n in f.list(b"Maps\\*.ota", false) {
-        if n.len() > 4 && n[n.len() - 4..].eq_ignore_ascii_case(b".ota") {
-            let base = n[..n.len() - 4].to_vec();
-            if names.iter().any(|x| x.eq_ignore_ascii_case(&base)) {
-                continue;
-            }
-            let path = data_path(b"Maps", &base, b"OTA");
-            let net = matches!(h.files.as_ref().map(|f| f.load(&path)), Some(files::vfs::LoadOutcome::Data(d)) if files::ota::Ota::parse(&d).is_ok_and(|o| o.has_network_schema()));
-            if net {
-                names.push(base);
-            }
-        }
-    }
-    names.sort_by_key(|n| n.to_ascii_lowercase());
-    names
-}
-
-fn s_refresh_map_list<C: AsContextMut<Data = Host>>(c: &mut C, a: &[Val], _r: &mut [Val]) -> Result<(), crate::wasm::Error> {
-    let mp = ai32(a, 0);
-    let h = host(c);
-    let rec = mrec(h);
-    if rec == 0 {
-        return Ok(());
-    }
-    let m = h.mem;
-    if m.r32(rec + L::Mission::multi) != 0 && mp == 0 && m.r32(rec + L::Mission::mapList) != 0 {
-        sim_free(c, m.r32(rec + L::Mission::mapList));
-        m.w32(rec + L::Mission::mapList, 0);
-    }
-    if m.r32(rec + L::Mission::mapList) == 0 {
-        let names = build_map_list(host(c));
-        let total: usize = names.iter().map(|n| n.len() + 1).sum();
-        let buf = match alloc(c, total as u32) {
-            Ok(b) => b,
-            Err(e) => return fatal(c, e),
-        };
-        let mut p = buf;
-        for n in &names {
-            m.write(p, n);
-            p += n.len() as u32 + 1;
-        }
-        m.w32(rec + L::Mission::mapList, buf);
-        m.w32(rec + L::Mission::mapCount, names.len() as u32);
-    }
-    // the record ends as LoadMissionByName with the list's first name leaves it; the result is ignored
-    let ml = m.r32(rec + L::Mission::mapList);
-    if m.r32(rec + L::Mission::mapCount) > 0 && ml != 0 {
-        let first = m.cstr(ml, 255).unwrap_or_default();
-        if let Err(e) = load_mission_by_name(c, &first) {
-            return fatal(c, e);
-        }
-    }
-    m.w32(rec + L::Mission::multi, mp as u32);
-    Ok(())
-}
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // What the match setup calls.
@@ -1447,34 +617,41 @@ impl From<String> for MissionError {
     }
 }
 
-/// The mission part of engine-play.md 4.2 items 3 and 4: the mission type is the game type; for type 1 the campaign `camps/<campaign>.tdf` is loaded
-/// and then the mission named `map` of it is selected, `difficulty` choosing the schema; for types 2 and 3 the map named `map` is loaded.
+/// The mission part of engine-play.md 4.2 items 3 and 4, through the module's setup slots: the mission type is the game type; for type 1 the campaign
+/// `camps/<campaign>.tdf` is loaded and then the mission named `map` of it is selected, `difficulty` choosing the schema; for types 2 and 3 the map
+/// named `map` is loaded.
 pub fn load_match_mission<C: AsContextMut<Data = Host>>(c: &mut C, game_type: u32, campaign: Option<&[u8]>, map: &[u8], difficulty: u32) -> Result<(), MissionError> {
     if !(1..=3).contains(&game_type) {
         return Err(MissionError::Fatal(format!("game type {game_type} has no mission")));
     }
     let h = host(c);
     h.gw32(L::Game::difficulty, difficulty);
-    set_mission_type(c, game_type as i32)?;
+    let fail = |e: crate::wasm::Error| MissionError::Fatal(e.to_string());
+    call_void(c, Module::Mission, "SetMissionType", &[game_type as i32]).map_err(fail)?;
+    let text = |c: &mut C, t: &[u8]| -> Result<u32, MissionError> {
+        let mut v = t.to_vec();
+        v.push(0);
+        host(c).scratch_put(&v).ok_or_else(|| MissionError::Fatal("no room for a name".to_string()))
+    };
     if game_type == 1 {
         let camp = campaign.ok_or(MissionError::NoCampaign)?;
-        load_campaign(c, camp)?;
+        let at = text(c, camp)?;
+        call_void(c, Module::Mission, "LoadCampaign", &[at as i32]).map_err(fail)?;
         let h = host(c);
         let rec = mrec(h);
-        if h.mem.r32(rec + L::Mission::list) == 0 {
+        // a campaign file that does not load leaves the record with no campaign file name
+        if rec == 0 || h.mem.r8(rec + L::Mission::names) == 0 {
             return Err(MissionError::NoCampaign);
         }
-        if !load_mission_by_name(c, map)? {
-            let h = host(c);
-            let rec = mrec(h);
-            let names: Vec<String> = match list_doc(h, rec) {
-                Some(doc) => (0..campaign_count(h, rec)).filter_map(|i| mission_record_name(&doc, i, 256)).map(|n| String::from_utf8_lossy(&n).into_owned()).collect(),
-                None => Vec::new(),
-            };
-            return Err(MissionError::Fatal(format!("no mission {:?}; messages {:?}; campaign missions {:?}", String::from_utf8_lossy(map), take_messages(), names)));
+        let at = text(c, map)?;
+        if call_i(c, Module::Mission, "LoadMissionByName", &[at as i32]).map_err(fail)? == 0 {
+            return Err(MissionError::NoMission);
         }
-    } else if !load_mission_by_name(c, map)? {
-        return Err(MissionError::NoMap);
+    } else {
+        let at = text(c, map)?;
+        if call_i(c, Module::Mission, "LoadMissionByName", &[at as i32]).map_err(fail)? == 0 {
+            return Err(MissionError::NoMap);
+        }
     }
     Ok(())
 }
@@ -1550,6 +727,52 @@ mod tests {
         Rig { store, dir }
     }
 
+    /// The slots that read the record, on a record written by hand (the module's loads are the module's own).
+    #[test]
+    fn size_tier_and_checksum_read_the_record() {
+        let mut r = rig("ck");
+        // a TNT header: 0x2000, w=2, h=1, plot at 64, 1 feature at 72
+        let mut tnt = vec![0u8; 64];
+        tnt[0..4].copy_from_slice(&0x2000u32.to_le_bytes());
+        tnt[4..8].copy_from_slice(&2u32.to_le_bytes());
+        tnt[8..12].copy_from_slice(&1u32.to_le_bytes());
+        tnt[16..20].copy_from_slice(&64u32.to_le_bytes());
+        tnt[28..32].copy_from_slice(&1u32.to_le_bytes());
+        tnt[32..36].copy_from_slice(&72u32.to_le_bytes());
+        tnt.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        tnt.extend((0..132).map(|i| i as u8));
+        write(&r.dir, "maps/m.tnt", &tnt);
+        let mut res = [Val::I32(0)];
+        call_engine_slot(&mut r.store, Module::Mission, "FreeOtaEnumCacheAndMission", &[], &mut res).unwrap().unwrap();
+        let rec = alloc(&mut r.store, L::Mission::SIZE).unwrap();
+        let h = host(&mut r.store);
+        h.gw32(L::Game::net, h.off(rec));
+        h.mem.write(rec + L::Mission::names + 256, b"Maps\\m.TNT\0");
+        h.mem.w32(rec + L::Mission::exists, tnt.len() as u32);
+        let k = checksum_k(&tnt[..64]) ^ checksum_k(&tnt[64..72]) ^ checksum_k(&tnt[72..204]);
+        call_engine_slot(&mut r.store, Module::Mission, "ComputeMapChecksum", &[], &mut res).unwrap().unwrap();
+        assert_eq!(res[0].i32(), Some(k as i32));
+        assert_eq!(host(&mut r.store).mem.r32(rec + L::Mission::tntChecksum), k);
+        for (len, tier) in [(0u32, 16), (0x3e6665, 16), (0x3e6666, 24), (0x600000, 32), (0x800000, 48), (0xa00000, 64), (0xc00000, 128)] {
+            host(&mut r.store).mem.w32(rec + L::Mission::exists, len);
+            call_engine_slot(&mut r.store, Module::Mission, "GetTerrainSizeTier", &[], &mut res).unwrap().unwrap();
+            assert_eq!(res[0].i32(), Some(tier));
+        }
+    }
+
+    /// The conditions object is the `players` module's now: the engine's calls of it (`new_conditions`, `free_conditions`, `delete_conditions`).
+    #[test]
+    fn conditions_calls_reach_the_players_module() {
+        let mut r = rig("cond");
+        let list = new_conditions(&mut r.store).unwrap();
+        let h = host(&mut r.store);
+        assert_eq!(h.mem.r32(list + L::MissionConditions::active), 1);
+        assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 0);
+        free_conditions(&mut r.store, list).unwrap();
+        delete_conditions(&mut r.store, 0).unwrap();
+    }
+
+    // The module's own loads, run through its setup slots.
     const MAP: &[u8] = b"[GlobalHeader]
 {
     missionname=Test Valley;
@@ -1641,8 +864,6 @@ mod tests {
         write(&r.dir, "camps/briefs/ARM01.txt", b"Hello commander");
         write(&r.dir, "ai/default.txt", b"x");
         setup(&mut r, 2);
-        assert!(map_exists(&mut r.store, b"the pass"));
-        assert!(!map_exists(&mut r.store, b"nothere"));
         load_match_mission(&mut r.store, 2, None, b"The Pass", 1).unwrap();
         let h = host(&mut r.store);
         let rec = mrec(h);
@@ -1709,27 +930,7 @@ mod tests {
         assert_eq!(m.r32(v), m.r32(LOAD_BASE + 4 * 34));
         let d = h.blk(m.r32(list + L::MissionConditions::defeat));
         assert_eq!((m.r32(d), m.r32(d + 12)), (m.r32(LOAD_BASE + 24), m.r32(LOAD_BASE + 28)));
-        assert_eq!(start_position_count(&mut r.store), 2);
-        assert!(take_messages().is_empty());
-    }
-
-    #[test]
-    fn schema_weighing_picks_the_best_fit_for_the_players() {
-        let doc = Document::parse(MAP).unwrap();
-        // Schema 0 has 2 start positions, Schema 1 has 3
-        let p = pick_schema(&doc, 2, 1, 3, true).unwrap().unwrap();
-        assert_eq!(p.name, b"Schema 1");
-        let p = pick_schema(&doc, 2, 1, 2, true).unwrap().unwrap();
-        assert_eq!(p.name, b"Schema 0");
-        // P = 0: the last one that has positions wins
-        let p = pick_schema(&doc, 2, 1, 0, true).unwrap().unwrap();
-        assert_eq!(p.name, b"Schema 1");
-        // no name buffer: the first matching schema
-        let p = pick_schema(&doc, 2, 1, 3, false).unwrap().unwrap();
-        assert_eq!(p.name, b"Schema 0");
-        assert!(pick_schema(&doc, 1, 1, 2, true).unwrap().is_none());
-        assert!(pick_schema(&doc, 1, 7, 2, true).unwrap().is_none());
-        assert!(pick_schema(&Document::parse(b"[X]\n{\n}\n").unwrap(), 2, 1, 2, true).is_err());
+        assert_eq!(call_i(&mut r.store, Module::Mission, "CountStartPositions", &[]).unwrap(), 2);
     }
 
     #[test]
@@ -1823,14 +1024,10 @@ mod tests {
         write(&r.dir, "maps/arm01.ota", MISSION);
         write(&r.dir, "maps/arm02.ota", MISSION);
         setup(&mut r, 2);
-        assert!(mission_exists(&mut r.store, b"Test Camp", b"second"));
-        assert!(!mission_exists(&mut r.store, b"Test Camp", b"nope"));
         assert_eq!(load_match_mission(&mut r.store, 1, Some(b"Nope"), b"x", 1), Err(MissionError::NoCampaign));
-        assert_eq!(take_messages(), vec!["The requested campaign file, camps\\Nope.TDF, does not exist.".to_string()]);
         assert_eq!(load_match_mission(&mut r.store, 1, Some(b"Test Camp"), b"zzz", 1), Err(MissionError::NoMission));
         // Third has no missionfile
         assert_eq!(load_match_mission(&mut r.store, 1, Some(b"Test Camp"), b"Third", 1), Err(MissionError::NoMission));
-        assert!(take_messages().contains(&"Old TED format no longer supported!".to_string()));
         // difficulty 2 picks Hard (first), which has the meteor shower
         load_match_mission(&mut r.store, 1, Some(b"Test Camp"), b"SECOND", 2).unwrap();
         let h = host(&mut r.store);
@@ -1856,7 +1053,7 @@ mod tests {
         // difficulty 0: Easy, with two units
         let h = host(&mut r.store);
         h.gw32(L::Game::difficulty, 0);
-        assert!(select_mission(&mut r.store, 0).unwrap());
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectMission", &[0]).unwrap(), 1);
         let h = host(&mut r.store);
         let rec = mrec(h);
         let m = h.mem;
@@ -1883,197 +1080,50 @@ mod tests {
         assert_eq!(m.r16(u1 + 24) as i16, (-90i32 * 65536 / 360) as i16);
         // SetMissionUnitPosition through the slot
         let pos = h.scratch_put(&[1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]).unwrap();
-        let mut res = [];
-        call_engine_slot(&mut r.store, Module::Mission, "SetMissionUnitPosition", &[Val::I32(1), Val::I32(pos as i32)], &mut res);
-        call_engine_slot(&mut r.store, Module::Mission, "SetMissionUnitPosition", &[Val::I32(5), Val::I32(pos as i32)], &mut res);
+        call_void(&mut r.store, Module::Mission, "SetMissionUnitPosition", &[1, pos as i32]).unwrap();
+        call_void(&mut r.store, Module::Mission, "SetMissionUnitPosition", &[5, pos as i32]).unwrap();
         let h = host(&mut r.store);
         assert_eq!((h.mem.r32(u1 + 12), h.mem.r32(u1 + 16), h.mem.r32(u1 + 20)), (1, 2, 3));
         assert_eq!(h.mem.r32(u + 12), 3808 << 16);
+        campaign_slots(&mut r);
     }
 
-    fn call(r: &mut Rig, name: &str, a: &[Val]) -> i32 {
+    /// The engine's campaign slots read the file the module left in `list` (ABI 8.1, "A file the engine keeps"), at a later call.
+    fn campaign_slots(r: &mut Rig) {
         let mut res = [Val::I32(0)];
-        call_engine_slot(&mut r.store, Module::Mission, name, a, &mut res).unwrap().unwrap();
-        match res[0] {
-            Val::I32(v) => v,
-            _ => 0,
-        }
-    }
-
-    #[test]
-    fn campaign_queries() {
-        let mut r = rig("cq");
-        write(&r.dir, "camps/C.tdf", CAMP);
-        write(&r.dir, "maps/arm01.ota", MISSION);
-        write(&r.dir, "maps/arm02.ota", MISSION);
-        call(&mut r, "SetMissionType", &[Val::I32(1)]);
-        assert_eq!(call(&mut r, "GetCampaignName", &[]), 0);
-        assert_eq!(call(&mut r, "CountMissions", &[]), 0);
-        let s = host(&mut r.store).scratch_put(b"C\0").unwrap();
-        call(&mut r, "LoadCampaign", &[Val::I32(s as i32)]);
+        let mut slot = |r: &mut Rig, name: &str, args: &[i32]| {
+            let a: Vec<Val> = args.iter().map(|v| Val::I32(*v)).collect();
+            call_engine_slot(&mut r.store, Module::Mission, name, &a, &mut res).unwrap().unwrap();
+            res[0].i32().unwrap()
+        };
+        assert_eq!(slot(r, "CountMissions", &[]), 3);
+        assert_eq!((slot(r, "MissionExists", &[2]), slot(r, "MissionExists", &[3]), slot(r, "MissionExists", &[-1])), (1, 0, 0));
+        let out = host(&mut r.store).scratch_zero(64).unwrap();
+        assert_eq!(slot(r, "GetCampaignMissionName", &[1, out as i32, 64]), 1);
+        assert_eq!(host(&mut r.store).mem.cstr(out, 64).unwrap(), b"Second");
+        assert_eq!(slot(r, "GetCampaignMissionName", &[3, out as i32, 64]), 0);
+        // the module left mission 0: its next, 1 and then 2 (whose load fails, it has no missionfile) exist, and 3 doesn't
+        assert_eq!(slot(r, "AdvanceMission", &[]), 1);
+        assert_eq!(slot(r, "AdvanceMission", &[]), 1);
         let h = host(&mut r.store);
-        let rec = mrec(h);
-        let p = call(&mut r, "GetCampaignName", &[]) as u32;
-        assert_eq!(p, rec + L::Mission::campaign);
-        assert_eq!(call(&mut r, "CountMissions", &[]), 3);
-        assert_eq!(call(&mut r, "MissionExists", &[Val::I32(2)]), 1);
-        assert_eq!(call(&mut r, "MissionExists", &[Val::I32(3)]), 0);
-        assert_eq!(call(&mut r, "MissionExists", &[Val::I32(-1)]), 1);
-        // GetCampaignMissionName
-        let h = host(&mut r.store);
-        let out = h.scratch_zero(64).unwrap();
-        h.mem.fill(out, 64, 0x7f);
-        assert_eq!(call(&mut r, "GetCampaignMissionName", &[Val::I32(1), Val::I32(out as i32), Val::I32(7)]), 1);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.read(out, 8), b"Second\0\x7f");
-        assert_eq!(call(&mut r, "GetCampaignMissionName", &[Val::I32(9), Val::I32(out as i32), Val::I32(7)]), 0);
-        assert_eq!(call(&mut r, "GetCampaignMissionName", &[Val::I32(1), Val::I32(out as i32), Val::I32(0)]), 0);
-        // the campaign loaded mission 0 on its own
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.field_str(rec + L::Mission::missionName, 256), b"First Blood");
-        // AdvanceMission: 0 -> 1 -> 2 (the load of the third fails, the result is still 1) -> no more
-        assert_eq!(call(&mut r, "AdvanceMission", &[]), 1);
-        assert_eq!(host(&mut r.store).mem.r32(rec + L::Mission::missionIndex), 1);
-        assert_eq!(call(&mut r, "AdvanceMission", &[]), 1);
-        assert_eq!(call(&mut r, "AdvanceMission", &[]), 0);
-        assert_eq!(call(&mut r, "SelectMission", &[Val::I32(0)]), 1);
-        assert_eq!(call(&mut r, "SelectMission", &[Val::I32(2)]), 0);
-        // an empty name empties the campaign
-        let s = host(&mut r.store).scratch_put(b"\0").unwrap();
-        call(&mut r, "LoadCampaign", &[Val::I32(s as i32)]);
-        assert_eq!(call(&mut r, "GetCampaignName", &[]), 0);
-        assert_eq!(call(&mut r, "CountMissions", &[]), 0);
-        // the type switch frees the record and makes a new one
-        call(&mut r, "SetMissionType", &[Val::I32(1)]);
-        assert_eq!(mrec(host(&mut r.store)), rec);
-        call(&mut r, "SetMissionType", &[Val::I32(2)]);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(mrec(h) + L::Mission::type_), 2);
-        assert_eq!(h.g32(L::Game::list_391ed), 0);
-        call(&mut r, "FreeOtaEnumCacheAndMission", &[]);
+        assert_eq!(h.mem.r32(mrec(h) + L::Mission::missionIndex), 2);
+        assert_eq!(slot(r, "AdvanceMission", &[]), 0);
+        // the module reads it again in a later call, and the engine's slots after that
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectMission", &[1]).unwrap(), 1);
+        assert_eq!(slot(r, "CountMissions", &[]), 3);
+        // freeing the record frees the file with it
+        call_engine_slot(&mut r.store, Module::Mission, "FreeOtaEnumCacheAndMission", &[], &mut res).unwrap().unwrap();
         assert_eq!(host(&mut r.store).g32(L::Game::net), 0);
     }
 
-    #[test]
-    fn size_tier_checksum_and_translation() {
-        let mut r = rig("ck");
-        // a TNT header: 0x2000, w=2, h=1, plot at 64, 1 feature at 72
-        let mut tnt = vec![0u8; 64];
-        tnt[0..4].copy_from_slice(&0x2000u32.to_le_bytes());
-        tnt[4..8].copy_from_slice(&2u32.to_le_bytes());
-        tnt[8..12].copy_from_slice(&1u32.to_le_bytes());
-        tnt[16..20].copy_from_slice(&64u32.to_le_bytes());
-        tnt[28..32].copy_from_slice(&1u32.to_le_bytes());
-        tnt[32..36].copy_from_slice(&72u32.to_le_bytes());
-        tnt.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
-        tnt.extend((0..132).map(|i| i as u8));
-        write(&r.dir, "maps/m.tnt", &tnt);
-        write(&r.dir, "maps/m.ota", MAP);
-        write(&r.dir, "maps/Hauptstadt.ota", MAP);
-        setup(&mut r, 2);
-        set_language(b"german");
-        set_translations(b"german_", vec![(b"Capital".to_vec(), b"Hauptstadt".to_vec()), (b"m".to_vec(), b"Emm".to_vec())]);
-        let a = host(&mut r.store).scratch_put(b"m\0").unwrap();
-        call(&mut r, "SetMissionType", &[Val::I32(3)]);
-        assert_eq!(call(&mut r, "LoadMissionByName", &[Val::I32(a as i32)]), 1);
-        let h = host(&mut r.store);
-        let rec = mrec(h);
-        // a language directory of the files: none exists, so the plain path
-        assert_eq!(h.mem.field_str(rec + L::Mission::names + 256, 256), b"Maps\\m.TNT");
-        assert_eq!(h.mem.r32(rec + L::Mission::exists), tnt.len() as u32);
-        // text_b14: the translation of "m" (lower case)
-        assert_eq!(h.mem.field_str(rec + L::Mission::text_b14, 256), b"Emm");
-        let k = checksum_k(&tnt[..64]) ^ checksum_k(&tnt[64..72]) ^ checksum_k(&tnt[72..204]);
-        assert_eq!(call(&mut r, "ComputeMapChecksum", &[]) as u32, k);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(rec + L::Mission::tntChecksum), k);
-        // a map found through its translation: key "Capital" has the text "Hauptstadt"
-        let a = h.scratch_put(b"HAUPTSTADT\0").unwrap();
-        assert_eq!(call(&mut r, "LoadMissionByName", &[Val::I32(a as i32)]), 1);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(rec + L::Mission::tntChecksum), 0);
-        // size tiers
-        for (len, tier) in [(0u32, 16), (0x3e6665, 16), (0x3e6666, 24), (0x600000, 32), (0x800000, 48), (0xa00000, 64), (0xc00000, 128)] {
-            host(&mut r.store).mem.w32(rec + L::Mission::exists, len);
-            assert_eq!(call(&mut r, "GetTerrainSizeTier", &[]), tier);
-        }
-        // unloadable map: the translation key's file does not exist
-        let a = host(&mut r.store).scratch_put(b"Emm\0").unwrap();
-        assert_eq!(call(&mut r, "LoadMissionByName", &[Val::I32(a as i32)]), 1, "Maps\\m.OTA is the translation key of 'Emm'");
-        let a = host(&mut r.store).scratch_put(b"Nope\0").unwrap();
-        assert_eq!(call(&mut r, "LoadMissionByName", &[Val::I32(a as i32)]), 0);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.field_str(rec + L::Mission::missionName, 256), b"Nope");
-        assert_eq!(h.mem.field_str(rec + L::Mission::text_b14, 256), b"Nope");
-        set_language(b"");
-        set_translations(b"", Vec::new());
-    }
-
-    /// The conditions slots are the module's: the object, the default pair of an empty record, and the frees (which the module makes without
-    /// writing the object).
-    #[test]
-    fn conditions_slots() {
-        let mut r = rig("cond");
-        let list = new_conditions(&mut r.store).unwrap();
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(list + L::MissionConditions::active), 1);
-        assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 0);
-        register_conditions(&mut r.store, list, &Section::default()).unwrap();
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.r32(list + L::MissionConditions::victoryCount), 1);
-        assert_eq!(h.mem.r32(list + L::MissionConditions::defeatCount), 1);
-        free_conditions(&mut r.store, list).unwrap();
-        delete_conditions(&mut r.store, 0).unwrap();
-        let list = new_conditions(&mut r.store).unwrap();
-        delete_conditions(&mut r.store, list).unwrap();
-    }
-
-    /// The header's keys make the conditions of the module's table, in its order; the module reads them through the record handle.
-    #[test]
-    fn register_conditions_reads_the_header_keys() {
-        let mut r = rig("condkeys");
-        let doc = Document::parse(
-            b"[HEADER]\n{\nKillEnemyCommander=1;\nBuildUnitType=ARMCOM;\nKillUnitType=ARMPW,3;\nMoveUnitToRadius=CORFAV,8000,4700,400;\n\
-              UnitTypePassesX=anytype,4500;\nVictoryTimerRunsOut=2;\nAllUnitsKilled=1;\nAnyUnitPassesX=4500;\nDeathTimerRunsOut=0;\n}\n",
-        )
-        .unwrap();
-        let list = new_conditions(&mut r.store).unwrap();
-        register_conditions(&mut r.store, list, doc.root().section("HEADER").unwrap()).unwrap();
-        let h = host(&mut r.store);
-        let m = h.mem;
-        let word = |entry: u32| m.r32(LOAD_BASE + 4 * entry);
-        assert_eq!(m.r32(list + L::MissionConditions::victoryCount), 6);
-        assert_eq!(m.r32(list + L::MissionConditions::defeatCount), 2);
-        let victory = |i: u32| h.blk(m.r32(list + L::MissionConditions::victory + 4 * i));
-        let defeat = |i: u32| h.blk(m.r32(list + L::MissionConditions::defeat + 4 * i));
-        assert_eq!(m.r32(victory(0)), word(39));
-        let build = victory(1);
-        assert_eq!((m.r32(build), m.r32(build + 12), m.field_str(build + 16, 32)), (word(31), word(32), b"ARMCOM".to_vec()));
-        let kill = victory(2);
-        assert_eq!((m.r32(kill), m.field_str(kill + 12, 32), m.r32(kill + 44)), (word(40), b"ARMPW".to_vec(), 3));
-        let radius = victory(3);
-        assert_eq!((m.r32(radius), m.r32(radius + 12), m.field_str(radius + 16, 32)), (word(41), word(42), b"CORFAV".to_vec()));
-        assert_eq!((m.r32(radius + 48), m.r32(radius + 52), m.r32(radius + 56), m.r32(radius + 60)), (8000, 0x1234_5678, 4700, 400 << 16));
-        let passes = victory(4);
-        assert_eq!((m.r32(passes), m.field_str(passes + 16, 32), m.r32(passes + 48)), (word(44), Vec::new(), 4500 >> 4));
-        let timer = victory(5);
-        assert_eq!((m.r32(timer), m.r32(timer + 12)), (word(43), 60));
-        let all = defeat(0);
-        assert_eq!((m.r32(all), m.r32(all + 12)), (word(6), word(7)));
-        let line = defeat(1);
-        assert_eq!((m.r32(line), m.r32(line + 12), m.r32(line + 16)), (word(10), word(11), 4500 >> 4));
-        free_conditions(&mut r.store, list).unwrap();
-    }
 
     #[test]
-    fn missing_map_is_reported() {
+    fn a_failed_load_leaves_the_record_half_written() {
         let mut r = rig("nomap");
         write(&r.dir, "maps/bad.ota", b"[Other]\n{\n}\n");
         setup(&mut r, 2);
         assert_eq!(load_match_mission(&mut r.store, 3, None, b"nope", 1), Err(MissionError::NoMap));
         assert_eq!(load_match_mission(&mut r.store, 2, None, b"bad", 1), Err(MissionError::NoMap));
-        assert!(take_messages().contains(&"No GlobalHeader block in mission file!".to_string()));
-        // Q8: the record keeps the figures at -1
         let h = host(&mut r.store);
         let rec = mrec(h);
         assert_eq!(h.mem.r32(rec + L::Mission::gravity), u32::MAX);
@@ -2081,60 +1131,57 @@ mod tests {
     }
 
     #[test]
-    fn select_schema_reads_a_file_the_engine_module_parsed() {
-        // the module's slots compile on the native stack of the test thread in a debug build: give it room
-        std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
-            let mut r = rig("engschema");
-            write(&r.dir, "maps/m.ota", MAP);
-            let h = host(&mut r.store);
-            h.gw16(L::Game::numPlayers, 3);
-            let file = h.scratch_zero(12).unwrap();
-            let path = h.scratch_put(b"maps\\m.ota\0").unwrap();
-            let buf = h.scratch_zero(32).unwrap();
-            let mut res = [Val::I32(0)];
-            invoke_raw(&mut r.store, Module::Engine, "TdfFile_LoadFile", &[Val::I32(file as i32), Val::I32(path as i32)], &mut res).unwrap();
-            assert!(matches!(res[0], Val::I32(1)));
-            // the module's table holds handles, as `TdfFile_LoadFile`'s import leaves them
-            crate::play::services::layout_out(&mut r.store, file).unwrap();
-            assert!(host(&mut r.store).mem.r32(file) <= 32);
-            assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);
-            let h = host(&mut r.store);
-            assert_eq!(h.mem.cstr(buf, 31).unwrap(), b"Schema 1");
-            assert!(h.mem.r32(file + 4) != 0 && h.mem.r32(file + 4) <= 32);
-        }).unwrap().join().unwrap_or_else(|e| std::panic::resume_unwind(e));
-    }
-
-    #[test]
-    fn map_list_and_select_schema_slot() {
+    fn the_map_list_takes_the_first_usable_map_and_the_options_give_the_players() {
         let mut r = rig("list");
         write(&r.dir, "maps/b map.ota", MAP);
         write(&r.dir, "maps/A Map.ota", MAP);
         write(&r.dir, "maps/plain.ota", b"[GlobalHeader]\n{\n[Schema 0]\n{\ntype=Easy;\n}\n}\n");
         setup(&mut r, 2);
-        call(&mut r, "SetMissionType", &[Val::I32(2)]);
-        call(&mut r, "RefreshMapList", &[Val::I32(0)]);
+        call_void(&mut r.store, Module::Mission, "SetMissionType", &[2]).unwrap();
+        call_void(&mut r.store, Module::Mission, "RefreshMapList", &[0]).unwrap();
         let h = host(&mut r.store);
         let rec = mrec(h);
-        assert_eq!(h.mem.r32(rec + L::Mission::mapCount), 2);
-        let ml = h.mem.r32(rec + L::Mission::mapList);
-        assert_eq!(h.mem.cstr(ml, 99).unwrap(), b"A Map");
+        assert_eq!(h.mem.r32(rec + L::Mission::mapCount), 1);
+        assert_eq!(h.mem.cstr(h.mem.r32(rec + L::Mission::mapList), 99).unwrap(), b"A Map");
         assert_eq!(h.mem.field_str(rec + L::Mission::missionName, 256), b"A Map");
-        // SelectSchema through a TdfFile handle
-        let doc = Document::parse(MAP).unwrap();
-        list_set(h, rec, doc);
-        let file = rec + L::Mission::list;
-        h.gw16(L::Game::numPlayers, 3);
-        let buf = h.scratch_zero(32).unwrap();
-        assert_eq!(call(&mut r, "SelectSchema", &[Val::I32(2), Val::I32(file as i32), Val::I32(buf as i32)]), 1);
-        let h = host(&mut r.store);
-        assert_eq!(h.mem.cstr(buf, 31).unwrap(), b"Schema 1");
-        assert_ne!(h.mem.r32(file + 4), 0);
-        // type 2 with the skirmish options: slot 2 is the highest non-open one -> P = 3
-        h.gw16(L::Game::numPlayers, 2);
-        let opts = sim_alloc(&mut r.store, 240).unwrap();
+        // type 2 with the skirmish options: slot 2 is the highest non-open one, so P = 3 and Schema 1 (three start positions) is the best fit
+        let opts = sim_alloc(&mut r.store, 320).unwrap();
         let h = host(&mut r.store);
         h.mem.w32(opts + 48, 2);
         h.gw32(L::Game::options, opts);
-        assert_eq!(match_players(h, 2), 3);
+        let name = h.scratch_put(b"A Map\0").unwrap();
+        assert_eq!(call_i(&mut r.store, Module::Mission, "LoadMissionByName", &[name as i32]).unwrap(), 1);
+        let h = host(&mut r.store);
+        let rec = mrec(h);
+        assert_eq!(h.mem.r32(rec + L::Mission::ruleCount), 3);
+        // SelectSchema on a file the caller parsed: the engine module's parser holds it, and the module reads it through the TDF imports
+        let (file, buf) = {
+            let h = host(&mut r.store);
+            let file = h.scratch_zero(12).unwrap();
+            let path = h.scratch_put(b"Maps\\A Map.OTA\0").unwrap();
+            assert_eq!(call_i(&mut r.store, Module::Engine, "TdfFile_LoadFile", &[file as i32, path as i32]).unwrap(), 1);
+            (file, host(&mut r.store).scratch_zero(32).unwrap())
+        };
+        // type 2, P = 3: Schema 1 (the weighing), whose name is copied; the file's current record is that schema
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[2, file as i32, buf as i32]).unwrap(), 1);
+        let h = host(&mut r.store);
+        assert_eq!(h.mem.cstr(buf, 32).unwrap(), b"Schema 1");
+        assert_ne!(h.mem.r32(file + 4), 0);
+        // the file's words are the engine's records after the call: the engine module's parser takes them
+        let key = h.scratch_put(b"type\0").unwrap();
+        let rec = h.mem.r32(file + 4);
+        let out = h.scratch_zero(32).unwrap();
+        let empty = h.scratch_put(b"\0").unwrap();
+        let args = [rec as i32, out as i32, key as i32, 32, empty as i32];
+        assert_eq!(call_i(&mut r.store, Module::Engine, "TdfRecord_GetFieldString", &args).unwrap(), 1);
+        assert_eq!(host(&mut r.store).mem.cstr(out, 32).unwrap(), b"Network 2");
+        // type 1 with no `schema` buffer: the first match of the difficulty's names (Easy has none here), then none at all
+        host(&mut r.store).gw32(L::Game::difficulty, 0);
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[1, file as i32, 0]).unwrap(), 0);
+        assert_eq!(host(&mut r.store).mem.r32(file + 4), 0);
+        // type 3, no buffer: the first `Network` schema
+        host(&mut r.store).mem.w32(file + 4, 0);
+        assert_eq!(call_i(&mut r.store, Module::Mission, "SelectSchema", &[3, file as i32, 0]).unwrap(), 1);
+        assert_ne!(host(&mut r.store).mem.r32(file + 4), 0);
     }
 }

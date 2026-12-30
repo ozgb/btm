@@ -36,6 +36,17 @@ guest-profile = ["jit", "wasmtime?/call-hook"]
 # only the base set
 mods = ["dep:sha2", "dep:blake3", "files/mods"]
 
+# The interpreter compiles a module's function on its first call, on the native stack: unoptimised, its translator takes a frame of
+# hundreds of KB per level, which the 2 MB stack of a test thread does not hold.
+[profile.dev.package.wasmi]
+opt-level = 1
+[profile.dev.package.wasmi_ir]
+opt-level = 1
+[profile.dev.package.wasmi_core]
+opt-level = 1
+[profile.dev.package.wasmi_collections]
+opt-level = 1
+
 [profile.release]
 opt-level = 3
 panic = "unwind"

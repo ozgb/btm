@@ -3,6 +3,16 @@
 
 use btm_abi::{address_or_null, record, BlockRef, Game, Mission, MissionRule, Record, Word};
 
+mod atoi_core;
+mod imp;
+mod load;
+mod mem;
+mod num;
+mod pow10;
+mod rec;
+mod setup;
+mod tdf;
+
 #[no_mangle]
 pub static g_game: Word = Word::new(0);
 #[no_mangle]
@@ -44,6 +54,16 @@ record! {
     }
 }
 
+/// The address of the `Game` record.
+pub(crate) fn game() -> u32 {
+    g_game.get()
+}
+
+/// The address of the state block.
+pub(crate) fn base() -> u32 {
+    g_blockBase.get()
+}
+
 fn mission() -> Mission {
     // SAFETY: the engine sets `g_game` to the game record, and calls the slots only while `Game.net` refers to a mission.
     unsafe {
@@ -69,7 +89,7 @@ fn entry<R: Record>(table: BlockRef<R>, count: i32, index: i32) -> Option<R> {
 }
 
 /// The rules that are start positions, in the table's order.
-fn start_positions() -> impl Iterator<Item = MissionRule> {
+fn rule_positions() -> impl Iterator<Item = MissionRule> {
     const START_POSITION: i32 = 1;
     let mission = mission();
     let (first, count) = follow(mission.rules().get()).map_or((0, 0), |first| (first.addr(), mission.rule_count().get()));
@@ -106,12 +126,12 @@ pub extern "C" fn HasMissionName() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn CountStartPositions() -> i32 {
-    start_positions().count() as i32
+    rule_positions().count() as i32
 }
 
 #[no_mangle]
 pub extern "C" fn GetStartPosition(out: Position, id: i32) -> i32 {
-    let rule = start_positions().find(|rule| rule.id().get() == id);
+    let rule = rule_positions().find(|rule| rule.id().get() == id);
     if let Some(rule) = rule {
         out.xyz().set([fixed(rule.x().get()), 0, fixed(rule.z().get())]);
     }
@@ -159,4 +179,39 @@ pub extern "C" fn GetMissionFeature(index: i32, out: MissionFeatureInfo) -> i32 
         out.y().set(feature.y().get());
     }
     feature.is_some() as i32
+}
+
+#[no_mangle]
+pub extern "C" fn SetMissionType(ty: i32) {
+    setup::set_mission_type(ty)
+}
+
+#[no_mangle]
+pub extern "C" fn LoadCampaign(file: u32) {
+    setup::load_campaign(file)
+}
+
+#[no_mangle]
+pub extern "C" fn LoadMissionByName(name: u32) -> i32 {
+    setup::load_mission_by_name(name)
+}
+
+#[no_mangle]
+pub extern "C" fn SelectMission(index: i32) -> i32 {
+    setup::select_mission(index)
+}
+
+#[no_mangle]
+pub extern "C" fn RefreshMapList(multiplayer: i32) {
+    setup::refresh_map_list(multiplayer)
+}
+
+#[no_mangle]
+pub extern "C" fn SelectSchema(ty: i32, parser: u32, schema: u32) -> i32 {
+    setup::select_schema(ty, parser, schema)
+}
+
+#[no_mangle]
+pub extern "C" fn SetMissionUnitPosition(index: i32, pos: u32) {
+    setup::set_unit_position(index, pos)
 }
