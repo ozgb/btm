@@ -30,6 +30,8 @@ const VERSION: u32 = 1;
 struct S {
     /// 1 when a load was accepted: the module goes to the loading screen at the end of the frame.
     loading: i32,
+    /// 1 once the main menu has opened.
+    menu_seen: i32,
     /// The loaded row.
     row: [u8; ENT],
     /// The record of the end mission screen's save, and its map.
@@ -49,20 +51,39 @@ unsafe fn k() -> &'static mut S {
     &mut *(AT as *mut S)
 }
 
+/// The core's reason for the last save or load that was not done, in a message box; false when it gives none.
+unsafe fn say_why() -> bool {
+    let m = tmp_mark();
+    let p = tmp_alloc(256);
+    let n = saves::Why(p as i32, 255);
+    let said = n > 0 && n <= 255;
+    if said {
+        msg(bytes(p, n as usize), 320);
+    }
+    tmp_release(m);
+    said
+}
+
+/// The main menu opens. The first opening after the module's `Load` says why, when the session is here because a saved game could
+/// not be restored (4.G.8).
+pub unsafe fn menu_opened() {
+    let k = k();
+    if k.menu_seen == 0 {
+        k.menu_seen = 1;
+        if g().at_menus != 0 {
+            say_why();
+        }
+    }
+}
+
 /// The message of `Save` or `Load` that answered `code`: the core's reason, the original's words for a file that is no saved game.
 unsafe fn refused(code: i32) {
     if code == BAD_FILE {
         return msg(t!("Invalid savegame file"), 320);
     }
-    let m = tmp_mark();
-    let p = tmp_alloc(256);
-    let n = saves::Why(p as i32, 255);
-    if n > 0 && n <= 255 {
-        msg(bytes(p, n as usize), 320);
-    } else {
+    if !say_why() {
         msg(t!("btm can't do that with this saved game."), 320);
     }
-    tmp_release(m);
 }
 
 /// The text of a fixed field of a row.

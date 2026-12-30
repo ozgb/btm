@@ -402,6 +402,7 @@ version = "0.6.1"
 dependencies = [
  "blake3",
  "btm-files",
+ "miniz_oxide",
  "serde_json",
  "sha2",
  "wasm-encoder 0.228.0",

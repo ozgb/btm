@@ -488,7 +488,7 @@ unsafe fn menus_frame() {
             f.stage = ST_MM_PIC;
         }
         ST_MM_PIC => {
-            crate::fe_main::mm_pic();
+            crate::fe_main::mm_pic(); #[cfg(feature = "mp")] crate::fe_save::saves::menu_opened();
             f.stage = ST_RUN;
             // a box the opening asked for (4.F.1, "Where the checks sit in the opening") opens before the frame's update: the update is
             // the box's, and the main menu has no second redraw and no step of its sparks in this frame

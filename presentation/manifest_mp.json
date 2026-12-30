@@ -16,7 +16,7 @@
     },
     "saves": {
       "List": [["linear", "int"], "int"],
-      "Save": [["linear", "int", "int", "int", "int"], "int"],
+      "Save": [["linear", "int", "int", "int", "linear"], "int"],
       "Load": [["linear", "int"], "int"],
       "Delete": [["linear", "int"], "int"],
       "Loaded": [["linear", "int"], "int"],
