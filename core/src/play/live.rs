@@ -309,6 +309,10 @@ struct Live<'f, F: Front> {
     left: bool,
     /// The session ends: the window was closed, or the player left a match for the desktop.
     closed: bool,
+    /// The machine's first match has been loaded, and is the saved one where it came from a save.
+    resumed: bool,
+    /// Why the match of a saved game could not go on, for the menus that follow.
+    not_loaded: Option<String>,
     #[cfg(feature = "mods")]
     author: author::Author,
     /// The match between a player and nobody else starts again, from this text.
@@ -336,6 +340,8 @@ impl<'f, F: Front> Live<'f, F> {
             decided: false,
             left: false,
             closed: false,
+            resumed: false,
+            not_loaded: None,
             sound_orders: Vec::new(),
             quiet: false,
             watching: false,
@@ -424,7 +430,7 @@ impl Again {
 }
 
 /// The side the list of saved games names a match by: the player's, or the campaign's.
-fn side_name(rec: &present::MatchRecord, campaign: Option<Vec<u8>>) -> String {
+pub(crate) fn side_name(rec: &present::MatchRecord, campaign: Option<Vec<u8>>) -> String {
     let own = rec.players.get(rec.local_player.max(0) as usize).and_then(|p| p.side.clone());
     campaign.map(|c| c.iter().map(|b| *b as char).collect()).or(own).unwrap_or_default()
 }
@@ -661,9 +667,20 @@ pub fn run<F: Front>(game: &str, front: &mut F) -> Result<(), String> {
             made => made?,
         };
         m.init_state();
+        let from_save = again.as_ref().is_some_and(|a| a.saved.is_some());
+        live.resumed = false;
         let r = session(&mut m.store, game, &mut live, again.take());
         // `CORE_PROFILE=1`: where the session's time went
         crate::play::run::print_profile(&mut m.store);
+        // a saved game that can't go on leads to the menus, on a new machine, since this one has half a match
+        let r = match r {
+            Err(e) if from_save && !live.resumed => {
+                eprintln!("saved games: {e}");
+                live.not_loaded = Some(format!("This saved game can't be loaded: {e}."));
+                continue;
+            }
+            r => r,
+        };
         // nor do those with which the match can't be loaded
         #[cfg(feature = "mods")]
         let r = match r {
@@ -697,8 +714,9 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         h.files = Some(files);
         h.seed_stream(0, sc.crt_seed);
         h.gw16(L::Game::uiOptionFlags, 0x000c);
-        h.saves.game = game.to_string();
+        h.saves.game = Some(game.to_string());
         h.saves.kept = again.as_ref().and_then(|a| a.saved.as_ref()).map_or(Vec::new(), |s| s.kept.clone());
+        h.saves.why = live.not_loaded.take().unwrap_or_default();
     }
     setup::load_sides(c);
     setup::alloc_records(c)?;
@@ -839,8 +857,11 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         let saved = same.as_ref().and_then(|a| a.saved.clone());
         if let Some((state, camera)) = saved.as_ref().and_then(|s| Some((s.state.as_ref()?, s.camera))) {
             state.restore(c)?;
+            savegame::record_radar(c)?;
+            tick::drain(c, &mut digest, "load");
             host(c).saves.loaded = Some((state.tick, camera));
         }
+        live.resumed = true;
         let from = host(c).tick;
         host(c).saves.running = Some(savegame::Running {
             start: savegame::Start { text: text.clone(), game_seed: msc.game_seed, streams: left.streams, words: left.words },
@@ -864,8 +885,11 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
             live.author.begin(true);
         }
         let ended = live.play(c, &msc, &st, &mut ms, from)?;
-        host(c).saves.running = None;
-        host(c).saves.loaded = None;
+        {
+            let s = &mut host(c).saves;
+            (s.running, s.loaded) = (None, None);
+            s.kept.clear();
+        }
         #[cfg(feature = "mods")]
         {
             live.author.alone = false;

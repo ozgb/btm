@@ -6,7 +6,8 @@
 //! (the load region) is not in the file, only its hash.
 use super::host::*;
 use super::layout_gen as L;
-use super::machine::{ai32, au32, host, ret_i32, Native};
+use super::machine::{ai32, au32, call_void, host, ret_i32, Native};
+use super::routes::Module;
 use super::present::{MatchPlayer, MatchRecord};
 use crate::wasm::{AsContextMut, Caller};
 use serde_json::{json, Value};
@@ -28,14 +29,14 @@ pub(super) const PRES_WINDOW: (u32, u32) = (688_128, 32_768);
 const PAGE: usize = 4096;
 
 /// Why a call of the group did not do what it was asked: its code and the sentence for the player.
-type Refusal = (i32, String);
+pub(super) type Refusal = (i32, String);
 
-const NOT_A_SAVE: i32 = 1;
-const OTHER_VERSION: i32 = 2;
-const OTHER_MODS: i32 = 3;
-const NOT_HERE: i32 = 4;
+pub(super) const NOT_A_SAVE: i32 = 1;
+pub(super) const OTHER_VERSION: i32 = 2;
+pub(super) const OTHER_MODS: i32 = 3;
+pub(super) const NOT_HERE: i32 = 4;
 const NOT_WRITTEN: i32 = 5;
-const BAD_NAME: i32 = 6;
+pub(super) const BAD_NAME: i32 = 6;
 
 fn no<T>(code: i32, why: impl Into<String>) -> Result<T, Refusal> {
     Err((code, why.into()))
@@ -137,7 +138,7 @@ impl State {
     pub fn restore<C: AsContextMut<Data = Host>>(&self, c: &mut C) -> Result<(), String> {
         let h = host(c);
         if load_hash(h) != self.load || h.mods.len() != self.regions.len() {
-            return Err("the saved game needs the game files it was saved with, and they have changed".to_string());
+            return Err("the game's own files have changed since it was saved".to_string());
         }
         for (a, n) in areas(h) {
             h.mem.fill(a, n as usize, 0);
@@ -164,10 +165,10 @@ impl State {
         let own = areas(h);
         let fits = |a: u32, n: usize| own.iter().any(|(b, m)| a >= *b && a as u64 + n as u64 <= *b as u64 + *m as u64);
         if !self.runs.iter().all(|(a, b)| fits(*a, b.len())) {
-            return Err("the saved game is damaged".to_string());
+            return Err("it is damaged".to_string());
         }
         if super::lockstep::sync_hash(c)? != self.hash {
-            return Err("the saved game did not come back as it was saved".to_string());
+            return Err("it did not come back as it was saved".to_string());
         }
         Ok(())
     }
@@ -218,6 +219,19 @@ impl State {
         let regions = head["regions"].as_array()?.iter().map(int::<u32>).collect::<Option<Vec<u32>>>()?;
         Some(State { tick: int(&head["tick"])?, load: unhex(&head["load"])?, hash: unhex(&head["hash"])?, regions, left: int(&head["left"])?, runs })
     }
+}
+
+/// Records what the player's radar shows, for the presentation: a match takes a new picture of the map only when that changes, and the
+/// first, which the match load took, was of the match's start.
+pub fn record_radar<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+    const MAP_CHANGED: u16 = 4;
+    let flags = host(c).g16(L::Game::viewDirtyFlags_142f1);
+    host(c).gw16(L::Game::viewDirtyFlags_142f1, flags | MAP_CHANGED);
+    for slot in ["RecordRadarUnits", "RecordRadarMapped"] {
+        call_void(c, Module::LosRadar, slot, &[]).map_err(|e| format!("{slot}: {e}"))?;
+    }
+    host(c).gw16(L::Game::viewDirtyFlags_142f1, flags);
+    Ok(())
 }
 
 fn hex(v: u64) -> String {
@@ -347,7 +361,7 @@ fn mods_differ(saved: &[u8]) -> Option<String> {
 }
 
 impl Saved {
-    fn to_file(&self, game: &str) -> Vec<u8> {
+    pub(super) fn to_file(&self, game: &str) -> Vec<u8> {
         let r = &self.rec;
         let player = |p: &MatchPlayer| json!([p.controller, p.side, p.team, p.color, p.metal, p.energy]);
         let mut head = json!({
@@ -377,7 +391,7 @@ impl Saved {
     }
 
     /// The header of a saved game's file, and what is after it.
-    fn header(file: &[u8]) -> Option<(Value, &[u8])> {
+    pub(super) fn header(file: &[u8]) -> Option<(Value, &[u8])> {
         let (n, rest) = file.strip_prefix(MAGIC)?.split_first_chunk::<4>()?;
         let n = u32::from_le_bytes(*n) as usize;
         let (head, body) = rest.split_at_checked(n).filter(|_| n <= HEADER_MAX)?;
@@ -413,7 +427,7 @@ impl Saved {
         known.then_some(Saved { rec, summary, game: None, camera: (int(&v["camera"][0])?, int(&v["camera"][1])?), kept })
     }
 
-    fn of_file(file: &[u8], game: &str) -> Result<Saved, Refusal> {
+    pub(super) fn of_file(file: &[u8], game: &str) -> Result<Saved, Refusal> {
         const BROKEN: &str = "Invalid savegame file";
         let Some((v, body)) = Saved::header(file) else { return no(NOT_A_SAVE, BROKEN) };
         let Some(mut saved) = Saved::of_header(&v) else { return no(NOT_A_SAVE, BROKEN) };
@@ -441,7 +455,7 @@ impl Saved {
         Ok(saved)
     }
 
-    fn row(&self, name: &str, time: u32) -> [u8; ROW] {
+    pub(super) fn row(&self, name: &str, time: u32) -> [u8; ROW] {
         let mut b = [0; ROW];
         let mut text = |at: usize, n: usize, s: &str| {
             for (d, c) in b[at..at + n - 1].iter_mut().zip(s.chars()) {
@@ -452,7 +466,11 @@ impl Saved {
         text(48, 32, &self.summary.side);
         text(80, 64, &self.summary.mission);
         text(144, 64, &self.summary.map);
-        let players = self.rec.players.iter().take(self.rec.player_slots as usize).filter(|p| p.controller != 0).count();
+        // a campaign's record has no players: its mission has them
+        let players = match self.rec.game_type {
+            1 => 1,
+            _ => self.rec.players.iter().take(self.rec.player_slots as usize).filter(|p| p.controller != 0).count(),
+        };
         for (i, v) in [self.rec.game_type, players as i32, self.rec.difficulty, time as i32].into_iter().enumerate() {
             b[32 + 4 * i..36 + 4 * i].copy_from_slice(&v.to_le_bytes());
         }
@@ -461,7 +479,7 @@ impl Saved {
 }
 
 /// The file of the saved game `name`. The names that a system keeps for its devices are refused on every system.
-fn file(name: &[u8]) -> Result<PathBuf, Refusal> {
+pub(super) fn file(name: &[u8]) -> Result<PathBuf, Refusal> {
     let ok = |c: &u8| c.is_ascii_alphanumeric() || b"_ '".contains(c);
     let text = String::from_utf8_lossy(name).trim().to_string();
     let upper = text.to_ascii_uppercase();
@@ -507,7 +525,8 @@ pub struct Running {
 /// The saved games of a session, in the host's state.
 #[derive(Default)]
 pub struct Saves {
-    pub game: String,
+    /// The game's folder, in a session of the menus: only that can save a match and go to a saved one.
+    pub game: Option<String>,
     pub running: Option<Running>,
     /// A saved game the module asked for: the session goes to it after the frame.
     pub asked: Option<Box<Saved>>,
@@ -515,14 +534,15 @@ pub struct Saves {
     pub loaded: Option<(u32, (i32, i32))>,
     pub kept: Vec<u8>,
     keep: Vec<u8>,
-    why: String,
+    pub why: String,
 }
 
 fn save(c: &mut Caller<'_, Host>, name: &[u8], camera: (i32, i32), rec: u32) -> Result<(), Refusal> {
+    let Some(game) = c.data().saves.game.clone() else { return no(NOT_HERE, "A match between people can't be saved.") };
     let path = file(name)?;
     let saved = if rec != 0 {
         let Ok(rec) = super::present::otherimp::read_match(c, rec) else { return no(NOT_HERE, "There is no match to save.") };
-        let Some(summary) = next_mission(c.data(), &rec) else { return no(NOT_HERE, "There is no match to save.") };
+        let Some(summary) = next_mission(c, &rec) else { return no(NOT_HERE, "There is no match to save.") };
         Saved { rec, summary, game: None, camera: (0, 0), kept: Vec::new() }
     } else {
         let Some(r) = &c.data().saves.running else { return no(NOT_HERE, "This match can't be saved.") };
@@ -531,7 +551,7 @@ fn save(c: &mut Caller<'_, Host>, name: &[u8], camera: (i32, i32), rec: u32) -> 
         Saved { rec, summary, game: Some((start, state)), camera, kept: Vec::new() }
     };
     let s = &mut c.data_mut().saves;
-    let bytes = Saved { kept: std::mem::take(&mut s.keep), ..saved }.to_file(&s.game);
+    let bytes = Saved { kept: std::mem::take(&mut s.keep), ..saved }.to_file(&game);
     // the file is whole or it is the one from before
     let part = path.with_extension("part");
     let written = std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&part, bytes)).and_then(|_| std::fs::rename(&part, &path));
@@ -543,22 +563,24 @@ fn save(c: &mut Caller<'_, Host>, name: &[u8], camera: (i32, i32), rec: u32) -> 
 }
 
 /// What the list says of a campaign's mission that is still to start; None when `rec` names none.
-fn next_mission(h: &Host, rec: &MatchRecord) -> Option<Summary> {
+fn next_mission(c: &mut Caller<'_, Host>, rec: &MatchRecord) -> Option<Summary> {
     let campaign = rec.campaign.as_ref().filter(|_| rec.game_type == 1)?;
-    let (mission, map) = super::session::live::campaign_mission(h, campaign, rec.los_type.checked_sub(1)?)?;
-    let side = rec.players.get(rec.local_player as usize).and_then(|p| p.side.clone()).unwrap_or_default();
+    let (mission, map) = super::session::live::campaign_mission(c.data(), campaign, rec.los_type.checked_sub(1)?)?;
+    let side = super::session::live::side_name(rec, super::eslots_mission::campaign_side(c, campaign.as_bytes()));
     Some(Summary { side, mission, map })
 }
 
-fn load(h: &mut Host, name: &[u8]) -> Result<(), Refusal> {
+fn load(c: &mut Caller<'_, Host>, name: &[u8]) -> Result<(), Refusal> {
+    let Some(game) = c.data().saves.game.clone() else { return no(NOT_HERE, "A match between people can't go on to a saved game.") };
     let path = file(name)?;
     let Ok(bytes) = std::fs::read(&path) else { return no(NOT_A_SAVE, "Invalid savegame file") };
-    let saved = Saved::of_file(&bytes, &h.saves.game)?;
-    let sides = h.present.as_ref().map(|p| p.sides.clone()).unwrap_or_default();
-    let starts = super::present::otherimp::basic_checks(&saved.rec, &sides).is_none() && (saved.game.is_some() || next_mission(h, &saved.rec).is_some());
+    let saved = Saved::of_file(&bytes, &game)?;
+    let sides = c.data().present.as_ref().map(|p| p.sides.clone()).unwrap_or_default();
+    let starts = super::present::otherimp::basic_checks(&saved.rec, &sides).is_none() && (saved.game.is_some() || next_mission(c, &saved.rec).is_some());
     if !starts {
         return no(NOT_A_SAVE, "Invalid savegame file");
     }
+    let h = c.data_mut();
     h.saves.kept = saved.kept.clone();
     h.saves.asked = Some(Box::new(saved));
     Ok(())
@@ -622,10 +644,9 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "Load" => |c, p, r| {
-            let h = c.data_mut();
-            let name = bytes(h, au32(p, 0), au32(p, 1), 255);
-            let done = load(h, &name);
-            ret_i32(r, told(h, done));
+            let name = bytes(c.data(), au32(p, 0), au32(p, 1), 255);
+            let done = load(c, &name);
+            ret_i32(r, told(c.data_mut(), done));
             Ok(())
         },
         "Delete" => |c, p, r| {
@@ -658,7 +679,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             Ok(())
         },
         "Can" => |c, _, r| {
-            let has = folder().is_ok();
+            let has = c.data().saves.game.is_some() && folder().is_ok();
             ret_i32(r, has as i32 | ((has && c.data().saves.running.is_some()) as i32) << 1);
             Ok(())
         },

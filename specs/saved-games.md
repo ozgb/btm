@@ -46,7 +46,10 @@ To load a state save, btm:
 3. puts the state in the place of the match's own, and drops the events of the match load;
 4. compares the sync hash with the one that was saved, and goes on at the tick after the save's.
 
-If a comparison fails, the match doesn't go on, and btm says why.
+If a comparison fails, or the match can't be loaded, btm goes to the main menu, as at its start, and says why there. The match that the load was asked
+from is over by then.
+
+The presentation starts with pictures of the radar's units and of the seen map that are of the save's tick, taken without a change of the state.
 
 ## 4. The file
 
@@ -93,10 +96,10 @@ plain build and every run without the menus are as they were. Numbers are 32-bit
 | `Loaded(buf, cap) -> len` | in a match from a state save, 12 bytes: the save's tick, and the camera's `x` and `z`. Else 0 |
 | `Keep(buf, len) -> ok` | up to 1024 bytes of the module's own for the next `Save` |
 | `Kept(buf, cap) -> len` | those bytes, from the `Load` that was accepted to the end of the match it leads to |
-| `Why(buf, cap) -> len` | why the last `Save` or `Load` wasn't done, for the player: at most 255 bytes |
-| `Can() -> flags` | 1: there is a folder for saved games; 2: the match that runs can be saved |
+| `Why(buf, cap) -> len` | why the last `Save` or `Load` wasn't done, for the player: at most 255 bytes. At the menus that follow a saved game that could not go on (section 3), why not, until the next `Save` or `Load` |
+| `Can() -> flags` | 1: there is a folder for saved games, and this isn't a match between people; 2: the match that runs can be saved |
 
-A row: the name (32 bytes, ended by a 0, as every text here), the game type (4; 1 campaign, 2 skirmish), the players (4), the difficulty (4), the
+A row: the name (32 bytes, ended by a 0, as every text here), the game type (4; 1 campaign, 2 skirmish), the players (4; 1 for a campaign), the difficulty (4), the
 tick (4; 0 for a mission save), the side (32), the mission's or map's name (64), the map file's name without its extension (64), then 48 bytes 0.
 
 Codes beside those of section 4: 0 done; 4 not possible here (no folder, no match, a match between people); 5 the file can't be written;

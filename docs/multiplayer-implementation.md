@@ -47,6 +47,7 @@ interoperate with it. A run with no multiplayer option computes what it computes
 | Viewer | `core/src/play/viewer.rs` | which player the logic takes as viewed and local during a tick (8) |
 | Match loop | `core/src/play/live.rs` (`run_match`, `net_match`, `play_net`) | the windowed loop of a match under a hook |
 | Menu channel | `core/src/play/netlobby.rs` | the import group `netlobby` and the `NetLobby` trait (10.3) |
+| Saved games | `core/src/play/savegame.rs` | the import group `saves` of the `mp` build, declared as `netlobby` is (`specs/saved-games.md`); no match between people has them |
 | `btm-net` | `net/` | wire format, keys and tags, reliable delivery, the host's sequencing, the join and the lobby messages, the invite code, and the codecs of STUN, discovery, NAT-PMP and UPnP |
 | `btm-netplay` | `netplay/` | a library and a program. The library owns the sockets: the join, the lobby, the hook that speaks `btm-net`, the menus' backend, discovery and port mapping. The program is a headless peer |
 | `btm-playtest` | `playtest/src/main.rs` | the windowed game: installs the menus' backend, or plays one match with `--host` / `--join` |
@@ -1125,14 +1126,14 @@ stands first and joins the parts with "; ". The module's own pause request draws
   added or removed line in those files changes the plain binary. The screens are in
   `presentation/src/fe_net.rs`, which only the `mp` build compiles.
 - `presentation/manifest_mp.json` holds only what the `mp` build adds to the module's manifest (the group
-  `netlobby`'s major and its eight imports). `build-modules.sh` merges it into the plain manifest and embeds
+  `netlobby`'s major and its eight imports, and `saves`' major and its nine). `build-modules.sh` merges it into the plain manifest and embeds
   the result in `presentation_mp.wasm`; an addition that overlaps the plain manifest fails the build.
 - With the core's feature `mods` there are two more, `presentation_mods.wasm` and `presentation_mp_mods.wasm`, made the same way with
   the feature `mods` and `presentation/manifest_mods.json`. A machine loads them when client mods run (`specs/client-lua.md`).
 - The core embeds both binaries (`core/src/play/machine.rs`). `machine::use_presentation_mp(true)`, which
   `btm-playtest` calls, makes later machines load the `mp` one; `core play` and every judged path load the plain
-  one. The core declares the group `netlobby` in memory (`netlobby::declare`) only for a machine that loads
-  the `mp` build; `core/manifest.json` does not know it. The build digest covers both binaries (7).
+  one. The core declares the groups `netlobby` and `saves` in memory (`netlobby::declare`, `savegame::declare`) only
+  for a machine that loads the `mp` build; `core/manifest.json` does not know them. The build digest covers both binaries (7).
 
 ### 10.3 The channel: the import group `netlobby`
 
