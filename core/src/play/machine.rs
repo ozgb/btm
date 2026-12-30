@@ -1041,6 +1041,7 @@ impl Machine {
         let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
         if mp {
             super::netlobby::declare(&mut manifest);
+            super::savegame::declare(&mut manifest);
         }
         #[cfg(feature = "mods")]
         if client {
@@ -1521,7 +1522,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" | "scene" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "saves" | "hooks" | "client" | "scene" => None,
         g => Module::from_name(g),
     }
 }
@@ -1546,6 +1547,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCel
         "display" | "sound" | "music" | "interface" | "commands" => super::present::resolve(g, n),
         // only the multiplayer build of the presentation module imports it
         "netlobby" => super::netlobby::resolve(n),
+        // and this one
+        "saves" => super::savegame::resolve(n),
         #[cfg(feature = "mods")]
         "hooks" => crate::mods::hooks::resolve(n),
         // only the presentation module's mods builds import it

@@ -271,7 +271,13 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     }
     let mut last_msg = String::new();
     let dump_every: Option<u32> = std::env::var("CORE_DUMP").ok().and_then(|v| v.parse().ok());
-    for n in 1..=sc.ticks {
+    // test aids: `CORE_SAVE=TICK:FILE` writes the match's state after that tick, `CORE_LOAD=FILE` goes on from it
+    let save = std::env::var("CORE_SAVE").ok().and_then(|v| v.split_once(':').and_then(|(t, f)| Some((t.parse::<u32>().ok()?, f.to_string()))));
+    if let Ok(f) = std::env::var("CORE_LOAD") {
+        let b = std::fs::read(&f).map_err(|e| format!("cannot read {f}: {e}"))?;
+        super::savegame::State::of_bytes(&b).ok_or("the state is damaged")?.restore(store)?;
+    }
+    for n in host(store).tick + 1..=sc.ticks {
         host(store).set_game_tick(n);
         host(store).in_tick = false;
         tick::before_step(store, &sc, st.game_type, n);
@@ -288,6 +294,12 @@ fn run_inner(args: &[String]) -> Result<(), String> {
         host(store).prof_logic_ns += t_h.duration_since(t_l).as_nanos() as u64;
         files.trace.push_str(&format!("{} tick {:016x}\n", n, rows.tick));
         super::syncdiag::after_tick(store, n);
+        if let Some((_, f)) = save.as_ref().filter(|(t, _)| *t == n) {
+            let t = std::time::Instant::now();
+            let b = super::savegame::capture(store)?.to_bytes();
+            eprintln!("saved tick {n}: {} bytes in {} ms", b.len(), t.elapsed().as_millis());
+            std::fs::write(f, b).map_err(|e| format!("cannot write {f}: {e}"))?;
+        }
         if let Some(k) = dump_every {
             if k > 0 && (n % k == 0 || n == 1) {
                 dump_state(store, n);

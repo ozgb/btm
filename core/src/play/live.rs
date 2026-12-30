@@ -2,10 +2,12 @@
 use super::super::client_sound::SoundOrder;
 use super::super::present::display::LiveOp;
 use super::super::routes::Module;
+use super::super::savegame::{self, Saved, State, PRES_WINDOW};
 use super::super::scene::Scene;
 use super::super::run::setup_game_record;
 use super::super::scenario;
 use super::*;
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(feature = "mods")]
@@ -249,12 +251,10 @@ struct Fresh {
     speed: u16,
 }
 
-const PRES_WINDOW: u32 = 688128;
-
 impl Fresh {
     fn take(h: &Host) -> Fresh {
         Fresh {
-            low: h.mem.read(0, PRES_WINDOW as usize),
+            low: h.mem.read(0, PRES_WINDOW.0 as usize),
             block: h.mem.read(BLOCK_BASE, (h.block_extent() - BLOCK_BASE) as usize),
             load: h.load_used().into_iter().map(|(a, n)| (a, h.mem.read(a, n as usize))).collect(),
             regions: h.mods.iter().map(|m| m.region).collect(),
@@ -360,11 +360,12 @@ enum Played {
     /// The match starts again, with the mods as their folders are now.
     #[cfg(feature = "mods")]
     Again(Box<crate::mods::reload::Renewed>),
+    /// The player asked for a saved game.
+    Load(Box<Saved>),
 }
 
-/// A match started at the menus, to be started again on another machine.
+/// A match started at the menus, to be started again on another machine, or a saved game, whose match is started the same way.
 #[derive(Clone)]
-#[cfg_attr(not(feature = "mods"), allow(dead_code))]
 struct Again {
     rec: present::MatchRecord,
     game_seed: u32,
@@ -376,6 +377,14 @@ struct Again {
     left: Left,
     /// The session's last frame.
     frame: u32,
+    /// The saved game to go on from once the match is loaded: its state, the camera's place and the module's own bytes.
+    saved: Option<Rc<Restored>>,
+}
+
+struct Restored {
+    state: Option<State>,
+    camera: (i32, i32),
+    kept: Vec<u8>,
 }
 
 /// The words of the engine that a session's menus and matches hand on: the random streams, the speeds and the interface's options.
@@ -388,7 +397,6 @@ struct Left {
 const LEFT_WORDS: [u32; 3] = [L::Game::gameSpeed, L::Game::effectiveGameSpeed, L::Game::uiOptionFlags];
 
 impl Left {
-    #[cfg_attr(not(feature = "mods"), allow(dead_code))]
     fn take(h: &Host) -> Left {
         Left { streams: (h.head(crate::engine::HEAD_MAIN), h.head(crate::engine::HEAD_LOAD)), words: LEFT_WORDS.map(|w| h.g16(w)) }
     }
@@ -402,12 +410,33 @@ impl Left {
     }
 }
 
+impl Again {
+    /// The match of a saved game, on another machine, from the presentation as it is in `snap`. `text`: this session's own.
+    fn from_save(h: &Host, saved: Saved, text: String, snap: Snap, frame: u32) -> Again {
+        let Saved { rec, game, camera, kept, .. } = saved;
+        let (start, state) = game.unzip();
+        let restored = Some(Rc::new(Restored { state, camera, kept }));
+        match start {
+            Some(s) => Again { rec, game_seed: s.game_seed, text: s.text, snap, left: Left { streams: s.streams, words: s.words }, frame, saved: restored },
+            None => Again { rec, game_seed: seed(), text, snap, left: Left::take(h), frame, saved: restored },
+        }
+    }
+}
+
+/// The side the list of saved games names a match by: the player's, or the campaign's.
+fn side_name(rec: &present::MatchRecord, campaign: Option<Vec<u8>>) -> String {
+    let own = rec.players.get(rec.local_player.max(0) as usize).and_then(|p| p.side.clone());
+    campaign.map(|c| c.iter().map(|b| *b as char).collect()).or(own).unwrap_or_default()
+}
+
 /// What the menus' frames ended with.
 enum Menus {
     /// The module started a match (`StartMatch`).
     Start(present::MatchRecord),
     /// The host program's network side has fixed a match between people (netlobby.rs): it is played.
     Net(netlobby::NetStart),
+    /// The module asked for a saved game (savegame.rs).
+    Load(Box<Saved>),
 }
 
 enum Next {
@@ -522,6 +551,9 @@ impl<F: Front> Live<'_, F> {
                     return Ok(Some(Menus::Start(m)));
                 }
             }
+            if let Some(saved) = host(c).saves.asked.take() {
+                return Ok(Some(Menus::Load(saved)));
+            }
             // a match between people the network side has fixed (only when a backend is installed: the multiplayer build)
             if let Some(Some(n)) = netlobby::with(|b| b.take_match()) {
                 return Ok(Some(Menus::Net(n)));
@@ -533,8 +565,8 @@ impl<F: Front> Live<'_, F> {
     }
 
     /// Plays a loaded match until it is over or the player leaves it for the menus.
-    fn play<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess) -> Result<Played, String> {
-        let mut n = 0u32;
+    /// `n`: the tick it is at, 0 but for a saved game.
+    fn play<C: AsContextMut<Data = Host>>(&mut self, c: &mut C, sc: &Scenario, st: &Setup, s: &mut Sess, mut n: u32) -> Result<Played, String> {
         self.clock.last_pace = self.clock.units();
         self.clock.owed = 0.0;
         self.clock.streak = 0;
@@ -591,6 +623,9 @@ impl<F: Front> Live<'_, F> {
             let Next::Go(out) = self.frame(c, s, n, steps, true, ev)? else { return Ok(Played::Quit) };
             if out.ret != 0 {
                 return Ok(Played::Quit);
+            }
+            if let Some(saved) = host(c).saves.asked.take() {
+                return Ok(Played::Load(saved));
             }
             let left = out.requests.iter().any(|r| matches!(r, Request::LeaveMatch));
             if over || left {
@@ -662,6 +697,8 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         h.files = Some(files);
         h.seed_stream(0, sc.crt_seed);
         h.gw16(L::Game::uiOptionFlags, 0x000c);
+        h.saves.game = game.to_string();
+        h.saves.kept = again.as_ref().and_then(|a| a.saved.as_ref()).map_or(Vec::new(), |s| s.kept.clone());
     }
     setup::load_sides(c);
     setup::alloc_records(c)?;
@@ -714,6 +751,12 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
                     mods.back();
                 }
                 rec
+            }
+            Some(Menus::Load(saved)) => {
+                #[cfg(feature = "mods")]
+                mods.back();
+                let snap = s.snapshot(c);
+                return Ok(Some(Again::from_save(host(c), *saved, text, snap, s.frame)));
             }
             Some(Menus::Net(n)) => {
                 // a match between people, from the multiplayer build's menus: played by a machine of its own, made as `run_match`
@@ -775,7 +818,6 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         if let Some(a) = &same {
             a.left.put(host(c));
         }
-        #[cfg(feature = "mods")]
         let left = Left::take(host(c));
         let sides = setup::load_sides(c);
         if let Some(cs) = &campaignside {
@@ -794,6 +836,17 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         host(c).collect = true;
         let mut digest = Digest::unread();
         load::load_match(c, &msc, &st, &mut digest)?;
+        let saved = same.as_ref().and_then(|a| a.saved.clone());
+        if let Some((state, camera)) = saved.as_ref().and_then(|s| Some((s.state.as_ref()?, s.camera))) {
+            state.restore(c)?;
+            host(c).saves.loaded = Some((state.tick, camera));
+        }
+        let from = host(c).tick;
+        host(c).saves.running = Some(savegame::Running {
+            start: savegame::Start { text: text.clone(), game_seed: msc.game_seed, streams: left.streams, words: left.words },
+            rec: rec.clone(),
+            summary: savegame::Summary { side: side_name(&rec, campaignside.flatten()), mission: msc.map.clone().unwrap_or_default(), map: map.clone().unwrap_or_default() },
+        });
         host(c).present.get_or_insert_with(Default::default).match_started();
         let mut ms = live_sess(&msc);
         ms.frame = s.frame;
@@ -810,7 +863,9 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         {
             live.author.begin(true);
         }
-        let ended = live.play(c, &msc, &st, &mut ms)?;
+        let ended = live.play(c, &msc, &st, &mut ms, from)?;
+        host(c).saves.running = None;
+        host(c).saves.loaded = None;
         #[cfg(feature = "mods")]
         {
             live.author.alone = false;
@@ -824,7 +879,12 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
             Played::Again(r) => {
                 live.author.enter(*r);
                 eprintln!("mods: the match starts again");
-                return Ok(snap.map(|snap| Again { rec, game_seed: msc.game_seed, text, snap, left, frame: ms.frame }));
+                return Ok(snap.map(|snap| Again { rec, game_seed: msc.game_seed, text, snap, left, frame: ms.frame, saved: None }));
+            }
+            Played::Load(saved) => {
+                live.sound_orders = vec![SoundOrder::StopAll];
+                let snap = ms.snapshot(c);
+                return Ok(Some(Again::from_save(host(c), *saved, text, snap, ms.frame)));
             }
         }
         present::end_match_colors(host(c), matches!(ended, Played::Over));
@@ -837,7 +897,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
 }
 
 /// The name of a campaign's mission `index` and its map file's name without the extension.
-fn campaign_mission(h: &Host, campaign: &str, index: i32) -> Option<(String, String)> {
+pub(crate) fn campaign_mission(h: &Host, campaign: &str, index: i32) -> Option<(String, String)> {
     let files::vfs::LoadOutcome::Data(d) = h.files.as_ref()?.load(format!("camps\\{campaign}.tdf").as_bytes()) else { return None };
     let doc = files::tdf::Document::parse(&d).ok()?;
     let sec = doc.root().section(format!("MISSION{index}"))?;

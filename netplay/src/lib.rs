@@ -893,21 +893,8 @@ pub fn build_digest() -> [u8; 32] {
 /// gives a reason early; what proves two machines loaded the same match is the sync hash of tick 0. The archives' contents are not
 /// hashed: that is gigabytes, and tick 0 tells.
 pub fn data_digest(game: &str) -> [u8; 32] {
-    let mut files: Vec<(String, u64)> = std::fs::read_dir(game)
-        .map(|d| {
-            d.flatten()
-                .filter_map(|e| {
-                    let name = e.file_name().to_string_lossy().to_lowercase();
-                    let ext = name.rsplit('.').next().unwrap_or("").to_string();
-                    let size = e.metadata().ok().filter(|m| m.is_file())?.len();
-                    ["hpi", "ufo", "ccx", "gp3", "gpf"].contains(&ext.as_str()).then_some((name, size))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    files.sort();
     let mut h = blake3::Hasher::new();
-    for (name, size) in &files {
+    for (name, size) in &engine_core::play::savegame::archives(game) {
         h.update(name.as_bytes());
         h.update(&[0]);
         h.update(&size.to_le_bytes());
