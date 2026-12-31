@@ -366,3 +366,19 @@ pub extern "C" fn TdfRecord_GetFieldString(node: Node, to: u32, key: Text, size:
     }
     1
 }
+
+#[no_mangle]
+pub extern "C" fn TdfFile_SelectRecordAt(file: TdfFile, index: i32) -> u32 {
+    let from = file.current().get().target().or(file.root().get().target());
+    let mut found = from.and_then(|node| node.first_child().get().target());
+    let mut left = index;
+    while left > 0 && found.is_some() {
+        found = found.and_then(|node| node.next().get().target());
+        left -= 1;
+    }
+    if index < 0 {
+        found = None;
+    }
+    file.current().set(Link::to(found));
+    found.is_some() as u32
+}

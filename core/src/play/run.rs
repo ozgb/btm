@@ -88,6 +88,9 @@ pub fn run(args: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
+            if e.starts_with(super::plan::REFUSED) && e.contains(" is refused:") {
+                return 2;
+            }
             // diagnostic: the message comes back in the verdict as the first differing line of ui.txt
             if let Ok(a) = parse_args(args) {
                 let _ = write_out(&a.out, "ui.txt", format!("bt-ui 2\n{}\n", e.replace('\n', " ")).as_bytes());
@@ -114,7 +117,8 @@ fn diag_code(e: &str) -> i32 {
 fn run_inner(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
     let text = std::fs::read_to_string(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
-    let sc = scenario::parse(&a.scenario, &text)?;
+    // a refusal of the native reader ends the run as `Setup`'s does: exit status 2 (engine-core.md 4.1 step 1)
+    let sc = scenario::parse(&a.scenario, &text).map_err(|e| format!("{}{} is refused: {e} (status 2)", super::plan::REFUSED, a.scenario))?;
     #[cfg(feature = "mods")]
     {
         use crate::mods::session;
@@ -189,6 +193,8 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     call_void(store, Module::Orders, "RegisterAllOrderTypes", &[]).map_err(|e| host(store).fatal.clone().unwrap_or_else(|| e.to_string()))?;
     end_process_load(store);
     if sc.frontend {
+        // the file is checked by the engine module's `Setup`, which hands over no plan: the match comes from the menus
+        super::plan::call_setup(store, &super::plan::kit_lines(&sc.text), -1, &sc.path)?;
         let mut trace = format!(
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
@@ -893,7 +899,7 @@ pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scena
 pub const NO_MAP: &str = "can't load the map: ";
 
 /// The part of 4.2 that sets the game record: the players (items 5 to 9) and the mission.
-pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &mut setup::Setup) -> Result<(), String> {
+pub(crate) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &mut setup::Setup) -> Result<(), String> {
     use super::eslots_mission as em;
     {
         let h = host(c);
@@ -904,27 +910,8 @@ pub(super) fn setup_game_record<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Sc
         // a match built from a scenario: bits 2 and 3 for game types 1 and 2, bit 2 for game type 3 (what `docs/scenario-format.md` says of 0x0008 is not what the traces hold)
         h.gw16(L::Game::netGameFlags, if st.game_type == 3 { 0x0004 } else { 0x000c });
     }
-    call_void(c, Module::Mission, "SetMissionType", &[st.game_type as i32]).map_err(|e| e.to_string())?;
-    let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
-    let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
-    super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission).map_err(|e| e.to_string())?;
-    if sc.share_sight {
-        super::eslots_players::share_sight(host(c));
-    }
-    #[cfg(feature = "mods")]
-    let of_ais = crate::mods::session::computer_names();
-    #[cfg(not(feature = "mods"))]
-    let of_ais = Vec::new();
-    setup::put_player_names(host(c), sc, st.game_type, &of_ais);
-    let map = st.map.clone();
-    let campaign = st.campaign.clone();
-    match em::load_match_mission(c, st.game_type, campaign.as_deref().map(|s| s.as_bytes()), map.as_bytes(), st.difficulty) {
-        Ok(()) => {}
-        Err(em::MissionError::NoMap) => return Err(format!("testmode: no map named \"{}\"", st.map)),
-        Err(em::MissionError::NoMission) => return Err(format!("testmode: no mission named \"{}\"", st.map)),
-        Err(em::MissionError::NoCampaign) => return Err(format!("testmode: no campaign named \"{}\"", st.campaign.clone().unwrap_or_default())),
-        Err(em::MissionError::Fatal(s)) => return Err(s),
-    }
+    // `Setup` of the scenario, and the records up to the mission's load: the unit table, the mission type, the players, the campaign and the mission
+    super::plan::setup_part(c, sc, st)?;
     // a map of a mod may still be in the store: a match reads it now, or doesn't start
     #[cfg(feature = "mods")]
     {

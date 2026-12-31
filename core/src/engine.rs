@@ -514,9 +514,10 @@ mod tests {
     fn without_an_extension_the_blocks_map_is_all_the_allocator_keeps() {
         big_stack(|| {
             let mut l = rig();
-            // the first record lies after the head, the lists and the map of 1/64 of the block, and its chunk's header
+            // the first record lies after the head, the lists, the area of the setup's words (the module's own size) and the map of 1/64 of the block, and its chunk's header
             let (bb, game) = with_eng(&mut l.store, |e| (e.block_base, e.game));
-            assert_eq!(game, bb + (576 + 33554432 / 64 + 1u32).next_multiple_of(8) + 16);
+            assert!(game >= bb + (576 + 33554432 / 64 + 1u32).next_multiple_of(8) + 16);
+            assert!(game < bb + 576 + 65536 + 33554432 / 64 + 64);
         });
     }
 

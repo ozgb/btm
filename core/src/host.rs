@@ -771,6 +771,17 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         }
         Ok(result_i32(&e, 0))
     })?;
+    linker.func_wrap("services", "TdfFile_SelectRecordAt", |mut c: Caller<'_, State>, file: i32, index: i32| -> Result<i32, wasmi::Error> {
+        check_ptrs(&mut c, "TdfFile_SelectRecordAt", &[(0, file)])?;
+        if parsers::lines_out(&c) {
+            return parsers::select_record_at(&mut c, file, index);
+        }
+        let e = next_entry(&mut c, "services.TdfFile_SelectRecordAt");
+        if let Some(en) = &e {
+            apply_outs(&mut c, en, &[file as u32], None)?;
+        }
+        Ok(result_i32(&e, 0))
+    })?;
     linker.func_wrap("services", "TdfRecord_GetFieldInt", |mut c: Caller<'_, State>, r: i32, k: i32, d: i32| -> Result<i32, wasmi::Error> {
         check_ptrs(&mut c, "TdfRecord_GetFieldInt", &[(1, k)])?;
         check_handle(&mut c, "TdfRecord_GetFieldInt", r)?;

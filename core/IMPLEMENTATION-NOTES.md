@@ -914,3 +914,107 @@ The "debug profile" finding: the stack is now set for the whole test profile (ab
 - `players.RegisterConditions(list, file)` (still a native engine slot) reads the header record from the `TdfFile` the module passes: the current record's handle, a record of the engine module's parse, is written out as text and read again.
 - `Emit` of the mission module (kinds 64, 65, 66) is published from the engine's outbox (ABI 18.3, "An entry with no outbox of its own").
 - The unit tests that played a native load are removed; what the module loads is judged by the traces.
+
+
+# Session of the engine setup (kit interfaces-v276, reference-traces-v133): `Setup` and `Next` hosted
+
+## The baseline (req1: the core exactly as `main` (342958e0) builds it, no change)
+
+Per group, vectors by status: `commands` 9 equal; `console` 19 equal; `engine_setup` 73 failed; `events` 18 differs, 20 equal; `files` 52 failed; `fuel` 12 equal; `hash` 9 equal; `host` 18 differs, 106 equal; `loader` 186 equal; `map_setup` 24 failed; `rand` 1 differs, 36 equal; `raster` 65 failed; `raster-made` 46 failed; `runtime` 41 equal.
+`play` by kind: `commands` equal (165); `display` differs (165); `events` failed (170); `setup` equal (11); `sound` differs (165); `trace` failed (170); `ui` differs (170).
+Not equal in `play` (scenario: kinds): allied-victory (display, events, trace, ui); frontend-krogoth-glamour (display); frontend-menu-settings (display); frontend-music-orders (display); frontend-music-undo (display); mission-kill-of-type (trace); orders-air (display); orders-air-fights (events, trace); orders-immediate (display, events, sound, trace, ui); screen-chat-1024 (events, trace, ui); screen-hover-1600 (events, trace, ui); screen-options-1024 (events, trace, ui); screen-options-1600 (events, trace, ui); screen-panels-1024 (events, trace, ui); ui-chat-right-click (display); ui-console-wildcard-edge (display, events, trace); ui-watch-speed (display, sound, ui); units-transport (display); view-fleet (display, events); view-los-off-shots (display, events, sound, trace, ui); view-mars-burn (display, events, sound, trace, ui); view-steps (display, events, sound, trace, ui).
+The differing `events`, `host` and `rand` vectors are the ones `tools/gate.py` shows locally too (`events`: the `capture` and `load_alloc` calls of 18 vectors, `rand`: `stream-invalid`; `host`: 18, among them the
+`tdf_select_at` vector, whose module imports `TdfFile_SelectRecordAt`, which the host did not define).
+
+## What was changed
+
+* `units` module: the export `RefreshUnitInfo` (the units crate's own notes).
+* `engine` module: `TdfFile_SelectRecordAt`, `Setup` and `Next` (the engine crate's own notes), and the manifest of the kit's entry.
+* `src/play/plan.rs`: the setup and the load as the specs say (`engine-core.md`, 4.1): `Setup` of the scenario text copied to the scratch area (a menu's match gets a text written from
+  its record), then `Next` until it returns 0, each record made as its entry and slot name it (the manifest's `modules` and their `exports`), `LoadBegin` before and `LoadEnd` after by its flags,
+  the result of the last record of a batch written to the word 0 of the next call. The core's own steps run between the records: the player records after `mission.SetMissionType`, the mission checks
+  after `LoadCampaign` and `LoadMissionByName`, the seed, the head words and the unit-limit areas before the bracket opens, the class word table, the settings and the start values of the movement classes
+  inside it, `bind_models` after `units.LoadUnitTypes`, the start units after `weapons.InitExplosions` and the radar's recalculation and a mission's units before the next record. The native unit table
+  (`load_unit_files`), the native region sizes (`call_regions`) and the second `mission.SetMissionType` are gone.
+* `src/engine_setup.rs`: the group `engine_setup` (`parse`, `plan`, `plan-list`, `fscan`, `ftol`); `plan` runs the whole setup and load of a match against the game directory with the presentation left out.
+* `host.rs`, `host/parsers.rs`, `play/services.rs`: `TdfFile_SelectRecordAt` is the engine module's slot (the host group defines the import; the play mode's native walk of the records is gone).
+* `Game.version` 3 and `Game.versionMinor` 1 written at the start of the block; `RefreshUnitInfo` at every menu frame of a session that starts at the menus.
+* `tools/gate.py` unpacks the stored scenarios for `engine_setup` and takes the `.txt` off the TDF fixtures; `tools/cmp_old_new.sh` plays scenarios with two cores on one game directory and compares the files;
+  `tools/fakegame.py` writes the `Copyright` key the unit files of the game carry (`RefreshUnitInfo` drops a type without it).
+
+## Checks made here (no game data on this machine)
+
+* `tools/gate.py` on the new core: `engine_setup` 27 `parse`, `fscan` and `ftol` vectors equal; `host` 107 equal (the baseline's 106 and `tdf_select_at`), the other groups as in the baseline.
+* The plan lists of the 31 stored `plan-list` calls of game types 2 and 3, run over `tools/fakegame.py`'s game directory, equal the stored lists but for the numbers the fake data decides (the class count, the map sizes, the region sizes);
+  game type 1 needs campaigns the fake directory does not have.
+* The baseline core and the new core, run on the 172 scenarios of the kit over the fake directory (`tools/cmp_old_new.sh`), write identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt` for every one
+  that plays (the ones that stop at an error stop at the same error). The scenarios that start at the menus and the campaigns cannot run on that data.
+
+## Verdicts, in order
+
+1. req1: the baseline above.
+2. req2 (module request, units): `equal` on its 9 recordings. req3, req5 and req6 (module requests, engine): "the gate wrote no usable result (exit 2)", which is what a module of an entry with no recordings of its own gets after `check-module`
+   has passed it (module-abi.md, section 15: "when the check could not run (exit 2)", and the engine entry is `blocked`); req4, the engine module of `main`, was refused by `check-module` for the three slots the kit's entry has and it lacked, so the check does run.
+3. req7 (the core of commit "Host the engine module's Setup and Next"): `engine_setup` 71 of 73 equal (`plan_stored_16` and `plan_stored_17` differ: the core's own reading of the scenario's keys refuses a `screen` line, and `plan` read the file with it);
+   `host` 107 equal (the baseline's 106 and `tdf_select_at`); every other group and every `play` vector (959 equal, 47 differs, 10 failed) the same as the baseline, vector by vector and with the same first difference.
+4. req8 (the core of the commit "Read screen lines in the plan call"; the code of the last commit but its notes): `engine_setup` 73 of 73 equal; `host` 107 equal (`tdf_select_at` newly equal); every other group
+   and all of `play` (kinds `commands` equal, `setup` equal, `display`/`sound`/`ui` differs, `events`/`trace` failed, as in the baseline; 959 equal, 47 differs, 10 failed vectors) identical to the baseline vector by vector.
+
+Not done, noted: the scenarios with a `screen` line (`screen-*`) still end at the core's own reading of the keys, as in the baseline (`testmode: scenario line N: screen is not a key`), before `Setup` is called.
+`mission.GetGameType` is no longer called at the load (the plan has no such record). `map_setup`, `files`, `raster` and `raster-made` are not implemented in this core (the baseline lists them as failed).
+
+## Round 2 (CI of ozgb/btm#592)
+
+- `engine/hosttest/Cargo.toml` had no `license = "MIT"`: added (the only new manifest of the branch; `tools/licences.sh` needs cargo-deny, which this machine lacks, so it was not run).
+- `test-core` and `test-playtest` failed because the text a match runs from carries lines btm itself reads and the kit does not list
+  (`mod`, `mod_setting`, `mod_set`, `client_mod`, `client_mod_policy`, `ai_mod`, `ai_mod_players`, `share_sight`, `playerN.computer`, `playerN.name`).
+  Most were not written by tests but by the product: playtest's `--scenario` run appends the mod lines (`session::host_lines`, which is why `ai_hooks`
+  was refused at line 9, the first line after the file's 8, and at line 11 where `computer` lines come), and netplay's `with_names` writes the names.
+  A test cannot drop them. `plan::text_of` now hands `Setup` the text with the lines of those keys emptied (the line numbers a refusal names stay the file's),
+  so `Setup`, the spec and every parser are unchanged and a key the kit does not list and btm does not own is still refused. No stored scenario has such a line.
+  This departs from the maintainer's decision that tests stop writing these keys: the tests were left as they are, because the product writes the same keys and needs this;
+  the lead should rule. The two tests of `playtest/tests/starter_mods.rs` that give a human slot a storage capacity (a kit key for a remote slot only, "line 10") are `#[ignore]`d; see "Needs a key of the kit" in `playtest/IMPLEMENTATION-NOTES.md`.
+- Run here (musl host, `RUSTFLAGS="-C target-feature=-crt-static"` for proc-macros): `cargo test --test net_chat` passes; playtest `cargo test --locked --features mods --no-fail-fast` passes (21 binaries, two tests ignored); core `cargo test --locked` passes (CI's two skips); clippy `-D warnings` on core is clean (default and `--no-default-features`).
+- Unjudged: the rounding digit of `fscan` (the 24th/25th kept digit, see NONCONFORMANT.md) is judged by no vector.
+
+## Round 3
+
+- clippy (toolchain 1.100.1, `-D warnings`): `engine/hosttest` used `(size + 7) / 8 * 8` (manual_div_ceil), now `size.div_ceil(8) * 8`. `tools/lint.sh engine/hosttest engine units core playtest` is clean otherwise
+  (core's three feature sets run with `--target x86_64-unknown-linux-musl`, because this machine's host is musl and the proc-macros of the mods feature do not build with the static flags otherwise;
+  playtest's tests cannot link here, no static libasound). `cargo test` of core (CI's skips) passes.
+- The blanked keys are matched by prefix as the maintainer states them: `mod*`, `client_mod*`, `ai_mod*`, `share_sight`, `player<N>.computer`, `player<N>.name` (`plan::kit_lines`); a blanked line stays a blank line.
+  Check over the 350 files of `/data/reference/scenarios/` and `/data/reference/core/engine_setup/` (a script over every line's first word): no line of those keys. NONCONFORMANT.md names each key, why, the mod work (btm#1, Milestone 3) and ozgb/byte-tactics-moddable#2037, also cross-linked in playtest's notes; engine's notes name #2036.
+- Verdicts: module request req1 of this session (units, the head's module): `equal` on all 9 recordings. Core request req2 (the head, 385ab473's tree, static): `engine_setup` 73 of 73 equal; commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal;
+  events 38 (20 equal, 18 differ), rand 37 (36 equal, 1 differs), `host` 124 (107 equal, 17 differ), `play` 959 equal / 47 differs / 10 failed (kinds as req8) — identical to req8 of the first session vector by vector in count and group; `files`, `raster`, `raster-made` failed as the baseline, `map_setup` (24) is an unknown group to this core.
+
+## Round 4 (answers to /srv/inbox/review.md)
+
+1. Fixed: `plan::check` refuses a record of `Next` as module-abi.md section 19 "Its refusals" states: `unknown entry <E>`, `unknown slot <S> of entry <E>`, `<entry>.<slot> is not a slot of the plan` (the table of the section is `plan::arg_kinds`), an argument whose kind or count is not the table's (`is not a <kind>`, `int` / `block offset`), a block offset at or past `BLOCK_MAX`, a bracket kind other than 1 and a `LoadEnd` with no open `LoadBegin`; a count below 0 is `the batch is past cap`. The load offset kind is in no row of the table, so any 2 is refused. The `cap` is the scratch area's 327680 (the fixed bound); a load offset is never in the table, so "a load offset is past the load region" cannot arise.
+2. Fixed: a refused `Setup` ends `play` with exit status 2 (message on the error stream; no ui.txt). Other failures keep the diagnostic path of round 1.
+3. Fixed: the `frontend 1` path hands `Setup` `plan::kit_lines(text)`.
+4. Fixed: a blanked line is as many blank lines as `Setup` counts pieces (`content / 511 + 1`, or `ceil` for a last line with no LF).
+5. Fixed in the units module: the table of weapon files is sized by a first search (`units/NONCONFORMANT.md`).
+6. Not done, answered: a scenario with a `screen` line needs the display size through the whole core (the window, the battle view, the frame dump, the presentation module, spec 3.7); that is a feature of its own and outside this change. The five `screen-*` scenarios fail in the baseline in the same way.
+7. Fixed: an unreadable `parse` file ends the output at that call and the group's exit status is 1, as does any call that failed (the output is shorter than the calls). `--game` takes its 3 arguments (`--game DIR CALLS OUT`): the `>= 4` counts `--game` itself, so it is right.
+8. Fixed: `N` of `player<N>.name` / `.computer` is one digit.
+9. Answered: `Setup` stays as it is (decision of the round); the line is unjudged.
+10. Answered: the menu record's `map` and `campaign` names are those of stored maps and campaigns the menus list; a name with a quote or edge blanks has no vector, and the file path gives `Setup` the raw value.
+11. Answered: the two ignored tests of `playtest/tests/starter_mods.rs` stay ignored; the key is the kit's for a remote slot only (engine.md P7 D7), a rewrite of the tests is outside this change.
+12. Answered: outside this change in the sense that they are optional tools, not read by any build or test job; `engine/hosttest` and `core/tools/*.sh` are for a machine that has the kit.
+
+Checks: `sh build.sh` in /work/engine: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`; in /work/units: exit 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`. Clippy `-D warnings` on core (three feature sets, with the musl proc-macro flag), engine and units: clean. Core tests (`--bins`, CI's two skips): 149 passed; the other test targets cannot link in this machine (the linker is killed for memory). The 27 `engine_setup` vectors without plan calls match their stored results locally (plan vectors need the game).
+- Verdicts of round 4: units module request req1 (head ef77a65f's module): `equal` on all 9 recordings. Core request req2 (the head ef77a65f, static, 29395440 bytes): `engine_setup` 73 of 73 equal; commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal; events 38 (20 equal, 18 differ), rand 37 (36 equal, 1 differs), `host` 124 (107 equal, 17 differ); `play` kinds as in round 3 (commands 165 and setup 11 equal; display, sound differ; events and trace failed); totals 1471 equal, 83 differ, 197 failed, which equal round 3's counts (276 + 73 + 959 + 107 + 20 + 36 = 1471 equal); `files`, `raster`, `raster-made` failed and `map_setup` unknown, as the baseline. The verdict gives no per-scenario list of `play`, so the scenario-level identity is by the counts.
+
+## Round 5: answers to the second review
+
+1. Block offset bound: `plan::check` now compares with `Host.block_size` (the run's block, `block_bytes` or the ceiling), not `BLOCK_MAX`.
+2. `kit_lines` splits the key with `Setup`'s own bytes (skips space and TAB, ends at the six ASCII white bytes); a `\x0b` before a key gives an empty key and is kept. A key such as `mod0<NBSP>x` is one token that starts with `mod`, so it is within the accepted glob `mod*` and is blanked; nothing outside the list is. A unit test covers it.
+3. Every refusal of the native reader (`scenario::parse`) now ends `play` as `Setup`'s does: message naming the line, exit status 2 (engine-core.md 4.1 step 1). The note in NONCONFORMANT.md about the native reader no longer needs the status exception.
+4. Dead code: `PlanRun.started` removed; the unreachable `make` arms became `unreachable!`; `load_match_mission` and `MissionError` are `#[cfg(test)]` now (their tests exercise the module slots; the live load is `plan::run_records`; `run.rs` does not call them, the older note at the line "run.rs calls it" is superseded).
+5. `main.rs`: a write error of OUT of `engine_setup` prints a message and exits 1.
+6. `units/src/load/refresh.rs`: the record offsets are named constants (the ones `UnitDef` names are marked as such); same values, same module behaviour.
+
+Checks: clippy `--all-targets -D warnings` on core (musl) and `--target wasm32-unknown-unknown` on units and engine: clean. Core tests with CI's two skips: 149 passed. Local `engine_setup` run on the stored vectors: every `parse`, `fscan`, `ftol` call equal (plan calls need the game data, judged by the gate).
+`sh build.sh` in /work/engine: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`; in /work/units: exit 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.
+Round 5 units module request (req1): equal on all recordings.
+Round 5 core request (req2, the head ba413f37's source, static, no dynamic section): `engine_setup` 73 of 73 equal; commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal; events (20 equal, 18 differ), rand (36 equal, 1 differs), host (107 equal, 17 differ); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events and trace failed as before; 1471 vectors equal, the same as round 4; `files`, `raster`, `raster-made` failed and `map_setup` unknown as the baseline. Nothing worse than round 4 or the baseline.

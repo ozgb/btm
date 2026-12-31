@@ -11,6 +11,7 @@ mod menus;
 mod mission;
 mod model;
 mod pool;
+mod refresh;
 mod tdf;
 #[cfg(all(test, feature = "mods"))]
 mod tests;
@@ -21,6 +22,7 @@ pub use classes::movement_limits;
 pub use menus::load_menus;
 pub use mission::find_mission_unit;
 pub use pool::allocate_units;
+pub use refresh::refresh_unit_info;
 
 use crate::block::{follow, game, offset_of, type_flags, with_bits};
 use crate::types;

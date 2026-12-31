@@ -699,6 +699,9 @@ pub fn start_block<C: AsContextMut<Data = Host>>(c: &mut C, block_bytes: u32) ->
     }
     let game = sim_alloc(c, super::layout_gen::Game::SIZE)?;
     host(c).game = game;
+    // the game's own version, which `units.RefreshUnitInfo` tests each unit file's `Version` against (specs/units.md, "`RefreshUnitInfo()`")
+    host(c).gw8(super::layout_gen::Game::version, 3);
+    host(c).gw8(super::layout_gen::Game::versionMinor, 1);
     let sim = sim_alloc(c, super::layout_gen::SimGlobals::SIZE)?;
     host(c).sim = sim;
     let queue = sim_alloc(c, eng::QUEUE_BYTES)?;

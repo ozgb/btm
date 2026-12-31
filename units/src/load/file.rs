@@ -26,6 +26,12 @@ unsafe extern "C" {
 
 /// Gives `visit` the name of each file that the pattern finds.
 pub fn found_files(pattern: &CStr, mut visit: impl FnMut(&[u8])) {
+    found_entries(pattern, |name, _, _| visit(name));
+}
+
+/// Gives `visit` the name, the attributes (word 0) and the last write time (word 3, 0 for an entry of an archive) of each entry
+/// that the pattern finds.
+pub fn found_entries(pattern: &CStr, mut visit: impl FnMut(&[u8], u32, u32)) {
     const NONE: i32 = -1;
     const ALL_ARCHIVES: i32 = -1;
     /// A longer name is cut.
@@ -39,7 +45,7 @@ pub fn found_files(pattern: &CStr, mut visit: impl FnMut(&[u8])) {
     loop {
         let name = until_nul(&found.name[..LONGEST]);
         if name != b"." && name != b".." {
-            visit(name);
+            visit(name, found.unread[0], found.unread[3]);
         }
         if find_next(search, &mut found) == NONE {
             break;
@@ -55,6 +61,12 @@ pub struct Path<'a>(&'a [u8]);
 impl Path<'_> {
     pub fn as_ptr(self) -> *const c_char {
         self.0.as_ptr().cast()
+    }
+
+    /// Reads `size` bytes from the start of the file into `buffer`, which has room for them. 0 when it reads none.
+    pub fn read_into(self, buffer: &mut [u8]) -> u32 {
+        // SAFETY: the import reads the path, and writes at most the buffer's length.
+        unsafe { read_at(self.as_ptr(), buffer.as_mut_ptr(), 0, buffer.len() as i32) }
     }
 
     /// 0 for a file that is missing.

@@ -79,7 +79,10 @@
     "GetGafFrame",
     "InitGafSequence",
     "StepGafSequence",
-    "GetGafSequenceFrame"
+    "GetGafSequenceFrame",
+    "TdfFile_SelectRecordAt",
+    "Setup",
+    "Next"
   ],
   "data": [
     "g_game",
@@ -570,6 +573,28 @@
         "linear"
       ],
       "linear"
+    ],
+    "TdfFile_SelectRecordAt": [
+      [
+        "linear",
+        "int"
+      ],
+      "int"
+    ],
+    "Setup": [
+      [
+        "linear",
+        "int",
+        "int"
+      ],
+      "int"
+    ],
+    "Next": [
+      [
+        "linear",
+        "int"
+      ],
+      "int"
     ]
   },
   "imports": {

@@ -26,6 +26,14 @@ def run_vector(core, group, vec, inputs, module):
         if os.path.isdir(inputs):
             unpack(inputs, os.path.join(d, group))
         shutil.copy(os.path.join(KIT, "data", "trace_schema.json"), d)
+        # the fixtures of the TDF vectors are stored with a `.txt` added, which the gate takes off
+        for root, _, files in os.walk(os.path.join(d, group, "tdf")):
+            for f in files:
+                if f.endswith(".txt"):
+                    os.rename(os.path.join(root, f), os.path.join(root, f[:-4]))
+        if group == "engine_setup":
+            # `engine_setup/stored/NAME.txt` is a stored scenario
+            shutil.copytree(os.path.join(KIT, "reference", "scenarios"), os.path.join(d, group, "stored"))
         if module:
             shutil.copy(module, os.path.join(d, "module.wasm"))
         with open(os.path.join(d, "CALLS"), "w") as f:

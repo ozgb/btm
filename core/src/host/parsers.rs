@@ -155,6 +155,15 @@ pub(super) fn select_record(c: &mut Caller<'_, State>, file: i32, name: i32) -> 
     Ok(r)
 }
 
+pub(super) fn select_record_at(c: &mut Caller<'_, State>, file: i32, index: i32) -> Result<i32, wasmi::Error> {
+    let text = format!("i services.TdfFile_SelectRecordAt {} {}", file_label(c, file), index);
+    line(c, text);
+    layout_in(c, "TdfFile_SelectRecordAt", file)?;
+    let r = engine_slot(c, "TdfFile_SelectRecordAt", &[file, index])?;
+    layout_out(c, file)?;
+    Ok(r)
+}
+
 pub(super) fn get_int(c: &mut Caller<'_, State>, rec: i32, key: i32, def: i32) -> Result<i32, wasmi::Error> {
     let text = format!("i services.TdfRecord_GetFieldInt {} {} {}", handle_label(c, rec), quoted(c, key), def);
     line(c, text);

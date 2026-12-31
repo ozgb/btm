@@ -9,6 +9,7 @@ pub mod refframes;
 pub mod refcheck;
 pub mod refviews;
 pub mod load;
+pub mod plan;
 pub mod tick;
 pub mod present;
 pub mod client_sound;

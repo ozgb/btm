@@ -337,27 +337,13 @@ fn adopt(c: &mut Caller<'_, Host>, file: u32) -> Result<(), crate::wasm::Error> 
     Ok(())
 }
 
-/// `TdfFile_SelectRecordAt(file, index)`: the child at `index` of the current record (of the root when none is current), answered by the host
-/// from the engine's records, whose first two words are the first child and the next sibling (`engine/src/tdf.rs`; the engine module has no slot for it).
+/// `TdfFile_SelectRecordAt(file, index)`: the engine module's slot of the same name, with the handles of the layout turned into addresses and back.
 fn select_record_at(c: &mut Caller<'_, Host>, p: &[Val], r: &mut [Val]) -> Result<(), crate::wasm::Error> {
     let name = "TdfFile_SelectRecordAt";
-    let (file, index) = (au32(p, 0), ai32(p, 1));
+    let file = au32(p, 0);
     check(c, name, 0, file, 12)?;
     layout_in(c, name, file)?;
-    let m = host(c).mem;
-    let current = m.r32(file + 4);
-    let from = if current != 0 { current } else { m.r32(file) };
-    let mut found = 0;
-    if from != 0 && index >= 0 {
-        found = m.r32(from);
-        let mut i = 0;
-        while found != 0 && i < index {
-            found = m.r32(found + 4);
-            i += 1;
-        }
-    }
-    m.w32(file + 4, found);
-    ret_i32(r, (found != 0) as i32);
+    engine_slot(c, name, p, r)?;
     layout_out(c, file)
 }
 

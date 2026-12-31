@@ -10,7 +10,9 @@ use crate::fail::Message;
 use btm_abi::{record, Array, BlockRef, Field, Record};
 
 const LISTS: u32 = 128;
-const LIVE_MAP: u32 = Head::SIZE + 4 * LISTS;
+/// The block offset of the setup's state (`crate::setup`): after the lists, before the live map.
+pub const SETUP_AT: u32 = Head::SIZE + 4 * LISTS;
+const LIVE_MAP: u32 = SETUP_AT + (core::mem::size_of::<crate::scenario::State>() as u32).next_multiple_of(8);
 const MIN_CHUNK: u32 = 24;
 const MAX_SMALL: u32 = MIN_CHUNK + 8 * (LISTS - 1);
 /// The largest block of the manifest.

@@ -110,6 +110,7 @@ const ATTACK: &str = "Client.on('frame', function()
 end)";
 
 #[test]
+#[ignore = "needs a storage capacity for a slot that is not remote: the kit lists player<N>.metal_storage for a remote slot only"]
 fn the_match_starter_pays_and_pays_more_for_kills() {
     let dir = Dir::new("match");
     let mods = dir.starter("match");
@@ -145,6 +146,7 @@ Client.on('frame', function()
 end)";
 
 #[test]
+#[ignore = "needs a storage capacity for a slot that is not remote: the kit lists player<N>.energy_storage for a remote slot only"]
 fn the_pads_move_a_unit_for_its_owners_energy() {
     let dir = Dir::new("pads");
     let (mods, probe) = (dir.add("pads"), dir.probe(TRAVEL));

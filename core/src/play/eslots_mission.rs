@@ -97,7 +97,7 @@ type LResult<T> = Result<T, String>;
 const FALLBACK_NAME: &[u8] = b"Error -- Unnamed Mission";
 
 /// The record's linear address, or 0 when `Game.net` is null.
-fn mrec(h: &Host) -> u32 {
+pub(super) fn mrec(h: &Host) -> u32 {
     h.blk(h.g32(L::Game::net))
 }
 
@@ -598,7 +598,8 @@ fn s_compute_map_checksum<C: AsContextMut<Data = Host>>(c: &mut C, _a: &[Val], r
 // ---------------------------------------------------------------------------------------------------------------------------------
 // What the match setup calls.
 
-/// What the mission lacks, for the scenario errors of engine-play.md 4.13.
+/// What the mission lacks, for the scenario errors of engine-play.md 4.13. (Test-only: a run's load is the plan's records, `plan::run_records`.)
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MissionError {
     /// `no map named "<name>"`
@@ -611,6 +612,7 @@ pub enum MissionError {
     Fatal(String),
 }
 
+#[cfg(test)]
 impl From<String> for MissionError {
     fn from(s: String) -> MissionError {
         MissionError::Fatal(s)
@@ -620,6 +622,7 @@ impl From<String> for MissionError {
 /// The mission part of engine-play.md 4.2 items 3 and 4, through the module's setup slots: the mission type is the game type; for type 1 the campaign
 /// `camps/<campaign>.tdf` is loaded and then the mission named `map` of it is selected, `difficulty` choosing the schema; for types 2 and 3 the map
 /// named `map` is loaded.
+#[cfg(test)]
 pub fn load_match_mission<C: AsContextMut<Data = Host>>(c: &mut C, game_type: u32, campaign: Option<&[u8]>, map: &[u8], difficulty: u32) -> Result<(), MissionError> {
     if !(1..=3).contains(&game_type) {
         return Err(MissionError::Fatal(format!("game type {game_type} has no mission")));
