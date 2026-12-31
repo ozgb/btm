@@ -73,12 +73,17 @@ fn main() {
             }
         };
         let lines = engine_setup::run(&calls, &engine_setup::Opts { game });
+        // a call that failed ends the output early: the run is not a success
+        let complete = lines.len() == calls.len();
         let mut out = Vec::new();
         for l in lines {
             out.extend_from_slice(l.as_bytes());
             out.push(b'\n');
         }
         fs::File::create(rest[1]).and_then(|mut f| f.write_all(&out)).expect("write OUT");
+        if !complete {
+            std::process::exit(1);
+        }
         return;
     }
     if args.len() < 4 {

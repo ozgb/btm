@@ -158,3 +158,7 @@ was before (`G_*`, `at`, `defrag`, `keep_field`, `free_tree`); what they say of 
 ## Round 3 (third session)
 
 - The module gate cannot judge the engine module alone: ozgb/byte-tactics-moddable#2036.
+
+## Round 4
+
+`sh build.sh` in /work/engine: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`. The module is unchanged. Review finding 9 (`player0.` with an empty field falls to the unknown-key arm) is answered: `Setup` stays as it is; the line is unjudged.

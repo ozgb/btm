@@ -273,3 +273,7 @@ The setup slots of this branch were redone on main's typed code; the sections ab
 ## Round 2
 
 `sh build.sh` in /work/units on the last commit: exit status 0, last line `wrapped target/units-raw.wasm: 90577 -> 89140 bytes`.
+
+## Round 4
+
+`RefreshUnitInfo` no longer reads at most 1024 weapon files: a first search counts the entries and sizes the table. `sh build.sh` in /work/units: exit status 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.

@@ -186,7 +186,10 @@ fn run_calls(calls: &[Call], opts: &Opts) -> Vec<String> {
             }
             "parse" => {
                 let file = call.args.first().cloned().unwrap_or_default();
-                let text = std::fs::read(Path::new(&file)).unwrap_or_default();
+                let Ok(text) = std::fs::read(Path::new(&file)) else {
+                    eprintln!("engine_setup: cannot read {file}");
+                    break;
+                };
                 if machine_for_parse.is_none() {
                     match machine() {
                         Ok(m) => machine_for_parse = Some(m),

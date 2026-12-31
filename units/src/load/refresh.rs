@@ -14,8 +14,6 @@ unsafe extern "C" {
     fn sim_free(allocation: u32);
 }
 
-/// The weapon files that are read, at most.
-const MOST_WEAPON_FILES: u32 = 1024;
 /// `UnitDef.aiLimit`, `.fbiChecksum` and `.weaponHashXor`, which the block's records do not name.
 const AI_LIMIT: u32 = 254;
 const FBI_CHECKSUM: u32 = 318;
@@ -169,11 +167,14 @@ impl Weapons {
     }
 
     fn read(files: &mut Files) -> Self {
-        let table = sim_alloc((MOST_WEAPON_FILES * 8) as i32);
+        // one search counts the entries, so that the table has room for every file
+        let mut listed = 0u32;
+        found_entries(c"Weapons\\*.tdf", |_, _, _| listed += 1);
+        let table = sim_alloc((listed.max(1) * 8) as i32);
         let mut weapons = Weapons { files: table, file_count: 0, index: 0, index_count: 0 };
         found_entries(c"Weapons\\*.tdf", |name, attributes, written| {
             const DIRECTORY: u32 = 0x10;
-            if written != 0 || attributes & DIRECTORY != 0 || weapons.file_count == MOST_WEAPON_FILES {
+            if written != 0 || attributes & DIRECTORY != 0 || weapons.file_count == listed {
                 return;
             }
             if let Some(buffer) = read(files, b"Weapons\\", name, b".TDF") {

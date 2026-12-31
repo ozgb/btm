@@ -88,6 +88,9 @@ pub fn run(args: &[String]) -> i32 {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{e}");
+            if e.starts_with(super::plan::REFUSED) && e.contains(" is refused:") {
+                return 2;
+            }
             // diagnostic: the message comes back in the verdict as the first differing line of ui.txt
             if let Ok(a) = parse_args(args) {
                 let _ = write_out(&a.out, "ui.txt", format!("bt-ui 2\n{}\n", e.replace('\n', " ")).as_bytes());
@@ -190,7 +193,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     end_process_load(store);
     if sc.frontend {
         // the file is checked by the engine module's `Setup`, which hands over no plan: the match comes from the menus
-        super::plan::call_setup(store, &sc.text, -1, &sc.path)?;
+        super::plan::call_setup(store, &super::plan::kit_lines(&sc.text), -1, &sc.path)?;
         let mut trace = format!(
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word

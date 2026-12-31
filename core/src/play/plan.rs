@@ -40,6 +40,8 @@ pub struct PlanRun {
     pub lines: Option<Vec<String>>,
     /// the start units are made and the records after them have not run their natives yet
     pub after_start: bool,
+    /// a bracket the records opened is not closed yet
+    pub bracket: bool,
 }
 
 fn manifest() -> &'static Vec<(String, Vec<String>)> {
@@ -71,13 +73,68 @@ fn rec_at(h: &Host, at: u32) -> Rec {
     Rec { entry: w(0), slot: w(1), flags: w(2), kinds: w(3), args: [w(4), w(5), w(6), w(7), w(8), w(9)] }
 }
 
-fn refuse(r: &Rec, what: &str) -> String {
-    format!("Next: unknown {what} of entry {} (slot {}).", r.entry, r.slot)
+/// The kinds of the arguments of a slot of the plan (module-abi.md, section 19, the table of "What a record may call"): 0 `int`,
+/// 1 `block offset`; `None` for a slot outside the table.
+fn arg_kinds(m: Module, slot: &str) -> Option<&'static [u32]> {
+    Some(match (m, slot) {
+        (Module::Units, "RefreshUnitInfo" | "InitUnitCategories" | "LoadUnitTypes" | "LoadDownloadMenus" | "AllocateUnitMemory")
+        | (Module::Features, "LoadFeatureFileList" | "NopAfterFeatureEnum" | "ResolveFeatureLinks" | "FreeFeatureFileList")
+        | (Module::Weapons, "AllocWeaponArray" | "LoadWeaponTypes" | "InitExplosions")
+        | (Module::LosRadar, "LoadTntMap" | "InitRadar")
+        | (Module::WindMeteors, "InitMeteors")
+        | (Module::Players, "InitPlayers" | "InitPlayerResources" | "RebuildAIFeatureCells") => &[],
+        (Module::Mission, "SetMissionType")
+        | (Module::WindMeteors, "UpdateWind")
+        | (Module::Players, "UpdatePlayersOnStream")
+        | (Module::Engine, "MoveClass") => &[0],
+        (Module::Mission, "LoadCampaign" | "LoadMissionByName") => &[1],
+        (Module::Pathfinding | Module::Economy | Module::Players | Module::LosRadar, "RegionSize") => &[1],
+        (Module::Units, "GetMovementLimits") | (Module::Map, "BuildAllPassMaps") | (Module::WindMeteors, "Apply") => &[1, 0],
+        (Module::Economy | Module::LosRadar | Module::Players | Module::Pathfinding, "Init") => &[1, 1, 0],
+        _ => return None,
+    })
+}
+
+/// The refusals of a record that module-abi.md, section 19, "Its refusals", states. `bracket` is whether a bracket is open.
+fn check(r: &Rec, bracket: &mut bool) -> Result<(), String> {
+    let Some((mname, ex)) = manifest().get(r.entry as usize) else { return Err(format!("Next: unknown entry {}.", r.entry)) };
+    let Some(sname) = ex.get(r.slot as usize) else { return Err(format!("Next: unknown slot {} of entry {}.", r.slot, r.entry)) };
+    let not_slot = || format!("Next: {mname}.{sname} is not a slot of the plan.");
+    let m = Module::from_name(mname).ok_or_else(not_slot)?;
+    let kinds = arg_kinds(m, sname).ok_or_else(not_slot)?;
+    let n = (r.kinds & 15) as usize;
+    let kind_name = |k: u32| if k == 1 { "block offset" } else { "int" };
+    for i in 0..n.max(kinds.len()).min(6) {
+        let want = kinds.get(i).copied();
+        if i >= n || want != Some((r.kinds >> (4 + 2 * i)) & 3) {
+            return Err(format!("Next: argument {i} of {mname}.{sname} is not a {}.", kind_name(want.unwrap_or(0))));
+        }
+        if want == Some(1) && r.args[i] >= BLOCK_MAX {
+            return Err("Next: a block offset is past the block.".to_string());
+        }
+    }
+    if n != kinds.len() {
+        return Err(format!("Next: argument {} of {mname}.{sname} is not a {}.", kinds.len().min(n), kind_name(0)));
+    }
+    let kind = (r.flags >> 4) & 3;
+    if r.flags & 1 != 0 {
+        if kind != 1 {
+            return Err("Next: the bracket of the record is not the match load's.".to_string());
+        }
+        *bracket = true;
+    }
+    if r.flags & 2 != 0 {
+        if !*bracket || kind != 1 {
+            return Err("Next: the bracket of the record is not the match load's.".to_string());
+        }
+        *bracket = false;
+    }
+    Ok(())
 }
 
 /// The scenario's text as `Setup` reads it: the lines of the keys that btm itself reads (the mods', the shared sight, a player's name)
 /// are emptied, so that the line numbers a refusal names stay those of the file.
-fn kit_lines(text: &[u8]) -> Vec<u8> {
+pub fn kit_lines(text: &[u8]) -> Vec<u8> {
     let own = |line: &[u8]| {
         let line = String::from_utf8_lossy(line);
         let key = line.split_whitespace().next().unwrap_or("");
@@ -85,9 +142,21 @@ fn kit_lines(text: &[u8]) -> Vec<u8> {
             || key.starts_with("client_mod")
             || key.starts_with("ai_mod")
             || key == "share_sight"
-            || key.strip_prefix("player").and_then(|k| k.split_once('.')).is_some_and(|(n, k)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && matches!(k, "computer" | "name"))
+            || key.strip_prefix("player").and_then(|k| k.split_once('.')).is_some_and(|(n, k)| n.len() == 1 && n.as_bytes()[0].is_ascii_digit() && matches!(k, "computer" | "name"))
     };
-    text.split_inclusive(|b| *b == b'\n').flat_map(|l| if own(l) { &b"\n"[..] } else { l }.iter().copied()).collect()
+    let mut out = Vec::with_capacity(text.len());
+    for l in text.split_inclusive(|b| *b == b'\n') {
+        if own(l) {
+            // `Setup` cuts a line after 511 bytes and counts each piece: the blank lines are as many as the pieces
+            let lf = l.last() == Some(&b'\n');
+            let content = l.len() - usize::from(lf) - usize::from(lf && l.len() >= 2 && l[l.len() - 2] == b'\r');
+            let pieces = if lf { content / 511 + 1 } else { content.div_ceil(511).max(1) };
+            out.extend(std::iter::repeat_n(b'\n', pieces));
+        } else {
+            out.extend_from_slice(l);
+        }
+    }
+    out
 }
 
 /// The scenario text a match the menus started is set up from: the keys of its record, as a file.
@@ -169,12 +238,15 @@ pub fn setup_raw<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i32
     Ok((r, line))
 }
 
+/// The start of the message of a scenario `Setup` refused: the run ends with exit status 2.
+pub const REFUSED: &str = "testmode: the scenario ";
+
 /// `Setup` of the scenario; an error when the module refuses it.
 pub fn call_setup<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i32, path: &str) -> Result<(), String> {
     let (r, line) = setup_raw(c, text, seat)?;
     if r != 0 {
         let at = if line == 0 { String::new() } else { format!(" line {line}") };
-        return Err(format!("testmode: the scenario {path} is refused:{at} (status {r})"));
+        return Err(format!("{REFUSED}{path} is refused:{at} (status {r})"));
     }
     Ok(())
 }
@@ -194,14 +266,19 @@ fn fill<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     h.mem.w32(SCRATCH_BASE, h.plan.last as u32);
     let n = call_i(c, Module::Engine, "Next", &[SCRATCH_BASE as i32, SCRATCH_SIZE as i32]).map_err(|e| engine_err(c, e))?;
     let h = host(c);
-    if n <= 0 {
+    if n == 0 {
         h.plan.done = true;
         return Ok(());
     }
-    if n as u32 > (SCRATCH_SIZE - 4) / 40 {
+    if n < 0 || n as u32 > (SCRATCH_SIZE - 4) / 40 {
         return Err("Next: the batch is past cap.".to_string());
     }
     let recs: Vec<Rec> = (0..n as u32).map(|i| rec_at(h, SCRATCH_BASE + 4 + 40 * i)).collect();
+    let mut bracket = h.plan.bracket;
+    for r in &recs {
+        check(r, &mut bracket)?;
+    }
+    h.plan.bracket = bracket;
     h.plan.pending.extend(recs);
     Ok(())
 }
@@ -265,7 +342,7 @@ fn render(h: &Host, m: Module, slot: &str, r: &Rec, result: i32) -> String {
 
 /// The call of one record, and the core's own steps and the line around it. The result of the slot.
 fn make<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, r: &Rec) -> Result<i32, String> {
-    let Some((m, slot)) = names(r) else { return Err(refuse(r, "slot")) };
+    let Some((m, slot)) = names(r) else { return Err(format!("Next: unknown slot {} of entry {}.", r.slot, r.entry)) };
     let h = host(c);
     let n = (r.kinds & 15) as usize;
     let mut args: Vec<i32> = Vec::new();
@@ -311,7 +388,7 @@ fn run_records<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setu
     loop {
         fill(c)?;
         let Some(r) = host(c).plan.pending.pop_front() else { return Ok(()) };
-        let Some((m, slot)) = names(&r) else { return Err(refuse(&r, "slot")) };
+        let Some((m, slot)) = names(&r) else { return Err(format!("Next: unknown slot {} of entry {}.", r.slot, r.entry)) };
         // the records after the start units run the core's steps that follow them first, but for the players' resources of a skirmish
         if host(c).plan.after_start && (m, slot) != (Module::Players, "InitPlayerResources") {
             host(c).plan.after_start = false;
