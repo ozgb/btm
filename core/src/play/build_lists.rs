@@ -10,27 +10,19 @@ use super::layout_gen as L;
 use super::routes::kind as K;
 use files::vfs::{FindSource, GameFiles, LoadOutcome};
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::collections::BTreeSet;
 
-/// The names of unit types, in upper case.
+/// Names in upper case.
 type Names = BTreeSet<Vec<u8>>;
 
-/// The build lists of a match, each made when it is first asked for. A match's load of the unit types starts it anew.
+/// The unit types that each type of the loaded match may be ordered to build, by the type's number. Made before the first tick and
+/// never read anew: what an order is held to is what the peers compared.
 #[derive(Default)]
-pub struct BuildLists {
-    menus: Option<Arc<Readings>>,
-    of: HashMap<u32, Arc<Names>>,
-}
-
-/// The menu files as every machine of the match has them, and with this disk's loose files when it has any.
-struct Readings {
-    packed: Menus,
-    loose: Option<Menus>,
-}
+pub struct BuildLists(Vec<Names>);
 
 /// The menu files, read once for all the types.
-struct Menus {
+struct Menus<'a> {
+    files: &'a GameFiles,
     /// Whether a loose file on this machine's disk comes before the archives, as the interface reads them.
     loose: bool,
     /// The builder, the page (the first is 1) and the unit of each entry of `download\*.TDF`; and those of the sides' `CANBUILD`
@@ -42,6 +34,10 @@ struct Menus {
 
 const SIDES: &[u8] = b"gamedata\\sidedata.tdf";
 
+/// The interface takes the prefixes of so many sides, and so many bytes of each.
+const MAX_SIDES: usize = 6;
+const MAX_PREFIX: usize = 7;
+
 /// A click on a button with one of these in its name turns the panel's page and orders no unit, though `CORBUILD` is a unit too.
 const PAGE_BUTTONS: [&[u8]; 4] = [b"PREV", b"NEXT", b"ORDERS", b"BUILD"];
 
@@ -51,17 +47,18 @@ const THE_PANEL: usize = 1;
 /// The most pages the interface opens for a type.
 const MAX_PAGES: i32 = 30_000;
 
-impl Menus {
-    fn new(files: &GameFiles, sides: &[Vec<u8>], loose: bool) -> Menus {
-        let mut menus = Menus { loose, entries: Vec::new(), shared: Names::new() };
-        for builder in sections(&menus.file(files, &[SIDES]).unwrap_or_default()) {
+impl Menus<'_> {
+    fn new(files: &GameFiles, loose: bool) -> Result<Menus<'_>, String> {
+        let mut menus = Menus { files, loose, entries: Vec::new(), shared: Names::new() };
+        let sides = sections(&menus.file(&[SIDES])?.unwrap_or_default());
+        for builder in &sides {
             let units = builder.fields.iter().filter(|(key, _)| key.to_ascii_uppercase().starts_with(b"CANBUILD"));
             menus.entries.extend(units.map(|(_, unit)| (builder.name.clone(), 0, unit.clone())));
         }
         // an archived file that a loose one hides isn't in the listing by itself, so the name is looked up whatever its source
         let names: Names = files.find(b"download\\*.TDF", -1, 1).iter().filter(|e| !e.is_dir()).map(|e| e.name.to_ascii_uppercase()).collect();
         for name in names {
-            let Some(text) = menus.file(files, &[b"download\\", &name]) else { continue };
+            let Some(text) = menus.file(&[b"download\\", &name])? else { continue };
             for entry in sections(&text).iter().filter(|s| s.depth == 1) {
                 if let (Some(builder), Some(unit)) = (entry.get(b"UNITMENU"), entry.get(b"UNITNAME")) {
                     let page = entry.get(b"MENU").map_or(0, files::tdf::parse_tdf_integer);
@@ -69,27 +66,34 @@ impl Menus {
                 }
             }
         }
-        for prefix in sides {
+        // not the match's `SideDef.nameprefix`, which has room for three letters
+        for number in 0..MAX_SIDES {
+            let name = format!("SIDE{number}");
+            let Some(side) = sides.iter().find(|s| s.depth == 1 && s.name.eq_ignore_ascii_case(name.as_bytes())) else { break };
+            let prefix = side.get(b"NAMEPREFIX").unwrap_or_default();
             for panel in [&b"GEN"[..], b"DL"] {
-                let buttons = menus.panel(files, prefix, panel, THE_PANEL).unwrap_or_default();
+                let buttons = menus.panel(&prefix[..prefix.len().min(MAX_PREFIX)], panel, THE_PANEL)?.unwrap_or_default();
                 menus.shared.extend(buttons);
             }
         }
-        menus
+        Ok(menus)
     }
 
-    fn file(&self, files: &GameFiles, path: &[&[u8]]) -> Option<Vec<u8>> {
+    /// The text of a file, None when it isn't there. One that is there and can't be read is an error, as it is wherever the load
+    /// reads a file: a list without its units would refuse orders that the other machines give.
+    fn file(&self, path: &[&[u8]]) -> Result<Option<Vec<u8>>, String> {
         let path = path.concat();
-        match if self.loose { files.load(&path) } else { files.load_packed(&path) } {
-            LoadOutcome::Data(text) => Some(text),
-            _ => None,
+        match if self.loose { self.files.load(&path) } else { self.files.load_packed(&path) } {
+            LoadOutcome::Data(text) => Ok(Some(text)),
+            LoadOutcome::Nothing => Ok(None),
+            LoadOutcome::Fatal => Err(format!("{}: an archived chunk could not be unpacked", String::from_utf8_lossy(&path))),
         }
     }
 
     /// The names in `guis\<owner><page>.GUI`, `after` as many gadgets. A click goes by the name alone, whatever else the button
     /// says; a mod's order goes by the buttons with the build attribute.
-    fn panel(&self, files: &GameFiles, owner: &[u8], page: &[u8], after: usize) -> Option<Names> {
-        let text = self.file(files, &[b"guis\\", owner, page, b".GUI"])?;
+    fn panel(&self, owner: &[u8], page: &[u8], after: usize) -> Result<Option<Names>, String> {
+        let Some(text) = self.file(&[b"guis\\", owner, page, b".GUI"])? else { return Ok(None) };
         let (mut names, mut gadgets) = (Names::new(), 0);
         for section in sections(&text) {
             gadgets += (section.depth == 1) as usize;
@@ -100,17 +104,20 @@ impl Menus {
                 add(&mut names, name);
             }
         }
-        Some(names)
+        Ok(Some(names))
     }
 
     /// What the build pages of the type named `builder` have (`specs/presentation-interface.md`, 4.4.1 and 4.4.5).
-    fn buttons(&self, files: &GameFiles, builder: &[u8]) -> Names {
+    fn buttons(&self, builder: &[u8]) -> Result<Names, String> {
         let mut names = self.shared.clone();
-        let mut has = |page: i32| self.panel(files, builder, page.to_string().as_bytes(), 0).map(|n| names.extend(n)).is_some();
-        has(0);
+        let mut has = |page: i32| -> Result<bool, String> {
+            let buttons = self.panel(builder, page.to_string().as_bytes(), 0)?;
+            Ok(buttons.map(|n| names.extend(n)).is_some())
+        };
+        has(0)?;
         let mut page = 2;
-        if has(1) {
-            while page < MAX_PAGES && has(page) {
+        if has(1)? {
+            while page < MAX_PAGES && has(page)? {
                 page += 1;
             }
         }
@@ -118,12 +125,12 @@ impl Menus {
         let entries = || self.entries.iter().filter(|(b, ..)| b.eq_ignore_ascii_case(builder));
         let last = entries().map(|(_, page, _)| *page).max().unwrap_or(0).min(MAX_PAGES);
         for page in page..last {
-            has(page);
+            has(page)?;
         }
         for (_, _, unit) in entries() {
             add(&mut names, unit);
         }
-        names
+        Ok(names)
     }
 }
 
@@ -136,58 +143,42 @@ fn add(names: &mut Names, name: &[u8]) {
     names.insert(name);
 }
 
-fn menus(h: &mut Host) -> Option<Arc<Readings>> {
+/// Makes the lists of the loaded match, and gives a hash of them, 0 with no list. Peers with other menu files would judge an order
+/// differently, so it is part of the hash that they compare before the first tick. A loose menu file counts beside the archived one
+/// that it hides.
+pub fn read(h: &mut Host) -> Result<u64, String> {
     // the match's files, not what the player's own mods show of them
     #[cfg(feature = "mods")]
     super::machine::view_files(h);
-    if h.build_lists.menus.is_none() {
-        let files = h.files.as_ref()?;
-        let side = |i: u32| h.game + L::Game::sideDefs + L::SideDef::SIZE * i;
-        let sides: Vec<Vec<u8>> = (0..h.g32(L::Game::sides).min(5)).map(|i| h.mem.field_str(side(i) + L::SideDef::nameprefix, L::SideDef::nameprefix_SZ as usize)).collect();
-        let is_loose = |path: &[u8]| files.find(path, -1, 0).iter().any(|e| e.source == FindSource::Disk && !e.is_dir());
-        let has_loose = [&b"guis\\*.GUI"[..], b"download\\*.TDF", SIDES].into_iter().any(is_loose);
-        let read = |loose: bool| Menus::new(files, &sides, loose);
-        h.build_lists.menus = Some(Arc::new(Readings { packed: read(false), loose: has_loose.then(|| read(true)) }));
-    }
-    h.build_lists.menus.clone()
-}
-
-/// The names of what a player may have a unit of the type numbered `def` build.
-fn names(h: &mut Host, def: u32) -> Arc<Names> {
-    if let Some(known) = h.build_lists.of.get(&def) {
-        return known.clone();
-    }
-    let mut names = Names::new();
-    let builder = type_name(h, def);
-    if let (Some(menus), Some(files)) = (menus(h), h.files.as_ref()) {
-        for reading in std::iter::once(&menus.packed).chain(&menus.loose) {
-            names.extend(reading.buttons(files, &builder));
-        }
-    }
-    let names = Arc::new(names);
-    h.build_lists.of.insert(def, names.clone());
-    names
-}
-
-/// A number for what loose files on this machine's disk add to the build lists, 0 when they add nothing. Players whose loose files
-/// add different units would judge an order differently, so it is part of the hash that they compare before the match begins.
-pub fn loose_menus(h: &mut Host) -> u64 {
-    let Some(menus) = menus(h) else { return 0 };
-    let (Some(loose), Some(files)) = (&menus.loose, h.files.as_ref()) else { return 0 };
     let types: Vec<Vec<u8>> = (1..h.g32(L::Game::unitDefCount)).map(|def| type_name(h, def).to_ascii_uppercase()).collect();
     let units: BTreeSet<&Vec<u8>> = types.iter().collect();
-    let mut text = Vec::new();
+    let Some(files) = h.files.as_ref() else { return Ok(0) };
+    let mut readings = vec![Menus::new(files, false)?];
+    let is_loose = |path: &[u8]| files.find(path, -1, 0).iter().any(|e| e.source == FindSource::Disk && !e.is_dir());
+    if [&b"guis\\*.GUI"[..], b"download\\*.TDF", SIDES].into_iter().any(is_loose) {
+        readings.push(Menus::new(files, true)?);
+    }
+    // type 0 is no unit's
+    let (mut lists, mut text) = (vec![Names::new()], Vec::new());
     for builder in &types {
-        let packed = menus.packed.buttons(files, builder);
-        for unit in loose.buttons(files, builder).difference(&packed).filter(|n| units.contains(n)) {
+        let mut names = Names::new();
+        for menus in &readings {
+            names.extend(menus.buttons(builder)?);
+        }
+        // the other gadgets' names order nothing
+        names.retain(|name| units.contains(name));
+        for unit in &names {
             text.extend([builder, &b":"[..], unit, b"\n"].concat());
         }
+        lists.push(names);
     }
-    if text.is_empty() {
-        0
-    } else {
-        super::present::fnv1a(&text)
-    }
+    h.build_lists = BuildLists(lists);
+    Ok(if text.is_empty() { 0 } else { super::present::fnv1a(&text) })
+}
+
+/// Whether a player may have a unit of the type numbered `def` build the type named.
+fn builds(h: &Host, def: u32, name: &[u8]) -> bool {
+    h.build_lists.0.get(def as usize).is_some_and(|names| names.contains(name))
 }
 
 fn word(p: &[u8], at: usize) -> u32 {
@@ -207,7 +198,7 @@ fn built_by_group(p: &[u8]) -> Option<u32> {
 
 /// What is given of a payload that `validate` let through: a build order only to those of its units that the player may have build
 /// it, and not at all when there is none. A pure function of the payload, the state and the files the peers have alike.
-pub fn admit<'a>(h: &mut Host, p: &'a [u8]) -> Result<Cow<'a, [u8]>, &'static str> {
+pub fn admit<'a>(h: &Host, p: &'a [u8]) -> Result<Cow<'a, [u8]>, &'static str> {
     const REFUSED: &str = "the unit does not build that";
     // the type of the unit a slot holds, 0 for an empty one: its unit can have died since the order was given
     let def_of = |h: &Host, slot: u32| h.mem.r16(units_base(h) + L::Unit::SIZE * slot + L::Unit::unitDefIndex) as u32;
@@ -223,7 +214,7 @@ pub fn admit<'a>(h: &mut Host, p: &'a [u8]) -> Result<Cow<'a, [u8]>, &'static st
                 return Ok(Cow::Borrowed(p));
             }
             let name = field.split(|b| *b == 0).next().unwrap_or(field).to_ascii_uppercase();
-            names(h, def).contains(&name).then_some(Cow::Borrowed(p)).ok_or(REFUSED)
+            builds(h, def, &name).then_some(Cow::Borrowed(p)).ok_or(REFUSED)
         }
         K::ORDERS_GROUP_BUILD | K::ORDERS_GROUP_COMMAND => {
             let Some(built) = built_by_group(p) else { return Ok(Cow::Borrowed(p)) };
@@ -239,7 +230,7 @@ pub fn admit<'a>(h: &mut Host, p: &'a [u8]) -> Result<Cow<'a, [u8]>, &'static st
                 }
                 match def_of(h, first(p) + i) {
                     0 => {}
-                    def if names(h, def).contains(&name) => can = true,
+                    def if builds(h, def, &name) => can = true,
                     _ => {
                         cannot = true;
                         kept[byte] &= !bit;

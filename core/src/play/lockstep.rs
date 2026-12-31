@@ -22,10 +22,9 @@ pub fn sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String>
     base_sync_hash(c)
 }
 
-/// The sync hash of the loaded match, tick 0's: with what loose menu files add to the build lists, when they add something
-/// (`specs/engine-play.md`, section 4.15).
+/// The sync hash of the loaded match, tick 0's: with the build lists, which it makes (`specs/engine-play.md`, section 4.15).
 pub fn loaded_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
-    Ok(sync_hash(c)? ^ super::build_lists::loose_menus(host(c)))
+    Ok(sync_hash(c)? ^ super::build_lists::read(host(c))?)
 }
 
 /// Whether tick `t` is a sync tick, one a match under a lockstep hook computes its sync hash at: ticks 0 and 1, then every

@@ -891,8 +891,8 @@ it: each peer adds its own slot, the one thing that differs.
   a guest sends it to the host. The host starts its clock only when the match is fixed, every player of it has
   joined, and its own and every guest's tick-0 hash has arrived. A guest's hash that is not the host's is a
   desync at tick 0 (4.7), before anyone has played. The digests give a readable reason early; the hash at tick
-  0 is the check. It also has in it what loose menu files add to the build menus, which the digests leave out
-  (`build_lists::loose_menus`, `specs/engine-play.md`, 4.15).
+  0 is the check. It also has in it what each unit type may be ordered to build, which every peer reads from its own
+  menu files after the load and keeps for the match (`build_lists::read`, `specs/engine-play.md`, 4.15).
 
 ## 8. The viewer
 

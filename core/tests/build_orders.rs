@@ -1,6 +1,7 @@
 //! A player's order to build something is held to the builder's menus (`specs/engine-play.md`, section 4.15), on made game data. A
 //! hand-made record gives the orders as a changed program could send them, and each run plays it as one of the players.
 #![cfg(feature = "jit")]
+use files::write::{write_archive, ArchiveFile, ArchiveWriteOptions};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -50,6 +51,7 @@ impl Dir {
         let dir = Dir(std::env::temp_dir().join(format!("btm-build-orders-{name}-{}", std::process::id())));
         let _ = std::fs::remove_dir_all(&dir.0);
         let mut files = btm_made_data::files();
+        files.retain(|(path, _)| !more.iter().any(|(other, _)| path.eq_ignore_ascii_case(other)));
         files.extend(more.iter().map(|(path, text)| (path.to_string(), text.as_bytes().to_vec())));
         btm_made_data::write_files(&dir.0.join("game"), &files).unwrap();
         dir
@@ -88,6 +90,30 @@ impl Dir {
         let refused = said.lines().filter(|l| l.contains("is refused: ")).map(str::to_string).collect();
         (refused, std::fs::read_to_string(path("sync")).unwrap())
     }
+}
+
+impl Dir {
+    /// The sync hashes of a match of 30 ticks with no orders, tick 0's first, or what the core says when it plays none.
+    fn hashes(&self) -> Result<Vec<String>, String> {
+        let (record, scenario) = (self.0.join("h.btmrec"), self.0.join("h.txt"));
+        let [(red, _), (blue, _)] = btm_made_data::SIDES;
+        std::fs::write(&scenario, format!("game_type 2\nmap {}\ngame_seed 7\ncrt_seed 9\nstart_positions fixed\nplayer0.side {red}\nplayer1.side {blue}\nticks 30\n", btm_made_data::MAP)).unwrap();
+        let mut core = Command::new(env!("CARGO_BIN_EXE_core"));
+        core.args(["play", "--game"]).arg(self.0.join("game")).arg(&scenario).arg("--out").arg(self.0.join("h"));
+        let done = core.env("CORE_NOPRES", "1").env("CORE_LOCKSTEP", format!("record:{}", record.display())).output().unwrap();
+        let said = String::from_utf8_lossy(&done.stderr).into_owned();
+        if !said.contains("lockstep: reached tick 30") {
+            return Err(said);
+        }
+        let hashes: Vec<String> = std::fs::read_to_string(record).unwrap().lines().filter(|l| l.starts_with("h ")).map(str::to_string).collect();
+        assert!(hashes.len() > 2 && hashes[0].starts_with("h 0 "), "{hashes:?}");
+        Ok(hashes)
+    }
+}
+
+/// A build page with a button for each unit.
+fn page(buttons: &[&str]) -> String {
+    buttons.iter().enumerate().map(|(i, name)| format!("[GADGET{i}]\n{{\n[COMMON]\n{{\nname={name};\n}}\n}}\n")).collect()
 }
 
 /// The number of a type: its place among the unit files, which the archive has in the order of their names.
@@ -149,31 +175,55 @@ fn a_button_and_a_download_entry_are_enough() {
     assert!(mixed.1 != dir.play("none", 0, &[]).1);
 }
 
-/// Players with other loose menu files would judge an order differently, so the hash before the first tick tells them apart, but
-/// only where a loose file adds a unit.
+/// Players with other menu files would judge an order differently, so the hash before the first tick tells them apart, wherever the
+/// files lie, but only when they change what a unit builds.
 #[test]
-fn loose_menus_that_add_a_unit_change_the_first_hash() {
-    let page = |button: &str| format!("[GADGET1]\n{{\n[COMMON]\n{{\nname={button};\n}}\n}}\n");
-    let dir = Dir::new("loose", &[("guis/REDBOSS1.GUI", &page("REDPREV"))]);
+fn other_menus_change_the_first_hash() {
+    let dir = Dir::new("menu-hash", &[("guis/REDBOSS1.GUI", &page(&["REDPREV"]))]);
+    let plain = dir.hashes().unwrap();
+    let packed = |name: &str, button: &str| Dir::new(name, &[("guis/REDBOSS1.GUI", &page(&[button]))]).hashes().unwrap();
+    assert_eq!(packed("menu-hash-same", "REDGEN"), plain);
+    let other = packed("menu-hash-other", "REDCART");
+    assert_ne!(other[0], plain[0]);
+    assert_eq!(other[1..], plain[1..]);
+    // the same on the disk: another page, a button for what the commander builds anyway, then one for a unit it doesn't
     let guis = dir.0.join("game").join("guis");
     std::fs::create_dir_all(&guis).unwrap();
-    let hash = |name: &str, button: &str| {
-        std::fs::write(guis.join(name), page(button)).unwrap();
-        let (record, scenario) = (dir.0.join("h.btmrec"), dir.0.join("h.txt"));
-        let [(red, _), (blue, _)] = btm_made_data::SIDES;
-        std::fs::write(&scenario, format!("game_type 2\nmap {}\ngame_seed 7\ncrt_seed 9\nstart_positions fixed\nplayer0.side {red}\nplayer1.side {blue}\nticks 30\n", btm_made_data::MAP)).unwrap();
-        let run = Command::new(env!("CARGO_BIN_EXE_core")).args(["play", "--game"]).arg(dir.0.join("game")).arg(&scenario).arg("--out").arg(dir.0.join("h")).env("CORE_NOPRES", "1").env("CORE_LOCKSTEP", format!("record:{}", record.display())).output();
-        assert!(run.unwrap().status.success());
-        let record = std::fs::read_to_string(record).unwrap();
-        record.lines().filter(|l| l.starts_with("h ")).map(str::to_string).collect::<Vec<_>>()
-    };
-    // a picture's page, a button for what the commander builds anyway, then one for a unit it doesn't
-    let plain = hash("OTHER.GUI", "REDPREV");
-    assert!(plain.len() > 2 && plain[0].starts_with("h 0 "), "{plain:?}");
-    assert_eq!(hash("REDBOSS1.GUI", "REDGEN"), plain);
-    let more = hash("REDBOSS1.GUI", "REDCART");
-    assert_ne!(more[0], plain[0]);
-    assert_eq!(more[1..], plain[1..]);
+    std::fs::write(guis.join("OTHER.GUI"), page(&["REDCART"])).unwrap();
+    std::fs::write(guis.join("REDBOSS1.GUI"), page(&["REDGEN"])).unwrap();
+    assert_eq!(dir.hashes().unwrap(), plain);
+    std::fs::write(guis.join("REDBOSS1.GUI"), page(&["REDCART"])).unwrap();
+    assert_eq!(dir.hashes().unwrap(), other);
+}
+
+/// The interface takes up to seven letters of a side's prefix, and the match's own table three.
+#[test]
+fn a_side_with_a_long_prefix_has_its_shared_panel() {
+    let files = btm_made_data::files();
+    let sides = String::from_utf8(files.iter().find(|(path, _)| path == "gamedata/sidedata.tdf").unwrap().1.clone()).unwrap();
+    let long = sides.replace("nameprefix=RED;", "nameprefix=REDSIDE;");
+    assert_ne!(long, sides);
+    let panel = page(&["REDSIDEDL", "REDCART"]);
+    let more = [("gamedata/sidedata.tdf", long.as_str()), ("guis/REDSIDEDL.GUI", &panel)];
+    let (why, _) = Dir::new("prefix", &more).play("prefix", 0, &[queue(BOSS, 1, "REDCART"), queue(BOSS, 1, "BLUGEN")]);
+    assert_eq!(why.len(), 1, "{why:?}");
+}
+
+/// A page that is there and can't be read ends the match before it begins: without its units the machine would refuse orders that
+/// the others give.
+#[test]
+fn a_page_that_cannot_be_read_is_an_error() {
+    let dir = Dir::new("broken", &[]);
+    let file = ArchiveFile::new("guis/REDHAND1.GUI", page(&["REDCART"]).as_bytes());
+    let mut bytes = write_archive(&[file], ArchiveWriteOptions { compress: true, ..Default::default() }).unwrap();
+    let whole = dir.0.join("game").join("more.ufo");
+    std::fs::write(&whole, &bytes).unwrap();
+    assert!(dir.hashes().is_ok());
+    let chunk = bytes.windows(4).position(|w| w == b"SQSH").unwrap();
+    bytes[chunk + 30] ^= 0xff;
+    std::fs::write(&whole, &bytes).unwrap();
+    let why = dir.hashes().unwrap_err();
+    assert!(why.to_ascii_uppercase().contains("GUIS\\REDHAND1.GUI: AN ARCHIVED CHUNK COULD NOT BE UNPACKED"), "{why}");
 }
 
 /// A match mod's button is one of the builder's, a client can't add it alone, and what the mod's own code orders isn't held to any.

@@ -1203,13 +1203,19 @@ player to those files before it is given. A match without peers, the orders of c
 2. every gadget of `guis/<B>0.GUI`, of `guis/<B>1.GUI` and, when that is there, of the pages after it up to the first that is missing;
 3. the `UNITNAME` of every entry of `download/*.TDF` whose `UNITMENU` is *B*; and every gadget of *B*'s pages up to the highest `MENU` of these entries, also after a page
    that is missing;
-4. every gadget of `guis/<P>GEN.GUI` and `guis/<P>DL.GUI`, where *P* is each side's `nameprefix`, but the first, which is the panel itself.
+4. every gadget of `guis/<P>GEN.GUI` and `guis/<P>DL.GUI` but the first, which is the panel itself, where *P* is the first 7 bytes of the `nameprefix` of each of the
+   sections `SIDE0` to `SIDE5` of `gamedata/sidedata.tdf`, up to the first that is missing.
+
+Only the names of unit types of the match count, as the others order nothing.
 
 A gadget counts whatever its kind and `commonattribs`, as a click goes by its name alone (`specs/presentation-interface.md`, 4.4). One with `PREV`, `NEXT`, `ORDERS` or
 `BUILD` in its name counts only when its `commonattribs` has bit 4, as a click on it turns the page and orders nothing (`CORBUILD` is a unit type too). A name of more than 16 bytes counts
 whole and cut to 16. The files are read as the presentation reads them: one that breaks the TDF rules gives the gadgets that the presentation would show.
 They are the files of the simulation's namespace (`specs/mods.md`, 4.4). Where a loose file stands in the game directory, both it and the
 file of that path in the mods and archives count, and each reading makes a list of its own as above; *B* may build what either has.
+
+The lists of all the types are made once, after the load and before the first tick, and are not read anew during the match. A file that is there but whose archived data can't be
+unpacked ends the match with an error then.
 
 **The decision**, for each unit the order is for that is alive when it is given:
 
@@ -1219,10 +1225,10 @@ file of that path in the mods and archives count, and each reading makes a list 
 
 A refused command changes nothing, on every peer alike. A record holds the command as the player gave it, and a replay decides anew.
 
-**Loose files** are no part of the digest that peers compare of their game data. So that peers whose loose files give other lists learn it before the first tick, the sync hash of tick
-0 is combined (exclusive or) with the 64-bit FNV-1a hash of a text: for each unit type in the order of the table, and each type name in the order of its bytes that
-only the reading with the loose files gives it, the line `<B>:<name>` with a line feed, in upper case. When there is no such line,
-which is so without loose menu files, the hash stays as it is.
+**Peers with other lists.** The digest that peers compare of their game data has neither the contents of the archives nor the loose files in it. So that peers whose files give other
+lists learn it before the first tick, the sync hash of tick 0 is combined (exclusive or) with the 64-bit FNV-1a hash of a text: for each unit type in the order of the
+table, and each name of its list in the order of its bytes, the line `<B>:<name>` with a line feed, in upper case. An empty text leaves the hash as it is. The sync
+hashes of the other ticks have no part of the lists. A peer or a record of a build of btm without this section has another hash at tick 0.
 
 ## 5. Exactness
 

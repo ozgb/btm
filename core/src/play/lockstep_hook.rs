@@ -288,13 +288,13 @@ pub fn validate(s: &Seats, slot: u8, p: &[u8]) -> Result<(), &'static str> {
 
 /// What is delivered of the payload `p` of player `slot`: `validate`, then `build_lists::admit`. As the first it is run by every peer
 /// before delivery and gives the same answer everywhere.
-fn admit<'a>(h: &mut Host, slot: u8, p: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, &'static str> {
+fn admit<'a>(h: &Host, slot: u8, p: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, &'static str> {
     validate(&seats(h), slot, p)?;
     super::build_lists::admit(h, p)
 }
 
 /// Why `apply` would skip the command, None for one it gives.
-pub fn refusal(h: &mut Host, cmd: &Command) -> Option<&'static str> {
+pub fn refusal(h: &Host, cmd: &Command) -> Option<&'static str> {
     match &cmd.cmd {
         Cmd::Send(p) => admit(h, cmd.slot, p).err(),
         _ => None,
