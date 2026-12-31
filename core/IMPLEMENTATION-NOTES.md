@@ -976,3 +976,13 @@ Not done, noted: the scenarios with a `screen` line (`screen-*`) still end at th
   the lead should rule. The two tests of `playtest/tests/starter_mods.rs` that give a human slot a storage capacity (a kit key for a remote slot only, "line 10") are `#[ignore]`d; see "Needs a key of the kit" in `playtest/IMPLEMENTATION-NOTES.md`.
 - Run here (musl host, `RUSTFLAGS="-C target-feature=-crt-static"` for proc-macros): `cargo test --test net_chat` passes; playtest `cargo test --locked --features mods --no-fail-fast` passes (21 binaries, two tests ignored); core `cargo test --locked` passes (CI's two skips); clippy `-D warnings` on core is clean (default and `--no-default-features`).
 - Unjudged: the rounding digit of `fscan` (the 24th/25th kept digit, see NONCONFORMANT.md) is judged by no vector.
+
+## Round 3
+
+- clippy (toolchain 1.100.1, `-D warnings`): `engine/hosttest` used `(size + 7) / 8 * 8` (manual_div_ceil), now `size.div_ceil(8) * 8`. `tools/lint.sh engine/hosttest engine units core playtest` is clean otherwise
+  (core's three feature sets run with `--target x86_64-unknown-linux-musl`, because this machine's host is musl and the proc-macros of the mods feature do not build with the static flags otherwise;
+  playtest's tests cannot link here, no static libasound). `cargo test` of core (CI's skips) passes.
+- The blanked keys are matched by prefix as the maintainer states them: `mod*`, `client_mod*`, `ai_mod*`, `share_sight`, `player<N>.computer`, `player<N>.name` (`plan::kit_lines`); a blanked line stays a blank line.
+  Check over the 350 files of `/data/reference/scenarios/` and `/data/reference/core/engine_setup/` (a script over every line's first word): no line of those keys. NONCONFORMANT.md names each key, why, the mod work (btm#1, Milestone 3) and ozgb/byte-tactics-moddable#2037, also cross-linked in playtest's notes; engine's notes name #2036.
+- Verdicts: module request req1 of this session (units, the head's module): `equal` on all 9 recordings. Core request req2 (the head, 385ab473's tree, static): `engine_setup` 73 of 73 equal; commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal;
+  events 38 (20 equal, 18 differ), rand 37 (36 equal, 1 differs), `host` 124 (107 equal, 17 differ), `play` 959 equal / 47 differs / 10 failed (kinds as req8) — identical to req8 of the first session vector by vector in count and group; `files`, `raster`, `raster-made` failed as the baseline, `map_setup` (24) is an unknown group to this core.
