@@ -818,12 +818,16 @@ Threats considered: a stranger who can send UDP to a peer, an observer on the pa
     range, and its target must be a unit or none;
   - a single-unit command's unit must be in the issuing player's range; a build count must be within -1000 to
     1000 and its name must end;
+  - an order to build must be for something on the build menus of its unit (`build_lists::admit`, `specs/engine-play.md`,
+    4.15): a queued build of anything else is refused, and a group's build order goes only to those of its units that
+    build it. The menus are the files the interface reads its build pages from, the mods' included, so whatever a player
+    is offered passes;
   - a `from` or `player` field must be the issuing slot and a `to` field a player who plays; a transferred
     amount must be finite and not negative;
   - `PLAYERS_SET_STORE` (sets a store to any amount; the interface sends it for a debug key only) and
     `PLAYERS_LEAVE_GAME` (4.6) are refused outright.
 
-  The check is a pure function of the payload, the slot and the state, run by **every** peer before delivery, so
+  The check is a pure function of the payload, the slot, the state and the game's files, run by **every** peer before delivery, so
   the result is the same everywhere, a refused command is skipped on every peer alike, and a hostile host
   cannot make a guest apply what it would refuse.
 - **What cannot be prevented.** Lockstep gives every peer the whole state, so a modified client can see the
@@ -887,7 +891,8 @@ it: each peer adds its own slot, the one thing that differs.
   a guest sends it to the host. The host starts its clock only when the match is fixed, every player of it has
   joined, and its own and every guest's tick-0 hash has arrived. A guest's hash that is not the host's is a
   desync at tick 0 (4.7), before anyone has played. The digests give a readable reason early; the hash at tick
-  0 is the check.
+  0 is the check. It also has in it what loose menu files add to the build menus, which the digests leave out
+  (`build_lists::loose_menus`, `specs/engine-play.md`, 4.15).
 
 ## 8. The viewer
 
@@ -1026,7 +1031,8 @@ build and needs a nightly toolchain.
 - **kinds:** a hand-made record gives each of the 13 kinds, a speed and a leave; the payloads no player may send
   are refused on every replay and nothing else is.
 
-Unit tests in `lockstep_hook.rs` cover validation, the wire form, the record's parser and the hook `Local`.
+Unit tests in `lockstep_hook.rs` cover validation, the wire form, the record's parser and the hook `Local`;
+`core/tests/build_orders.rs` plays hand-made records of build orders on made game data.
 
 ### 9.4 Processes on localhost
 

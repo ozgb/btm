@@ -163,6 +163,7 @@ thread_local! {
 /// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (engine-play.md 4.3, "Data the load reads that no step names").
 pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let h = host(c);
+    h.build_lists = Default::default();
     let mut weapons: Vec<(Vec<u8>, [u32; 8])> = Vec::new();
     let mut diag_units: Vec<(String, u32, [u32; 8])> = Vec::new();
     let wl = h.files.as_ref().map(|f| f.find(b"Weapons\\*.tdf", -1, 1)).unwrap_or_default();

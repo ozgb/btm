@@ -3,7 +3,7 @@
 use super::host::*;
 use super::iface_cmds::{REF_OFFSET, REF_STRIDE};
 use super::layout_gen as L;
-use super::lockstep::sync_hash;
+use super::lockstep::{loaded_hash, sync_hash};
 use super::machine::*;
 use super::routes::{self, kind as K, Module};
 use super::unit_refs_gen::UNIT_REF_FIELDS;
@@ -286,15 +286,28 @@ pub fn validate(s: &Seats, slot: u8, p: &[u8]) -> Result<(), &'static str> {
     }
 }
 
-/// Delivers one agreed command, between two ticks. A `Send` that does not pass `validate` is skipped; the result says whether the
+/// What is delivered of the payload `p` of player `slot`: `validate`, then `build_lists::admit`. As the first it is run by every peer
+/// before delivery and gives the same answer everywhere.
+fn admit<'a>(h: &mut Host, slot: u8, p: &'a [u8]) -> Result<std::borrow::Cow<'a, [u8]>, &'static str> {
+    validate(&seats(h), slot, p)?;
+    super::build_lists::admit(h, p)
+}
+
+/// Why `apply` would skip the command, None for one it gives.
+pub fn refusal(h: &mut Host, cmd: &Command) -> Option<&'static str> {
+    match &cmd.cmd {
+        Cmd::Send(p) => admit(h, cmd.slot, p).err(),
+        _ => None,
+    }
+}
+
+/// Delivers one agreed command, between two ticks. A `Send` that does not pass `admit` is skipped; the result says whether the
 /// command was applied. The issuer is the viewed and the local player while its payload is delivered (viewer.rs).
 pub fn apply<C: AsContextMut<Data = Host>>(c: &mut C, cmd: &Command) -> Result<bool, crate::wasm::Error> {
     match &cmd.cmd {
         Cmd::Send(p) => {
-            if validate(&seats(host(c)), cmd.slot, p).is_err() {
-                return Ok(false);
-            }
-            super::viewer::as_player(c, cmd.slot, |c| super::iface_cmds::deliver(c, p))?;
+            let Ok(p) = admit(host(c), cmd.slot, p) else { return Ok(false) };
+            super::viewer::as_player(c, cmd.slot, |c| super::iface_cmds::deliver(c, &p))?;
             Ok(true)
         }
         Cmd::Leave => {
@@ -855,7 +868,7 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         host(c).hash_every = opts.hash_every.max(1);
     }
     // the hash of the loaded match, before anyone has played: peers that loaded different matches learn it here (section 7)
-    let loaded = sync_hash(c)?;
+    let loaded = loaded_hash(c)?;
     ls.hash(0, loaded);
     let mut times = tick_times();
     for n in 1..=sc.ticks {
@@ -930,11 +943,9 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
         };
         let Some(cmds_now) = cmds_now else { break };
         for cmd in &cmds_now {
-            if let Cmd::Send(p) = &cmd.cmd {
-                // skipped by every peer alike; said, so that a player's order that did nothing has a reason on record
-                if let Err(why) = validate(&seats(host(c)), cmd.slot, p) {
-                    eprintln!("lockstep: before tick {n} a command of slot {} is refused: {why}", cmd.slot);
-                }
+            // skipped by every peer alike; said, so that a player's order that did nothing has a reason on record
+            if let Some(why) = refusal(host(c), cmd) {
+                eprintln!("lockstep: before tick {n} a command of slot {} is refused: {why}", cmd.slot);
             }
             apply(c, cmd).map_err(|e| fatal(c, e))?;
         }

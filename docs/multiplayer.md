@@ -139,6 +139,9 @@ If the program says **"no answer from the host's address"**: the host's firewall
 - If the host's program said its router "maps per destination", joining works only if the host forwards its port
   and uses `--advertise`.
 
+If a match stops at tick 0 with a desync, before anyone has played, the machines loaded different files. One cause is a
+file in the game's own folder and not in an archive, such as a changed build menu in `guis`: everyone needs the same, or none.
+
 If it says the host "refused", the reason follows: other game data, a match that has begun. A guest with another
 build of the program is let in, and the host's room warns about it: the match may go out of step, and if it does, it
 stops with a desync.

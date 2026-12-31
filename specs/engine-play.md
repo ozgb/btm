@@ -1184,6 +1184,46 @@ set stays inside the range. When a player leaves such a match, at most 512 of th
 its leave; the rest are dropped. Each command is expanded alone (`specs/orders.md`, `ExpandGroupCommand`), so each set keeps its formation around its
 own centre.
 
+### 4.15 What a player may order built in a match between people (btm's own)
+
+The interface offers a unit what the menu files put on its type's build pages (`specs/presentation-interface.md`, 4.4), and neither `Apply` nor
+`ExpandGroupCommand` asks whether the unit builds the type of an order (`specs/orders.md`). So the peers of a match between people hold each build order of a
+player to those files before it is given. A match without peers, the orders of computer players, and those that a mod's match code gives are not held to this.
+
+**A build order** is one of:
+
+- an `OrdersQueueBuild` with a `count` above 0 whose `name` has neither `MAKENUKE` nor `MAKEANTI` in it (these fill a stockpile): it builds the type named;
+- an `OrdersGroupCommand` of kind `ORDERS_GROUP_BUILD`: it builds the type numbered by the low 16 bits of `params[0]`;
+- an `OrdersGroupCommand` of kind `ORDERS_GROUP_COMMAND` whose `mode` has the low byte 14, or whose `mode` is 0 and whose `type` has the low byte 12, 25 or 54
+  (`BuildingBuild`, `MobileBuild`, `VtolMobileBuild`): the type as above. The interface sends no such command.
+
+**The list of a type** *B* has the names, compared without regard to case, of:
+
+1. the values of every key that starts with `canbuild` in the section `[<B>]` of `gamedata/sidedata.tdf`;
+2. every gadget of `guis/<B>0.GUI`, of `guis/<B>1.GUI` and, when that is there, of the pages after it up to the first that is missing;
+3. the `UNITNAME` of every entry of `download/*.TDF` whose `UNITMENU` is *B*; and every gadget of *B*'s pages up to the highest `MENU` of these entries, also after a page
+   that is missing;
+4. every gadget of `guis/<P>GEN.GUI` and `guis/<P>DL.GUI`, where *P* is each side's `nameprefix`, but the first, which is the panel itself.
+
+A gadget counts whatever its kind and `commonattribs`, as a click goes by its name alone (`specs/presentation-interface.md`, 4.4). One with `PREV`, `NEXT`, `ORDERS` or
+`BUILD` in its name counts only when its `commonattribs` has bit 4, as a click on it turns the page and orders nothing (`CORBUILD` is a unit type too). A name of more than 16 bytes counts
+whole and cut to 16. The files are read as the presentation reads them: one that breaks the TDF rules gives the gadgets that the presentation would show.
+They are the files of the simulation's namespace (`specs/mods.md`, 4.4). Where a loose file stands in the game directory, both it and the
+file of that path in the mods and archives count, and each reading makes a list of its own as above; *B* may build what either has.
+
+**The decision**, for each unit the order is for that is alive when it is given:
+
+- An `OrdersQueueBuild` whose type isn't on the list of its unit's type is refused.
+- An `OrdersGroupCommand` for a type number that is 0 or not below `Game.unitDefCount` is refused. Otherwise the bit of each unit whose type's list lacks the type is
+  cleared in the unit set, and the rest is given. When no unit is left whose list has it, and at least one was cleared, the command is refused.
+
+A refused command changes nothing, on every peer alike. A record holds the command as the player gave it, and a replay decides anew.
+
+**Loose files** are no part of the digest that peers compare of their game data. So that peers whose loose files give other lists learn it before the first tick, the sync hash of tick
+0 is combined (exclusive or) with the 64-bit FNV-1a hash of a text: for each unit type in the order of the table, and each type name in the order of its bytes that
+only the reading with the loose files gives it, the line `<B>:<name>` with a line feed, in upper case. When there is no such line,
+which is so without loose menu files, the hash stays as it is.
+
 ## 5. Exactness
 
 - **Random draws.** The load draws: the shuffle of 4.3 (*n* - 1 `shuffle` draws on the load stream when *n* is above 2; for *n* of 2 or less one draw first, and the *n* - 1

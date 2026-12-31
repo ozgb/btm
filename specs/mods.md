@@ -125,8 +125,8 @@ refused when its folded path is that of a file the simulation and the presentati
   order's unit type among them; and the menus offer the sides, campaigns and maps they list, while the match is loaded from the
   simulation's namespace;
 - a file directly in `GUIS/` that ends `.GUI` after a digit, `GEN` or `DL`, which are the names of the side panels: a button there
-  named as a unit type orders it built, and the simulation doesn't check the order against the builder's list. The rule goes by
-  the name alone, so it covers a few other screens too, as `LOUNGE2.GUI`.
+  named as a unit type orders it built, and in a match between people an order that the simulation's own files don't offer is
+  refused (`specs/engine-play.md`, 4.15). The rule goes by the name alone, so it covers a few other screens too, as `LOUNGE2.GUI`.
 
 So an unsynced part can be a picture, a model, an animation, a sound, a palette, a font, a text or any other screen. An unsynced
 model keeps the piece names of the one it replaces, by which the presentation matches it to the unit's script.

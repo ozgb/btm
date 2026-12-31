@@ -163,8 +163,8 @@ fn ident(s: &str, extra: &[u8]) -> bool {
 }
 
 /// Whether the path is a file the simulation and the presentation must read alike (`specs/mods.md`, section 2). Each numbers the unit
-/// types, sounds, features and model pieces from its own files and they pass each other the numbers, and the simulation takes what
-/// the menus and side panels send it without checking that its own files offer it.
+/// types, sounds, features and model pieces from its own files and they pass each other the numbers, and what a side panel orders built
+/// that the simulation's files don't offer is refused in a match between people (`play::build_lists`).
 fn read_by_both(path: &str) -> bool {
     let p = super::fold(path.as_bytes());
     let panel = |s: &[u8]| !s.contains(&b'/') && (s.ends_with(b"GEN") || s.ends_with(b"DL") || s.last().is_some_and(u8::is_ascii_digit));
