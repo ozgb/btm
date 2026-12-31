@@ -277,3 +277,6 @@ The setup slots of this branch were redone on main's typed code; the sections ab
 ## Round 4
 
 `RefreshUnitInfo` no longer reads at most 1024 weapon files: a first search counts the entries and sizes the table. `sh build.sh` in /work/units: exit status 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.
+
+## Round 5
+`load/refresh.rs`: the record offsets of `fill_record` are named constants (review nit); behaviour unchanged. `sh build.sh`: exit 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.

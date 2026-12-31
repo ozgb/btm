@@ -32,8 +32,6 @@ pub struct PlanRun {
     pub last: i32,
     /// `Next` has returned 0
     pub done: bool,
-    /// `Setup` has returned 0
-    pub started: bool,
     /// `mission.LoadMissionByName` was made
     pub mission: bool,
     /// the lines of the plan, when a gate call wants them
@@ -96,7 +94,7 @@ fn arg_kinds(m: Module, slot: &str) -> Option<&'static [u32]> {
 }
 
 /// The refusals of a record that module-abi.md, section 19, "Its refusals", states. `bracket` is whether a bracket is open.
-fn check(r: &Rec, bracket: &mut bool) -> Result<(), String> {
+fn check(r: &Rec, bracket: &mut bool, block_size: u32) -> Result<(), String> {
     let Some((mname, ex)) = manifest().get(r.entry as usize) else { return Err(format!("Next: unknown entry {}.", r.entry)) };
     let Some(sname) = ex.get(r.slot as usize) else { return Err(format!("Next: unknown slot {} of entry {}.", r.slot, r.entry)) };
     let not_slot = || format!("Next: {mname}.{sname} is not a slot of the plan.");
@@ -109,7 +107,7 @@ fn check(r: &Rec, bracket: &mut bool) -> Result<(), String> {
         if i >= n || want != Some((r.kinds >> (4 + 2 * i)) & 3) {
             return Err(format!("Next: argument {i} of {mname}.{sname} is not a {}.", kind_name(want.unwrap_or(0))));
         }
-        if want == Some(1) && r.args[i] >= BLOCK_MAX {
+        if want == Some(1) && r.args[i] >= block_size {
             return Err("Next: a block offset is past the block.".to_string());
         }
     }
@@ -135,14 +133,15 @@ fn check(r: &Rec, bracket: &mut bool) -> Result<(), String> {
 /// The scenario's text as `Setup` reads it: the lines of the keys that btm itself reads (the mods', the shared sight, a player's name)
 /// are emptied, so that the line numbers a refusal names stay those of the file.
 pub fn kit_lines(text: &[u8]) -> Vec<u8> {
+    // the key as `Setup` lexes it: after the blanks (space, TAB), up to the first of the six white bytes
     let own = |line: &[u8]| {
-        let line = String::from_utf8_lossy(line);
-        let key = line.split_whitespace().next().unwrap_or("");
-        key.starts_with("mod")
-            || key.starts_with("client_mod")
-            || key.starts_with("ai_mod")
-            || key == "share_sight"
-            || key.strip_prefix("player").and_then(|k| k.split_once('.')).is_some_and(|(n, k)| n.len() == 1 && n.as_bytes()[0].is_ascii_digit() && matches!(k, "computer" | "name"))
+        let rest = &line[line.iter().take_while(|b| matches!(**b, b' ' | b'\t')).count()..];
+        let key = &rest[..rest.iter().take_while(|b| !matches!(**b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).count()];
+        key.starts_with(b"mod")
+            || key.starts_with(b"client_mod")
+            || key.starts_with(b"ai_mod")
+            || key == b"share_sight"
+            || key.strip_prefix(b"player").and_then(|k| k.get(1..).map(|r| (k[0], r))).is_some_and(|(n, k)| n.is_ascii_digit() && matches!(k, b".computer" | b".name"))
     };
     let mut out = Vec::with_capacity(text.len());
     for l in text.split_inclusive(|b| *b == b'\n') {
@@ -234,7 +233,6 @@ pub fn setup_raw<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i32
     let r = call_i(c, Module::Engine, "Setup", &[SCRATCH_BASE as i32, text.len() as i32, seat]).map_err(|e| engine_err(c, e))?;
     let h = host(c);
     let line = if r != 0 { h.mem.r32(SCRATCH_BASE) } else { 0 };
-    h.plan.started = r == 0;
     Ok((r, line))
 }
 
@@ -276,7 +274,7 @@ fn fill<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let recs: Vec<Rec> = (0..n as u32).map(|i| rec_at(h, SCRATCH_BASE + 4 + 40 * i)).collect();
     let mut bracket = h.plan.bracket;
     for r in &recs {
-        check(r, &mut bracket)?;
+        check(r, &mut bracket, h.block_size)?;
     }
     h.plan.bracket = bracket;
     h.plan.pending.extend(recs);
@@ -351,8 +349,7 @@ fn make<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, r: &
         args.push(match (r.kinds >> (4 + 2 * i)) & 3 {
             0 => v as i32,
             1 => h.blk(v) as i32,
-            2 => (LOAD_BASE + v) as i32,
-            _ => return Err(format!("Next: argument {i} of {}.{slot} is not a kind.", m.name())),
+            _ => unreachable!("check admits the kinds 0 and 1 only"),
         });
     }
     // the world view of `economy.Init` is the core's: the call has it second
@@ -470,4 +467,17 @@ pub fn load_part<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Se
         load::after_start_units(c, st)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kit_lines;
+
+    #[test]
+    fn only_the_listed_keys_are_blanked_by_setups_lexing() {
+        assert_eq!(kit_lines(b"mod0 x\n  player3.name \"a\"\nshare_sight 1\n"), b"\n\n\n");
+        // a key `Setup` does not lex as one of the list is kept
+        let keep: &[u8] = b"\x0bmod0 x\nplayer.name x\nplayer12.name x\nplayer1.names x\n";
+        assert_eq!(kit_lines(keep), keep);
+    }
 }

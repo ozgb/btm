@@ -18,6 +18,18 @@ unsafe extern "C" {
 const AI_LIMIT: u32 = 254;
 const FBI_CHECKSUM: u32 = 318;
 const WEAPON_HASH_XOR: u32 = 326;
+/// The offsets of the fields that `btm_abi::UnitDef` names (`name`, `unit_name`, `object_name`, `side`, `ai_weight`, `max_this_unit`), and of the
+/// costs, the type flags and `flags2`, which it does not.
+const NAME: u32 = 0;
+const UNIT_NAME: u32 = 32;
+const OBJECT_NAME: u32 = 128;
+const SIDE: u32 = 160;
+const AI_WEIGHT: u32 = 190;
+const MAX_THIS_UNIT: u32 = 346;
+const BUILD_COST_ENERGY: u32 = 390;
+const BUILD_COST_METAL: u32 = 394;
+const TYPE_FLAGS: u32 = 577;
+const FLAGS2: u32 = 581;
 const NORESTRICT: u32 = 1 << 15;
 const WACKY: u32 = 1 << 16;
 const COPYRIGHT: &[u8] = b"Copyright 0000 Humongous Entertainment. All rights reserved.";
@@ -246,19 +258,19 @@ fn fill_record(table: u32, number: u32, name: &[u8], on_disk: bool, files: &mut 
         return Made::NoSection;
     };
     let info = Section::of(body);
-    put_text(unit_def, 0, info.text(b"name", 32));
-    put_text(unit_def, 32, info.text(b"unitname", 32));
-    put_text(unit_def, 160, info.text(b"side", 30));
-    put_text(unit_def, 190, info.text(b"ai_weight", 64));
+    put_text(unit_def, NAME, info.text(b"name", 32));
+    put_text(unit_def, UNIT_NAME, info.text(b"unitname", 32));
+    put_text(unit_def, SIDE, info.text(b"side", 30));
+    put_text(unit_def, AI_WEIGHT, info.text(b"ai_weight", 64));
     put_text(unit_def, AI_LIMIT, info.text(b"ai_limit", 64));
     match info.text(b"objectname", 32) {
-        Some(object_name) => put_text(unit_def, 128, Some(object_name)),
-        None => put_text(unit_def, 128, info.text(b"unitname", 32)),
+        Some(object_name) => put_text(unit_def, OBJECT_NAME, Some(object_name)),
+        None => put_text(unit_def, OBJECT_NAME, info.text(b"unitname", 32)),
     }
     // SAFETY: the offsets are in the record.
     unsafe {
-        Field::<f32>::at(unit_def + 390).set(info.int(b"buildcostenergy") as f32);
-        Field::<f32>::at(unit_def + 394).set(info.int(b"buildcostmetal") as f32);
+        Field::<f32>::at(unit_def + BUILD_COST_ENERGY).set(info.int(b"buildcostenergy") as f32);
+        Field::<f32>::at(unit_def + BUILD_COST_METAL).set(info.int(b"buildcostmetal") as f32);
     }
     let mut flags2 = 0;
     if info.int(b"norestrict") & 1 != 0 {
@@ -267,18 +279,18 @@ fn fill_record(table: u32, number: u32, name: &[u8], on_disk: bool, files: &mut 
     if info.int(b"wacky") & 1 != 0 {
         flags2 |= WACKY;
     }
-    put_32(unit_def, 581, flags2);
+    put_32(unit_def, FLAGS2, flags2);
     let weapon = |key: &[u8]| info.find(key);
     let mut xor = 0;
     for key in [&b"weapon1"[..], b"weapon2", b"weapon3", b"explodeas", b"selfdestructas"] {
         xor ^= weapons.hash(weapon(key));
     }
     put_32(unit_def, WEAPON_HASH_XOR, xor);
-    put_32(unit_def, 346, -1i32 as u32);
+    put_32(unit_def, MAX_THIS_UNIT, -1i32 as u32);
     let version = info.double(b"version").unwrap_or(0.0);
     let copyright = info.text(b"copyright", 128).unwrap_or(NO_COPYRIGHT);
     let kept = version_kept(version) && !on_disk && copyright_kept(copyright);
-    put_32(unit_def, 577, if kept { type_flags::KEPT } else { 0 });
+    put_32(unit_def, TYPE_FLAGS, if kept { type_flags::KEPT } else { 0 });
     buffer.free();
     Made::Record
 }

@@ -117,7 +117,8 @@ fn diag_code(e: &str) -> i32 {
 fn run_inner(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
     let text = std::fs::read_to_string(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
-    let sc = scenario::parse(&a.scenario, &text)?;
+    // a refusal of the native reader ends the run as `Setup`'s does: exit status 2 (engine-core.md 4.1 step 1)
+    let sc = scenario::parse(&a.scenario, &text).map_err(|e| format!("{}{} is refused: {e} (status 2)", super::plan::REFUSED, a.scenario))?;
     #[cfg(feature = "mods")]
     {
         use crate::mods::session;

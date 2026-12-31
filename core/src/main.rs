@@ -80,7 +80,10 @@ fn main() {
             out.extend_from_slice(l.as_bytes());
             out.push(b'\n');
         }
-        fs::File::create(rest[1]).and_then(|mut f| f.write_all(&out)).expect("write OUT");
+        if let Err(e) = fs::File::create(rest[1]).and_then(|mut f| f.write_all(&out)) {
+            eprintln!("cannot write {}: {e}", rest[1]);
+            std::process::exit(1);
+        }
         if !complete {
             std::process::exit(1);
         }
