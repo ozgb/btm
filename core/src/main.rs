@@ -3,6 +3,7 @@ mod bigalloc;
 mod commands;
 mod console;
 mod engine;
+mod engine_setup;
 mod events;
 mod hash;
 mod host;
@@ -48,6 +49,37 @@ fn main() {
         std::process::exit(play::run(&args[2..]));
     }
     if args.get(1).map(|s| s.as_str()) == Some("prestest") { std::process::exit(play::present::prestest(&args[2..])) }
+    if args.get(1).map(|s| s.as_str()) == Some("engine_setup") {
+        // `core engine_setup [--game DIR] CALLS OUT`: the plan calls need the game data, which the gate mounts at /game
+        let mut rest: Vec<&String> = args[2..].iter().collect();
+        let mut game = None;
+        if rest.first().map(|s| s.as_str()) == Some("--game") && rest.len() >= 4 {
+            game = Some(rest[1].clone());
+            rest.drain(..2);
+        }
+        if rest.len() < 2 {
+            eprintln!("usage: core engine_setup [--game DIR] CALLS OUT");
+            std::process::exit(2);
+        }
+        if game.is_none() && std::path::Path::new("/game").is_dir() {
+            game = Some("/game".to_string());
+        }
+        let calls = match fs::read(rest[0]) {
+            Ok(b) => parse_calls(&String::from_utf8_lossy(&b)),
+            Err(e) => {
+                eprintln!("cannot read {}: {e}", rest[0]);
+                std::process::exit(2);
+            }
+        };
+        let lines = engine_setup::run(&calls, &engine_setup::Opts { game });
+        let mut out = Vec::new();
+        for l in lines {
+            out.extend_from_slice(l.as_bytes());
+            out.push(b'\n');
+        }
+        fs::File::create(rest[1]).and_then(|mut f| f.write_all(&out)).expect("write OUT");
+        return;
+    }
     if args.len() < 4 {
         eprintln!("usage: core GROUP CALLS OUT");
         std::process::exit(2);

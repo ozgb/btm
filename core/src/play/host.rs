@@ -94,6 +94,12 @@ pub struct Host {
     pub fatal: Option<String>,
     pub tick: u32,
     pub in_tick: bool,
+    /// The setup and the load through the engine module's `Setup` and `Next` (plan.rs).
+    pub plan: super::plan::PlanRun,
+    /// The seat a `Setup` call is given: -1, or 0 to 7.
+    pub plan_seat: i32,
+    /// `Setup` has written `Game.localPlayer` and `Game.playerIndex`: the player records' setup leaves them alone.
+    pub seat_from_setup: bool,
     /// The block's size: the word at 0x18 of its head, which the module reads (`docs/module-abi.md`, section 19).
     pub block_size: u32,
     /// `engine_host.TestMode`: 1 in a test-mode run, 0 in a live one.
@@ -167,6 +173,9 @@ impl Host {
             sweet_memo_off: false,
             tick: 0,
             in_tick: false,
+            plan: Default::default(),
+            plan_seat: -1,
+            seat_from_setup: false,
             block_size: 0,
             test_mode: false,
             queue_stock: 0,

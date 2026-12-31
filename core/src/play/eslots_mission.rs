@@ -97,7 +97,7 @@ type LResult<T> = Result<T, String>;
 const FALLBACK_NAME: &[u8] = b"Error -- Unnamed Mission";
 
 /// The record's linear address, or 0 when `Game.net` is null.
-fn mrec(h: &Host) -> u32 {
+pub(super) fn mrec(h: &Host) -> u32 {
     h.blk(h.g32(L::Game::net))
 }
 

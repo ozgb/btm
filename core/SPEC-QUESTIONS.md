@@ -162,3 +162,13 @@ engine-play.md (display.txt) says a `%` in a name other than a `text` string is 
 engine module's allocations (`specs/engine.md`, 4.10: "a record is known by its address"), so the core cannot number them without reading their layout. The core reads two words of the module's own records, the first child
 and the next sibling (words 0 and 4), and walks them after each successful `TdfFile_LoadFile`. Is there a way a core that treats a record as an opaque address should number the records (for instance a number the module is
 handed, or an order of allocation the spec fixes)? Until then the module and the core agree on those two words (`engine/IMPLEMENTATION-NOTES.md`, "The parsers"); no answer of a slot depends on them.
+
+## Q (engine setup): where does the `engine_setup` group get the game data?
+
+`docs/core-gate.md` calls every group `CORE GROUP CALLS OUT` and says the plan calls are "given the same game data as `play`"; the game directory is mounted at `/game` for the raster and play groups. The core reads
+`--game DIR` before the calls file when it is there, else `/game`. If the gate gives the group another way to find the data, the `plan` and `plan-list` calls fail with "the plan needs the game directory".
+
+## Q (engine setup): the rounding digit of the `%f` scanner
+
+`specs/engine-core.md`, section 4.7, says step 4 of the kit's text reads the 24th digit itself, not the 25th; the runtime's `float_text` vectors are equal in this core with the 25th (`runtime.rs`, `text_to`), and the stored
+`fscan` call `1.000000059604644775390625` needs the 24th. The core uses the 24th for `fscan` alone. Is `float_text` meant to read the 24th too (no stored runtime vector tells)?

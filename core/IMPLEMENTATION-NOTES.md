@@ -914,3 +914,38 @@ The "debug profile" finding: the stack is now set for the whole test profile (ab
 - `players.RegisterConditions(list, file)` (still a native engine slot) reads the header record from the `TdfFile` the module passes: the current record's handle, a record of the engine module's parse, is written out as text and read again.
 - `Emit` of the mission module (kinds 64, 65, 66) is published from the engine's outbox (ABI 18.3, "An entry with no outbox of its own").
 - The unit tests that played a native load are removed; what the module loads is judged by the traces.
+
+
+# Session of the engine setup (kit interfaces-v276, reference-traces-v133): `Setup` and `Next` hosted
+
+## The baseline (req1: the core exactly as `main` (342958e0) builds it, no change)
+
+Per group, vectors by status: `commands` 9 equal; `console` 19 equal; `engine_setup` 73 failed; `events` 18 differs, 20 equal; `files` 52 failed; `fuel` 12 equal; `hash` 9 equal; `host` 18 differs, 106 equal; `loader` 186 equal; `map_setup` 24 failed; `rand` 1 differs, 36 equal; `raster` 65 failed; `raster-made` 46 failed; `runtime` 41 equal.
+`play` by kind: `commands` equal (165); `display` differs (165); `events` failed (170); `setup` equal (11); `sound` differs (165); `trace` failed (170); `ui` differs (170).
+Not equal in `play` (scenario: kinds): allied-victory (display, events, trace, ui); frontend-krogoth-glamour (display); frontend-menu-settings (display); frontend-music-orders (display); frontend-music-undo (display); mission-kill-of-type (trace); orders-air (display); orders-air-fights (events, trace); orders-immediate (display, events, sound, trace, ui); screen-chat-1024 (events, trace, ui); screen-hover-1600 (events, trace, ui); screen-options-1024 (events, trace, ui); screen-options-1600 (events, trace, ui); screen-panels-1024 (events, trace, ui); ui-chat-right-click (display); ui-console-wildcard-edge (display, events, trace); ui-watch-speed (display, sound, ui); units-transport (display); view-fleet (display, events); view-los-off-shots (display, events, sound, trace, ui); view-mars-burn (display, events, sound, trace, ui); view-steps (display, events, sound, trace, ui).
+The differing `events`, `host` and `rand` vectors are the ones `tools/gate.py` shows locally too (`events`: the `capture` and `load_alloc` calls of 18 vectors, `rand`: `stream-invalid`; `host`: 18, among them the
+`tdf_select_at` vector, whose module imports `TdfFile_SelectRecordAt`, which the host did not define).
+
+## What was changed
+
+* `units` module: the export `RefreshUnitInfo` (the units crate's own notes).
+* `engine` module: `TdfFile_SelectRecordAt`, `Setup` and `Next` (the engine crate's own notes), and the manifest of the kit's entry.
+* `src/play/plan.rs`: the setup and the load as the specs say (`engine-core.md`, 4.1): `Setup` of the scenario text copied to the scratch area (a menu's match gets a text written from
+  its record), then `Next` until it returns 0, each record made as its entry and slot name it (the manifest's `modules` and their `exports`), `LoadBegin` before and `LoadEnd` after by its flags,
+  the result of the last record of a batch written to the word 0 of the next call. The core's own steps run between the records: the player records after `mission.SetMissionType`, the mission checks
+  after `LoadCampaign` and `LoadMissionByName`, the seed, the head words and the unit-limit areas before the bracket opens, the class word table, the settings and the start values of the movement classes
+  inside it, `bind_models` after `units.LoadUnitTypes`, the start units after `weapons.InitExplosions` and the radar's recalculation and a mission's units before the next record. The native unit table
+  (`load_unit_files`), the native region sizes (`call_regions`) and the second `mission.SetMissionType` are gone.
+* `src/engine_setup.rs`: the group `engine_setup` (`parse`, `plan`, `plan-list`, `fscan`, `ftol`); `plan` runs the whole setup and load of a match against the game directory with the presentation left out.
+* `host.rs`, `host/parsers.rs`, `play/services.rs`: `TdfFile_SelectRecordAt` is the engine module's slot (the host group defines the import; the play mode's native walk of the records is gone).
+* `Game.version` 3 and `Game.versionMinor` 1 written at the start of the block; `RefreshUnitInfo` at every menu frame of a session that starts at the menus.
+* `tools/gate.py` unpacks the stored scenarios for `engine_setup` and takes the `.txt` off the TDF fixtures; `tools/cmp_old_new.sh` plays scenarios with two cores on one game directory and compares the files;
+  `tools/fakegame.py` writes the `Copyright` key the unit files of the game carry (`RefreshUnitInfo` drops a type without it).
+
+## Checks made here (no game data on this machine)
+
+* `tools/gate.py` on the new core: `engine_setup` 27 `parse`, `fscan` and `ftol` vectors equal; `host` 107 equal (the baseline's 106 and `tdf_select_at`), the other groups as in the baseline.
+* The plan lists of the 31 stored `plan-list` calls of game types 2 and 3, run over `tools/fakegame.py`'s game directory, equal the stored lists but for the numbers the fake data decides (the class count, the map sizes, the region sizes);
+  game type 1 needs campaigns the fake directory does not have.
+* The baseline core and the new core, run on the 172 scenarios of the kit over the fake directory (`tools/cmp_old_new.sh`), write identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt` for every one
+  that plays (the ones that stop at an error stop at the same error). The scenarios that start at the menus and the campaigns cannot run on that data.

@@ -405,6 +405,7 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
 /// The scenario a `StartMatch` record makes (4.7, "What the record becomes"): the seeds, the length and the inputs are the file's.
 fn scenario_from_record(sc: &Scenario, r: &present::MatchRecord) -> Scenario {
     let mut m = sc.clone();
+    m.text.clear();
     m.game_type = r.game_type as u32;
     m.campaign = r.campaign.clone().filter(|c| !c.is_empty());
     m.map = r.map.clone();
@@ -450,6 +451,8 @@ pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sid
     let mut started: Option<present::MatchRecord> = None;
     let mut drawn = 0u32;
     while started.is_none() {
+        // the unit table the menus of a match show and the load starts from: made when it is missing or out of date, as at every menu frame of the game
+        call_void(c, super::routes::Module::Units, "RefreshUnitInfo", &[]).map_err(|e| load::werr(c, e))?;
         let out = s.draw(c, 0, 0, false, 0)?;
         drawn += 1;
         s.apply_requests(c, &out)?;

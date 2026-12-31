@@ -193,8 +193,11 @@ pub fn setup_players_from_options<C: AsContextMut<Data = Host>>(c: &mut C, count
     let lp = local_player.map(|v| v as u32).or(local_human).unwrap_or(0);
     h.gw16(L::Game::numPlayers, num as u16);
     h.gw32(L::Game::playerCount, count);
-    h.gw8(L::Game::localPlayer, lp as u8);
-    h.gw8(L::Game::playerIndex, lp as u8);
+    // the engine module's `Setup` wrote the seat
+    if !h.seat_from_setup {
+        h.gw8(L::Game::localPlayer, lp as u8);
+        h.gw8(L::Game::playerIndex, lp as u8);
+    }
     Ok(())
 }
 

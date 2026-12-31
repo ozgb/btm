@@ -635,7 +635,9 @@ def fbi(u):
          ("BuildCostMetal", u["metal"]), ("BuildCostEnergy", u["energy"]), ("BuildTime", u["time"]), ("MaxDamage", u["hp"]),
          ("SightDistance", u["x"].get("sightdistance", 450 if k == "commander" else 260)), ("Corpse", n + "_DEAD"), ("SoundCategory", "%s_%s" % (u["side"], k.upper())),
          ("ExplodeAs", u.get("explode", "MEDIUM_UNITEX")), ("SelfDestructAs", u.get("selfd", "MEDIUM_UNIT")),
-         ("DamageModifier", 1), ("IconType", "default"), ("HealTime", 20)]
+         ("DamageModifier", 1), ("IconType", "default"), ("HealTime", 20),
+         # the text of 3.1c's unit files, which `units.RefreshUnitInfo` tests (specs/units.md, rule 3 of the type's usability)
+         ("Copyright", "Copyright 1997 Humongous Entertainment. All rights reserved.")]
     if mobile:
         f += [("MaxVelocity", u["v"]), ("Acceleration", 0.1), ("BrakeRate", 0.2), ("TurnRate", 600), ("bmcode", 1),
               ("CanMove", 1), ("CanStop", 1), ("CanAttack", 1 if u["w"] else 0), ("CanGuard", 1), ("CanPatrol", 1),

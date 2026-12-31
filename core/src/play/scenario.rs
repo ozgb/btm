@@ -33,6 +33,8 @@ pub struct Line {
 #[derive(Clone, Debug)]
 pub struct Scenario {
     pub path: String,
+    /// the file's bytes, which the engine module's `Setup` reads; empty for a scenario a menu's record made (`plan::text_of` writes one)
+    pub text: Vec<u8>,
     pub game_seed: u32,
     pub crt_seed: u32,
     pub view_seed: u32,
@@ -114,6 +116,7 @@ fn bad(line: usize, key: &str, what: &str) -> String {
 pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
     let mut s = Scenario {
         path: path.to_string(),
+        text: text.as_bytes().to_vec(),
         game_seed: 1,
         crt_seed: 1,
         view_seed: 1,

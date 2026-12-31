@@ -12,7 +12,7 @@ use crate::wasm::{AsContextMut, Val};
 
 /// A trap of `weapons.LoadWeaponTypes` or `units.LoadUnitTypes` in a set with a custom-key area reads as the area being
 /// full, whatever its cause (`specs/mods.md`, section 3.4).
-fn key_area_full<C: AsContextMut<Data = Host>, T, E>(c: &mut C, loaded: &Result<T, E>) -> Result<(), String> {
+pub(super) fn key_area_full<C: AsContextMut<Data = Host>, T, E>(c: &mut C, loaded: &Result<T, E>) -> Result<(), String> {
     #[cfg(feature = "mods")]
     if loaded.is_err() && host(c).mod_region.as_ref().is_some_and(|r| r.layout.custom_keys != 0) {
         return Err("mods: the custom-key area is full".to_string());
@@ -57,207 +57,9 @@ pub fn init_movement_classes(h: &mut Host) {
     }
 }
 
-/// The checksum of engine-play.md 4.3: four running bytes over the bytes.
-fn fbi_checksum(b: &[u8]) -> u32 {
-    let (mut a, mut bx, mut c, mut d) = (0u8, 0u8, 0u8, 0u8);
-    for (k, &x) in b.iter().enumerate() {
-        let k = k as u8;
-        a = a.wrapping_add(x);
-        bx ^= x;
-        c = c.wrapping_add(k ^ x);
-        d ^= k.wrapping_add(x);
-    }
-    (d as u32) << 24 | (c as u32) << 16 | (bx as u32) << 8 | a as u32
-}
-
-/// A file with every comment byte blanked to a space.
-fn blank_comments(b: &[u8]) -> Vec<u8> {
-    let mut o = b.to_vec();
-    let mut i = 0;
-    while i < o.len() {
-        if o[i] == b'/' && o.get(i + 1) == Some(&b'/') {
-            while i < o.len() && o[i] != b'\n' {
-                o[i] = b' ';
-                i += 1;
-            }
-        } else if o[i] == b'/' && o.get(i + 1) == Some(&b'*') {
-            let mut j = i + 2;
-            while j < o.len() && !(o[j] == b'*' && o.get(j + 1) == Some(&b'/')) {
-                j += 1;
-            }
-            let end = (j + 2).min(o.len());
-            for x in &mut o[i..end] {
-                *x = b' ';
-            }
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    o
-}
-
-/// The records `[name] { ... }` of a weapon file (comments blanked): the lower-case name and the checksum of the record's text.
-pub fn weapon_records(data: &[u8], out: &mut Vec<(Vec<u8>, u32)>) {
-    let mut v = Vec::new();
-    weapon_records_all(data, &mut v);
-    out.extend(v.into_iter().map(|(n, k)| (n, k[0])));
-}
-
-/// The same with the checksums of the eight readings of a record's extent (diagnostic): 0 is the spec's; the others cut 0, 1 or 3 bytes
-/// before the closing brace, and the four of the second group end the text at the first `}` of the record.
-pub fn weapon_records_all(data: &[u8], out: &mut Vec<(Vec<u8>, [u32; 8])>) {
-    let t = blank_comments(data);
-    let mut i = 0;
-    while i < t.len() {
-        if t[i] != b'[' {
-            i += 1;
-            continue;
-        }
-        let Some(e) = t[i..].iter().position(|&x| x == b']') else { break };
-        let name = t[i + 1..i + e].trim_ascii().to_ascii_lowercase();
-        let mut j = i + e + 1;
-        while j < t.len() && t[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if t.get(j) != Some(&b'{') {
-            i += e + 1;
-            continue;
-        }
-        let start = j + 1;
-        let mut depth = 1;
-        let mut k = start;
-        let mut first_close = None;
-        while k < t.len() && depth > 0 {
-            match t[k] {
-                b'{' => depth += 1,
-                b'}' => {
-                    depth -= 1;
-                    first_close.get_or_insert(k);
-                }
-                _ => {}
-            }
-            k += 1;
-        }
-        if depth > 0 {
-            break;
-        }
-        let close = k - 1;
-        let mut sums = [0u32; 8];
-        for (v, s) in sums.iter_mut().enumerate() {
-            let cut = [2usize, 0, 1, 3][v % 4];
-            let c = if v >= 4 { first_close.unwrap_or(close) } else { close };
-            let end = c.saturating_sub(cut);
-            *s = if end > start { fbi_checksum(&t[start..end]) } else { 0 };
-        }
-        out.push((name, sums));
-        i = k;
-    }
-}
-
-thread_local! {
-    /// Diagnostic: per unit file (name, fbi checksum, the eight weapon-hash readings), and the first lines.
-    pub static DIAG: std::cell::RefCell<(String, Vec<(String, u32, [u32; 8])>)> = Default::default();
-}
-
-/// The engine's load of the unit files: the table `Game.defs` before `LoadUnitTypes` (engine-play.md 4.3, "Data the load reads that no step names").
-pub fn load_unit_files<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
-    let h = host(c);
-    let mut weapons: Vec<(Vec<u8>, [u32; 8])> = Vec::new();
-    let mut diag_units: Vec<(String, u32, [u32; 8])> = Vec::new();
-    let wl = h.files.as_ref().map(|f| f.find(b"Weapons\\*.tdf", -1, 1)).unwrap_or_default();
-    for e in wl.iter().filter(|e| !e.is_dir() && !matches!(e.source, files::vfs::FindSource::Disk)) {
-        let mut path = b"Weapons\\".to_vec();
-        path.extend_from_slice(&e.name);
-        match h.files.as_ref().map(|f| f.load(&path)) {
-            Some(files::vfs::LoadOutcome::Data(d)) => weapon_records_all(&d, &mut weapons),
-            Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
-            _ => {}
-        }
-    }
-    let entries = h.files.as_ref().map(|f| f.find(b"units\\*.FBI", -1, 1)).unwrap_or_default();
-    let entries: Vec<files::vfs::FindEntry> = entries.into_iter().filter(|e| e.name != b"." && e.name != b".." && !e.is_dir()).collect();
-    let count = entries.len() as u32 + 1;
-    let defs = sim_alloc(c, count * L::UnitDef::SIZE)?;
-    let h = host(c);
-    h.gw32(L::Game::defs, h.off(defs));
-    h.gw32(L::Game::unitDefCount, count);
-    let m = h.mem;
-    let put = |a: u32, n: usize, v: &[u8]| {
-        let k = v.len().min(n - 1);
-        m.write(a, &v[..k]);
-    };
-    // record 0 is the type None
-    put(defs + L::UnitDef::unitname, 32, b"None");
-    m.w32(defs + L::UnitDef::flags1, 0x0080_0000);
-    for (i, e) in entries.iter().enumerate() {
-        let a = defs + L::UnitDef::SIZE * (i as u32 + 1);
-        let mut path = b"units\\".to_vec();
-        path.extend_from_slice(&e.name);
-        let data = match h.files.as_ref().map(|f| f.load(&path)) {
-            Some(files::vfs::LoadOutcome::Data(d)) => d,
-            Some(files::vfs::LoadOutcome::Fatal) => return Err("an archived chunk could not be unpacked".to_string()),
-            _ => Vec::new(),
-        };
-        let doc = files::tdf::Document::parse(&data).map_err(|e| format!("{e}"))?;
-        let root = doc.root();
-        let sec = root.sections().find(|s| s.name().eq_ignore_ascii_case(b"UNITINFO"));
-        let get = |k: &str| sec.map(|s| s.string_value(k, b"").0.to_vec()).unwrap_or_default();
-        let geti = |k: &str| sec.map(|s| s.int_value(k, 0)).unwrap_or(0);
-        let unitname = get("unitname");
-        let objectname = match sec.and_then(|s| s.raw_value("objectname")) {
-            Some(v) => v.to_vec(),
-            None => unitname.clone(),
-        };
-        put(a + L::UnitDef::name, 32, &get("name"));
-        put(a + L::UnitDef::unitname, 32, &unitname);
-        put(a + L::UnitDef::objectname, 32, &objectname);
-        put(a + L::UnitDef::side, 30, &get("side"));
-        put(a + L::UnitDef::aiWeight, 64, &get("ai_weight"));
-        put(a + L::UnitDef::aiLimit, 64, &get("ai_limit"));
-        m.w16(a + L::UnitDef::id, i as u16 + 1);
-        m.w32(a + L::UnitDef::fbiChecksum, fbi_checksum(&data));
-        m.w32(a + L::UnitDef::maxThisUnit, 0xffff_ffff);
-        m.wf32(a + L::UnitDef::energyCost, geti("buildcostenergy") as f32);
-        m.wf32(a + L::UnitDef::metalCost, geti("buildcostmetal") as f32);
-        let mut xs = [0u32; 8];
-        for key in ["weapon1", "weapon2", "weapon3", "explodeas", "selfdestructas"] {
-            let v = get(key);
-            let v = v.trim_ascii().to_ascii_lowercase();
-            if v.is_empty() {
-                continue;
-            }
-            if let Some((_, s)) = weapons.iter().find(|(n, _)| *n == v) {
-                for k in 0..8 {
-                    xs[k] ^= s[k];
-                }
-            }
-        }
-        let x = xs[0];
-        diag_units.push((String::from_utf8_lossy(&unitname).into_owned(), fbi_checksum(&data), xs));
-        m.w32(a + L::UnitDef::weaponHashXor, x);
-        let mut f2 = 0u32;
-        if geti("norestrict") != 0 {
-            f2 |= 0x8000;
-        }
-        if geti("wacky") != 0 {
-            f2 |= 0x10000;
-        }
-        // Version below 3.2 keeps the type (the Copyright test is not reproduced: no judged file fails it)
-        let ver = sec.map(|s| s.float_value("version", 0.0)).unwrap_or(0.0);
-        let ip = ver.trunc();
-        let keep = ip < 3.0 || (ip == 3.0 && ((ver - ip) * 10.0).trunc() <= 1.0);
-        m.w32(a + L::UnitDef::flags1, if keep { 0x0080_0000 } else { 0 });
-        m.w32(a + L::UnitDef::flags2, f2);
-    }
-    let first: Vec<String> = entries.iter().take(4).map(|e| String::from_utf8_lossy(&e.name).into_owned()).collect();
-    DIAG.with(|d| *d.borrow_mut() = (format!("N={} W={} {}", count, weapons.len(), first.join(",")), diag_units));
-    Ok(())
-}
-
 /// Game type 1: the mission's list of unit types it allows removes the others from the unit definitions (row 2): their `flags1` bit 23.
 /// The kit does not give the format of the list (`camps\useonly\<name>.TDF`, `GetNameSlot(6)`): every section name, key and value of the file counts as a name.
-fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+pub(super) fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let r = step!(c, call_i(c, Module::Mission, "GetNameSlot", &[6]));
     let h = host(c);
     if r == 0 {
@@ -306,7 +108,7 @@ fn apply_use_only<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String>
 }
 
 /// The match settings of row 2.
-fn apply_settings<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
+pub(super) fn apply_settings<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
     let h = host(c);
     let (mapping, los, lostype, death);
     match st.game_type {
@@ -347,49 +149,6 @@ fn apply_settings<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     if st.game_type != 1 {
         h.gw16(L::Game::maxUnitsSetting, st.max_units as u16);
     }
-}
-
-fn call_regions<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
-    let h = host(c);
-    let (w, hh) = (h.g32(L::Game::width) as i32, h.g32(L::Game::height) as i32);
-    let slots = h.g16(L::Game::poolCount) as i32;
-    // the movement classes the units loaded
-    let mut classes = 0;
-    for k in 0..32u32 {
-        let a = h.sim + L::SimGlobals::g_movementClasses + k * L::MovementClass::SIZE;
-        if h.mem.r32(a + L::MovementClass::name) != 0 {
-            classes += 1;
-        } else {
-            break;
-        }
-    }
-    let mark = h.scratch_top;
-    let mk = |h: &mut Host, words: &[i32]| -> u32 {
-        let mut v = Vec::new();
-        for w in words {
-            v.extend_from_slice(&w.to_le_bytes());
-        }
-        h.scratch_put(&v).unwrap_or(0)
-    };
-    let pinfo = mk(h, &[w, hh, slots, classes]);
-    let einfo = mk(h, &[slots, st.player_count as i32]);
-    let plinfo = mk(h, &[st.player_count as i32]);
-    let linfo = mk(h, &[slots]);
-    let psz = step!(c, call_i(c, Module::Pathfinding, "RegionSize", &[pinfo as i32]));
-    let esz = step!(c, call_i(c, Module::Economy, "RegionSize", &[einfo as i32]));
-    let plsz = step!(c, call_i(c, Module::Players, "RegionSize", &[plinfo as i32]));
-    let lsz = step!(c, call_i(c, Module::LosRadar, "RegionSize", &[linfo as i32]));
-    let er = sim_alloc(c, esz as u32)?;
-    let lr = sim_alloc(c, lsz as u32)?;
-    let plr = sim_alloc(c, plsz as u32)?;
-    let pr = sim_alloc(c, psz as u32)?;
-    step!(c, call_void(c, Module::Economy, "Init", &[einfo as i32, 0, er as i32, esz]));
-    step!(c, call_void(c, Module::LosRadar, "Init", &[linfo as i32, lr as i32, lsz]));
-    step!(c, call_void(c, Module::Players, "Init", &[plinfo as i32, plr as i32, plsz]));
-    step!(c, call_void(c, Module::Players, "InitPlayers", &[]));
-    step!(c, call_void(c, Module::Pathfinding, "Init", &[pinfo as i32, pr as i32, psz]));
-    host(c).scratch_top = mark;
-    Ok(())
 }
 
 /// A commander for a start: its side's commander type at a start position.
@@ -441,7 +200,7 @@ fn scratch_put_str(h: &mut Host, s: &[u8]) -> u32 {
     h.scratch_put(&v).unwrap_or(0)
 }
 
-fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
+pub(super) fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
     let h = host(c);
     let placed: Vec<u32> = (0..10u32)
         .filter(|i| {
@@ -469,7 +228,6 @@ fn start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<()
             for (k, slot) in placed.iter().enumerate() {
                 make_commander(c, st, *slot, order[k])?;
             }
-            super::eslots_players::init_player_resources(c).map_err(|e| werr(c, e))?;
         }
         3 => {
             let (bx, by) = {
@@ -564,7 +322,7 @@ thread_local! {
     pub static PRE_XYZ: std::cell::RefCell<[u32; 3]> = std::cell::RefCell::new([2166136261; 3]);
 }
 
-fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+pub(super) fn mission_units<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let n = step!(c, call_i(c, Module::Mission, "CountMissionUnits", &[]));
     let mut made: Vec<(u32, u32)> = Vec::new();
     let mut texts: Vec<(u32, Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
@@ -784,69 +542,45 @@ fn load_steps<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup
 }
 
 fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, digest: &mut Digest) -> Result<(), String> {
-    {
-        let h = host(c);
-        h.seed_generator(sc.game_seed);
-        h.seed_stream(1, sc.crt_seed);
-        h.set_game_tick(0);
-        h.place_areas(st.max_units);
-        h.reset_queue();
-        h.in_tick = false;
-        // the scenario's search steps (`search_steps`, applies at load): the head word the module reads, 0 for its own default
-        let steps = if h.mod_search_steps != 0 { h.mod_search_steps } else { sc.search_steps };
-        h.set_head(crate::engine::HEAD_STEPS, steps);
-        h.gw16(L::Game::gameSpeed, 10);
-        h.gw16(L::Game::effectiveGameSpeed, 10);
-        h.gw16(L::Game::maxUnits, st.max_units as u16);
-    }
-    // the bracket of the match load: the module returns the fill mark to the mark
-    load_begin(c, crate::engine::LOAD_MATCH)?;
+    // the records the engine module's `Next` hands over, from `features.LoadFeatureFileList` on (the records before it were made by the setup)
+    super::plan::load_part(c, sc, st)?;
+    make_fog_grid(c)?;
+    probe_variant(c, sc, st);
+    // row 21
+    drain(c, digest, "load");
+    Ok(())
+}
+
+/// What the core does before the bracket of the match load opens (the record whose flag opens it comes next).
+pub(super) fn before_bracket<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) {
+    let h = host(c);
+    h.seed_generator(sc.game_seed);
+    h.seed_stream(1, sc.crt_seed);
+    h.set_game_tick(0);
+    h.place_areas(st.max_units);
+    h.reset_queue();
+    h.in_tick = false;
+    // the scenario's search steps (`search_steps`, applies at load): the head word the module reads, 0 for its own default
+    let steps = if h.mod_search_steps != 0 { h.mod_search_steps } else { sc.search_steps };
+    h.set_head(crate::engine::HEAD_STEPS, steps);
+    h.gw16(L::Game::gameSpeed, 10);
+    h.gw16(L::Game::effectiveGameSpeed, 10);
+    h.gw16(L::Game::maxUnits, st.max_units as u16);
+}
+
+/// What the core does inside the bracket, before the first of the module's steps: the game's tables, the settings and the classes' start values.
+pub(super) fn in_bracket<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) -> Result<(), String> {
     super::gaf_tables::load_game_tables(c)?;
     apply_settings(c, sc, st);
-    // the engine's own load of the unit files comes before LoadUnitTypes
-    load_unit_files(c)?;
     init_movement_classes(host(c));
     if st.game_type == 1 {
         apply_use_only(c)?;
     }
-    // steps 1 to 5
-    step!(c, call_void(c, Module::Features, "LoadFeatureFileList", &[]));
-    step!(c, call_void(c, Module::Units, "InitUnitCategories", &[]));
-    step!(c, call_void(c, Module::Features, "NopAfterFeatureEnum", &[]));
-    step!(c, call_void(c, Module::Weapons, "AllocWeaponArray", &[]));
-    let loaded = call_void(c, Module::Weapons, "LoadWeaponTypes", &[]);
-    key_area_full(c, &loaded)?;
-    step!(c, loaded);
-    // 6
-    step!(c, call_void(c, Module::LosRadar, "LoadTntMap", &[]));
-    // 7 to 13
-    let loaded = call_void(c, Module::Units, "LoadUnitTypes", &[]);
-    key_area_full(c, &loaded)?;
-    step!(c, loaded);
-    super::gaf_tables::bind_models(c)?;
-    step!(c, call_void(c, Module::Units, "LoadDownloadMenus", &[]));
-    step!(c, call_void(c, Module::Units, "AllocateUnitMemory", &[]));
-    step!(c, call_void(c, Module::Features, "ResolveFeatureLinks", &[]));
-    step!(c, call_void(c, Module::Features, "FreeFeatureFileList", &[]));
-    {
-        let h = host(c);
-        let mark = h.scratch_top;
-        let buf = h.scratch_zero(16 * 32).unwrap_or(0);
-        let n = step!(c, call_i(c, Module::Units, "GetMovementLimits", &[buf as i32, 32]));
-        step!(c, call_void(c, Module::Map, "BuildAllPassMaps", &[buf as i32, n]));
-        host(c).scratch_top = mark;
-    }
-    // 14
-    publish_ev(c, kind::WIND_METEORS_RESET).map_err(|e| werr(c, e))?;
-    step!(c, call_void(c, Module::WindMeteors, "UpdateWind", &[1]));
-    // 15 to 17
-    step!(c, call_i(c, Module::Mission, "GetGameType", &[]));
-    step!(c, call_void(c, Module::WindMeteors, "InitMeteors", &[]));
-    step!(c, call_void(c, Module::LosRadar, "InitRadar", &[]));
-    // 18 to 27
-    call_regions(c, st)?;
-    step!(c, call_void(c, Module::Weapons, "InitExplosions", &[]));
-    // row 13
+    Ok(())
+}
+
+/// After `weapons.InitExplosions`: row 13, the mods' load point and the start units, which are the core's.
+pub(super) fn start_match<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
     {
         let h = host(c);
         for i in 0..10u32 {
@@ -858,26 +592,15 @@ fn load_steps_inner<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: 
     }
     #[cfg(feature = "mods")]
     crate::mods::hooks::load_point(c)?;
-    // row 14
-    start_units(c, st)?;
-    // row 15
+    start_units(c, st)
+}
+
+/// After the start units and before the next record that is not `players.InitPlayerResources`: the radar's recalculation, and a mission's units.
+pub(super) fn after_start_units<C: AsContextMut<Data = Host>>(c: &mut C, st: &Setup) -> Result<(), String> {
     publish_recalc(c).map_err(|e| werr(c, e))?;
-    // row 16
     if st.game_type == 1 {
         mission_units(c)?;
     }
-    // row 17
-    step!(c, call_void(c, Module::Players, "UpdatePlayersOnStream", &[1]));
-    // row 18: the load region is sealed
-    load_end(c, crate::engine::LOAD_MATCH);
-    // row 19
-    step!(c, super::eslots_players::init_player_resources(c));
-    // row 20
-    step!(c, call_void(c, Module::Players, "RebuildAIFeatureCells", &[]));
-    make_fog_grid(c)?;
-    probe_variant(c, sc, st);
-    // row 21
-    drain(c, digest, "load");
     Ok(())
 }
 
@@ -886,7 +609,7 @@ fn publish_ev<C: AsContextMut<Data = Host>>(c: &mut C, k: u32) -> Result<(), cra
     publish(c, Module::Engine, &b)
 }
 
-fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
+pub(super) fn publish_recalc<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), crate::wasm::Error> {
     let b = super::cmds::Ev::new(kind::LOS_RADAR_RECALCULATE).u("reset", 1).b;
     publish(c, Module::Engine, &b)
 }
@@ -895,11 +618,11 @@ pub fn _unused(_: Val) {}
 
 
 /// Diagnostic (a submission that tests readings of the open slots below the player count): none at the end of the load now.
-fn probe_variant<C: AsContextMut<Data = Host>>(_c: &mut C, _sc: &Scenario, _st: &Setup) {}
+pub(super) fn probe_variant<C: AsContextMut<Data = Host>>(_c: &mut C, _sc: &Scenario, _st: &Setup) {}
 
 /// `Game.fogGrid` (the trace's `spotField_1421f`, a pointer hashed as non-null or null): the original's map load allocates the fog grid, which
 /// no module owns; here it is an allocation of the block (a table of row pointers, never read). The field holds its linear address.
-fn make_fog_grid<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
+pub(super) fn make_fog_grid<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(), String> {
     let h = host(c);
     if h.g32(L::Game::fogGrid) == 0 {
         let rows = (h.g32(L::Game::height) / 2 + 2) * 4;

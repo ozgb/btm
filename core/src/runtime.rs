@@ -392,6 +392,15 @@ fn bx_sqrt(bits: u64) -> u64 {
     (((exp2 / 2 + 1049) as u64) << 52) | (m & 0xf_ffff_ffff_ffff)
 }
 
+pub(crate) fn ftol_bits(x: u64) -> i32 {
+    bx_ftol(x)
+}
+
+/// The 32 bits of the float a `%f` conversion stores from a text that starts with a number (`engine_setup`'s `fscan`).
+pub(crate) fn float_bits(text: &[u8]) -> u32 {
+    text_to_with(text, false, true) as u32
+}
+
 fn bx_ftol(x: u64) -> i32 {
     let lo = x as u32;
     let hi = (x >> 32) as u32;
@@ -1003,6 +1012,11 @@ fn pow10_entry(neg: bool, idx: usize) -> E80 {
 }
 
 fn text_to(bytes: &[u8], dbl: bool) -> u64 {
+    text_to_with(bytes, dbl, false)
+}
+
+/// `self_round`: step 4 looks at the 24th digit itself (the `%f` scanner of `engine_setup`'s `fscan`, `specs/engine-core.md`, section 4.7), not the 25th.
+fn text_to_with(bytes: &[u8], dbl: bool, self_round: bool) -> u64 {
     let len = bytes.len();
     let at = |i: usize| -> u8 { if i < len { bytes[i] } else { 0 } };
     let mut i = 0;
@@ -1071,7 +1085,7 @@ fn text_to(bytes: &[u8], dbl: bool) -> u64 {
         }
     }
     if digits.len() == 25 {
-        if digits[24] >= 5 {
+        if digits[if self_round { 23 } else { 24 }] >= 5 {
             digits[23] += 1;
         }
         digits.pop();
