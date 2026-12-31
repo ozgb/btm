@@ -455,7 +455,7 @@ unsafe fn restore(p: usize, len: usize) -> Option<()> {
         return None;
     }
     let (side, diff, file_kept, mission) = (i.byte()?, i.byte()?, i.byte()?, i.byte()?);
-    if side > 9 || diff > 2 || file_kept > 2 || mission >= 25 {
+    if side > 9 || diff > 2 || file_kept > 2 || mission as usize >= crate::fe_camp::NM {
         return None;
     }
     let status = i.take(26)?;

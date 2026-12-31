@@ -400,6 +400,8 @@ struct Left {
     words: [u16; 3],
 }
 
+/// The interface's options at a session's start. A speed of 0 is the default one.
+const UI_OPTIONS: u16 = 0x000c;
 const LEFT_WORDS: [u32; 3] = [L::Game::gameSpeed, L::Game::effectiveGameSpeed, L::Game::uiOptionFlags];
 
 impl Left {
@@ -424,7 +426,8 @@ impl Again {
         let restored = Some(Rc::new(Restored { state, camera, kept }));
         match start {
             Some(s) => Again { rec, game_seed: s.game_seed, text: s.text, snap, left: Left { streams: s.streams, words: s.words }, frame, saved: restored },
-            None => Again { rec, game_seed: seed(), text, snap, left: Left::take(h), frame, saved: restored },
+            // a mission from its start: nothing of a match that the load left but the random streams
+            None => Again { rec, game_seed: seed(), text, snap, left: Left { words: [0, 0, UI_OPTIONS], ..Left::take(h) }, frame, saved: restored },
         }
     }
 }
@@ -713,8 +716,8 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         let h = host(c);
         h.files = Some(files);
         h.seed_stream(0, sc.crt_seed);
-        h.gw16(L::Game::uiOptionFlags, 0x000c);
-        h.saves.game = Some(game.to_string());
+        h.gw16(L::Game::uiOptionFlags, UI_OPTIONS);
+        h.saves.begin(game);
         h.saves.kept = again.as_ref().and_then(|a| a.saved.as_ref()).map_or(Vec::new(), |s| s.kept.clone());
         h.saves.why = live.not_loaded.take().unwrap_or_default();
     }

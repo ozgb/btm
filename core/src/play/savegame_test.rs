@@ -26,18 +26,6 @@ impl Drop for Folder {
     }
 }
 
-/// The session's set of mods is the process's, and other tests change it.
-fn no_mods() -> impl Drop {
-    struct Held(#[allow(dead_code)] Option<std::sync::MutexGuard<'static, ()>>);
-    impl Drop for Held {
-        fn drop(&mut self) {}
-    }
-    #[cfg(feature = "mods")]
-    return Held(Some(crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())));
-    #[cfg(not(feature = "mods"))]
-    Held(None)
-}
-
 fn record() -> MatchRecord {
     let mut players = vec![MatchPlayer::default(); 10];
     players[0] = MatchPlayer { controller: 2, side: Some("ARM".into()), team: 5, color: 3, metal: 1000, energy: 2000 };
@@ -72,10 +60,9 @@ const BLOCK: u32 = 1 << 20;
 
 #[test]
 fn a_saved_game_comes_back_from_its_file() {
-    let _held = no_mods();
     let game = Folder::new("save-file");
-    let file = saved_at(BLOCK).to_file(game.path());
-    let Ok(back) = Saved::of_file(&file, game.path()) else { panic!("a saved game") };
+    let file = saved_at(BLOCK).to_file(game.path(), &Set::default());
+    let Ok(back) = Saved::of_file(&file, game.path(), &Set::default()) else { panic!("a saved game") };
     assert_eq!((back.rec, back.summary, back.camera, back.kept), (record(), saved_at(BLOCK).summary, (-5, 900), vec![0, 255, 16]));
     let (start, state) = back.game.expect("a state");
     let (was, state_was) = saved_at(BLOCK).game.unwrap();
@@ -83,17 +70,16 @@ fn a_saved_game_comes_back_from_its_file() {
     assert_eq!(state.to_bytes(), state_was.to_bytes());
 
     // a mission still to start has no state, and no other build or change of the game's files keeps it from starting
-    let mission = Saved { game: None, ..saved_at(BLOCK) }.to_file(game.path());
+    let mission = Saved { game: None, ..saved_at(BLOCK) }.to_file(game.path(), &Set::default());
     let other = with_header(&mission, |v| (v["build"], v["data"], v["mods"]) = (json!("0"), json!("0"), json!("00")));
-    assert!(Saved::of_file(&other, game.path()).is_ok_and(|s| s.game.is_none()));
+    assert!(Saved::of_file(&other, game.path(), &Set::default()).is_ok_and(|s| s.game.is_none()));
 }
 
 #[test]
 fn a_file_that_is_no_saved_game_is_refused() {
-    let _held = no_mods();
     let game = Folder::new("save-refused");
-    let file = saved_at(BLOCK).to_file(game.path());
-    let load = |f: &[u8]| code(Saved::of_file(f, game.path()));
+    let file = saved_at(BLOCK).to_file(game.path(), &Set::default());
+    let load = |f: &[u8]| code(Saved::of_file(f, game.path(), &Set::default()));
     assert_eq!(load(&file), 0);
     // cut short anywhere, or changed in its state
     for n in (0..file.len()).step_by(7).chain([file.len() - 1]) {
@@ -126,12 +112,11 @@ fn a_file_that_is_no_saved_game_is_refused() {
 
 #[test]
 fn a_state_of_another_build_other_mods_or_other_game_files_is_refused() {
-    let _held = no_mods();
     let game = Folder::new("save-other");
     std::fs::write(game.0.join("TOTALA1.HPI"), [0; 10]).unwrap();
     std::fs::write(game.0.join("notes.txt"), [0; 10]).unwrap();
-    let file = saved_at(BLOCK).to_file(game.path());
-    let load = |f: &[u8]| code(Saved::of_file(f, game.path()));
+    let file = saved_at(BLOCK).to_file(game.path(), &Set::default());
+    let load = |f: &[u8]| code(Saved::of_file(f, game.path(), &Set::default()));
     std::fs::write(game.0.join("notes.txt"), [0; 11]).unwrap();
     assert_eq!(load(&file), 0, "only the archives count");
     assert_eq!(load(&with_header(&file, |v| v["build"] = json!("0000000000000000"))), OTHER_VERSION);
@@ -162,5 +147,13 @@ fn a_name_stays_in_the_folder() {
     for bad in ["", "   ", "../up", "a/b", "a\\b", "C:x", "a.b", "nul", "Com1", "LPT9", "caf\u{e9}", "123456789012345678901"] {
         assert_eq!(named(bad), Err(BAD_NAME), "{bad:?}");
     }
+    // the list reads each file's header and passes over what is no saved game
+    let game = Folder::new("save-names-game");
+    std::fs::write(saves.0.join("one.btmsave"), saved_at(BLOCK).to_file(game.path(), &Set::default())).unwrap();
+    std::fs::write(saves.0.join("two.btmsave"), b"btmsave1").unwrap();
+    std::fs::write(saves.0.join("three.btmsave"), [b"btmsave1", &u32::MAX.to_le_bytes()[..], &[b' '; 40]].concat()).unwrap();
+    std::fs::write(saves.0.join("notes.txt"), b"btmsave1").unwrap();
+    let rows = list();
+    assert_eq!((rows.len(), &rows[..4]), (256, &b"one\0"[..]));
     use_folder(None);
 }

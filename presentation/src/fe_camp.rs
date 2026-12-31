@@ -28,7 +28,7 @@ const P_BRIEF_NOW: i32 = P_CAMP;
 const P_MATCH: i32 = P_CAMP + 1;
 
 const NC: usize = 512;
-const NM: usize = 64;
+pub const NM: usize = 64;
 const NB: usize = 15;
 const NL: usize = 12;
 

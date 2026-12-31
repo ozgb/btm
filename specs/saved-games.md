@@ -49,13 +49,16 @@ To load a state save, btm:
 If a comparison fails, or the match can't be loaded, btm goes to the main menu, as at its start, and says why there. The match that the load was asked
 from is over by then.
 
+A mission save has no state: its mission starts as from the menus of a new run, with the default game speed and the interface's options of a session's
+start, whatever the match had that the load was asked from.
+
 The presentation starts with pictures of the radar's units and of the seen map that are of the save's tick, taken without a change of the state.
 
 ## 4. The file
 
 A file `NAME.btmsave` in the folder of the saved games. A name has 1 to 20 letters, digits, spaces, `_` and `'`, and isn't one that Windows keeps for
 a device (`CON`, `PRN`, `AUX`, `NUL`, `COM` or `LPT` with a digit), on any system. Spaces at either end are dropped. A save replaces the one of its
-name. A file is written beside its place and then moved there, so that a crash or a full disk leaves the old one.
+name. A file is written beside its place, to the disk, and then moved there, so that a crash or a full disk leaves the old one.
 
 | Bytes | What |
 | --- | --- |
