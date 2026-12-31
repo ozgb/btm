@@ -1,11 +1,9 @@
 //! The `engine_setup` group (`docs/core-gate.md`, "engine_setup"; `specs/engine-core.md`, section 4.1 and 4.7): `parse`, `plan` and `plan-list`
 //! run the engine module's `Setup` and `Next` as a match's setup does, and `fscan` and `ftol` are the runtime's number routines.
-use crate::play::host::*;
 use crate::play::layout_gen as L;
 use crate::play::machine::*;
 use crate::play::routes::Module;
 use crate::play::{plan, scenario, setup};
-use crate::wasm::AsContextMut;
 use crate::Call;
 use std::path::Path;
 
@@ -26,10 +24,6 @@ fn json_str(s: &str) -> String {
     }
     o.push('"');
     o
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -143,7 +137,10 @@ fn parse(m: &mut Machine, text: &[u8]) -> Result<String, String> {
 fn plan_lines(file: &str, seat: i32, game: &Option<String>) -> Result<Vec<String>, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
-    let sc = scenario::parse(file, &text)?;
+    // the core's own reading of the keys it uses knows no `screen` line: the file is read without them, and `Setup` reads the whole text
+    let keys: String = text.lines().filter(|l| l.split_whitespace().next() != Some("screen")).map(|l| format!("{l}\n")).collect();
+    let mut sc = scenario::parse(file, &keys)?;
+    sc.text = bytes.clone();
     // a file with `frontend 1` or a `load` line has no plan: its match comes from the menus or the saved game
     if sc.frontend || sc.has_load {
         return Ok(Vec::new());
@@ -240,13 +237,12 @@ fn run_calls(calls: &[Call], opts: &Opts) -> Vec<String> {
         line.push_str(&value);
         out.push(line);
     }
-    let _ = hex;
     out
 }
 
 /// The group: its lines, one for each call it answered.
 pub fn run(calls: &[Call], opts: &Opts) -> Vec<String> {
-    let calls = calls.to_vec_owned();
+    let calls = calls.to_vec();
     let opts = Opts { game: opts.game.clone() };
     let child = std::thread::Builder::new().name("engine_setup".to_string()).stack_size(1 << 30).spawn(move || run_calls(&calls, &opts));
     match child {
@@ -254,16 +250,3 @@ pub fn run(calls: &[Call], opts: &Opts) -> Vec<String> {
         Err(_) => Vec::new(),
     }
 }
-
-trait ToVecOwned {
-    fn to_vec_owned(&self) -> Vec<Call>;
-}
-
-impl ToVecOwned for [Call] {
-    fn to_vec_owned(&self) -> Vec<Call> {
-        self.iter().map(|c| Call { name: c.name.clone(), args: c.args.clone() }).collect()
-    }
-}
-
-#[allow(dead_code)]
-fn _keep<C: AsContextMut<Data = Host>>(_: &mut C) {}

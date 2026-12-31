@@ -27,6 +27,7 @@ use std::fs;
 use std::io::Write;
 
 /// One call of a vector: the name and its tab separated arguments.
+#[derive(Clone)]
 pub struct Call {
     pub name: String,
     pub args: Vec<String>,

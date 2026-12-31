@@ -340,7 +340,11 @@ fn run_records<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setu
 fn players_setup<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) -> Result<(), String> {
     let remote: u16 = (0..10).filter(|i| sc.slots[*i].remote).fold(0, |a, i| a | (1 << i));
     let mission = [0, 1].map(|i| (st.slot_side[i], st.slot_color[i]));
-    super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission).map_err(|e| e.to_string())?;
+    // `Setup` wrote the seat: the players' setup leaves `Game.localPlayer` and `Game.playerIndex` alone
+    host(c).seat_from_setup = true;
+    let made = super::eslots_players::setup_players_from_options(c, st.player_count, sc.local_player.map(|v| v as u8), remote, mission);
+    host(c).seat_from_setup = false;
+    made.map_err(|e| e.to_string())?;
     if sc.share_sight {
         super::eslots_players::share_sight(host(c));
     }
@@ -357,7 +361,6 @@ fn players_setup<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Se
 pub fn setup_part<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup) -> Result<(), String> {
     let seat = host(c).plan_seat;
     let text = text_of(sc);
-    host(c).seat_from_setup = true;
     call_setup(c, &text, seat, &sc.path)?;
     run_records(c, sc, st, true)?;
     if !host(c).plan.mission {

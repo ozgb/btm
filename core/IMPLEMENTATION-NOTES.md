@@ -949,3 +949,11 @@ The differing `events`, `host` and `rand` vectors are the ones `tools/gate.py` s
   game type 1 needs campaigns the fake directory does not have.
 * The baseline core and the new core, run on the 172 scenarios of the kit over the fake directory (`tools/cmp_old_new.sh`), write identical `trace.txt`, `events.txt`, `display.txt`, `ui.txt`, `sound.txt` and `commands.txt` for every one
   that plays (the ones that stop at an error stop at the same error). The scenarios that start at the menus and the campaigns cannot run on that data.
+
+## Verdicts, in order
+
+1. req1: the baseline above.
+2. req2 (module request, units): `equal` on its 9 recordings. req3, req5 and req6 (module requests, engine): "the gate wrote no usable result (exit 2)", which is what a module of an entry with no recordings of its own gets after `check-module`
+   has passed it (module-abi.md, section 15: "when the check could not run (exit 2)", and the engine entry is `blocked`); req4, the engine module of `main`, was refused by `check-module` for the three slots the kit's entry has and it lacked, so the check does run.
+3. req7 (the core of commit "Host the engine module's Setup and Next"): `engine_setup` 71 of 73 equal (`plan_stored_16` and `plan_stored_17` differ: the core's own reading of the scenario's keys refuses a `screen` line, and `plan` read the file with it);
+   `host` 107 equal (the baseline's 106 and `tdf_select_at`); every other group and every `play` vector (959 equal, 47 differs, 10 failed) the same as the baseline, vector by vector and with the same first difference.
