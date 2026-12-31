@@ -2,8 +2,8 @@
 
 ## What was built
 
-`src/lib.rs`: a `no_std` Rust module following `specs/engine.md`: the 70 slots of `EngineEntries` (`GameRand`, `RandomInt`, `SimAlloc`,
-`SimFree`, `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network stubs, `LoadBegin`, `LoadEnd`, the 26 world view slots and the 12 parser slots), the data words
+`src/lib.rs`: a `no_std` Rust module following `specs/engine.md`: the 73 slots of `EngineEntries` (`GameRand`, `RandomInt`, `SimAlloc`,
+`SimFree`, `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network stubs, `LoadBegin`, `LoadEnd`, the 26 world view slots and the 13 parser slots, `TdfFile_SelectRecordAt` last, then `Setup` and `Next`), the data words
 `g_game`, `g_simGlobals`, `g_blockBase`, the three `engine_host` imports (`Fail`, `Log`, `TestMode`) and the two `files` imports (`LengthByName`, `ReadAt`, made in `TdfFile_LoadFile` only). `build.sh` links at data base
 163840 and table base 16 with the stack after the data, wraps the NaNs (`tools/wasm_nan.py`), meters (`tools/wasm_fuel.py`), embeds
 `manifest.json` (the kit's entry named `engine` less its placement: `data_base`, `table_base`, `blocked`, which `core/manifest.json` holds
@@ -32,10 +32,23 @@ The 26 slots after `LoadEnd` read the block through the offsets of the table in 
 - `LineOfSight`: both end cells and every cell crossed must be in the class's pass map and have a value of at least 1; the crossings are decided with integers (the k-th column line at t = (2k - 1) / (2 nx), the j-th row line at (2j - 1) / (2 ny)), a tie being the corner, where the two side cells are tested and the walk goes on diagonally.
 - `TerrainPass`: the footprint value of `specs/map.md` with the cell's pass value taken from the terrain and the features alone (`Cell.feature` rules of "The feature tests", sea level and the class's `PassMap` limits, slope `(high - low) mod 256`). The class's footprint is the `PassMap`'s `footprintX`/`footprintZ`, its limits the record's own bytes.
 
+## Setup and Next (engine.md 4.11, 4.12)
+
+- `src/scenario.rs`: the reader and checker of parts P1 to P9, pure (no import, no allocation); it fills a `State` of plain numbers that lives in the
+  block at `alloc::SETUP_AT` (see `NONCONFORMANT.md`). Whole-file checks (P7) run over the line numbers and the few facts the script lines leave in fixed arrays.
+- `src/plan.rs`: `Next`, pure over an `Env` (allocation, writes, `Game.width/height/poolCount`). It numbers the rows of N3, writes batches as N4 says,
+  reads word 0 at the start of a call and keeps the class count, the running count of classes present, the four region sizes and its allocations in
+  `State.plan`. The entry and slot positions are hard-coded from `kit:wasm/modules.json` (the native test checks them by name).
+- `src/setup.rs`: the two slots, the seat written to `Game.localPlayer` and `Game.playerIndex`, the refusal word at the scratch base.
+- `TdfFile_SelectRecordAt` in `tdf.rs`.
+- `hosttest/` (not part of the module's build; it has its own `Cargo.toml` and `Cargo.lock` copied from core's): `cargo run --offline --release` runs the
+  reader and the plan over every `parse`, `plan`, `plan-list` call of `reference/core/engine_setup.json` (573 calls), the plan with caps 44, 100, 484 and 327680.
+  Result on the last commit: `ok 573 bad 0`.
+
 ## Build
 
-`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 12432 -> 12432 bytes`
-(the `--check` that follows it prints nothing when the file keeps the rule).
+`sh build.sh` in /work/engine: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`
+(the `--check` that follows it prints nothing when the file keeps the rule). The manifest is the kit's entry less `data_base`, `table_base` and `blocked`.
 
 ## Unclear in specs/engine.md
 
@@ -131,3 +144,8 @@ was before (`G_*`, `at`, `defrag`, `keep_field`, `free_tree`); what they say of 
 - Not judged by the gate yet. It was compared with the module before the change on 400,000 random slot calls: the results, the imports
   with what they were given, the messages of `Fail`, the shared memory at each `Fail` and `ReadAt` and at the end of the call, and the first and
   last bytes of the load region are the same. An allocator call came after up to 50 random calls, and a parser call after the parse of a random text.
+
+- 4.11 does not say whether the 511-byte line cut counts the LF, whether `char 0` is a byte or a refused number, or what an `F1` key is: see `NONCONFORMANT.md`.
+- 4.12 N5 names no place for the module's own state in the block; and 4.12's "changes the block only to keep how far the plan has gone" is narrower than the
+  allocations N5 asks for (the kit's wording gap that N5 itself notes).
+- The head's words 0x40 to 0x23f are the allocator's free lists; the setup area follows them (`NONCONFORMANT.md`).
