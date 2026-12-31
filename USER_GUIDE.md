@@ -95,7 +95,7 @@ What you set in the game's own menus stays set the next time you start btm:
 - **Skirmish.** The map, the players with their sides, colours, teams and starting metal and energy, and the other choices on the screen. They are saved when you press **Start**, or **OK** in the Options menu.
 - **Campaign.** When a campaign mission ends, won or lost, btm notes your side, difficulty, campaign, won and lost missions and the mission to go on with. The next time you open **New Campaign**, that mission is selected: press **Start** to go on. Starting anything else begins the marks anew, and replaces your progress when that mission ends. Nothing is noted when you leave a mission before it ends.
 
-It is all in one file, `player-settings.bin`, in the folder of the [settings file](#settings-file). To start afresh, close btm and delete it. A file that is damaged, or from a version of btm that keeps something else, is ignored, and the next save replaces it. A file that btm can't read is not replaced: it is read again, or kept as `player-settings.bin.bak`.
+It is all in one file, `player-settings.bin`, in the folder of the [settings file](#settings-file). To start afresh, close btm and delete it. A file that is damaged, or from a version of btm that keeps something else, is ignored, and the next save replaces it. A file that btm can't read when it starts is not replaced: it is kept as `player-settings.bin.bak`.
 
 The screen size on the Options menu's visuals page is kept only when you pick one there, and only while btm's own `size` stays what it was then: change `size` or `--size` and that wins. The game speed applies to the skirmishes and campaign missions you start, not to matches between people.
 

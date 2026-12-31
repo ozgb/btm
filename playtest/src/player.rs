@@ -8,17 +8,29 @@ use std::path::{Path, PathBuf};
 /// The file's name, beside btm-config.toml.
 pub const NAME: &str = "player-settings.bin";
 
+/// The tries to read the file at the start.
+const TRIES: u32 = 10;
+
 pub struct File {
     path: PathBuf,
     block: Vec<u8>,
-    /// The file is there and could not be read: it is tried again, and is not replaced while it has not been.
+    /// The file is there and could not be read: it is not replaced.
     unread: bool,
 }
 
 impl File {
-    /// Reads the file, once: a missing one gives nothing, and one that can't be read or is too long is said and ignored.
+    /// Reads the file: a missing one gives nothing, and one that can't be read or is too long is said and ignored. A program that
+    /// holds it, such as a backup or a virus scanner, often lets go at once, so it is tried for half a second; never later in the
+    /// run, where it would take the place of what the player has set since.
     pub fn open(path: PathBuf) -> File {
-        let (block, unread) = match read(&path) {
+        let mut tries = (1..=TRIES).map(|n| {
+            if n > 1 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            (n, read(&path))
+        });
+        let last = tries.find(|(n, r)| *n == TRIES || !r.as_ref().is_err_and(|e| e.kind() != ErrorKind::InvalidData));
+        let (block, unread) = match last.expect("a try").1 {
             Ok(block) => (block, false),
             Err(e) => {
                 eprintln!("btm-playtest: warning: {}: {e}; the settings start from their defaults", path.display());
@@ -81,12 +93,6 @@ fn write(path: &Path, block: &[u8]) -> std::io::Result<()> {
 
 impl Keeper for File {
     fn load(&mut self) -> Vec<u8> {
-        // the module asks every frame: an error that passes, such as another program holding the file, is over by a later one
-        if self.unread {
-            if let Ok(block) = read(&self.path) {
-                (self.block, self.unread) = (block, false);
-            }
-        }
         self.block.clone()
     }
 
@@ -153,21 +159,13 @@ mod tests {
 
     /// A directory in the file's place stands for a read that fails.
     #[test]
-    fn a_file_that_could_not_be_read_is_read_again_and_never_replaced_unread() {
+    fn a_file_that_could_not_be_read_is_never_replaced() {
         let dir = Dir::new("unread");
         let path = dir.0.join(NAME);
         std::fs::create_dir_all(&path).unwrap();
         let mut file = File::open(path.clone());
         assert_eq!(file.load(), b"");
-        std::fs::remove_dir(&path).unwrap();
-        std::fs::write(&path, b"good").unwrap();
-        assert_eq!(file.load(), b"good", "the error has passed");
-        assert!(file.store(b"new"));
-        assert!(!beside(&path, "bak").exists());
-
-        std::fs::remove_file(&path).unwrap();
         std::fs::create_dir_all(path.join("inside")).unwrap();
-        let mut file = File::open(path.clone());
         assert!(file.store(b"block"));
         assert!(beside(&path, "bak").join("inside").is_dir());
         assert_eq!(std::fs::read(&path).unwrap(), b"block");
@@ -184,9 +182,19 @@ mod tests {
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
         let mut file = File::open(path.clone());
         assert_eq!(file.load(), b"");
-        assert!(!file.store(b"defaults"));
+        assert!(!file.store(b"new"));
         drop(held);
         assert_eq!(std::fs::read(&path).unwrap(), b"good");
+        assert_eq!(file.load(), b"new", "what the player set since holds for the run");
+        assert_eq!(File::open(path.clone()).load(), b"good");
+
+        // one that lets go soon is waited for
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let released = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            drop(held);
+        });
         assert_eq!(File::open(path).load(), b"good");
+        released.join().unwrap();
     }
 }
