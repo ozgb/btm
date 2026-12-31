@@ -32,6 +32,8 @@ struct S {
     loading: i32,
     /// 1 once the main menu has opened.
     menu_seen: i32,
+    /// 1 from an accepted load to the loaded match's first view.
+    restoring: i32,
     /// The loaded row.
     row: [u8; ENT],
     /// The record of the end mission screen's save, and its map.
@@ -531,6 +533,7 @@ pub unsafe fn after_frame() {
         return;
     }
     k.loading = 0;
+    k.restoring = 1;
     let in_match = fe().mode == MODE_MATCH;
     while gui::count() > 0 {
         gui::close_top();
@@ -582,8 +585,15 @@ pub unsafe fn after_frame() {
     begin_loading(true);
 }
 
+/// Whether the frames are a loaded game's loading frames: the battle's state is made in the first of them, with or without events
+/// of tick 0 (a save's load sends none of the match's start), so that what it does send, the radar's pictures, finds the state.
+pub unsafe fn loading() -> bool {
+    k().restoring != 0
+}
+
 /// A match's first frame with a view: a save gives the camera's place, and what `PresentationLoad.fromSave` turns on (4.G.8).
 pub unsafe fn first_view() {
+    k().restoring = 0;
     let m = tmp_mark();
     let p = tmp_alloc(12);
     if saves::Loaded(p as i32, 12) == 12 && ri32(p) > 0 {
