@@ -83,6 +83,8 @@ pub struct Host {
     /// A unit script of a mod set's data, or a replacement scripts module, can make a sweet-spot query depend on more than the
     /// memo's key (a random draw, another unit), so then every query runs its script.
     pub sweet_memo_off: bool,
+    /// What each unit type may be ordered to build in a match between people.
+    pub build_lists: super::build_lists::BuildLists,
     /// The loaded model-texture GAF files (their base addresses), in the order a face's texture is searched.
     pub tex_gafs: Vec<u32>,
     pub mem: Mem,
@@ -165,6 +167,7 @@ impl Host {
             sweet_hits: 0,
             sweet_calls: 0,
             sweet_memo_off: false,
+            build_lists: Default::default(),
             tick: 0,
             in_tick: false,
             block_size: 0,

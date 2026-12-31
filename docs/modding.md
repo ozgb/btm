@@ -194,6 +194,7 @@ In a match mod:
 | I want to | Use | See |
 | --- | --- | --- |
 | change a unit, weapon or map | No script: a `data` part with the changed file | [the manifest](../USER_GUIDE.md#making-a-mod) |
+| let a unit build something new | No script: a `data` part with a button on the builder's build page (`guis/ARMCOM1.GUI`) or an entry in a `download/*.TDF` file. In a match between people an order for a unit that is on neither, nor in the builder's `CANBUILD` list, is refused | [the manifest](../USER_GUIDE.md#making-a-mod) |
 | raise the unit limit | No script: `options` in the manifest | [Choosing a unit limit](#choosing-a-unit-limit) |
 | hold back a dead unit's number, or stop allies' jamming | No script: `options` in the manifest | [Rules in the manifest](#rules-in-the-manifest) |
 | do something every second | `GameFrame` with `{subjects = {0}}` | the walkthrough |

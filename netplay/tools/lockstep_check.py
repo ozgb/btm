@@ -110,11 +110,12 @@ def run_kinds(a):
     # player 0 has units from slot 1 (its commander, then its tanks), player 1 from slot 251
     def kinds(me, other, first):
         tank = first + 1
+        builds, not_built = (b"ARMSOLAR", b"ARMPW") if me == 0 else (b"CORSOLAR", b"CORAK")
+        queue = lambda name: w(289, ref(first), 1) + name + bytes(32 - len(name))
         return [
             ("group order", group(297, first, 2, 0, (3000 << 16, 0, 3000 << 16), [0b110])),
-            ("group build", group(298, first, 14, 0, (2000 << 16, 0, 1200 << 16), [0b1])),
             ("cancel", w(296, ref(tank), 45)),
-            ("queue build", w(289, ref(first), 1) + b"ARMPW" + bytes(27)),
+            ("queue build", queue(builds)),
             ("set squad", w(226, ref(tank), 3)),
             ("forget attacker", w(398, ref(tank))),
             ("share map", w(136, me, other)),
@@ -122,9 +123,12 @@ def run_kinds(a):
             ("set watching", w(206, 0, me, 1)),
             ("compact ranks", w(205, 0)),
             ("give unit", w(192, ref(first + 2), other) + bytes(36)),
-            # the two no player may send, and one of another player's unit: every peer must skip them alike
+            # the two no player may send, one of another player's unit, and two for what the commander doesn't build (the group
+            # build, whose type 0 is none; `build` gives ones that count): every peer must skip them alike
             ("set store (refused)", w(197, 0, me, 1, 0, f(99999.0))),
             ("leave game (refused)", w(202, 0)),
+            ("queue build of another unit (refused)", queue(not_built)),
+            ("group build of no unit (refused)", group(298, first, 14, 0, (2000 << 16, 0, 1200 << 16), [0b1])),
             ("cancel of the other's unit (refused)", w(296, ref(first + (250 if me == 0 else -250) + 1), 45)),
         ]
 
@@ -155,7 +159,7 @@ def run_kinds(a):
     res.append(("every kind replays to the record's end", n == end and "ended before tick %d" % (end + 1) in sync["as0"][1], sync["as0"][1]))
     res.append(("equal as either player, at every tick", n > 0 and sync["as0"][0] == sync["as1"][0], "%d ticks, %d commands" % (n, len(lines))))
     refused = sync["as0"][2]
-    res.append(("the three no player may send are refused, twice", len(refused) == 6 and refused == sync["as1"][2], "; ".join(l.split("refused: ")[1] for l in refused)))
+    res.append(("the five no player may send are refused, twice", len(refused) == 10 and refused == sync["as1"][2], "; ".join(l.split("refused: ")[1] for l in refused)))
     changed = sum(1 for x, y in zip(sync["as0"][0], sync["none"][0]) if x != y)
     res.append(("and the commands change the match", changed > 0, "%d ticks differ from the match with no command" % changed))
     return "kinds", 0, res

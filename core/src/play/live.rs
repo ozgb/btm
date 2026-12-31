@@ -882,7 +882,7 @@ impl<F: Front> Live<'_, F> {
             self.author.begin(ls.alone());
         }
         // the hash of the loaded match, before anyone has played
-        let loaded = lockstep::sync_hash(c)?;
+        let loaded = lockstep::loaded_hash(c)?;
         ls.hash(0, loaded);
         let mut n = 0u32;
         // the last frame of the started match had no tick
@@ -962,10 +962,8 @@ impl<F: Front> Live<'_, F> {
                     Ok(())
                 })?;
                 for cmd in &cmds {
-                    if let Cmd::Send(p) = &cmd.cmd {
-                        if let Err(why) = lh::validate(&lh::seats(host(c)), cmd.slot, p) {
-                            eprintln!("lockstep: before tick {n} a command of slot {} is refused: {why}", cmd.slot);
-                        }
+                    if let Some(why) = lh::refusal(host(c), cmd) {
+                        eprintln!("lockstep: before tick {n} a command of slot {} is refused: {why}", cmd.slot);
                     }
                     lh::apply(c, cmd).map_err(|e| err(c, e))?;
                 }

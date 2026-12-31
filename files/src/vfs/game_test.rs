@@ -140,6 +140,13 @@ fn the_disk_comes_first_then_an_earlier_archive() {
         files.load(b"units\\core.fbi"),
         LoadOutcome::Data(b"core a".to_vec())
     );
+    // What every machine with these archives has alike: the loose file is passed over.
+    assert_eq!(
+        files.load_packed(b"UNITS\\ARM.FBI"),
+        LoadOutcome::Data(b"a".to_vec())
+    );
+    write_file(dir.join("units/loose.fbi"), "disk");
+    assert_eq!(files.load_packed(b"units\\loose.fbi"), LoadOutcome::Nothing);
     assert_eq!(
         files.load(b"Units\\Only_B.fbi"),
         LoadOutcome::Data(b"ob".to_vec())

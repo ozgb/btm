@@ -22,6 +22,11 @@ pub fn sync_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String>
     base_sync_hash(c)
 }
 
+/// The sync hash of the loaded match, tick 0's: with the build lists, which it makes (`specs/engine-play.md`, section 4.15).
+pub fn loaded_hash<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<u64, String> {
+    Ok(sync_hash(c)? ^ super::build_lists::read(host(c))?)
+}
+
 /// Whether tick `t` is a sync tick, one a match under a lockstep hook computes its sync hash at: ticks 0 and 1, then every
 /// `every` ticks. The tick a match ends at is hashed as well, apart from this.
 pub fn is_sync_tick(t: u32, every: u32) -> bool {
