@@ -87,6 +87,7 @@ records over (section 4.5); the kinds, their arguments and the order that counts
   | `runtime` | section 4.7 |
   | `loader`, `fuel` | section 4.8 for how the run ends, and `specs/engine-core-transition.md`, section 2, for the checks |
   | `host` | `specs/engine-core-transition.md`, section 4.4 |
+| `engine_setup` | section 4.1, "The setup and the load" (the host side of `Setup` and `Next`, and the vectors' call forms), and section 4.7 for `fscan` and `ftol`; what the module decides is `specs/engine.md`, sections 4.11 and 4.12 |
   | `files` | the files service, `kit:docs/files-gate.md` |
 
   The gate's verdict covers every group, `loader`, `fuel` and `host` included: a core fails the gate when any
@@ -156,6 +157,27 @@ are (`kit:docs/scenario-format.md`, section 2, "Seeds"). Seeding is section 5, "
 match load makes from these, and every other effect of the load, are the match's behaviour (the modules' specs),
 not the core's. The tick counter is 0 while the match loads, so the sim events the load records carry tick 0 and
 are judged as the line of tick 0 (section 2, "Outputs"). Every allocation of state is zero filled (section 3).
+
+#### The setup and the load
+
+When the engine module is loaded, the match is set up by its `Setup` and `Next` slots (`specs/engine.md`, sections 4.11 and 4.12; `kit:docs/module-abi.md`, section 19), and the core only makes what they ask. For a scenario file:
+
+1. **Setup.** The core copies the file's bytes, with no NUL, to the base of the scratch area (`kit:docs/module-abi.md`, section 2.1) and calls `Setup(address, length, seat)` once, after the module is loaded and before any bracket of the load opens. `seat` is -1, or 0 to 7 when the run is given one (the gate's `plan` call with a seat). A file longer than the scratch area is the module's refusal by `Fail`. A result of 2 ends a test-mode run as a bad scenario: exit status 2 and a message on the error stream that names the line the module wrote at the first word of the scratch area (0: no line). A result of 0 goes on.
+2. **The loop.** Until `Next` returns 0 the core calls `Next(out, cap)` with `out` the base of the scratch area and `cap` the size it gives (at least 44), having written into word 0 of `out` the result of the last record of the batch before (0 before the first call, and for a slot that returns nothing). For each of the returned records in order it calls the slot the record names (word 0 the entry's position in the manifest's `modules`, word 1 the slot's position in its `exports`), with the arguments of the record: a plain word as it is, a `block offset` as the block's base plus the offset, a `load offset` as the load region's base plus the offset. It calls `LoadBegin` with the kind of word 2's bits 4 and 5 before the call when bit 0 is set, and `LoadEnd` with that kind after it when bit 1 is set. An argument the record does not carry is the core's (the world view of `economy.Init`). The result of the slot is kept for the word 0 of the next call, that of the last record of the batch only. The refusals of a bad record are `kit:docs/module-abi.md`, section 19, "Next".
+3. **What the core makes itself.** The start units (the plan lists none of the calls that make them: how they are made is for a later step of the specs, and this one states only where they come), after the batch that ends at `weapons.InitExplosions` and before the next call (the plan's line `start units`); the class word table, `LoadBegin` and `LoadEnd` (the process-start bracket included), as `kit:docs/module-abi.md`, section 19, "The load bracket", says. A file with `frontend 1` or a `load` line has no plan: its first `Next` returns 0 and the match comes from the menus or the saved game.
+4. **The seat.** `Game.localPlayer` and `Game.playerIndex` are written by `Setup`, and the core writes neither.
+
+The core gate's `engine_setup` group (`kit:docs/core-gate.md`, "engine_setup") calls the core with these lines, each judged alone:
+
+| Call | The core writes |
+| --- | --- |
+| `parse FILE` | `Setup` of the file with the seat -1: `{"status": 0}`, with `"local": N` (the byte of `Game.localPlayer` after the call) when the file is accepted and sets up the match itself (no `frontend 1`, no `load` line), or `{"status": 2, "line": N}` with the line word |
+| `plan FILE [SEAT]`, `plan-list FILE [SEAT]` | the plan of an accepted file under the seat (a refused or missing file, and the rendering of a quote or a byte above 127 in a name, are outside the contract: no vector holds one): the lines below, as `{"calls": N, "digest": HEX}` (the SHA-256 of the lines, each followed by a line feed) or `{"calls": N, "lines": [...]}`; a file with no plan gives 0 calls, with the digest of the empty text (`e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`) for `plan` and an empty `lines` for `plan-list` (no `plan-list` vector has no plan: a gap of the kit) |
+| `fscan HEX`, `ftol HEX` | section 4.7 |
+
+A plan **line** for a record is `entry.Slot(arguments)`, the arguments joined by `, `: an `int` in decimal; a `block offset` of a NUL-terminated text as `block text "T"`; of the output records of `units.GetMovementLimits` as `block limits`; of the wind event as `block event WIND_METEORS_RESET`; of a map info record, `block NAME{w,...}` in a `RegionSize` line (its words in decimal, in the order of the record's fields) and `block NAME` in an `Init` line, NAME being `PathMapInfo`, `EconMapInfo`, `PlayersMapInfo` or `LosRadarMapInfo`; a region as `block region "TAG"` (TAG `Economy region`, `LosRadar region`, `Players region` or `AISearch region` for the regions of `economy.Init`, `los_radar.Init`, `players.Init` and `pathfinding.Init`) followed by the argument `size`. A result shows as ` = R` after the arguments for `mission.LoadMissionByName` (1 or 0), `units.GetMovementLimits` (the count) and `engine.MoveClass` (1 or 0: 1 for any nonzero result). `[open 1] ` starts the line of the record whose bracket flag opens the match load and ` [close 1]` ends that of the record whose flag closes it. Two lines are not records: `seat N` (the value `Setup` wrote to `Game.localPlayer`) between the line of `mission.LoadMissionByName` and the next, and `start units` where the core makes the start units. The lines are those of `specs/engine.md`, section 4.12; the core never writes its own offsets, sizes or addresses in a line.
+
+The match the plan describes is played for real: a core that answers `plan` runs the setup and the load as above against the game data, its modules and the files of the run, as it does for `play`, and the results the lines show are those the slots gave (the sizes of the map, the count of unit slots, the class count). The gate gives the group's calls the same game data as it gives `play`.
 
 ### 4.2 The tick
 
@@ -306,6 +328,42 @@ multiplication and rounding that `float_text` and `double_text` share ("Text to 
 string and character entry reads a byte from 0x80 to 0xff ("Bytes above 127"). A `sprintf` width or precision
 above 4096 and a `shuffle` of more than 2^24 elements are in no record, and a core may refuse them (the README,
 "Left out").
+
+#### The `%f` scanner (core call `fscan`)
+
+The core's `fscan` call (`kit:docs/core-gate.md`, "engine_setup") is the C runtime's `sscanf` conversion `%f` applied to a text and a float destination. The text is a byte string with no 0 byte (a byte may be 0x80 to 0xff). The call yields `n` and, when `n` is 1, the 32-bit pattern `bits` of the stored float.
+
+**Reading the text.** Bytes are numbered from 0; "white space" is the bytes 9 to 13 and 32 (no other byte), as the kit's `isspace` vector says; the first step of the shared scanner's rules in `kit:runtime/vectors/README.md` names fewer, and `double_text` removes the bytes 9 to 13 and 32 first: no `fscan` vector holds a vertical tab or a form feed.
+
+1. Skip white space. When the text is then at its end (an empty text, or white space only), `n` is -1.
+2. Read at most one `+` or `-` (the sign of the number). Then read the decimal digits `0` to `9` (the integer digits, possibly none); then, when the next byte is `.`, read it and the decimal digits after it (the fraction digits, possibly none). A second `.`, a sign after the first, an `e` before any digit and every other byte end the reading; nothing else is accepted: no `inf`, `infinity` or `nan` (they give 0), no hex (`0x10` reads the number `0` and stops at `x`), no `,` or `_` inside a number.
+3. When the integer and fraction digits are both none, no float is stored: `n` is -1 when the text ends right after what was read (after the sign, after the `.`, or after both: `-`, `.`, `+.`), and 0 otherwise (`abc`, `e5`, `-x`, `.x`, `-.e5`).
+4. Otherwise, when the next byte is `e`, `E`, `d` or `D` (the letters of the kit's shared scanner, `kit:runtime/vectors/README.md`, "Text to a number", step 3; no `fscan` vector has a `d`), read it, then an optional `+` or `-` (the exponent's sign), then the decimal digits. Without a digit after them there is no exponent: the number ends before the letter, and the number's value is that of the mantissa alone (`1e`, `1e+` and `1e-` give 1; `1e5e5` gives 1e5). Text after the number is ignored.
+5. A float is stored and `n` is 1. A number whose digits are all 0 gives a zero with the number's sign (`-0` gives `80000000`, `+0e5` gives `00000000`); the sign of the text and the sign of the exponent are separate.
+
+The vectors reach numbers of up to 120 digits and exponents of up to 11 digits; a number token of 399 bytes or more is not exercised by them.
+
+**The value of the number.** The value is not always the correctly rounded float. It is the one of `kit:runtime/vectors/README.md`, "Rules", "Text to a number", steps 2 to 7, "The multiplication", "Rounding to n bits" and "Rounding to the target" with the float target (24 bits), applied to the digits and the exponent read above, with these points the kit's text leaves open or that need to be exact:
+
+- The sign of the exponent is the sign read after the `e`: it is the exponent's value that is negated by that `-`. The `-` before the number never changes the power; it gives the result's sign alone. (In the kit's step 5 "negated after a `-`" is the exponent's own `-`: `-.5e1` is -5.)
+- Digits: leading zeros of the integer part are skipped; the first 25 significant digits (counting from the first nonzero digit, integer then fraction) are kept; each further integer digit adds 1 to the power and each further fraction digit is ignored. While no digit has been kept and the integer part held none, each zero of the fraction takes 1 from the power (so `0.00123` keeps 123 with power -5). Each kept fraction digit takes 1 from the power.
+- Rounding of the digits (step 4): it applies only when exactly 25 digits are kept, and it looks at the 24th digit itself, not at the 25th: when the 24th digit is 5 or more it becomes one higher (it can become 10, which stays a digit of value 10), whatever the 25th is; the 25th digit is then dropped and the power gains 1. After that, every trailing digit that is 0 is dropped and adds 1 to the power (a last digit of 10 is not 0). With 24 or fewer digits kept there is no such rounding. A digit list that is empty after these steps gives a zero with the number's sign.
+- The exponent value counts only up to 5201: reading the exponent's digits, the value is 10 times itself plus the digit while it is 5200 or less, and it is then set to 5201 if it passed 5200 (leading zeros of the exponent count for nothing). The power P is the exponent value (with its sign) plus the adjustments above. P above 5200 gives an infinity (`7f800000`), P below -5200 a zero (`00000000`), each with the number's sign; no digit multiplication is done then.
+- The integer D of the kept digits (24 digits at most after the rounding, below 10^24 and so below 2^80) becomes the 80-bit mantissa (an unsigned 80-bit integer, bit 79 its top bit, whose value is the mantissa times 2 to the power of the biased exponent less 16383 less 79) by shifting it left until its top bit is set, the biased exponent being 16383 plus the number of bits of D minus 1.
+- The factors of step 6 are, for |P| written in base 8 with digit d at place g, the powers 10^(d*8^g) (P positive) or 10^-(d*8^g) (P negative), each correctly rounded to nearest (a tie to the even mantissa) to an 80-bit mantissa: `kit:runtime/bitexact_tables.py` gives them, with the quirk that its stored copy is one unit of the top 64 bits too high where the low 16 bits are 0x8000 or more, which the reader removes, so the factor is the nearest-rounded 80-bit mantissa. A product stays in that form; an infinite or zero product ends the chain, and its value is the final infinity or zero (the sign of the number applied).
+- An 80-bit result whose biased exponent is 0 gives a zero, with the number's sign, even when its mantissa is not 0.
+- The float pattern is the sign bit, then the result of "Rounding to the target": an infinity is `7f800000`, a zero is `00000000`, a denormal is the fraction field the kit's rule gives (the exponent field 0), and a normal is the exponent field e + 127 over the 23 stored bits. The result is never a NaN.
+
+Examples of the vectors: `1.000000059604644775390625` (25 digits) gives `3f800000`, and `1.0000000596046448` gives `3f800001`; `0x10` gives `n` 1 and `00000000`; `inf` gives `n` 0; `3.4028235e38` gives `7f7fffff` and `3.4028236e38` gives `7f800000`.
+
+#### The conversion `ftol` (core call `ftol`)
+
+The call's argument is a double (16 hex digits, its 8 bytes in memory order); the value is a signed 32-bit int, written in decimal. Let e be the biased exponent field of the double (bits 52 to 62):
+
+- When e is below 1023 (the magnitude is below 1, zeros, denormals) or is 1086 or more (the magnitude is 2^63 or more, infinities and NaNs of both signs), the result is 0.
+- Otherwise the magnitude is truncated toward zero to an integer (no rounding: 1.9999 gives 1, -1.5 gives -1), taken as a 64-bit number, negated when the sign bit is set, and the result is the low 32 bits of that number read as a signed int. So 2^31 gives -2147483648, a value of 2^32 or more gives its low 32 bits (2^32 gives 0), and a value with e = 1085 (2^62 up to below 2^63) gives its low 32 bits (0 for every such value whose bits 0 to 31 are 0). It is the same function as `kit:runtime/ftol.c`.
+
+The negative values go through the same rule: -2^31 gives -2147483648, -2^32 gives 0. The kit's `ftol` entry (`kit:runtime/vectors/README.md`, "Entries") states the same rule.
 
 ### 4.8 Failure
 
@@ -591,7 +649,7 @@ judges every tick), a `link:` value of 2^31 or more and the pathfinder's `node:`
 neither), and a `kind` or `flags` above 0xffff. The seeding of section 4.1, the tick of section 4.2, the end of
 a run and capture are judged only by the scenario mode.
 
-10. **A cheat that a campaign mission locks.** A scenario of a campaign mission (game type 1, `kit:docs/sim-events.md`, Terms; the campaign
+10. **A cheat that a campaign mission locks.** A scenario of a campaign mission (`game_type` 1, `kit:docs/sim-events.md`, Terms; the campaign
     `Battle Tactics - Arm Very Short`, map `Sub Hunting`, difficulty 0, `ticks` 300, player 0 human and player 1 an AI)
     with the lines `console 5 +los` and `console 6 +mapping` and no `now` line: the commands are of the class
     `skirmish` and the match is of type 1, so neither runs. The reference's `tick` rows of ticks 4 to 7 are
@@ -610,7 +668,7 @@ a run and capture are judged only by the scenario mode.
 
 ## 8. Kit version
 
-Kit `interfaces-v267` and `reference-traces-v128` for most of this spec, and `interfaces-v268` for the two passages named below (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
+Kit `interfaces-v267` and `reference-traces-v128` for most of this spec, `interfaces-v276` and `reference-traces-v133` for the passage "The setup and the load" of section 4.1 and the `engine_setup` row of section 2 (and for `fscan` and `ftol` of section 4.7), and `interfaces-v268` for the two passages named below (the twenty relaxed SIMD vectors are in the kit from `reference-traces-v122`). Interfaces `services` 4.8, `rand_stream` 1.0, `state_writer`
 1.0, `sim_events` 1.0, `files` 3.0, `players` 5.5, `wind_meteors` 3.1, `map` 9.2, `units` 7.2,
 `features` 5.2 and `view` 3.2. Two parts of this spec are stated at this pair: the interface versions of section 2 and
 of this section, and the canonical-NaN refusal of sections 4.8 and 4.9. Two more are stated at `interfaces-v268` and
