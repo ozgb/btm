@@ -48,6 +48,7 @@ xattr -d com.apple.quarantine btm-playtest 2>/dev/null
 | `--size native` | Runs matches at your monitor's size. |
 | `--fullscreen` | Starts in full screen. Alt+Enter (Option+Return on a Mac) switches at any time. |
 | `--keep-running` | Keeps the game going while its window has no focus; otherwise it pauses. |
+| `--saves DIR` | Keeps saved games in this folder, in place of the `saves` folder beside the settings file. |
 | `--gpu-renderer` | Draws the game on the graphics card, in true colour. Off by default. |
 | `--graphics-card fast` | On a PC with two graphics cards, runs btm on the faster one, for mods with heavy shaders. Without it btm runs on the one that shows the screen. |
 | `--frame-rate 60`, `--frame-rate display` | With `--gpu-renderer`: shows battles at 60 or more pictures a second, or at as many as your screen shows, in place of 30. The match itself stays the same. |

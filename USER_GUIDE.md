@@ -107,6 +107,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
 | `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
+| `--saves DIR` | The folder of [saved games](#saved-games) |
 | `--graphics-card display`, `--graphics-card fast` | The same for `graphics_card` |
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
