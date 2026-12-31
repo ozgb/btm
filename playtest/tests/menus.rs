@@ -16,6 +16,9 @@ const OPTIONS_SAVE: (i32, i32) = (64, 318);
 const OPTIONS_LOAD: (i32, i32) = (64, 348);
 const SINGLE_LOAD: (i32, i32) = (320, 280);
 const NEW_CAMPAIGN: (i32, i32) = (320, 190);
+/// The new campaign screen's Start, where the briefing's is too. Its keyboard is on the missions: the arrow moves there.
+const NEW_GAME_START: (i32, i32) = (534, 426);
+const DOWN: u32 = 40;
 /// `SaveGame` of the end mission screen.
 const END_SAVE: (i32, i32) = (80, 360);
 /// `DELETE` of the save screen.
@@ -451,7 +454,7 @@ fn a_saved_game_that_cannot_be_restored_leaves_the_menus() {
     assert!(p.ticks[0] > 0, "{:?}: {}", p.ticks, p.text);
 }
 
-/// The end mission screen's `Save Game` keeps the start of the mission selected in its list: after a lost first mission, the first.
+/// The end mission screen's `Save Game` keeps the start of the mission selected in its list: after a lost second mission, the second.
 #[test]
 fn a_save_after_a_mission_starts_that_mission_in_a_new_run() {
     let saves = SaveFolder::new("mission");
@@ -460,10 +463,11 @@ fn a_save_after_a_mission_starts_that_mission_in_a_new_run() {
     s.click(SINGLE);
     s.click(NEW_CAMPAIGN);
     s.wait(10);
-    // the new game screen's Start, then the briefing's
-    s.click(START);
-    s.wait(10);
-    s.click(START);
+    // the second mission, the new game screen's Start, then the briefing's
+    s.key(DOWN);
+    s.click(NEW_GAME_START);
+    s.wait(30);
+    s.click(NEW_GAME_START);
     s.wait(60);
     s.shot();
     s.ctrl('C');
@@ -477,6 +481,8 @@ fn a_save_after_a_mission_starts_that_mission_in_a_new_run() {
     s.typed(ENTER);
     s.shot();
     let p = saves.play(s, "mission-save");
+    let second = format!("{:?}", btm_made_data::MISSIONS[1]);
+    assert!(p.matches.len() == 1 && p.matches[0].contains(&second), "{}", p.text);
     assert!(saves.file("next").is_file(), "{}", p.text);
 
     let mut s = Script::default();
@@ -485,5 +491,5 @@ fn a_save_after_a_mission_starts_that_mission_in_a_new_run() {
     s.shot();
     let p = saves.play(s, "mission-load");
     assert!(p.ticks[0] > 0 && p.ticks[0] < 80, "{:?}: {}", p.ticks, p.text);
-    assert_eq!(p.matches.len(), 1, "{}", p.text);
+    assert!(p.matches.len() == 1 && p.matches[0].contains(&second), "{}", p.text);
 }

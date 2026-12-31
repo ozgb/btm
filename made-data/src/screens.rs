@@ -31,8 +31,9 @@ fn gui(name: &str, place: [i32; 4], keys: &str, gadgets: &[Gadget]) -> (String, 
             for (k, v) in [("xpos", x), ("ypos", y), ("width", w), ("height", h), ("attribs", attribs), ("active", 1)] {
                 t.key(k, v);
             }
-            // a list and its slider are of one group
-            t.key("assoc", i32::from(id == List as i32 || id == Slider as i32));
+            // a list and its slider are of one group; the new campaign screen's second list is of another
+            let linked = id == List as i32 || id == Slider as i32;
+            t.key("assoc", if name == "Missions" { 2 } else { i32::from(linked) });
         });
     };
     let text = tdf::file(|t| {
@@ -133,11 +134,16 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
         ("DELETE", Button, [367, 207, 96, 20], "Delete Game", ""),
     ];
     out.push(gui("LOADGAME", [81, 27, 494, 420], "crdefault=LOAD escdefault=CANCEL", &saves));
-    // the campaign: its start, the briefing and, after a mission, the list of them
-    let new_game = [("Start", Button, [480, 400, 120, 20], "Start", ""), ("PrevMenu", Button, [40, 400, 120, 20], "Previous Menu", "")];
-    let lists = [("Campaign", List, [20, 20, 220, 100], "", ""), ("Missions", List, [20, 160, 220, 100], "", "")];
-    out.push(gui("NEWGAME", full, "crdefault=Start escdefault=PrevMenu", &[&new_game[..], &lists[..]].concat()));
-    out.push(gui("MSNBRIEF", full, "crdefault=Start escdefault=PrevMenu", &new_game));
+    // the new campaign screen and the briefing before a mission
+    let new_game = [
+        ("PrevMenu", Button, [461, 372, 120, 20], "Previous Menu", ""),
+        ("Start", Button, [486, 416, 96, 20], "Start", ""),
+        ("Campaign", List, [34, 314, 318, 56], "", ""),
+        ("Missions", List, [34, 386, 318, 70], "", ""),
+    ];
+    out.push(gui("NEWGAME", full, "crdefault=Start escdefault=PrevMenu", &new_game));
+    let briefing = [("PrevMenu", Button, [461, 372, 120, 20], "Previous", ""), ("Start", Button, [486, 416, 96, 20], "Start", "")];
+    out.push(gui("MSNBRIEF", full, "crdefault=Start escdefault=PrevMenu", &briefing));
     // the end of a match, whose handler sets the button's height on the screen
     let end = [
         ("MainMenu", Button, [260, 416, 120, 20], "Main Menu", ""),
