@@ -836,10 +836,7 @@ mod tests {
         assert_eq!(watched.len(), 30, "{watched:?}");
         // It got on in each 100 ms. A position may be read in the middle of a catch-up, whose rest then falls to a later one, so
         // that it did not run ahead shows in the last position only.
-        assert!(
-            watched.windows(2).all(|w| w[1] - w[0] >= 90),
-            "{watched:?}"
-        );
+        assert!(watched.windows(2).all(|w| w[1] - w[0] >= 90), "{watched:?}");
         assert!(
             (5100..=5400).contains(&rig.position()),
             "{}",
