@@ -1380,9 +1380,14 @@ pub unsafe fn take_stored(f: &Settings) {
     if f.map.contains(&0) && cstr(&f.map).iter().all(|&c| c >= 0x20 && c != b'/' && c != b'\\') {
         t.map = f.map;
     }
+    // a slot takes any side that the data has, as the screen's `Side<i>` does; the two of the game when the count can't be read
+    let sides = match sides_count() {
+        0 => 2,
+        n => n,
+    };
     for (to, v) in t.slots.iter_mut().zip(&f.slots) {
         take(v.kind, 0, 2, &mut to.kind);
-        take(v.side, 0, 1, &mut to.side);
+        take(v.side, 0, sides - 1, &mut to.side);
         take(v.color, -1, 9, &mut to.color);
         take(v.team, 0, 5, &mut to.team);
         money(v.metal, &mut to.metal);

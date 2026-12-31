@@ -9,7 +9,7 @@ use crate::fe::{fe, MODE_LOADING};
 use crate::fe_skirm::Settings;
 use crate::gui::Layer;
 use crate::mem::{g, zero, R_FE};
-use crate::{a, b, dlg, fe_camp, fe_end, fe_opt, fe_skirm, interface, keeper, music, pic, ui};
+use crate::{a, b, dlg, fe_camp, fe_end, fe_opt, fe_skirm, interface, keeper, music, pic, screen, ui};
 
 const VERSION: i32 = 1;
 /// The sections that have been written (`Block::has`).
@@ -88,11 +88,15 @@ struct State {
     /// The display size the player picked, and whether this run changed the pick.
     picked: [i32; 2],
     touched: i32,
+    /// `picked` and `touched` as the panel's backup has them.
+    backup: ([i32; 2], i32),
     /// The new game screen has opened; it has the stored campaign to select.
     opened: i32,
     select: i32,
     /// The match that is loading was started by the menus.
     menus_match: i32,
+    /// The host has yet to be told the screen's size.
+    announce: i32,
 }
 
 const AT: usize = R_FE + 0xE_0000;
@@ -134,11 +138,19 @@ pub unsafe fn load() {
         s.block = s.read;
         apply();
     }
+    // the host of a run that began in a match gives its `screen` its own size after `Load`, and the module tells it only of a size
+    // other than 640 by 480: a kept 640 by 480 in the place of that size has to be said, in the first frame
+    let menu = (screen::MENU_W, screen::MENU_H);
+    s.announce = (g().at_menus == 0 && (w, h) != menu && fe_opt::display_size() == menu) as i32;
 }
 
 /// The start of a frame: another instance may have written the block.
 #[inline(never)]
 pub unsafe fn frame_start() {
+    if st().announce != 0 {
+        st().announce = 0;
+        screen::loading_size();
+    }
     if read() && differs() {
         st().block = st().read;
         apply();
@@ -287,6 +299,23 @@ pub unsafe fn save(what: i32) {
     keeper::Store(core::ptr::addr_of!(s.block) as i32, LEN as i32);
 }
 
+/// The panel's backup is taken: the pick goes back with the size it stands for.
+pub unsafe fn size_backup() {
+    let s = st();
+    s.backup = (s.picked, s.touched);
+}
+
+/// The panel's `CANCEL` and the visual page's `UNDO` put the size back.
+pub unsafe fn size_undo() {
+    let s = st();
+    (s.picked, s.touched) = s.backup;
+}
+
+/// The new game screen was left without a start: its next opening preselects the progress again.
+pub unsafe fn screen_left() {
+    st().opened = 0;
+}
+
 /// The visual page's screen size slider, and its `RESTORE` with no size.
 pub unsafe fn size_picked(w: i32, h: i32) {
     let s = st();
@@ -372,6 +401,7 @@ pub unsafe fn campaign_start(mission: i32) {
 /// The statistics of a campaign match have been taken: the progress is stored.
 #[inline(never)]
 pub unsafe fn campaign_end(won: bool) {
+    screen_left();
     let name = fe_camp::loaded_name();
     if name.is_empty() {
         return;

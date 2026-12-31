@@ -861,7 +861,7 @@ unsafe fn ng_selected(l: &mut Layer, gi: usize) -> bool {
     if g == s.ni[N_PREV] {
         play(text!("PREVIOUS"));
         release_cursor();
-        fe().pend = P_OPEN_SINGLE;
+        fe().pend = P_OPEN_SINGLE; #[cfg(feature = "mp")] crate::settings::screen_left();
         return false;
     }
     if g == s.ni[N_DIFF] {

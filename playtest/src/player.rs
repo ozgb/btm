@@ -11,17 +11,43 @@ pub const NAME: &str = "player-settings.bin";
 pub struct File {
     path: PathBuf,
     block: Vec<u8>,
+    /// The file is there and could not be read: it is tried again, and is not replaced while it has not been.
+    unread: bool,
 }
 
 impl File {
     /// Reads the file, once: a missing one gives nothing, and one that can't be read or is too long is said and ignored.
     pub fn open(path: PathBuf) -> File {
-        let block = read(&path).unwrap_or_else(|e| {
-            eprintln!("btm-playtest: warning: {}: {e}; the settings start from their defaults", path.display());
-            Vec::new()
-        });
-        File { path, block }
+        let (block, unread) = match read(&path) {
+            Ok(block) => (block, false),
+            Err(e) => {
+                eprintln!("btm-playtest: warning: {}: {e}; the settings start from their defaults", path.display());
+                (Vec::new(), true)
+            }
+        };
+        File { path, block, unread }
     }
+
+    /// Before the first write over a file that was never read: nothing in the block comes from it, so it is moved to a backup name,
+    /// whether or not it can be read by now.
+    fn set_aside(&mut self) -> std::io::Result<()> {
+        let backup = beside(&self.path, "bak");
+        match std::fs::rename(&self.path, &backup) {
+            Ok(()) => eprintln!("btm-playtest: warning: {} could not be read; it is kept as {}", self.path.display(), backup.display()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        self.unread = false;
+        Ok(())
+    }
+}
+
+/// `path` with `.suffix` added.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".");
+    name.push(suffix);
+    PathBuf::from(name)
 }
 
 fn read(path: &Path) -> std::io::Result<Vec<u8>> {
@@ -43,9 +69,7 @@ fn write(path: &Path, block: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(format!(".{}.tmp", std::process::id()));
-    let temporary = PathBuf::from(temporary);
+    let temporary = beside(path, &format!("{}.tmp", std::process::id()));
     let done = std::fs::File::create(&temporary)
         .and_then(|mut f| std::io::Write::write_all(&mut f, block).and_then(|()| f.sync_all()))
         .and_then(|()| std::fs::rename(&temporary, path));
@@ -57,13 +81,20 @@ fn write(path: &Path, block: &[u8]) -> std::io::Result<()> {
 
 impl Keeper for File {
     fn load(&mut self) -> Vec<u8> {
+        // the module asks every frame: an error that passes, such as another program holding the file, is over by a later one
+        if self.unread {
+            if let Ok(block) = read(&self.path) {
+                (self.block, self.unread) = (block, false);
+            }
+        }
         self.block.clone()
     }
 
     fn store(&mut self, block: &[u8]) -> bool {
         // what a match wrote is what the menus take, whether or not the disk has it
         self.block = block.to_vec();
-        match write(&self.path, block) {
+        let aside = if self.unread { self.set_aside() } else { Ok(()) };
+        match aside.and_then(|()| write(&self.path, block)) {
             Ok(()) => true,
             Err(e) => {
                 eprintln!("btm-playtest: warning: the settings are not kept: {}: {e}", self.path.display());
@@ -108,20 +139,54 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_is_too_long_or_no_file_gives_the_defaults() {
+    fn a_file_that_is_too_long_gives_the_defaults_and_is_set_aside() {
         let dir = Dir::new("long");
         std::fs::create_dir_all(&dir.0).unwrap();
         let path = dir.0.join(NAME);
         std::fs::write(&path, vec![0; MAX + 1]).unwrap();
-        assert_eq!(File::open(path).load(), b"");
-        // a directory in the file's place can be neither read nor written over
-        let taken = dir.0.join("taken");
-        std::fs::create_dir_all(taken.join("inside")).unwrap();
-        let mut file = File::open(taken.clone());
+        let mut file = File::open(path.clone());
         assert_eq!(file.load(), b"");
-        assert!(!file.store(b"block"));
-        assert_eq!(file.load(), b"block", "the run keeps it");
-        let left = std::fs::read_dir(&dir.0).unwrap().filter(|f| f.as_ref().unwrap().path().extension().is_some_and(|e| e == "tmp")).count();
-        assert_eq!(left, 0);
+        assert!(file.store(b"block"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"block");
+        assert_eq!(std::fs::read(beside(&path, "bak")).unwrap().len(), MAX + 1);
+    }
+
+    /// A directory in the file's place stands for a read that fails.
+    #[test]
+    fn a_file_that_could_not_be_read_is_read_again_and_never_replaced_unread() {
+        let dir = Dir::new("unread");
+        let path = dir.0.join(NAME);
+        std::fs::create_dir_all(&path).unwrap();
+        let mut file = File::open(path.clone());
+        assert_eq!(file.load(), b"");
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"good").unwrap();
+        assert_eq!(file.load(), b"good", "the error has passed");
+        assert!(file.store(b"new"));
+        assert!(!beside(&path, "bak").exists());
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("inside")).unwrap();
+        let mut file = File::open(path.clone());
+        assert!(file.store(b"block"));
+        assert!(beside(&path, "bak").join("inside").is_dir());
+        assert_eq!(std::fs::read(&path).unwrap(), b"block");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_another_program_holds_is_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = Dir::new("held");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let path = dir.0.join(NAME);
+        std::fs::write(&path, b"good").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut file = File::open(path.clone());
+        assert_eq!(file.load(), b"");
+        assert!(!file.store(b"defaults"));
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), b"good");
+        assert_eq!(File::open(path).load(), b"good");
     }
 }

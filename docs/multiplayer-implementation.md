@@ -1179,7 +1179,8 @@ spec's (`specs/presentation-frontend.md`, 4.D.11). `core/src/play/settings.rs` g
 program installs (`settings::install`, the trait `Keeper`); with none installed `Load` answers 0 and `Store` 0.
 `btm-playtest` keeps the block in `player-settings.bin` beside `btm-config.toml`, or in the file `--player-settings`
 names. It reads the file once, before the first module's `Load`, and writes it by a temporary file and a rename, so
-that a crash leaves the old block or the new one; of several programs, the last write stands. A `--headless` run has a
+that a crash leaves the old block or the new one; of several programs, the last write stands. A file that is there and
+can't be read is tried again at each `Load`, and is moved to `player-settings.bin.bak` rather than replaced. A `--headless` run has a
 keeper only with `--player-settings`.
 
 ### 10.4 The core's loop

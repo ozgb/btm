@@ -2720,7 +2720,7 @@ and not saved is not written by another screen's write. Every write holds the an
 
 **What is checked.** A section that was never written is not read. A value outside the range of 4.D.2's table, or outside what the screen that sets it
 can set, is not taken, and the value of 4.D.2 or 4.C.4 stands: chat levels 0, 5 and 10; tracks 0 to 103 and categories 0 to 4; N 3 to 10; kind 0 to 2,
-side 0 or 1, colour -1 to 9, team 0 to 5; metal and energy 200 or a multiple of 500 from 500 to 10000; a map name with no `/`, `\` or byte below
+side one of the sides of `gamedata/sidedata.tdf` (0 or 1 when they can't be counted), colour -1 to 9, team 0 to 5; metal and energy 200 or a multiple of 500 from 500 to 10000; a map name with no `/`, `\` or byte below
 0x20. Among the slots below N a second human slot becomes a computer slot, and a slot that is not open with a colour an earlier one has takes the
 free colour of 4.C.2. A map that the data no longer has is left as 4.C.1 and 4.C.5 say. A game speed of 21 is taken as 20.
 
@@ -2739,7 +2739,8 @@ free colour of 4.C.2. A map that the data no longer has is left as 4.C.1 and 4.C
 (4.B.5.1, B-Q1). btm keeps the side, the difficulty, the campaign, its 25 marks and the mission to go on with: after a match, the mission
 following the one won when the campaign has one, else the same mission.
 
-- The first time a run opens the new game screen with stored progress whose campaign the list of its side has, the session's side and difficulty
+- When the new game screen opens with stored progress, the first time in a run and again after a campaign match's statistics were taken or the
+  screen was left by `PrevMenu`, and the campaign the list of its side has, the session's side and difficulty
   are the stored ones, the campaign's row and the mission's row are selected and scrolled into view; a mission the campaign no longer has leaves
   its first row selected. A campaign that is gone leaves the screen as without progress.
 - The new game screen's start of the stored campaign at its stored mission takes the stored marks after the reset of 4.B.5.8 step 2. Any other

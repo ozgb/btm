@@ -203,7 +203,7 @@ unsafe fn take_backup() {
         w: t.disp_w,
         h: t.disp_h,
         cat: d.cat,
-    };
+    }; #[cfg(feature = "mp")] crate::settings::size_backup();
 }
 
 /// The visual options that live in the battle's state are set from the values given.
@@ -303,7 +303,7 @@ unsafe fn undo_visual() {
     crate::b::set_dither(t.bk.fog != 0);
     d.gamma = t.bk.gamma;
     t.disp_w = t.bk.w;
-    t.disp_h = t.bk.h;
+    t.disp_h = t.bk.h; #[cfg(feature = "mp")] crate::settings::size_undo();
 }
 
 /// 4.D.6, visual page `RESTORE`: no match is loaded, so the display size is 640 by 480 and the dithered fog off (D-Q6).

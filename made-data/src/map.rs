@@ -16,6 +16,50 @@ const LAND: i32 = 100;
 const FEATURES: [&str; 3] = ["MadeTree", "MadeRock", "MadeMetal"];
 const NONE: u16 = 0xffff;
 
+/// The campaign's name and its missions', each on the map above with the two commanders.
+pub const CAMPAIGN: &str = "Made Campaign";
+pub const MISSIONS: [&str; 2] = ["First Mission", "Second Mission"];
+
+fn campaign(out: &mut Vec<(String, Vec<u8>)>, tnt: &[u8]) {
+    let [(red, red_prefix), (_, blue_prefix)] = crate::SIDES;
+    let list = tdf::file(|t| {
+        t.section("HEADER", |t| t.key("campaignside", red));
+        for (i, name) in MISSIONS.iter().enumerate() {
+            t.section(format!("MISSION{i}"), |t| {
+                t.key("missionname", name);
+                t.key("missionfile", format!("made{i}.ota"));
+            });
+        }
+    });
+    out.push((format!("camps/{CAMPAIGN}.tdf"), list));
+    for (i, name) in MISSIONS.iter().enumerate() {
+        let ota = tdf::file(|t| {
+            t.section("GlobalHeader", |t| {
+                t.key("missionname", name);
+                t.key("planet", "Made Planet");
+                t.keys("minwindspeed=5 maxwindspeed=20 gravity=112 tidalstrength=20 solarstrength=20 killmul=50 timemul=0");
+                t.section("Schema 0", |t| {
+                    t.key("Type", "Easy");
+                    t.key("aiprofile", "default");
+                    t.keys("SurfaceMetal=2 HumanMetal=1000 HumanEnergy=1000 ComputerMetal=1000 ComputerEnergy=1000");
+                    t.section("units", |t| {
+                        for (p, (prefix, (x, z))) in [red_prefix, blue_prefix].iter().zip(STARTS).enumerate() {
+                            t.section(format!("unit{p}"), |t| {
+                                t.key("Unitname", format!("{prefix}BOSS"));
+                                t.key("XPos", x);
+                                t.key("ZPos", z);
+                                t.key("Player", p + 1);
+                            });
+                        }
+                    });
+                });
+            });
+        });
+        out.push((format!("maps/made{i}.ota"), ota));
+        out.push((format!("maps/made{i}.tnt"), tnt.to_vec()));
+    }
+}
+
 fn squared(x: i32, y: i32) -> i32 {
     x * x + y * y
 }
@@ -65,7 +109,9 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
         minimap_height: half,
         minimap: (0..half * half).map(|i| 100 + ((i + i / half) % 40) as u8).collect(),
     };
-    out.push((format!("maps/{MAP}.tnt"), encode_tnt(&tnt).expect("the map")));
+    let tnt = encode_tnt(&tnt).expect("the map");
+    campaign(out, &tnt);
+    out.push((format!("maps/{MAP}.tnt"), tnt));
     let ota = tdf::file(|t| {
         t.section("GlobalHeader", |t| {
             t.key("missionname", MAP);
