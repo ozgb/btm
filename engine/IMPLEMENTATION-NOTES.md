@@ -149,3 +149,8 @@ was before (`G_*`, `at`, `defrag`, `keep_field`, `free_tree`); what they say of 
 - 4.12 N5 names no place for the module's own state in the block; and 4.12's "changes the block only to keep how far the plan has gone" is narrower than the
   allocations N5 asks for (the kit's wording gap that N5 itself notes).
 - The head's words 0x40 to 0x23f are the allocator's free lists; the setup area follows them (`NONCONFORMANT.md`).
+
+## Round 2
+
+`sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`.
+`hosttest/Cargo.toml` has `license = "MIT"` now (the licence job refused it).

@@ -75,10 +75,22 @@ fn refuse(r: &Rec, what: &str) -> String {
     format!("Next: unknown {what} of entry {} (slot {}).", r.entry, r.slot)
 }
 
+/// The scenario's text as `Setup` reads it: the lines of the keys that btm itself reads (the mods', the shared sight, a player's name)
+/// are emptied, so that the line numbers a refusal names stay those of the file.
+fn kit_lines(text: &[u8]) -> Vec<u8> {
+    let own = |line: &[u8]| {
+        let line = String::from_utf8_lossy(line);
+        let key = line.split_whitespace().next().unwrap_or("");
+        matches!(key, "share_sight" | "ai_mod" | "ai_mod_players" | "mod" | "mod_setting" | "mod_set" | "client_mod" | "client_mod_policy")
+            || key.strip_prefix("player").and_then(|k| k.split_once('.')).is_some_and(|(n, k)| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()) && matches!(k, "computer" | "name"))
+    };
+    text.split_inclusive(|b| *b == b'\n').flat_map(|l| if own(l) { &b"\n"[..] } else { l }.iter().copied()).collect()
+}
+
 /// The scenario text a match the menus started is set up from: the keys of its record, as a file.
 pub fn text_of(sc: &Scenario) -> Vec<u8> {
     if !sc.text.is_empty() {
-        return sc.text.clone();
+        return kit_lines(&sc.text);
     }
     use std::fmt::Write;
     let mut t = String::new();

@@ -269,3 +269,7 @@ The setup slots of this branch were redone on main's typed code; the sections ab
 - `sh build.sh`: exit 0, last line `wrapped target/units-raw.wasm: 90577 -> 89140 bytes`. With `CARGO_FLAGS="--features mods"` it builds too, and `tools/manifest.py merge manifest.json manifest_mods.json` still merges. `cargo test --features mods` SIGSEGVs after its first test with and without this change (the tests share fixed memory maps, as noted above, also with `--test-threads=1` in this sandbox).
 - The crate's manifest now equals the kit's `units` entry in `exports`, `slots`, `imports` and `majors`. `python3 -I tools/manifest.py check` fails until `core/manifest.json` stops listing `RefreshUnitInfo` under the entry's `engine` slots (a core change).
 - Unclear spec points: the layout names `Game.version` at offset 1 and `versionMinor` at offset 2 (the spec says "signed 8-bit"); the spec's weapon file path rule and the `Weapons\*.tdf` pattern case are as written; "text(k, n)" is taken as the value cut to n-1 bytes.
+
+## Round 2
+
+`sh build.sh` in /work/units on the last commit: exit status 0, last line `wrapped target/units-raw.wasm: 90577 -> 89140 bytes`.
