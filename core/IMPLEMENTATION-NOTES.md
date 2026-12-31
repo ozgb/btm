@@ -1016,3 +1016,4 @@ Checks: `sh build.sh` in /work/engine: exit 0, last line `wrapped target/wasm32-
 
 Checks: clippy `--all-targets -D warnings` on core (musl) and `--target wasm32-unknown-unknown` on units and engine: clean. Core tests with CI's two skips: 149 passed. Local `engine_setup` run on the stored vectors: every `parse`, `fscan`, `ftol` call equal (plan calls need the game data, judged by the gate).
 `sh build.sh` in /work/engine: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`; in /work/units: exit 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.
+Round 5 units module request (req1): equal on all recordings.
