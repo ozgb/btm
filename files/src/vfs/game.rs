@@ -562,6 +562,11 @@ impl GameFiles {
 
     /// The file a name reaches: the disk first, then the archives in search order.
     fn lookup(&self, name: &[u8]) -> Option<Found> {
+        self.lookup_in(name, true)
+    }
+
+    /// `lookup`, which without `disk` passes over a loose file.
+    fn lookup_in(&self, name: &[u8], disk: bool) -> Option<Found> {
         #[cfg(feature = "mods")]
         if let Some(index) = self.layer().lookup(name) {
             return Some(Found::Mod(index));
@@ -570,7 +575,7 @@ impl GameFiles {
         if self.is_hidden(name) {
             return None;
         }
-        if let Some(path) = self.disk_file(name) {
+        if let Some(path) = disk.then(|| self.disk_file(name)).flatten() {
             return Some(Found::Loose(path));
         }
         let folded = name.to_ascii_lowercase();
@@ -841,7 +846,16 @@ impl GameFiles {
 
     /// `Load`: the whole named file.
     pub fn load(&self, name: &[u8]) -> LoadOutcome {
-        match self.lookup(name) {
+        self.load_found(self.lookup(name))
+    }
+
+    /// `load`, passing over a loose file: what every machine with the same archives and the same mods reads.
+    pub fn load_packed(&self, name: &[u8]) -> LoadOutcome {
+        self.load_found(self.lookup_in(name, false))
+    }
+
+    fn load_found(&self, found: Option<Found>) -> LoadOutcome {
+        match found {
             None => LoadOutcome::Nothing,
             #[cfg(feature = "mods")]
             Some(Found::Mod(index)) => {
