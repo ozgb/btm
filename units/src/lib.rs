@@ -247,6 +247,11 @@ pub extern "C" fn InitUnitCategories() {
 }
 
 #[no_mangle]
+pub extern "C" fn RefreshUnitInfo() {
+    load::refresh_unit_info();
+}
+
+#[no_mangle]
 pub extern "C" fn LoadUnitTypes() {
     load::load_types();
 }

@@ -457,7 +457,6 @@
       "engine": {
         "FreeUnitMemory": "engine free: frees the unit table at the end of a match, which the engine keeps",
         "FreeUnitInfo": "engine free: frees the unit type information at the end of a match, which the engine keeps",
-        "RefreshUnitInfo": "engine load: a match reaches it: the menu frame builds the unit type table that units.LoadUnitTypes starts from; it moves with the setup",
         "FreeUnitTypes": "engine free: frees every unit type at the end of a match, which the engine keeps",
         "FreeDownloadMenus": "engine free: frees the build menus at the end of a match, which the engine keeps",
         "FreeMovementClasses": "engine free: frees the movement classes at the end of a match, which the engine keeps",
