@@ -471,7 +471,7 @@ exit status of a run that is not in test mode, are free. Outside the core gate, 
 says, with exit status 2 and the message on the error stream; in the core gate the run ends as 4.8 says for the gate,
 with the refusal's class as the value of the `load` call.
 
-**The post-MVP features.** The loader refuses as `compile` only a module with an atomic instruction (the prefix 0xfe), alone or with a shared memory, whatever else it holds, and it does so before the canonical-NaN check: such a module is `compile` even with an operation that is not wrapped. A module that uses bulk memory, reference types, multi-value, sign extension, saturating conversions, tail calls, exceptions, memory64, garbage collection, multiple memories, extended constants or function references is a valid module. It loads when it has none of the operations of the canonical-NaN rule, and when it has an operation that is not wrapped it is refused as `nan_unwrapped`, as any module is. A core must meet this whatever its own engine's settings. The vectors `feature_<name>` and `feature_<name>_float` judge each of the fourteen features (`kit:docs/core-gate.md`, "Post-MVP features before the NaN check"; `kit:docs/module-abi.md`, section 5.2).
+**The post-MVP features.** Of these features the loader refuses as `compile` only a module with an atomic instruction (the prefix 0xfe), alone or with a shared memory, whatever else it holds, and it does so before the canonical-NaN check: such a module is `compile` even with an operation that is not wrapped. A module that uses bulk memory, reference types, multi-value, sign extension, saturating conversions, tail calls, exceptions, memory64, garbage collection, multiple memories, extended constants or function references is a valid module. It loads when it has none of the operations of the canonical-NaN rule, and when it has an operation that is not wrapped it is refused as `nan_unwrapped`, as any module is. The vectors `feature_<name>` and `feature_<name>_float` judge each of the fourteen features (`kit:docs/core-gate.md`, "Post-MVP features before the NaN check"; `kit:docs/module-abi.md`, section 5.2).
 
 At `load` the loader refuses a module for the first of these that applies, in this order (`kit:docs/core-gate.md`,
 "loader and fuel", "Which error comes first", step 8):
@@ -480,7 +480,7 @@ At `load` the loader refuses a module for the first of these that applies, in th
 2. there is no memory (`no_memory`);
 3. a module is already loaded under its name (`loaded_twice`);
 4. the loader refuses an interface major of its entry (`manifest`, `kit:docs/module-abi.md`, section 10);
-5. it does not compile (`compile`): it is not a valid module, the twenty relaxed SIMD operations being valid instructions, and an atomic instruction the only valid-looking one that is not (see "The post-MVP features" above);
+5. it does not compile (`compile`): it is not a valid module, the twenty relaxed SIMD operations being valid instructions, and a module with an atomic instruction not valid (see "The post-MVP features" above);
 6. it breaks the canonical-NaN rule (`nan_unwrapped`);
 7. it does not instantiate (`instantiate`): an import the host did not define or of another type, a memory or table
    import whose limits do not fit, or a trap in its start function;
