@@ -677,7 +677,7 @@ A **number** is read as the C runtime's integer conversion with base 0 does, and
 - white space may come first, then an optional `+` or `-`;
 - then `0x` or `0X` followed by at least one hex digit (hexadecimal), else a leading `0` (octal, digits 0 to 7), else decimal digits;
 - at least one digit must be read and nothing may follow the digits. So `12x`, `08`, `0x`, `0xg`, `+`, an empty text and `1 2` are refused; `010` is 8, `0x10` is 16, `0X1f` is 31, `+7` is 7, `0` is 0.
-- the value is 32 bits unsigned. `-` negates modulo 2^32 (`-1` is 4294967295). A magnitude above 4294967295 reads as 4294967295, whatever its sign. Ranges below compare this unsigned value, so a negative number is above every maximum and is refused by any ranged key; it is accepted, as its 32 bits, by the keys that take "any number".
+- the value is 32 bits unsigned. `-` negates modulo 2^32 (`-1` is 4294967295). A magnitude above 4294967295 reads as 4294967295, whatever its sign, and the sign then negates nothing (`-99999999999` is 4294967295). Ranges below compare this unsigned value, so a negative number is above every maximum and is refused by any ranged key; it is accepted, as its 32 bits, by the keys that take "any number".
 
 "Range a to b" below means the number is read, then must lie in a to b. A number that fails the reading or the range refuses the line.
 
@@ -791,15 +791,15 @@ Then one of three branches, chosen by the last `frontend` line being 1, else by 
 1. A `load` line: its line (the last accepted one is the only one, `load` takes one line).
 2. The menu line, if any: its line (vector `frontend_order_ignored_line`, `check_frontend_with_map`).
 3. No `ticks` line: line 0.
-4. Frames check (part P7).
-5. Inputs check (part P7).
-6. Console check (part P7).
+4. Frames check (branch E).
+5. Inputs check (branch E).
+6. Console check (branch E).
 7. A `roundtrip` tick above `ticks`: line 0.
 
 **C. A `load` line present (and not `frontend 1`).**
 1. The decided line, if any: its line.
 2. No `ticks` line: line 0.
-3. Frames check (part P7).
+3. Frames check (branch E).
 Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rules and the `record` windows are not (the lines were read in full only for the keys not in the decided list).
 
 **D. Otherwise (the match is set up by the file).**
@@ -807,7 +807,7 @@ Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rul
 2. `player_slots` present and some slot from that value to 9 named: the `player_slots` line (the lowest such slot is the one meant; the line is the same).
 3. No `ticks` line: line 0.
 4. No `map` line: line 0.
-5. Frames check (part P7).
+5. Frames check (branch E).
 6. Game type (the last `game_type`, default 2):
    - 1: no `campaign` line: line 0. Then the first of these that was given, in this order, names its last line: `commander_death`, `mapping`, `line_of_sight`, `los_type`, `start_positions`, `player_slots`; then for slot 0 up to 9 each slot's `metal` line and then its `energy` line.
    - other than 1: a `campaign` line: that line.
@@ -817,15 +817,15 @@ Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rul
    After all slots, if no slot is remote: every slot's `share_metal`, `share_energy`, `share_mapping` lines in slot order, each of the three in that order: that line. If some slot is remote, there is no `local_player` line and the default local player (part P9) is a remote slot: line 0.
 8. Orders, in file order, each: a slot in its selector or target that is not named (the selector's first, then the target's); the order's slot not human; the order's slot remote; the order's tick above `ticks`. The line of that order.
 9. Spawns, in file order, each: the slot not named; the slot remote; the tick above `ticks`. That line.
-10. Consoles (part P7).
-11. Inputs (part P7).
+10. Consoles (branch E).
+11. Inputs (branch E).
 12. `save` above `ticks`: the `save` line.
 13. A `roundtrip` tick above `ticks`: line 0.
 14. A `local_player` line whose slot is not named: the `local_player` line.
 
 **E. The shared checks.**
-- frames: the largest `frames` tick is at least `ticks`: the `frames` line.
-- consoles: the first `console` line, in file order, whose tick is above `ticks`.
+- frames: refused when the largest `frames` tick is at least `ticks`; the line named is the `frames` line.
+- consoles: refused at the first `console` line, in file order, whose tick is above `ticks`; that is the line named.
 - inputs: for each `input` line in file order: tick above `ticks`; or a frame given, tick equal to `ticks` and no `after_end` line; or tick 0 and not `frontend 1`; or an earlier `input` line with the same tick, the same frame (0 when none) and the same class (mouse lines against mouse lines, key and char lines against key and char lines): that line. Then, for each release line (`mouse left up`, `mouse right up`) in file order: the press is the `mouse left down` (`mouse right down` for a right release) line with the highest tick not above the release's tick (the first in file order among equal ticks); with no press, or the ticks at most 1 apart, the release is fine; otherwise some `mouse move` line with a tick strictly between the two ticks and `x` or `y` at least 32 away from the press's position must exist (frames are not compared), else the release line is refused. Last: any input line present and `steps_per_frame` not 1: the first `input` line in file order.
 
 Evidence: vectors `check_*`, `input_*`, `order_*`, `spawn_*`, `console_*`, `whole_*`.
@@ -906,9 +906,9 @@ From the match keys that `Setup` kept (`kit:docs/scenario-format.md` sections 3.
 | the campaign name | the key `campaign`, `game_type` 1 only (`Setup` has refused a `game_type` 1 file with none, and a `campaign` line in any other game type) |
 | the map name | the key `map`: under `game_type` 1, the mission's name in the campaign |
 | the seat | not read by `Next`: `Setup` has written it to `Game.localPlayer` and `Game.playerIndex` (part N7) |
-| the map size | `Game.width` and `Game.height` (4-byte `int` words), read when the batch of `pathfinding.RegionSize` is written; `los_radar.LoadTntMap` has set them |
+| the map size | `Game.width` and `Game.height` (4-byte `int` words: the fields of those names, not the `mapWidth` and `mapHeight` pair of `kit:layout.json`; no vector separates them, a gap of the kit), read when the batch of `pathfinding.RegionSize` is written; `los_radar.LoadTntMap` has set them |
 | the unit slots | `Game.poolCount` (a 2-byte unsigned word, read as its value), read at the same point; `units.AllocateUnitMemory` has set it (`kit:docs/schedule.md`, "The load", step 9: 10 times the units a player may have, and one more) |
-| the players | the player count: it is the number of slots that some `player<N>.*` key names (`kit:docs/scenario-format.md` section 3.2): open slots below `player_slots` do not count: in `view-acid-plants` (`player_slots 6`, slots 0 and 5 named) the count is 2. The kit page says the player count is `player_slots` or the highest named slot plus one; for this word the count of named slots is what the 44 lists of the vectors show (a gap of that page) |
+| the players | the player count: it is the number of slots that some `player<N>.*` key names (`kit:docs/scenario-format.md` section 3.2): open slots below `player_slots` do not count: in `view-acid-plants` (`player_slots 6`, slots 0 and 5 named) the count is 2. The kit page says the player count is `player_slots` or the highest named slot plus one; for this word the count of named slots is what the `plan-list` vectors show, and only `view-acid-plants` tells it from the other readings (a gap of that page) |
 | the class count | the result of `units.GetMovementLimits`, from the result word |
 | the movement classes present | the 32 results of `engine.MoveClass`, each from the result word |
 | the region sizes | the results of the four `RegionSize` records, each from the result word |
@@ -967,7 +967,7 @@ The module ends a batch after each record whose result part N6 says is read, and
 6. rows 58 to 63 (6 records), ended by `weapons.InitExplosions`: the host makes the start units after it and before the next call;
 7. rows 64 to 67 (3 or 4 records).
 
-A call after batch 7 returns 0 and writes nothing. In all, 40 calls return records (the same 40 for every scenario that has a plan) and the 41st returns 0. A batch holds at most (`cap` - 4) / 40 records: with the smallest `cap`, 44, one. A batch that would hold more is cut at that count, and the records after it start the next batch; the result word then carries the cut record's result, 0 for a slot that returns nothing. A cut falls only inside a run of records that read no result, so the module never needs the result of a cut record.
+A call after batch 7 returns 0 and writes nothing. In all, 40 calls return records (the same 40 for every scenario that has a plan, for a `cap` of 484 or more) and the 41st returns 0; a smaller `cap` cuts batches as below and gives more calls. A batch holds at most (`cap` - 4) / 40 records: with the smallest `cap`, 44, one. A batch that would hold more is cut at that count, and the records after it start the next batch; the result word then carries the cut record's result, 0 for a slot that returns nothing. A cut falls only inside a run of records that read no result, so the module never needs the result of a cut record.
 
 ##### N5. The arguments
 
@@ -980,12 +980,12 @@ A call after batch 7 returns 0 and writes nothing. In all, 40 calls return recor
   - PlayersMapInfo (4 bytes, `kit:interfaces/players.h`): `playerCount` = the player count;
   - LosRadarMapInfo (4 bytes, `kit:interfaces/los_radar.h`): `unitSlots` = `Game.poolCount`.
   The four are read from the block when batch 5 of each is written: `Game.width`, `Game.height` and `Game.poolCount` do not change between the first `RegionSize` and the last, and the PathMapInfo needs the 32nd `MoveClass` result.
-- **The regions.** Each `Init` takes a region of the size of its own `RegionSize` result, which the module takes with `SimAlloc` (zeroed) just before the batch that names it, in the order economy, los_radar, players, pathfinding; the region's argument is its block offset and the size argument (`int`) the result, unchanged. The module makes no other region and picks no size of its own: a `RegionSize` result of 0 gives a region of `SimAlloc(0)` and a size 0. The names of the lines (`Economy region`, `LosRadar region`, `Players region`, `AISearch region`) are labels of the plan lines only; they are not in a record, and `SimAllocTagged` with them or `SimAlloc` without is not seen. Where the allocations of this part lie, and the order they are made in, are not judged by the group: no plan line holds an offset, only the sizes and texts above; none is given back before the match ends, and an allocation that gives 0 is outside the contract. They are made by the module's own `SimAlloc` slot, not by a call of an import, so the statement of `kit:docs/module-abi.md` section 19 that `Next` changes the block only to keep its progress means the block's words the module keeps, not these allocations. The regions are allocated after the PathMapInfo, EconMapInfo, PlayersMapInfo and LosRadarMapInfo and the output records, and each stays until the match ends (`kit:docs/module-abi.md` section 12 holds for the progress the module keeps: the four results and the running class count are in the block).
+- **The regions.** Each `Init` takes a region of the size of its own `RegionSize` result, which the module takes with `SimAlloc` (zeroed) just before the batch that names it, in the order economy, los_radar, players, pathfinding; the region's argument is its block offset and the size argument (`int`) the result, unchanged. The module makes no other region and picks no size of its own: a `RegionSize` result of 0 gives a region of `SimAlloc(0)` and a size 0. The names of the lines (`Economy region`, `LosRadar region`, `Players region`, `AISearch region`) are labels of the plan lines only; they are not in a record, and `SimAllocTagged` with them or `SimAlloc` without is not seen. Where the allocations of this part lie, and the order they are made in, are not judged by the group: no plan line holds an offset, only the sizes and texts above; none is given back before the match ends, and an allocation that gives 0 is outside the contract. They are made by the module's own `SimAlloc` slot, not by a call of an import, so the statement of `kit:docs/module-abi.md` section 19 that `Next` changes the block only to keep its progress is a wording gap of the kit: these allocations are part of what `Next` does. The regions are allocated after the PathMapInfo, EconMapInfo, PlayersMapInfo and LosRadarMapInfo and the output records, and each stays until the match ends (`kit:docs/module-abi.md` section 12 holds for the progress the module keeps: the four results and the running class count are in the block).
 - **The seat and the start units are not records** (part N7).
 
 ##### N6. The result word
 
-The module reads word 0 at the start of a call, before it writes anything, and uses it only after a record that ends a batch for a result: `mission.LoadMissionByName` (1 loaded, 0 not), `units.GetMovementLimits` (the class count, 0 to 32), `engine.MoveClass` (0 for no class, else not 0; the line's 1 is the test "not 0"), and each of the four `RegionSize` (the size in bytes). It keeps in the block what a later call still needs: the class count, the running count of present classes, and the four sizes. The result of any other record is 0 or ignored. A `mission.LoadMissionByName` result of 0 is outside the contract: no vector holds one (the reference run ends there with `Fail`). The class count is passed on as it is, whatever it is from 0 to 32 (it is the argument of the line that follows `units.GetMovementLimits`); the `moveClassCount` of the PathMapInfo is the count of nonzero `engine.MoveClass` results alone, so the two need not be equal. The first call of the load sees word 0 as 0.
+The module reads word 0 at the start of a call, before it writes anything, and uses it only after a record that ends a batch for a result: `mission.LoadMissionByName` (1 loaded, 0 not), `units.GetMovementLimits` (the class count, 0 to 32), `engine.MoveClass` (0 for no class, else not 0; the line's 1 is the test "not 0"), and each of the four `RegionSize` (the size in bytes). It keeps in the block what a later call still needs: the class count, the running count of present classes, and the four sizes. The result of any other record is 0 or ignored. The refusals of a `Next` call (after the load is done, a second `Setup`, a `Next` after a refused `Setup`, a `cap` outside 44 to 327680) are the host's, as `kit:docs/module-abi.md` section 19 gives them, and the module's behaviour there is outside the contract. A `mission.LoadMissionByName` result of 0 is outside the contract: no vector holds one (the reference run ends there with `Fail`). The class count is passed on as it is, whatever it is from 0 to 32 (it is the argument of the line that follows `units.GetMovementLimits`); the `moveClassCount` of the PathMapInfo is the count of nonzero `engine.MoveClass` results alone, so the two need not be equal. The first call of the load sees word 0 as 0.
 
 ##### N7. The seat and the start units
 
