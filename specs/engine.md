@@ -11,11 +11,13 @@ the frame tables and sequence cursors of the animations, and the building of a d
 of the tick of its own. The host answers every other service (`kit:docs/module-abi.md`, section 9.3, "Who answers a
 service") and the three world view calls (`kit:docs/module-abi.md`, section 9.2, "A world view answered by a module").
 
+The module also decides the setup of a match. Its `Setup` slot reads and checks a scenario text, keeps its match keys and writes the local player; its `Next` slot then hands the host, batch by batch, the slot calls of the other modules that the setup and the match load make, with their arguments, and the host makes them (sections 4.11 and 4.12). Both slots are called by the host only.
+
 ## 2. Interface
 
-### Slots (`kit:interfaces/engine.h`, version 1.2)
+### Slots (`kit:interfaces/engine.h`, version 1.5)
 
-The slots are the 70 members of `EngineEntries`, in the header's order. The host calls `LoadBegin` and `LoadEnd`
+The slots are the 73 members of `EngineEntries`, in the header's order. The host calls `LoadBegin` and `LoadEnd`
 itself; it defines every other slot as the answer to the import of the same name (`kit:docs/module-abi.md`,
 section 19, "How the others reach it").
 
@@ -33,7 +35,8 @@ section 19, "How the others reach it").
 | `LoadBegin`, `LoadEnd` | no import: called by the host only | `[int] -> void` |
 | the 14 of `econworld` but `Emit`, in the order of `EconomyWorldView` of `kit:interfaces/economy.h` | the `econworld` import of the same name; `Tick`, `FirstUnit`, `LastUnit` and `NextUnit` answer the `pathworld` import of the name too | the kinds of the world view rows of the table under "Slot kinds" below |
 | the 12 of `pathworld` that `econworld` has not, in the order of `PathWorldView` of `kit:interfaces/pathfinding.h` | the `pathworld` import of the same name | the kinds of the world view rows of the table under "Slot kinds" below |
-| the 12 parser slots, in the order of `kit:interfaces/services.h` | the `services` import of the same name | the kinds of the parser rows of the table under "Slot kinds" below |
+| the 13 parser slots, in the order of `kit:interfaces/services.h` | the `services` import of the same name | the kinds of the parser rows of the table under "Slot kinds" below |
+| `Setup`, `Next` | no import: called by the host only | `[linear, int, int] -> int` and `[linear, int] -> int` |
 
 The 22 network slots are `BroadcastPlayerInfo`, `SendNewUnit`, `SendBuilderLink`, `SendUnitKilled`, `SendUnitDamage`,
 `SendAttach`, `SendOwnershipTransfer`, `SendActivateFlags`, `SendWeaponFire`, `SendWeaponFireAt`,
@@ -48,9 +51,9 @@ The 26 world view slots, after `LoadEnd`, are `Tick`, `Difficulty`, `SharingEnab
 `LastUnit`, `NextUnit`) are the four slots both groups share. The host calls a slot of the 26 by its export name, like any
 other slot: only the first 32 slots have an entry in the module's table (`kit:docs/module-abi.md`, section 2.3).
 
-The 12 parser slots, after the world view slots, are `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`,
+The 13 parser slots, after the world view slots, are `BuildDataPath`, `TdfFile_Construct`, `TdfFile_Destruct`, `TdfFile_LoadFile`,
 `TdfFile_SelectRecord`, `TdfRecord_GetFieldInt`, `TdfRecord_GetFieldDouble`, `TdfRecord_GetFieldString`, `GetGafFrame`,
-`InitGafSequence`, `StepGafSequence` and `GetGafSequenceFrame`. A slot's arguments are those of the import of the same name
+`InitGafSequence`, `StepGafSequence`, `GetGafSequenceFrame` and `TdfFile_SelectRecordAt`. A slot's arguments are those of the import of the same name
 (`kit:docs/module-abi.md`, section 9.3), but that the first argument of the three `TdfRecord_*` slots is the address of the record where the import's is a
 handle: the host turns the handle into the address, and the handles of a file's two record words into addresses and back, around the slot
 (section 4.10, "Records and handles").
@@ -61,9 +64,9 @@ The kit's manifest (`kit:wasm/modules.json`) has the entry, and the module must 
 
 - `name` `engine`, `interface` `engine`. The entry named `engine` is this module; the key `engine` of other entries
   names slots a module leaves to the host (`kit:docs/module-abi.md`, section 4.2).
-- `exports`, the 70 slots of the table above in this order: `GameRand`, `RandomInt`, `SimAlloc`, `SimFree`,
+- `exports`, the 73 slots of the table above in this order: `GameRand`, `RandomInt`, `SimAlloc`, `SimFree`,
   `SimRealloc`, `LoadAlloc`, `RecordSimEvent`, `SimCaptureAlloc`, the 22 network slots, `LoadBegin`, `LoadEnd`, the 26 world
-  view slots in the order above, the 12 parser slots in the order above.
+  view slots in the order above, the 13 parser slots in the order above, `Setup` and `Next`.
 - `data`: `g_game`, `g_simGlobals`, `g_blockBase` (ABI 8.2). No `g_extTdf`, no `g_region`.
 - `majors`: `engine` 1, `engine_host` 1, `files` 3, `econworld` 5 and `pathworld` 4: a host refuses a module built for another major of any of them.
 - `data_base` 163840 (0x28000) and `table_base` 16: the first entry of the manifest. `layout` 1. `blocked`: the
@@ -106,6 +109,7 @@ The parser slots (an address of the module's memory, of a record or of load data
 | `BuildDataPath` | `[linear, linear, linear, linear] -> linear` |
 | `TdfFile_Construct`, `TdfFile_Destruct` | `[linear] -> void` |
 | `TdfFile_LoadFile`, `TdfFile_SelectRecord` | `[linear, linear] -> int` |
+| `TdfFile_SelectRecordAt` | `[linear, int] -> int` |
 | `TdfRecord_GetFieldInt` | `[linear, linear, int] -> int` |
 | `TdfRecord_GetFieldDouble` | `[linear, linear, f64] -> f64` |
 | `TdfRecord_GetFieldString` | `[linear, linear, linear, int, linear] -> int` |
@@ -149,6 +153,8 @@ The parser slots (an address of the module's memory, of a record or of load data
   (`ext` and a default may be null; a null path, key, record name, `dir` or `name` is outside the contract); the host has checked each lies in the memory, ends before its end and is at most 65536 bytes (`kit:docs/module-abi.md`, section 13).
 - **A file's layout:** `TdfFileLayout` (`kit:interfaces/services.h`), three 32-bit words in the module's memory: `root` at 0, `current` at 4 and `flags` at 8. `root` and
   `current` hold the address of a record or 0.
+- **`Setup`'s scenario:** `len` bytes at the address, which is the base of the scratch area (`kit:docs/module-abi.md`, section 2.1), with no NUL, read once; `len` is at most 327680 (4.11).
+- **`Next`'s buffer:** `cap` bytes at the base of the scratch area: word 0 is read, the records from byte 4 are written (4.12); `cap` is from 44 to 327680.
 - **`TdfRecord_GetFieldString`'s `dst`:** `size` bytes of the module's memory, `size` at least 1 (the host refuses a smaller one).
 - **`BuildDataPath`'s buffer:** the first argument: room for the longest path the three strings can build (the host has checked it).
 - **A GAF cursor:** 12 bytes of the module's memory at a non-null address (section 4.10, "The GAF services"); **a frame table or an animation:** an address of the load region (section 4.10).
@@ -234,6 +240,10 @@ address is 0 the counter reads 0.
 
 The region is `load_data` of the manifest: base 269484032 (0x10100000) and 67108864 bytes (`kit:docs/module-abi.md`,
 section 2.1). The module reads and writes its bytes by address; it keeps no state of it but the three load words.
+
+### The setup
+
+`Setup` keeps the match keys of 4.11 (part P9) in the block, in an allocation or words of the module's own (where is not judged), and writes `Game.localPlayer` and `Game.playerIndex` (`kit:layout.json`: the 8-bit fields at offsets 10818 and 10819 of the game record, the record whose address the 4-byte location of the data word `g_game` holds). `Next` keeps how far the plan has gone, the results it was given (the class count, the count of the movement classes present, the four region sizes) and the allocations it made for the plan (4.12), in the block. Nothing is kept outside the block, so a capture of the block carries the setup (section 12 of the ABI holds).
 
 ### Parsed files
 
@@ -523,7 +533,7 @@ wraps. A caller that walks stops when it has seen `LastUnit`. A unit removed bet
 
 ### 4.10 The parsers
 
-The 12 parser slots of section 2 answer the `services` imports of the same name (`kit:interfaces/services.h`), as `kit:docs/module-abi.md`, section 9.3,
+The 13 parser slots of section 2 answer the `services` imports of the same name (`kit:interfaces/services.h`), as `kit:docs/module-abi.md`, section 9.3,
 "The parsers in the engine module", and section 19 say: the importers see the same names, kinds, majors and refusal texts whichever answers. The modules that import them are listed in `kit:wasm/modules.json`: `wind_meteors` (`BuildDataPath` and the seven TDF services), `weapons`, `features`, `los_radar`, and, for some of the TDF services, `players` and `mission`. The host's own checks of an import's arguments come before the slot (`kit:docs/module-abi.md`, section 19,
 "How the others reach it"), so a slot never sees a string that runs past the memory, a buffer that does not fit or a cursor that runs past the end of the memory.
 No parser slot calls an import but `files.LengthByName`, `files.ReadAt` and `engine_host.Fail`, and `Fail` only for the refusals named below.
@@ -594,6 +604,10 @@ given to the slot. The causes are a field with no `=` after it, whose cause text
 Looks for the first record, in file order, whose name equals `name` ignoring ASCII case, among the records of the record `current` holds, or of the root when `current` is 0. When it finds one, `current`
 becomes its address and the result is 1; when it finds none, `current` becomes 0 and the result is 0, A select never changes `root` or `flags`.
 
+#### `TdfFile_SelectRecordAt(file, index)`
+
+Selects the child at `index` (counted from 0, in file order) of the record `current` holds, or of the root when `current` is 0, and the result is 1: `current` becomes its address. When there is none (an index below 0 or past the last child) `current` becomes 0 and the result is 0. A select never changes `root` or `flags`. The host turns the handles of `root` and `current` into addresses before the slot and back after it, as for `TdfFile_SelectRecord`; a file that lies in the block and that a module loaded keeps its records after the outermost call, and a module may write 0 or a handle of one of the file's records into `current` of a file its caller parsed (`kit:docs/module-abi.md`, section 8.1): both are the host's, and the module sees addresses only (`kit:reference/core/host.json`, vector `tdf_select_at`).
+
 #### `TdfRecord_GetFieldInt(record, key, default)`
 
 When the record has a field for `key` (the lookup of "What a record keeps"), the result is its value read as a C integer: after any leading white space, an optional sign and the decimal digits that follow, whatever follows the digits ignored, and 0 when there are no digits (`0x10` reads 0, `42abc` 42, an empty value 0:
@@ -631,6 +645,358 @@ address alone, not on the frame count or the entries: an address inside the used
   It changes nothing.
 
 The cursor's frame index and ticks left are 16-bit words and the frame count is read as an unsigned 16-bit word.
+
+### 4.11 `Setup(scenario, len, seat)`
+
+The host calls it once for a run, after the module is loaded and before any bracket of the load opens (`kit:docs/module-abi.md`, section 19, "Setup"). The module reads the `len` bytes at `scenario` and nothing else of the scratch area; it keeps no address. A `len` above 327680 ends the run with `Fail` and the text `Setup: the scenario is larger than the scratch area.` The result is 0 for an accepted file and 2 for a refused one; for a refusal it also writes a 32-bit little-endian word at the first word of the scratch area (after it has read the text): the number of the line the refusal names, or 0. The wording of a refusal is the module's own and is not judged. It calls no import but `Fail` and `Log`, draws no random number and writes nothing of `Game` but the two fields of the seat (part P9). The core gate's `engine_setup` group judges the result, the line and the local player: the 178 stored scenarios (accepted) and 172 files of `kit:reference/core/engine_setup/`.
+
+
+Scope: `Setup(scenario, len, seat)` (kit:docs/module-abi.md section 19, "Setup") on a scenario text. This part states, for any text, whether it is accepted (0) or refused (2), the line a refusal names, the local player, and the match keys kept. The meaning of each key at play time is in kit:docs/scenario-format.md and is not repeated. Where that page and this draft differ on what is checked at Setup, this part is the contract of Setup. Evidence is the vectors of kit:docs/core-gate.md, "engine_setup" (`reference/core/engine_setup.json`): the 178 stored scenarios and the 172 files of `reference/core/engine_setup/`, 350 `parse` calls in all.
+
+##### P1. The text and its lines
+
+**Reading.** The text is bytes. Each CR byte directly before an LF byte is dropped. A byte 0x1A ends the text: it and every byte after it are ignored. The rest is cut into lines: a line ends after an LF byte, and a line is also cut after 511 bytes (counted after the CR drops), so a longer line is read as several lines, each counted, and an LF that follows a cut at exactly 511 bytes is a line of its own (blank). The last line needs no LF. An empty text has no lines. Within a line the bytes from the first NUL on are ignored; the line still counts. Line numbers count from 1 over these lines, blank and comment lines included. A lone CR that is not before an LF stays in the line and counts as white space (below). The vectors hold no CR, no 0x1A, no NUL and no line over 496 bytes; this paragraph is the behaviour of the reference reader for them, not judged by a vector.
+
+**White space** (for trimming and for ending a key) is space, TAB, LF, VT, FF and CR. **Blanks** are space and TAB alone; the words of the script lines, and the numbers of a `frames` or `screen` value, are split at blanks only.
+
+**A line** is read like this:
+
+1. Skip blanks. If nothing is left, or the next byte is `#`, LF or CR, the line is ignored (blank or comment). A `#` anywhere else starts nothing: it is part of a value.
+2. The key is the bytes up to the first white-space byte. If a byte follows, it is skipped whatever it is. Then blanks are skipped, and the value is the rest with its trailing white space removed.
+3. An empty value refuses the line (a key with no value, including a line that starts with VT or FF, whose key is empty).
+4. The key is matched whole and in lower case only: `TICKS 10` is an unknown key, and so is `ticks10`. A key that is none of those of parts P3 to P5 refuses the line.
+
+A value may hold spaces (a map name does). A line that is refused ends the reading: the refusal names it, and no later line is read (so `difficulty 9` on line 5 and `ticks x` on line 6 name line 5: vector `two_errors_first_named`).
+
+**The load-ahead rule.** Before the first line is read, the lines (cut as above) are scanned once: the file is *load-ahead* when some line, after its leading blanks, starts with `load` followed by a space, a TAB, a CR, an LF or the end of the line. (A key spelled `load` and followed by VT or FF is a `load` line for part P3 but does not make the file load-ahead.) In a load-ahead file the keys of the *decided list* are not read at all: no value is checked and nothing is kept, but each still counts as a line that names the key for part P7. The decided list is `game_type`, `campaign`, `map`, `difficulty`, `commander_death`, `mapping`, `line_of_sight`, `los_type`, `start_positions`, `local_player`, `player_slots`, `block_bytes`, `search_steps`, `save`, `spawn`, `order`, `console` and every key `player<N>.<anything>` (N a digit, a dot right after it). The *decided line* is the first line, in file order and in any file, whose key is in that list; the *menu line* is the first whose key is in that list but is not `console`. Both are remembered whatever the value. (In a file that is not load-ahead these keys are read and checked like any other.)
+
+##### P2. Numbers
+
+A **number** is read as the C runtime's integer conversion with base 0 does, and the whole value must be used:
+
+- white space may come first, then an optional `+` or `-`;
+- then `0x` or `0X` followed by at least one hex digit (hexadecimal), else a leading `0` (octal, digits 0 to 7), else decimal digits;
+- at least one digit must be read and nothing may follow the digits. So `12x`, `08`, `0x`, `0xg`, `+`, an empty text and `1 2` are refused; `010` is 8, `0x10` is 16, `0X1f` is 31, `+7` is 7, `0` is 0.
+- the value is 32 bits unsigned. `-` negates modulo 2^32 (`-1` is 4294967295). A magnitude above 4294967295 reads as 4294967295, whatever its sign. Ranges below compare this unsigned value, so a negative number is above every maximum and is refused by any ranged key; it is accepted, as its 32 bits, by the keys that take "any number".
+
+"Range a to b" below means the number is read, then must lie in a to b. A number that fails the reading or the range refuses the line.
+
+The **decimal reader** is used for the coordinates of `order` and `spawn` lines and for the count of a unit selector only: white space, an optional sign, then decimal digits only (a leading zero is only a zero digit: `007` is 7, `0x5` is refused), and nothing after. `-0` is 0. A value beyond a 32-bit signed range is above every maximum used (they are refused).
+
+##### P3. The keys
+
+"One line only" means a second line with the key refuses the second line (the check comes before that line's value is read). Otherwise a later line replaces the earlier one entirely. "Mission line" means the key's last line is remembered for part P7 even when its value is the default.
+
+| Key | Value | Notes |
+| --- | --- | --- |
+| `game_seed`, `crt_seed`, `view_seed`, `fpu_control_word`, `quirks_tamper` | any number | `quirks_tamper` 0 is accepted. |
+| `ticks` | number, 1 to 4294967295 | A later line replaces; `ticks 0` refuses its line even after a good one. |
+| `steps_per_frame` | number, 1 to 8 | |
+| `game_type` | number, 1 to 3 | One line only. |
+| `campaign` | text of at most 255 bytes | If it has 2 or more bytes and begins and ends with `"`, the quotes are removed and the inside is kept exactly (spaces included); exactly `""` refuses the line; any other value (`"` alone included) is kept as read. 256 bytes or more refuse the line. Mission line. |
+| `map` | text of at most 255 bytes | 256 bytes or more refuse. Not checked against the game data. |
+| `difficulty`, `commander_death` | number, 0 to 2 | `commander_death` is a mission line; it is accepted under every game type here. |
+| `mapping`, `line_of_sight`, `los_type` | number, 0 to 1 | Mission lines. |
+| `start_positions` | the word `fixed` or `random` | Mission line (remembered before the value is checked). |
+| `player_slots` | number, 2 to 10 | One line only. Mission line. |
+| `local_player` | number, 0 to 9 | The last line is the key; its line is remembered. |
+| `frontend` | number, 0 to 1 | One line only (`frontend 0` twice is refused). |
+| `after_end` | number, 1 to 1000 | One line only. |
+| `save` | number from 1 | One line only. |
+| `load` | 1 to 63 bytes, each an ASCII letter, digit, `-` or `_` | One line only. A value with a blank or dot is refused. |
+| `screen` | two numbers split at blanks | One line only; the pair must be one of 640 480, 800 600, 1024 768, 1280 1024, 1600 1200; one number, three numbers, or another pair refuse the line. |
+| `frames` | one or more numbers split at blanks | One line only. Each number from 1, each above the one before, at most 64 numbers (the 65th refuses the line). |
+| `debug_keys` | number, 0 to 1 | |
+| `pathfinder` | `default` or `hpa` | One line only. Exact words. |
+| `ai` | `default` or `idle` | One line only. Exact words. |
+| `block_bytes` | number: 0, or a multiple of 65536 from 33554432 to 268435456 | |
+| `search_steps` | number, 0 to 2147483647 | |
+| `quirks` | a quirk spec (below) | A later line replaces. |
+| `quirks_reach` | below | |
+| `roundtrip` | number from 1 | Up to 16 lines: the 17th refuses its line, whatever its value. Equal ticks are allowed. |
+| `record` | below | |
+| `order`, `spawn`, `console`, `input` | script lines, part P5 | At most 256, 256, 256 and 1024 lines; the next one refuses its line, whatever it holds. |
+| `player<N>.<field>` | part P4 | |
+
+Every other key is refused. The keys `ticks`, `map`, `order`... are all lower case; none has an alias.
+
+**Quirk spec** (the value of `quirks`). Split the value at white space. The first word must be `3.1c` or `recommended`. Every later word is `+` or `-` and then a flag name of the kit (kit:interfaces/quirks.h): `units.ignore-null-death-record`, `ai.patrol-null-enemy-skip`, `units.skip-empty-yardmap`, `util.bound-language-copy`, `units.render-pose-reads`, `units.hover-bob-wall-clock`, `frontend.bound-logo-select`, `players.rank-compaction-per-tick`, `units.initial-order-missing-field-zero`. Anything else refuses the line (an unknown preset, a word with no sign, an unknown or empty name). Words longer than 95 bytes are cut to 95 before they are compared. The words joined by single spaces must be at most 511 bytes, else the line is refused. The kept spec is those words joined by single spaces (default `3.1c`).
+
+**`quirks_reach`.** The value is read as: an optional sign and decimal digits (no `0x`, no octal: `010` is ten), then white space or nothing, then a word of non-white-space bytes (at most the first 63 are read; the rest of the value is ignored). No digits or no word refuses the line. The tick (32 bits; `-` negates modulo 2^32) must not be 0. The word must be `units.ignore-null-death-record`, `ai.patrol-null-enemy-skip` or `units.skip-empty-yardmap`; the tick and word are then kept. A word that is none of the three refuses the line unless an earlier `quirks_reach` line in the file already named one of the three (then the line is accepted and keeps nothing; the earlier tick and word stay). So `5units.skip-empty-yardmap` is tick 5 and that flag. Vectors: `quirks_reach_no_guard`, `quirks_reach_tick_0`, `quirks_reach_missing_flag`.
+
+**`record`.** `<subsystem> [<first> <last>] [phase] [load]`, the words split at white space, in that order only. `<subsystem>` is one of the 17 subsystem names of kit:data/replay_schema.json other than `econworld` and `pathworld` (`wind_meteors`, `economy`, `features`, `ai`, `pathfinding`, `weapons`, `targeting`, `los_radar`, `orders`, `units`, `players`, `map`, `scripts`, `movement`, `mission`, `files`, `network`); a first word longer than 31 bytes is cut at 31 and so is refused. `<first>` and `<last>` are two numbers of decimal digits with an optional sign (read as 32 bits unsigned, `-` negating; no hex or octal), both present or both absent; `<last>` must not be below `<first>` (`<first>` 0 is accepted). `phase` is allowed for `features`, `units` and `players` only (kit:docs/replay-format.md, "The phase driver"). `load` may follow. Nothing may remain. The line is refused for a missing or unknown subsystem, a window that does not read as two numbers, a backward window, `phase` on another subsystem, any extra word, and a subsystem that an earlier `record` line of the file already named. The ticks of a window are not compared with `ticks`. Vectors: `record_bad_subsystem`, `record_window_backwards`, `record_subsystem_twice`, `ok_record_quirks`.
+
+##### P4. The per-player keys
+
+A key is `player`, one digit N, a dot, and a field. `player10.controller`, `player0` (no dot) and `player0.` are unknown keys. Reading any `player<N>.<field>` line makes slot N *named* (whatever the field's value, as long as the line is accepted). A slot no accepted line names is open. A later line for the same field replaces the earlier one.
+
+| Field | Value | Default | Line remembered |
+| --- | --- | --- | --- |
+| `controller` | the word `ai` or `human` (exact) | `ai` | no |
+| `side` | text, at most 63 bytes | none (kept as written, not checked against the game's sides) | no |
+| `team` | number, 0 to 5 | 5 | no |
+| `color` | number, 0 to 9 | N | no |
+| `metal`, `energy` | any number | 1000 | yes |
+| `remote` | number, 0 to 1 | 0 | yes |
+| `metal_storage`, `energy_storage` | any number | none | yes |
+| `share_metal`, `share_energy` | any number | none | yes |
+| `share_mapping` | number, 0 to 1 | none | yes |
+
+Any other field refuses the line. "Line remembered" is the line of the last accepted line of that field, kept even when its value is 0; part P7 names it. A slot is *human* when its last `controller` line says `human`, and *remote* when its last `remote` line says 1.
+
+##### P5. The script lines
+
+Words are split at blanks. A "tick" is a number (part P2); "slot" is one digit.
+
+**`order <tick> <selector> <kind> <target...>`.** The tick is at least 1. A selector is `<d>:all` or `<d>:<type>:<n>`: `d` one digit, a colon right after it; `<type>` 1 to 39 bytes with no blank and no colon (any characters, any case; `all` is the word only when it is the whole rest after the first colon, so `0:all:3` is type `all`, n 3); `<n>` by the decimal reader from 1 to 4000 (with nothing missing: `0:armcom:` is refused). A `+` may precede the kind and is dropped. The kinds, exact lower case: `move`, `attack`, `build`, `patrol`, `guard`, `reclaim`, `dgun`, `unload`, `load`, `repair`, `teleport`, `capture`, `stop`, `cloak`, `activate`, `deactivate`, `movestate`, `firestate`, `selfdestruct`, `qbuild`; another word (a bare `+` too) refuses the line. After the kind:
+
+- `stop`, `activate`, `deactivate`, `selfdestruct`: no more words.
+- `cloak`: one word, `on` or `off`, then no more.
+- `movestate`, `firestate`: one word, one byte `0`, `1` or `2`, then no more.
+- `qbuild`: a unit type word of at most 39 bytes, then optionally a count (a number, part P2, from 1 to 99, so `0x10` is 16), then no more.
+- `build`: a unit type word of at most 39 bytes, then two coordinates.
+- every other kind: a target, either two coordinates or one selector. The target is a selector when its first word contains a colon (for `build` it never is). A target selector must not be `<d>:all`. Nothing may follow.
+- A *coordinate* is by the decimal reader, from 0 to 65535 (`-1`, `65536` and a missing second coordinate are refused; `+5` and `-0` are accepted).
+
+Every kind takes either target form here (a selector for `dgun` or `teleport` is accepted); the unit type names, the unit counts and what a unit can do are not checked.
+
+**`spawn <tick> <slot> <unit type> <x> <z>`.** Exactly five words. Tick at least 1; slot one digit 0 to 9 (so `10` is refused); the unit type any word of at most 39 bytes; two coordinates as above.
+
+**`console <tick> +<command> [arguments]`.** After the tick word (number, at least 1) and any blanks the next byte must be `+`. The rest of the value from that `+` is at most 79 bytes. After the `+`, blanks are skipped and the command word (up to the next blank) must have 1 to 39 bytes: `console 2 +` is refused. The command is not looked up: an unknown command is accepted at Setup. Tick word attached to the `+` (`5+give`) is refused.
+
+**`input <tick> <event>`** or **`input <tick>.<frame> <event>`.** A word with a dot: the frame is the part after the first dot and is a number from 1 (its text may not hold another dot), the tick the part before it, a number. Tick is at least 1, or 0 when a frame is given (the frontend check of part P7 decides whether 0 may stay). At least two words are needed. The event:
+
+- `key down <key>` or `key up <key>`. `<key>` is one of `shift`, `ctrl`, `alt`, `esc`; or `f` followed by one or two digits whose value is 1 to 12 (`f1`, `f12`, `f01`; `f13` and `f012` are refused here and then fail as numbers); or one ASCII letter (any case) or one digit; or a number from 1 to 255. `input 2 key down 300` is refused; `Shift` is read as a number and refused.
+- `char <c>`: one byte of any value (letters, digits, symbols, high bytes), or a number from 1 to 255 (`256` and `0` are refused).
+- `mouse move <x> <y>`, `mouse left down <x> <y>`, `mouse left up <x> <y>`, `mouse right down <x> <y>`, `mouse right up <x> <y>`. `x` and `y` are numbers (part P2) up to 2147483647. Whether they lie in the window is a check of part P7.
+- Anything else (a word other than `key`, `char`, `mouse`, a missing word, a missing position, an extra word) refuses the line. The 1025th `input` line is refused, whatever it holds.
+
+##### P6. What the script lines are checked for here and not
+
+Not checked at Setup: that a map, campaign, side, unit type, console command or a selector names anything in the game data or at its tick; that an `order` target slot is human; that `commander_death` is set only under a game type that allows it. The vectors accept `order 7 0:armcom:1 build armsolr 200 200` and `game_type 1` with `campaign "Arm"` and `map Training` (kit file `ok_orders_spawns_console`, `ok_game_type_1`).
+
+##### P7. The checks across lines, in order
+
+A file whose lines were all read is checked as follows. The first check that fails ends it; a check that names a line names the line given; a check that names no line is refusal with line 0. The "last line" of a key is its last accepted line.
+
+**A. Whatever the file.**
+1. `after_end` present and `steps_per_frame` (last value, default 1) not 1: the `after_end` line.
+2. `screen` present and `frontend` 1: the `screen` line.
+3. `screen` present and a `load` line present: the `screen` line.
+4. An `input` mouse line (any of the five) with `x` at or above the screen width or `y` at or above its height (640 by 480 unless a `screen` line gives another): the first such line in file order. Applies to frontend and load files too.
+
+Then one of three branches, chosen by the last `frontend` line being 1, else by a `load` line being present, else the third.
+
+**B. `frontend 1`.**
+1. A `load` line: its line (the last accepted one is the only one, `load` takes one line).
+2. The menu line, if any: its line (vector `frontend_order_ignored_line`, `check_frontend_with_map`).
+3. No `ticks` line: line 0.
+4. Frames check (E1).
+5. Inputs check (E4).
+6. Console check (E3).
+7. A `roundtrip` tick above `ticks`: line 0.
+
+**C. A `load` line present (and not `frontend 1`).**
+1. The decided line, if any: its line.
+2. No `ticks` line: line 0.
+3. Frames check (E1).
+Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rules of E4 and the `record` windows are not (the lines were read in full only for the keys not in the decided list).
+
+**D. Otherwise (the match is set up by the file).**
+1. Fewer than two named slots: line 0.
+2. `player_slots` present and some slot from that value to 9 named: the `player_slots` line (the lowest such slot is the one meant; the line is the same).
+3. No `ticks` line: line 0.
+4. No `map` line: line 0.
+5. Frames check (E1).
+6. Game type (the last `game_type`, default 2):
+   - 1: no `campaign` line: line 0. Then the first of these that was given, in this order, names its last line: `commander_death`, `mapping`, `line_of_sight`, `los_type`, `start_positions`, `player_slots`; then for slot 0 up to 9 each slot's `metal` line and then its `energy` line.
+   - other than 1: a `campaign` line: that line.
+7. Remote slots, for slot 0 to 9 in order, each slot's checks in the order listed:
+   - not remote: a `metal_storage` line, then an `energy_storage` line: that line.
+   - remote: if not human, or the game type is not 3, or the slot is the last `local_player` value: the slot's last `remote` line; then its `share_metal`, `share_energy`, `share_mapping` lines in that order: that line.
+   After all slots, if no slot is remote: every slot's `share_metal`, `share_energy`, `share_mapping` lines in slot order, each of the three in that order: that line. If some slot is remote, there is no `local_player` line and the default local player (part P9) is a remote slot: line 0.
+8. Orders, in file order, each: a slot in its selector or target that is not named (the selector's first, then the target's); the order's slot not human; the order's slot remote; the order's tick above `ticks`. The line of that order.
+9. Spawns, in file order, each: the slot not named; the slot remote; the tick above `ticks`. That line.
+10. Consoles (E3).
+11. Inputs (E4).
+12. `save` above `ticks`: the `save` line.
+13. A `roundtrip` tick above `ticks`: line 0.
+14. A `local_player` line whose slot is not named: the `local_player` line.
+
+**E. The shared checks.**
+- E1 frames: the largest `frames` tick is at least `ticks`: the `frames` line.
+- E3 consoles: the first `console` line, in file order, whose tick is above `ticks`.
+- E4 inputs: for each `input` line in file order: tick above `ticks`; or a frame given, tick equal to `ticks` and no `after_end` line; or tick 0 and not `frontend 1`; or an earlier `input` line with the same tick, the same frame (0 when none) and the same class (mouse lines against mouse lines, key and char lines against key and char lines): that line. Then, for each release line (`mouse left up`, `mouse right up`) in file order: the press is the `mouse left down` (`mouse right down` for a right release) line with the highest tick not above the release's tick (the first in file order among equal ticks); with no press, or the ticks at most 1 apart, the release is fine; otherwise some `mouse move` line with a tick strictly between the two ticks and `x` or `y` at least 32 away from the press's position must exist (frames are not compared), else the release line is refused. Last: any input line present and `steps_per_frame` not 1: the first `input` line in file order.
+
+Evidence: vectors `check_*`, `input_*`, `order_*`, `spawn_*`, `console_*`, `whole_*`.
+
+##### P8. The result
+
+`Setup` returns 0 for a file that passes every check, and 2 otherwise; for 2 the line word is the line the first failing step names (part P1 for a line that could not be read, part P7 else), or 0. A line that cannot be read always comes before every check of part P7: "when a file has a wrong line the refusal names the first one and no whole-file check runs". Among the checks of part P7 the order above holds, and a check that names line 0 ends the checks like any other (the later ones do not run, so a file with a roundtrip past `ticks` and a `local_player` that is not named gives line 0). The vectors never combine two whole-file checks, so only the order above, from the reference, says which comes first.
+
+##### P9. What it keeps, and the seat
+
+Kept for the later slots (kit:docs/module-abi.md section 19, "Setup": the match keys of kit:docs/scenario-format.md sections 3.1 to 3.4 and 3.7), with the value that the last accepted line gives, else the default. In a load-ahead file the keys of the decided list are not kept; in a `frontend 1` file the menu line refuses them, so none is kept.
+
+| Key | Kept as | Default |
+| --- | --- | --- |
+| `game_seed`, `crt_seed`, `view_seed` | 32 bits | 1 |
+| `fpu_control_word` | 32 bits | 0x9001F |
+| `ticks` | 32 bits, at least 1 | none (required) |
+| `steps_per_frame` | 1 to 8 | 1 |
+| `game_type` | 1 to 3 | 2 |
+| `campaign` | text (quotes removed as in part P3) | none |
+| `map` | text | none (required, except `frontend 1` and `load` files) |
+| `difficulty` | 0 to 2 | 1 |
+| `commander_death` | 0 to 2 | 1 |
+| `mapping`, `line_of_sight`, `los_type` | 0 or 1 | 1 |
+| `start_positions` | `fixed` or `random` | `fixed` |
+| `player_slots` | 2 to 10 | absent: the highest named slot plus one |
+| `local_player` | 0 to 9 | absent (see the seat) |
+| `frontend` | 0 or 1 | 0 |
+| `after_end` | 1 to 1000 | absent |
+| `screen` | width, height | 640 480 |
+| `frames` | up to 64 ticks, ascending | none |
+| `quirks` | the spec, normalised | `3.1c` |
+| `debug_keys` | 0 or 1 | 0 |
+| `pathfinder` | `default` or `hpa` | `default` |
+| `ai` | `default` or `idle` | `default` |
+| `block_bytes` | 32 bits | 0 |
+| `search_steps` | 0 to 2147483647 | 0 |
+| `quirks_tamper` | 32-bit tick | absent |
+| `quirks_reach` | tick and flag | absent |
+| `player<N>.controller` | `ai` or `human` | `ai` (slot open unless named) |
+| `player<N>.side` | text | none (the game gives side N mod 2) |
+| `player<N>.team` | 0 to 5 | 5 |
+| `player<N>.color` | 0 to 9 | N |
+| `player<N>.metal`, `.energy` | 32 bits | 1000 |
+| `player<N>.remote` | 0 or 1 | 0 |
+| `player<N>.metal_storage`, `.energy_storage`, `.share_metal`, `.share_energy` | 32 bits | absent |
+| `player<N>.share_mapping` | 0 or 1 | absent |
+
+Which slots are named is kept too. Not kept: the lines of `order`, `spawn`, `console`, `input`, `record`, `roundtrip`, `save` and `load` (checked and dropped).
+
+**The seat.** `seat` -1 gives the `local_player` value when the file has that line, else the lowest slot that is named, human and not remote, else 0. A `seat` from 0 to 7 replaces that value (the checks above never use `seat`: they use the `local_player` line only). The seat is written to `Game.localPlayer` and `Game.playerIndex` only for an accepted file with no `frontend 1` (an absent `frontend` line or `frontend 0`) and no `load` line; the vectors' `local` is that value for seat -1. For an accepted `frontend 1` file or `load` file, and for any refusal, neither field is written and a vector has no `local`.
+
+Examples of the default (vectors): slots 0 and 1 ai and slot 2 human gives 2; slots 3 and 5 both ai gives 0; slot 0 human and remote with slot 1 human gives 1; `local_player 1` gives 1.
+
+##### P10. Accepted though odd, and not judged
+
+Accepted, with vector evidence: `roundtrip 3` twice; `save 4` with `frames 2 5` and `steps_per_frame 2`; a second `ticks` or `map` or `difficulty` line that replaces (`dup_ticks_replaces`, `ok_later_line_replaces`); numbers in hex and octal (`ok_numbers_hex_octal`); `player9.controller ai` with no `player_slots`; `local_player` naming an `ai` slot; a `load` file with only `ticks` and `load` (`ok_load`); a `frontend 1` file with `input 0.1 key down a`; a release after a drag of 32 or more units (`input_release_with_drag`).
+
+Refused although it looks harmless (vectors): `frontend 0` twice; `map` in a file with `frontend 1` (line of the `map` line, `check_frontend_with_map`) or with a `load` line (`check_load_with_map`, line 2, the first decided line); `player0.controller robot` in a file with `load` is accepted by value checking but refused as decided (`load_ignores_player_keys`, line 3).
+
+Outside the contract (no vector, not judged): the `Setup` result for a `len` above 327680; every byte-level detail of part P1 (CR, 0x1A, NUL, cuts at 511 bytes); numbers beyond 32 bits; a quirk spec above 511 bytes; `quirks_reach` forms other than the plain `<tick> <flag>`; `record` words other than the plain forms; any seat other than -1 or 0 to 7; the wording of refusals.
+
+### 4.12 `Next(out, cap)`
+
+The host calls it after `Setup` returned 0, until it returns 0 (`kit:docs/module-abi.md`, section 19, "Next", which gives the buffer, the record's words and the refusals; they are not repeated here). It calls no import but `Fail` and `Log`, draws no random number, and changes the block only as 4.12's kept words and allocations say (the plan's progress; the texts, records, output records and regions of the plan). A `Next` before `Setup` returned 0, after the load is done, or with a batch past `cap`, and the other refusals of the kit, end the run as the kit says.
+
+
+
+##### N1. What the module reads
+
+From the match keys that `Setup` kept (`kit:docs/scenario-format.md` sections 3.1 to 3.4 and 3.7), and from the block as the earlier batches leave it:
+
+| Value | Where it comes from |
+| --- | --- |
+| frontend | the key `frontend` (0 when there is no line): 1 means no plan |
+| a saved game | whether the file has a `load` line: it means no plan |
+| the game type | the key `game_type` (2 when there is no line): 1, 2 or 3 |
+| the campaign name | the key `campaign`, `game_type` 1 only (`Setup` has refused a `game_type` 1 file with none, and a `campaign` line in any other game type) |
+| the map name | the key `map`: under `game_type` 1, the mission's name in the campaign |
+| the seat | not read by `Next`: `Setup` has written it to `Game.localPlayer` and `Game.playerIndex` (part N7) |
+| the map size | `Game.width` and `Game.height` (4-byte `int` words), read when the batch of `pathfinding.RegionSize` is written; `los_radar.LoadTntMap` has set them |
+| the unit slots | `Game.poolCount` (a 2-byte unsigned word, read as its value), read at the same point; `units.AllocateUnitMemory` has set it (`kit:docs/schedule.md`, "The load", step 9: 10 times the units a player may have, and one more) |
+| the players | the player count: it is the number of slots that some `player<N>.*` key names (`kit:docs/scenario-format.md` section 3.2): open slots below `player_slots` do not count. Every one of the 44 lists of the vectors has it so |
+| the class count | the result of `units.GetMovementLimits`, from the result word |
+| the movement classes present | the 32 results of `engine.MoveClass`, each from the result word |
+| the region sizes | the results of the four `RegionSize` records, each from the result word |
+
+Nothing else varies. The class count is 15 in every vector and the classes 0 to 14 are present (the rest are not), because the game data decides it, not the scenario; the module takes both from the results and states no 15 itself.
+
+##### N2. When there is no plan
+
+`Next` returns 0 at its first call, writing nothing, when the file has `frontend 1` (the value is read as a number, so `0x1` counts) or has a `load` line. 15 of the 178 stored scenarios are so: 11 with `frontend 1`, 4 with `load`. Any other accepted file has the plan of part N3, 163 of the stored scenarios: 133 of `game_type` 2 (the default), 17 of `game_type` 1, 13 of `game_type` 3.
+
+##### N3. The records, in order
+
+A record is the 10 words of `kit:docs/module-abi.md` section 19. Word 2 is 0 except where the table gives it, word 3 is the argument count in bits 0 to 3 with the kind of each argument (0 `int`, 1 `block offset`) from bit 4 on, two bits each; words 4 to 9 are the arguments, unused words 0. The slots are `entry.Slot`.
+
+| # | Slot | Arguments | Flags (word 2) | Word 3 | Condition |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `units.RefreshUnitInfo` | none | 0 | 0 | always |
+| 2 | `mission.SetMissionType` | the game type (`int`) | 0 | 1 | always |
+| 3 | `mission.LoadCampaign` | the campaign name (`block offset` of a text) | 0 | 17 | `game_type` 1 only |
+| 4 | `mission.LoadMissionByName` | the map name (`block offset` of a text) | 0 | 17 | always |
+| 5 | `features.LoadFeatureFileList` | none | 17 (bit 0, kind 1) | 0 | always |
+| 6 to 15 | `units.InitUnitCategories`, `features.NopAfterFeatureEnum`, `weapons.AllocWeaponArray`, `weapons.LoadWeaponTypes`, `los_radar.LoadTntMap`, `units.LoadUnitTypes`, `units.LoadDownloadMenus`, `units.AllocateUnitMemory`, `features.ResolveFeatureLinks`, `features.FreeFeatureFileList` | none | 0 | 0 | always, in this order |
+| 16 | `units.GetMovementLimits` | the output records (`block offset`), 32 (`int`) | 0 | 18 | always |
+| 17 | `map.BuildAllPassMaps` | the same output records (`block offset`), the class count (`int`) | 0 | 18 | always |
+| 18 | `wind_meteors.Apply` | the event (`block offset`), 4 (`int`) | 0 | 18 | always |
+| 19 | `wind_meteors.UpdateWind` | 1 (`int`) | 0 | 1 | always |
+| 20 | `wind_meteors.InitMeteors` | none | 0 | 0 | always |
+| 21 | `los_radar.InitRadar` | none | 0 | 0 | always |
+| 22 to 53 | `engine.MoveClass` | the class number, 0 to 31 in order (`int`) | 0 | 1 | always, all 32 whatever the class count |
+| 54 | `pathfinding.RegionSize` | the PathMapInfo record (`block offset`) | 0 | 17 | always |
+| 55 | `economy.RegionSize` | the EconMapInfo record | 0 | 17 | always |
+| 56 | `players.RegionSize` | the PlayersMapInfo record | 0 | 17 | always |
+| 57 | `los_radar.RegionSize` | the LosRadarMapInfo record | 0 | 17 | always |
+| 58 | `economy.Init` | the EconMapInfo record, the economy region (`block offset`s), the economy size (`int`) | 0 | 83 | always |
+| 59 | `los_radar.Init` | the LosRadarMapInfo record, the los_radar region, the los_radar size | 0 | 83 | always |
+| 60 | `players.Init` | the PlayersMapInfo record, the players region, the players size | 0 | 83 | always |
+| 61 | `players.InitPlayers` | none | 0 | 0 | always |
+| 62 | `pathfinding.Init` | the PathMapInfo record, the pathfinding region, the pathfinding size | 0 | 83 | always |
+| 63 | `weapons.InitExplosions` | none | 0 | 0 | always |
+| 64 | `players.InitPlayerResources` | none | 0 | 0 | `game_type` 2 only |
+| 65 | `players.UpdatePlayersOnStream` | 1 (`int`) | 18 (bit 1, kind 1) | 1 | always |
+| 66 | `players.InitPlayerResources` | none | 0 | 0 | always |
+| 67 | `players.RebuildAIFeatureCells` | none | 0 | 0 | always |
+
+(The numbers count a `game_type` 2 plan from 1; one without a row drops out and the later ones move up.) A plan has so 66 records for `game_type` 1 (row 3 in, row 64 out) and for `game_type` 2 (row 3 out, row 64 in), and 65 for `game_type` 3 (both out). Their rendered lines are those plus the two lines of part N7: 68, 68 and 67, the call counts of the vectors. The flag word 17 is on exactly one record and 18 on exactly one: the bracket opens at the first slot of the 27 steps and closes at the last record of the players phase on the load stream (`kit:docs/module-abi.md` section 18.4). `LoadBegin`, `LoadEnd` and the class word table are the host's and never records. The variations between the three game types are exactly row 3 (`game_type` 1), row 64 (`game_type` 2) and the integer of row 2; no other key (players, map, size, difficulty, quirks, seeds, `screen`, `block_bytes`) changes a record's slot or argument kind, and only the words of part N5 change a record's value.
+
+##### N4. Batches
+
+The module ends a batch after each record whose result part N6 says is read, and after `weapons.InitExplosions`, which carries no result but sits before the host's start units. A call of `Next` writes one batch and returns its count; the host makes the calls, writes the last record's result into word 0 of the buffer, and calls again. The batches are:
+
+1. rows 1 to 4 (3 or 4 records), ended by `mission.LoadMissionByName`;
+2. rows 5 to 16 (12 records), ended by `units.GetMovementLimits`;
+3. rows 17 to 21 and `engine.MoveClass(0)` (6 records);
+4. `engine.MoveClass(1)` to `engine.MoveClass(31)`, one record each (31 batches);
+5. each of the four `RegionSize` records alone (4 batches);
+6. rows 58 to 63 (6 records), ended by `weapons.InitExplosions`: the host makes the start units after it and before the next call;
+7. rows 64 to 67 (3 or 4 records).
+
+A call after batch 7 returns 0 and writes nothing. In all, 40 calls return records (the same 40 for every scenario that has a plan) and the 41st returns 0. A batch holds at most (`cap` - 4) / 40 records: with the smallest `cap`, 44, one. A batch that would hold more is cut at that count, and the records after it start the next batch; the result word then carries the cut record's result, 0 for a slot that returns nothing. A cut falls only inside a run of records that read no result, so the module never needs the result of a cut record.
+
+##### N5. The arguments
+
+- **Texts.** The text of a name is the bytes of the `map` value, or of the `campaign` value, with no NUL, and a NUL after it, written by the module in a block allocation of its own (`SimAlloc`, size the length plus 1) before the batch that names it; the argument is its block offset. The map name is the `map` line's value as `kit:docs/scenario-format.md` section 1 gives a value (the rest of the line with its leading and trailing blanks removed), unchanged in case and inner spacing; under `game_type` 1 it is the mission's name (`1: The Commander Reactivated...`). The campaign name is the `campaign` line's value likewise, except that a value of 2 bytes or more that starts and ends with a double quote is the bytes between the two quotes exactly, a trailing space included (`campaign "Core Campaign - Core Contingency "` gives `Core Campaign - Core Contingency `, with its space) and a value with no quotes has its trailing blanks removed as any value does (`Core Campaign`). A later `map` or `campaign` line replaces an earlier one (`kit:docs/scenario-format.md` section 1), so the last is the name. `Setup` refuses an empty quoted name, and a value of 256 bytes or more (the kit states neither in the format page).
+- **The output records of `units.GetMovementLimits`.** 32 MapMoveLimits records of `kit:interfaces/map.h` (16 bytes each, 512 bytes), in a block allocation of the module's own, zeroed (`SimAlloc`), which the slot fills for as many classes as there are and leaves the rest of zero. Rows 16 and 17 name the same allocation. Row 17's count is the result of row 16, read from the result word at the start of batch 3, in decimal in the line.
+- **The wind event.** A block allocation of 4 bytes holding the word 69 (`WIND_METEORS_RESET`, `kit:interfaces/wind_meteors.h`): a WindMeteorsEventHeader with its `kind` and nothing after it. Row 18's size argument is 4.
+- **The map info records.** Written by the module before the batch that names them, in block allocations (`SimAlloc`), each field a 4-byte little-endian `int` in the order of the kit's header, and the same allocation named by the `RegionSize` and the `Init` of its entry:
+  - PathMapInfo (16 bytes, `kit:interfaces/pathfinding.h`): `width` = `Game.width`, `height` = `Game.height`, `unitSlots` = `Game.poolCount`, `moveClassCount` = the number of the 32 `engine.MoveClass` results that were not 0 (the result word's value, tested against 0, one per record). It is not the result of `units.GetMovementLimits`; the two are equal in every vector;
+  - EconMapInfo (8 bytes, `kit:interfaces/economy.h`): `unitSlots` = `Game.poolCount`, `playerCount` = the player count;
+  - PlayersMapInfo (4 bytes, `kit:interfaces/players.h`): `playerCount` = the player count;
+  - LosRadarMapInfo (4 bytes, `kit:interfaces/los_radar.h`): `unitSlots` = `Game.poolCount`.
+  The four are read from the block when batch 5 of each is written: `Game.width`, `Game.height` and `Game.poolCount` do not change between the first `RegionSize` and the last, and the PathMapInfo needs the 32nd `MoveClass` result, so it is written after it.
+- **The regions.** Each `Init` takes a region of the size of its own `RegionSize` result, which the module takes with `SimAlloc` (zeroed) just before the batch that names it, in the order economy, los_radar, players, pathfinding; the region's argument is its block offset and the size argument (`int`) the result, unchanged. The module makes no other region and picks no size of its own: a `RegionSize` result of 0 gives a region of `SimAlloc(0)` and a size 0. The names of the lines (`Economy region`, `LosRadar region`, `Players region`, `AISearch region`) are the tags the in-repo engine gives the allocations; they are not in a record, and `SimAllocTagged` with them or `SimAlloc` without is not seen. The regions are allocated after the PathMapInfo, EconMapInfo, PlayersMapInfo and LosRadarMapInfo and the output records, and each stays until the match ends (`kit:docs/module-abi.md` section 12 holds for the progress the module keeps: the four results and the running class count are in the block).
+- **The seat and the start units are not records** (part N7).
+
+##### N6. The result word
+
+The module reads word 0 at the start of a call, before it writes anything, and uses it only after a record that ends a batch for a result: `mission.LoadMissionByName` (1 loaded, 0 not), `units.GetMovementLimits` (the class count, 0 to 32), `engine.MoveClass` (0 for no class, else not 0; the line's 1 is the test "not 0"), and each of the four `RegionSize` (the size in bytes). It keeps in the block what a later call still needs: the class count, the running count of present classes, and the four sizes. The result of any other record is 0 or ignored. The first call of the load sees word 0 as 0.
+
+##### N7. The seat and the start units
+
+- `Setup` (not `Next`) decides the seat: `Game.localPlayer` and `Game.playerIndex` take the `seat` argument when it is 0 to 7, else the `local_player` key, else the lowest-numbered slot that a `player<N>.*` key names whose `controller` is `human` (the controller is `ai` when no key says) and whose `remote` is not 1, else 0 (`kit:docs/module-abi.md` section 19, "Setup"; `kit:reference/core/engine_setup.json` `parse` results show it as `local`). A file with `frontend 1` or a `load` line leaves them unwritten. The plan's `seat N` line is that value, written between the records of rows 4 and 5, and is not a record.
+- The line `start units` sits after row 63 and before row 64 (or 65): it marks where the host makes the start units (a skirmish's commanders; the campaign's units). It is not a record and has no argument; it is the reason batch 6 ends where it does.
+
+##### N8. Rendering for the core gate
+
+Each record is a line `entry.Slot(args)`, the arguments joined by `, `: an `int` in decimal; a text as `block text "T"`; the output records `block limits`; the event `block event WIND_METEORS_RESET`; a map info record of a `RegionSize` as `block NAME{w1,w2,...}` with its fields in decimal, and of an `Init` as `block NAME`; a region as `block region "TAG"` followed by the argument `size`. A result shows as ` = R` after the arguments for `mission.LoadMissionByName` (1 or 0), `units.GetMovementLimits` (the count) and `engine.MoveClass` (1 or 0). `[open 1] ` starts the line of row 5 and ` [close 1]` ends that of row 65. A line of the plan is then, for example (`game_type` 2, the map "The Pass"): `pathfinding.RegionSize(block PathMapInfo{224,102,2501,15})`. `kit:reference/core/engine_setup.json` has the 44 lists and 178 digests that follow from this section and the per-map values they imply: `Game.width`, `Game.height`, `Game.poolCount`, the class count and the 32 `engine.MoveClass` results.
+
+The map name, the number of players and a unit-slot count of 2001 for the mission "1: The Commander Reactivated..." of the campaign "Core Campaign" (every other scenario 2501) are the only per-scenario values that reach a record's words.
 
 ## 5. Exactness
 
@@ -733,6 +1099,10 @@ Examples 1 to 4 and 13 to 20 are vectors of the kit's core gate that run the mod
 21. **Recorded reads.** `kit:tests/replay/wind_meteors/meteors-hailstorm.txt`: `BuildDataPath "gamedata" "meteor" "tdf" = "gamedata\\meteor.tdf"`, `TdfFile_LoadFile` of that path gives 1, `TdfFile_SelectRecord` of `Default` gives 1, and `TdfRecord_GetFieldInt` of `MeteorRadius` with the default 0 gives 300 (the replayer
     answers them; the host vectors above make the module do it).
 
+22. **A refusal.** `kit:docs/core-gate.md`, "engine_setup": a file that gives `difficulty 3` on its fifth line gives `{"status": 2, "line": 5}`; one with no `ticks` line gives `{"status": 2, "line": 0}`. Two wrong lines give the first (vector `two_errors_first_named`).
+23. **The local player.** A file whose slots 0 and 1 are `ai` and slot 2 `human` gives `{"status": 0, "local": 2}`; slots 3 and 5 both `ai` give `local` 0; slot 0 `human` and `remote` with slot 1 `human` gives 1; a `local_player 1` line gives 1 (vectors of `parse_accepted`). A `frontend 1` file gives `{"status": 0}` with no `local`.
+24. **A plan.** `kit:reference/core/engine_setup.json`, `plan-list` of `duel-great-divide`: 68 lines, from `units.RefreshUnitInfo()`, `mission.SetMissionType(2)`, `mission.LoadMissionByName(block text "Great Divide") = 1` and `seat 0` to `players.RebuildAIFeatureCells()`; `[open 1]` starts the line of `features.LoadFeatureFileList()`, the 32 `engine.MoveClass` lines read 1 for classes 0 to 14 and 0 for the rest, and the same scenario with the seat 1 (`plan_seat`) differs in its `seat 1` line alone.
+
 The recordings do call `SimAllocTagged`, `SimRealloc` of a live address, 13 of the 22 network slots and `SendScriptCall*` (which return 0), but the
 replayer answers those calls, so they do not judge the module. The parser slots are judged the same way: by a core that embeds the module, by the kit's TDF fixtures (`kit:reference/core/host/tdf/`) through the `host` vectors of examples 13 to 20, and by what the recordings of `wind_meteors`, `weapons`, `features` and `los_radar` carry of their answers. The world view slots are judged by a core that embeds this module and plays a scenario, and by what the recordings and the core gate's `host` vectors carry of their answers: the walk vectors (example 10) and the query vectors judge every world view answer that a module of the reference reads, and the kit's replay core answers each world view call but `econworld.Emit`, `pathworld.BeginSearch`, `pathworld.EndSearch`, `MoveClass`, `LineOfSight` and `TerrainPass` once a recording's lines have run out (`kit:docs/core-gate.md`, "The world view vectors"). A nonzero `SearchStepLimit` is judged by the vector `path_search_steps`, and `SharingEnabled` of a test-mode run whose scenario has a remote slot by the `play` traces of the scenarios that have one. Unrecorded, so unjudged: `MoveClass`, `LineOfSight` and `TerrainPass`, which have one reader, the HPA* pathfinder demo, and which no vector judges (`kit:docs/module-abi.md`, section 19, "What no vector judges"), and `PathUnitState.player`, which `UnitState` fills and which 3.1c's pathfinder never reads. Still judged by no recording or vector
 (`kit:docs/core-gate.md`, "Known limits", is the kit's own list): the point at which a block runs out (only a request larger than the block, `alloc_past_block`, and a free chunk that serves a request, `free_chunk_reused`, are judged), a long churn of mixed sizes in a nearly full block, the 22 network stubs (only the check of their pointer arguments is judged, `weapon_fire_origin` and the other refusal vectors), the capture and restore of a block (`alloc_dirty_again` judges what a restore must keep true of the allocator), and what `LoadEnd` at depth 0 does to the mark (`load-end-at-depth-0` leaves it unjudged).
@@ -743,7 +1113,7 @@ address of `GetGafSequenceFrame` that is not a load address; the index a cursor 
 
 ## 8. Kit version
 
-Kit `interfaces-v267` and `reference-traces-v128`. The interface is `kit:interfaces/engine.h`, version 1.2, and the contract
+Kit `interfaces-v276` and `reference-traces-v133`. The interface is `kit:interfaces/engine.h`, version 1.5, and the contract
 of the module is `kit:docs/module-abi.md`, section 19. `services` 4.8, `network` 2, `sim_events` 1.0, `rand_stream` 1.0.
 `econworld` 5 and `pathworld` 4 (the majors of `kit:interfaces/economy.h` and `kit:interfaces/pathfinding.h`) are those of the world views of section 4.9, which was written at this pair from `kit:layout.json`, the two
 headers and the recordings it names. `files` 3 (`kit:interfaces/files.h`) is the major of the two calls of the module's `files` imports. The parsers of section 4.10 were written at this pair from `kit:interfaces/services.h`, `kit:docs/module-abi.md`, sections 9.3 and 19,
