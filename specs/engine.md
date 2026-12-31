@@ -648,7 +648,7 @@ The cursor's frame index and ticks left are 16-bit words and the frame count is 
 
 ### 4.11 `Setup(scenario, len, seat)`
 
-The host calls it once for a run, after the module is loaded and before any bracket of the load opens (`kit:docs/module-abi.md`, section 19, "Setup"). The module reads the `len` bytes at `scenario` and nothing else of the scratch area; it keeps no address. A `len` above 327680 ends the run with `Fail` and the text `Setup: the scenario is larger than the scratch area.` The result is 0 for an accepted file and 2 for a refused one; for a refusal it also writes a 32-bit little-endian word at the first word of the scratch area (after it has read the text): the number of the line the refusal names, or 0. The wording of a refusal is the module's own and is not judged. It calls no import but `Fail` and `Log`, draws no random number and writes nothing of `Game` but the two fields of the seat (part P9). The core gate's `engine_setup` group judges the result, the line and the local player: the 178 stored scenarios (accepted) and 172 files of `kit:reference/core/engine_setup/`.
+The host calls it once for a run, after the module is loaded and before any bracket of the load opens (`kit:docs/module-abi.md`, section 19, "Setup"). The module reads the `len` bytes at `scenario` and nothing else of the scratch area; it keeps no address. A `len` above 327680 ends the run with `Fail` and (outside every scenario of the kit) The result is 0 for an accepted file and 2 for a refused one; for a refusal it also writes a 32-bit little-endian word at the first word of the scratch area (after it has read the text): the number of the line the refusal names, or 0. The wording of a refusal is the module's own and is not judged. It calls no import but `Fail` and `Log`, draws no random number and writes nothing of `Game` but the two fields of the seat (part P9). The core gate's `engine_setup` group judges the result, the line and the local player: the 178 stored scenarios (accepted) and 172 files of `kit:reference/core/engine_setup/`.
 
 
 Scope: `Setup(scenario, len, seat)` (kit:docs/module-abi.md section 19, "Setup") on a scenario text. This part states, for any text, whether it is accepted (0) or refused (2), the line a refusal names, the local player, and the match keys kept. The meaning of each key at play time is in kit:docs/scenario-format.md and is not repeated. Where that page and this draft differ on what is checked at Setup, this part is the contract of Setup. Evidence is the vectors of kit:docs/core-gate.md, "engine_setup" (`reference/core/engine_setup.json`): the 178 stored scenarios and the 172 files of `reference/core/engine_setup/`, 350 `parse` calls in all.
@@ -791,23 +791,23 @@ Then one of three branches, chosen by the last `frontend` line being 1, else by 
 1. A `load` line: its line (the last accepted one is the only one, `load` takes one line).
 2. The menu line, if any: its line (vector `frontend_order_ignored_line`, `check_frontend_with_map`).
 3. No `ticks` line: line 0.
-4. Frames check (E1).
-5. Inputs check (E4).
-6. Console check (E3).
+4. Frames check (part P7).
+5. Inputs check (part P7).
+6. Console check (part P7).
 7. A `roundtrip` tick above `ticks`: line 0.
 
 **C. A `load` line present (and not `frontend 1`).**
 1. The decided line, if any: its line.
 2. No `ticks` line: line 0.
-3. Frames check (E1).
-Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rules of E4 and the `record` windows are not (the lines were read in full only for the keys not in the decided list).
+3. Frames check (part P7).
+Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rules and the `record` windows are not (the lines were read in full only for the keys not in the decided list).
 
 **D. Otherwise (the match is set up by the file).**
 1. Fewer than two named slots: line 0.
 2. `player_slots` present and some slot from that value to 9 named: the `player_slots` line (the lowest such slot is the one meant; the line is the same).
 3. No `ticks` line: line 0.
 4. No `map` line: line 0.
-5. Frames check (E1).
+5. Frames check (part P7).
 6. Game type (the last `game_type`, default 2):
    - 1: no `campaign` line: line 0. Then the first of these that was given, in this order, names its last line: `commander_death`, `mapping`, `line_of_sight`, `los_type`, `start_positions`, `player_slots`; then for slot 0 up to 9 each slot's `metal` line and then its `energy` line.
    - other than 1: a `campaign` line: that line.
@@ -817,16 +817,16 @@ Nothing else is checked: input and `roundtrip` ticks past `ticks`, the input rul
    After all slots, if no slot is remote: every slot's `share_metal`, `share_energy`, `share_mapping` lines in slot order, each of the three in that order: that line. If some slot is remote, there is no `local_player` line and the default local player (part P9) is a remote slot: line 0.
 8. Orders, in file order, each: a slot in its selector or target that is not named (the selector's first, then the target's); the order's slot not human; the order's slot remote; the order's tick above `ticks`. The line of that order.
 9. Spawns, in file order, each: the slot not named; the slot remote; the tick above `ticks`. That line.
-10. Consoles (E3).
-11. Inputs (E4).
+10. Consoles (part P7).
+11. Inputs (part P7).
 12. `save` above `ticks`: the `save` line.
 13. A `roundtrip` tick above `ticks`: line 0.
 14. A `local_player` line whose slot is not named: the `local_player` line.
 
 **E. The shared checks.**
-- E1 frames: the largest `frames` tick is at least `ticks`: the `frames` line.
-- E3 consoles: the first `console` line, in file order, whose tick is above `ticks`.
-- E4 inputs: for each `input` line in file order: tick above `ticks`; or a frame given, tick equal to `ticks` and no `after_end` line; or tick 0 and not `frontend 1`; or an earlier `input` line with the same tick, the same frame (0 when none) and the same class (mouse lines against mouse lines, key and char lines against key and char lines): that line. Then, for each release line (`mouse left up`, `mouse right up`) in file order: the press is the `mouse left down` (`mouse right down` for a right release) line with the highest tick not above the release's tick (the first in file order among equal ticks); with no press, or the ticks at most 1 apart, the release is fine; otherwise some `mouse move` line with a tick strictly between the two ticks and `x` or `y` at least 32 away from the press's position must exist (frames are not compared), else the release line is refused. Last: any input line present and `steps_per_frame` not 1: the first `input` line in file order.
+- frames: the largest `frames` tick is at least `ticks`: the `frames` line.
+- consoles: the first `console` line, in file order, whose tick is above `ticks`.
+- inputs: for each `input` line in file order: tick above `ticks`; or a frame given, tick equal to `ticks` and no `after_end` line; or tick 0 and not `frontend 1`; or an earlier `input` line with the same tick, the same frame (0 when none) and the same class (mouse lines against mouse lines, key and char lines against key and char lines): that line. Then, for each release line (`mouse left up`, `mouse right up`) in file order: the press is the `mouse left down` (`mouse right down` for a right release) line with the highest tick not above the release's tick (the first in file order among equal ticks); with no press, or the ticks at most 1 apart, the release is fine; otherwise some `mouse move` line with a tick strictly between the two ticks and `x` or `y` at least 32 away from the press's position must exist (frames are not compared), else the release line is refused. Last: any input line present and `steps_per_frame` not 1: the first `input` line in file order.
 
 Evidence: vectors `check_*`, `input_*`, `order_*`, `spawn_*`, `console_*`, `whole_*`.
 
@@ -913,7 +913,7 @@ From the match keys that `Setup` kept (`kit:docs/scenario-format.md` sections 3.
 | the movement classes present | the 32 results of `engine.MoveClass`, each from the result word |
 | the region sizes | the results of the four `RegionSize` records, each from the result word |
 
-Nothing else varies. The class count is 15 in every vector and the classes 0 to 14 are present (the rest are not), because the game data decides it, not the scenario; the module takes both from the results and states no 15 itself.
+Nothing else varies. The class count is 15 in every vector and the classes 0 to 14 are present (the rest are not), as the game data decides it, not the scenario; the module takes both from the results and states no 15 itself.
 
 ##### N2. When there is no plan
 
@@ -953,7 +953,7 @@ A record is the 10 words of `kit:docs/module-abi.md` section 19. Word 2 is 0 exc
 | 66 | `players.InitPlayerResources` | none | 0 | 0 | always |
 | 67 | `players.RebuildAIFeatureCells` | none | 0 | 0 | always |
 
-(The numbers count a `game_type` 2 plan from 1; one without a row drops out and the later ones move up.) A plan has so 66 records for `game_type` 1 (row 3 in, row 64 out) and for `game_type` 2 (row 3 out, row 64 in), and 65 for `game_type` 3 (both out). Their rendered lines are those plus the two lines of part N7: 68, 68 and 67, the call counts of the vectors. The flag word 17 is on exactly one record and 18 on exactly one: the bracket opens at the first slot of the 27 steps and closes at the last record of the players phase on the load stream (`kit:docs/module-abi.md` section 18.4). `LoadBegin`, `LoadEnd` and the class word table are the host's and never records. The variations between the three game types are exactly row 3 (`game_type` 1), row 64 (`game_type` 2) and the integer of row 2; no other key (players, map, size, difficulty, quirks, seeds, `screen`, `block_bytes`) changes a record's slot or argument kind, and only the words of part N5 change a record's value.
+(The table numbers every row, so no plan holds all 67; a plan without a row skips its number.) A plan has 66 records for `game_type` 1 (row 3 in, row 64 out) and for `game_type` 2 (row 3 out, row 64 in), and 65 for `game_type` 3 (both out). Their rendered lines are those plus the two lines of part N7: 68, 68 and 67, the call counts of the vectors. The flag word 17 is on exactly one record and 18 on exactly one: the bracket opens at the first slot of the 27 steps and closes at the last record of the players phase on the load stream (`kit:docs/module-abi.md` section 18.4). `LoadBegin`, `LoadEnd` and the class word table are the host's and never records. The variations between the three game types are exactly row 3 (`game_type` 1), row 64 (`game_type` 2) and the integer of row 2; no other key (players, map, size, difficulty, quirks, seeds, `screen`, `block_bytes`) changes a record's slot or argument kind, and only the words of part N5 change a record's value.
 
 ##### N4. Batches
 
@@ -979,8 +979,8 @@ A call after batch 7 returns 0 and writes nothing. In all, 40 calls return recor
   - EconMapInfo (8 bytes, `kit:interfaces/economy.h`): `unitSlots` = `Game.poolCount`, `playerCount` = the player count;
   - PlayersMapInfo (4 bytes, `kit:interfaces/players.h`): `playerCount` = the player count;
   - LosRadarMapInfo (4 bytes, `kit:interfaces/los_radar.h`): `unitSlots` = `Game.poolCount`.
-  The four are read from the block when batch 5 of each is written: `Game.width`, `Game.height` and `Game.poolCount` do not change between the first `RegionSize` and the last, and the PathMapInfo needs the 32nd `MoveClass` result, so it is written after it.
-- **The regions.** Each `Init` takes a region of the size of its own `RegionSize` result, which the module takes with `SimAlloc` (zeroed) just before the batch that names it, in the order economy, los_radar, players, pathfinding; the region's argument is its block offset and the size argument (`int`) the result, unchanged. The module makes no other region and picks no size of its own: a `RegionSize` result of 0 gives a region of `SimAlloc(0)` and a size 0. The names of the lines (`Economy region`, `LosRadar region`, `Players region`, `AISearch region`) are the tags the in-repo engine gives the allocations; they are not in a record, and `SimAllocTagged` with them or `SimAlloc` without is not seen. The regions are allocated after the PathMapInfo, EconMapInfo, PlayersMapInfo and LosRadarMapInfo and the output records, and each stays until the match ends (`kit:docs/module-abi.md` section 12 holds for the progress the module keeps: the four results and the running class count are in the block).
+  The four are read from the block when batch 5 of each is written: `Game.width`, `Game.height` and `Game.poolCount` do not change between the first `RegionSize` and the last, and the PathMapInfo needs the 32nd `MoveClass` result.
+- **The regions.** Each `Init` takes a region of the size of its own `RegionSize` result, which the module takes with `SimAlloc` (zeroed) just before the batch that names it, in the order economy, los_radar, players, pathfinding; the region's argument is its block offset and the size argument (`int`) the result, unchanged. The module makes no other region and picks no size of its own: a `RegionSize` result of 0 gives a region of `SimAlloc(0)` and a size 0. The names of the lines (`Economy region`, `LosRadar region`, `Players region`, `AISearch region`) are labels of the plan lines only; they are not in a record, and `SimAllocTagged` with them or `SimAlloc` without is not seen. The regions are allocated after the PathMapInfo, EconMapInfo, PlayersMapInfo and LosRadarMapInfo and the output records, and each stays until the match ends (`kit:docs/module-abi.md` section 12 holds for the progress the module keeps: the four results and the running class count are in the block).
 - **The seat and the start units are not records** (part N7).
 
 ##### N6. The result word
@@ -990,7 +990,7 @@ The module reads word 0 at the start of a call, before it writes anything, and u
 ##### N7. The seat and the start units
 
 - `Setup` (not `Next`) decides the seat: `Game.localPlayer` and `Game.playerIndex` take the `seat` argument when it is 0 to 7, else the `local_player` key, else the lowest-numbered slot that a `player<N>.*` key names whose `controller` is `human` (the controller is `ai` when no key says) and whose `remote` is not 1, else 0 (`kit:docs/module-abi.md` section 19, "Setup"; `kit:reference/core/engine_setup.json` `parse` results show it as `local`). A file with `frontend 1` or a `load` line leaves them unwritten. The plan's `seat N` line is that value, written between the records of rows 4 and 5, and is not a record.
-- The line `start units` sits after row 63 and before row 64 (or 65): it marks where the host makes the start units (a skirmish's commanders; the campaign's units). It is not a record and has no argument; it is the reason batch 6 ends where it does.
+- The line `start units` sits after row 63 and before row 64 (or 65): it marks where the host makes the start units (a skirmish's commanders; the campaign's units). It is not a record and has no argument.
 
 ##### N8. Rendering for the core gate
 
