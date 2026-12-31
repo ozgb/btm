@@ -17,16 +17,16 @@ owner).
 Units also loads its own data, while a match loads: it reads every unit type's definition from the game's files
 (the unit files, the movement classes, the sound categories, the models, the gui and download menu files and the
 list of what each builder can build), sorts and numbers the types, makes the unit table of the match and says what
-each movement class allows. These are the five load slots of section 4, "The load slots".
+each movement class allows. These are the five load slots of section 4, "The load slots". Before them, units also makes the table of unit types that the load starts from: it lists the unit files and the weapon files of the game and reads each unit file into a record of `Game.defs`, with its checksum, section 4, "`RefreshUnitInfo()`".
 
-Units also does five jobs outside the tick, which the engine's console, the computer players' profiles and a mission's
-load ask of it: it adds the unit type or the category a name gives to a set of types, kills every unit or every unit of one
+Units also does six jobs outside the tick, which the menu frame of a match, the engine's console, the computer players' profiles and a mission's
+load ask of it: it makes the table of unit types from the unit files, adds the unit type or the category a name gives to a set of types, kills every unit or every unit of one
 type, reads one unit type's file again, and finds a mission's unit by name among the units made for the mission (section 4,
-"The setup slots").
+"`RefreshUnitInfo()`" and "The setup slots").
 
 ## 2. Interface
 
-### Slots (`kit:interfaces/units.h`, version 7.2)
+### Slots (`kit:interfaces/units.h`, version 7.3)
 
 | Slot | When the engine calls it |
 | --- | --- |
@@ -51,18 +51,18 @@ type, reads one unit type's file again, and finds a mission's unit by name among
 | `LoadDownloadMenus` (load) | match load, step 8: the build menus of the download files |
 | `AllocateUnitMemory` (load) | match load, step 9: the unit table of the match and each player's slice of it |
 | `GetMovementLimits` (load) | match load, step 12: the limits of the movement classes, which the engine passes to `map.BuildAllPassMaps` |
-| the 11 engine slots (below) | by the engine only |
+| `RefreshUnitInfo` | setup: the menu frame of a match, when `Game.unitDefCount` is 0 or `Game.unitDefEnumDirty` is not 0 (the engine's setup calls it through `Next`, `kit:docs/module-abi.md`, section 18.9): before the match load, outside every load bracket |
+| the 10 engine slots (below) | by the engine only |
 
-The entry's `engine` slots, 11 of them, stay in the engine (ABI section 6, "Engine slots", and section 9.3, "What stays in
+The entry's `engine` slots, 10 of them, stay in the engine (ABI section 6, "Engine slots", and section 9.3, "What stays in
 the engine"): the module does not export them, and the host calls the engine's native slot, which reads and
 writes the module's records in the block as section 3 lays them out. So the module's records must be exactly the
 `kit:layout.json` records of section 3, at the offsets it gives. The five load slots above are the module's
-(`kit:docs/module-abi.md`, section 18), and so are the five setup slots `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`,
+(`kit:docs/module-abi.md`, section 18), and so are the six setup slots `RefreshUnitInfo`, `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`,
 `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` (`kit:docs/module-abi.md`, sections 18.6 and 18.9, and 9.3): the
 host calls the module's export for each, and runs the native default only for an entry whose module it does not load. The
 entry keeps in the engine the slots that free what the load made (`FreeUnitMemory`, `FreeUnitInfo`, `FreeUnitTypes`,
-`FreeDownloadMenus`, `FreeMovementClasses`, `FreeUnitCategories`), the slot that builds the unit type table the load starts
-from (`RefreshUnitInfo`), the slots that read or write a saved game (`LoadUnits`, `LoadUnit`, `SaveUnits`) and
+`FreeDownloadMenus`, `FreeMovementClasses`, `FreeUnitCategories`), the slots that read or write a saved game (`LoadUnits`, `LoadUnit`, `SaveUnits`) and
 `WriteState`, the dump query of the harness.
 
 ### The manifest entry
@@ -81,20 +81,19 @@ and 9.1):
   blocked, and the module's `.wasm` stays within `size_budget` bytes. The gate judges a module of it on the recordings route, with `budgets: not_judged` (ABI
   section 15).
 - `exports`, in this order: `Apply`, `UpdateAllUnits`, `UnitTypeSetAddTypeOrCategory`, `AllocateUnitMemory`,
-  `LoadUnitTypes`, `LoadDownloadMenus`, `InitUnitCategories`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType`,
+  `RefreshUnitInfo`, `LoadUnitTypes`, `LoadDownloadMenus`, `InitUnitCategories`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType`,
   `KillUnit`, `CreateUnit`, `FindUnitType`, `FindUnitTypeId`, `FindMissionUnit`, `AddBuildProgress`,
   `AddRepairProgress`, `CanLoad`, `CanReclaim`, `CanRepair`, `UnitRefUnlink`, `UpdateUnitHead`, `UpdateUnitBody`,
   `UpdateUnitTail`, `GetFactoriesInRadius`, `CreateFactoryIndex`, `FreeFactoryIndex`, `RefreshFactoryIndex`,
-  `UnitRefInit`, `UnitRefSetUnit`, `UnitRefGet`, `UnitRefSetValue`, `GetMovementLimits`. The entry has 33 exports and
-  the table of the module has 32 slots (`table_slots`), so the last export, `GetMovementLimits`, has no table entry; the
-  host calls it by its export name (`kit:docs/module-abi.md`, section 18.9, "The table").
-- `engine`, 11 slots, each with the entry's reason: `FreeUnitMemory` ("engine free: frees the unit table at the end of
+  `UnitRefInit`, `UnitRefSetUnit`, `UnitRefGet`, `UnitRefSetValue`, `GetMovementLimits`. The entry has 34 exports and
+  the table of the module has 32 slots (`table_slots`), so the last two exports, `UnitRefSetValue` and `GetMovementLimits`, have no table entry; the
+  host calls them by their export names (`kit:docs/module-abi.md`, section 18.9, "The table").
+- `engine`, 10 slots, each with the entry's reason: `FreeUnitMemory` ("engine free: frees the unit table at the end of
   a match, which the engine keeps"), `FreeUnitInfo` ("engine free: frees the unit type information at the end of a
-  match, which the engine keeps"), `RefreshUnitInfo` ("engine load: a match reaches it: the menu frame builds the unit
-  type table that units.LoadUnitTypes starts from; it moves with the setup"), `FreeUnitTypes`, `FreeDownloadMenus`,
+  match, which the engine keeps"), `FreeUnitTypes`, `FreeDownloadMenus`,
   `FreeMovementClasses` and `FreeUnitCategories` ("engine free", each with what it frees at the end of a match, which
   the engine keeps), `LoadUnits` and `LoadUnit` ("saved game"), `SaveUnits` ("a query of a saved game, outside the
-  tick") and `WriteState` ("a dump query, called from the harness only"). `UnitTypeSetAddTypeOrCategory`,
+  tick") and `WriteState` ("a dump query, called from the harness only"). `RefreshUnitInfo`, `UnitTypeSetAddTypeOrCategory`,
   `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` are exports, not `engine` slots.
 - `data`: `g_game`, `g_simGlobals`, `g_extTdf`, `g_blockBase` (ABI 8.2; `g_extTdf` is exported and the module does not read it). The module reads `g_game` (the `Game`
   record), `g_simGlobals` (the `SimGlobals` record, for `g_factoryIndex`) and `g_blockBase` (to turn a block
@@ -125,7 +124,7 @@ and 9.1):
 | `Apply` | `[linear, int] -> int` |
 | `UpdateAllUnits` | `[] -> void` |
 | `UnitTypeSetAddTypeOrCategory` | `[linear, linear, linear] -> void` |
-| `AllocateUnitMemory`, `LoadUnitTypes`, `LoadDownloadMenus`, `InitUnitCategories`, `KillAllUnits` | `[] -> void` |
+| `AllocateUnitMemory`, `RefreshUnitInfo`, `LoadUnitTypes`, `LoadDownloadMenus`, `InitUnitCategories`, `KillAllUnits` | `[] -> void` |
 | `KillUnitsOfType`, `ReloadUnitType` | `[int] -> void` |
 | `KillUnit` | `[block, int] -> void` |
 | `CreateUnit` | `[int, int, linear, int, int, int] -> block` |
@@ -189,15 +188,15 @@ address of a unit's record in the block (the block's base plus the unit's block 
 | `economy.UpdateMetalExtraction` | `[int] -> void` | every created unit |
 | `economy.RequestGranted` | `[int, int] -> int` | build and repair progress |
 | `services.RandomInt` | `[int] -> int` | a new unit's heading and hover phase |
-| `services.SimAlloc` | `[int] -> linear` | the factory index |
-| `services.SimAllocTagged` | `[linear, int] -> linear` | the tables of the load: the model table, the category masks, the yard maps, the lists of what builders build, the download menus, the unit table (section 4, "The load slots") |
-| `services.SimFree` | `[linear] -> void` | the factory index, when a vector grows and when it is freed |
+| `services.SimAlloc` | `[int] -> linear` | the factory index; the working buffers of `RefreshUnitInfo` (the files it reads) |
+| `services.SimAllocTagged` | `[linear, int] -> linear` | the tables of the load: the model table, the category masks, the yard maps, the lists of what builders build, the download menus, the unit table (section 4, "The load slots"), and the table of unit types of `RefreshUnitInfo` (tag `UNITINFO`) |
+| `services.SimFree` | `[linear] -> void` | the factory index, when a vector grows and when it is freed; `RefreshUnitInfo`'s working buffers and the old table of unit types |
 | `services.LoadAlloc` | `[int] -> linear` | what the load keeps outside the block: files read whole, models, texts (ABI 18.4) |
-| `files.FindFirst` | `[linear, linear, int, int] -> int` | listing the download files |
-| `files.FindNext` | `[int, linear] -> int` | the next entry of that listing |
-| `files.FindClose` | `[int] -> int` | ending it |
-| `files.LengthByName` | `[linear] -> int` | the size of a file the load reads, and whether a file exists |
-| `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the load region |
+| `files.FindFirst` | `[linear, linear, int, int] -> int` | listing the download files, and (`RefreshUnitInfo`) the weapon files and the unit files |
+| `files.FindNext` | `[int, linear] -> int` | the next entry of those listings |
+| `files.FindClose` | `[int] -> int` | ending one |
+| `files.LengthByName` | `[linear] -> int` | the size of a file the load reads (the weapon files and unit files of `RefreshUnitInfo` included), and whether a file exists |
+| `files.ReadAt` | `[linear, linear, int, int] -> linear` | reading a whole file into a buffer of the load region (a `SimAlloc` buffer in `RefreshUnitInfo`) |
 | `services.SchedPassDeliver` | `[int] -> void` | the units pass, before each step that reads what the events change |
 | `services.RecordSimEvent` | `[int, int, linear, int] -> void` | the sim events of "Events" |
 | `services.GetSlotDpid` | `[int] -> int` | a death: the network id of the killer's slot |
@@ -217,8 +216,8 @@ null = <result>` followed by `o arg0` and `o arg1`, the two words the import wro
 ### Hooks
 
 `Apply`, `FindUnitType`, `FindUnitTypeId`, `CanLoad`, `CanReclaim`, `CanRepair`, the `UnitRef*` slots,
-`UpdateUnitHead`, the factory index slots, `GetFactoriesInRadius`, the five load slots and the five setup slots
-(`UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit`) say "Hooks: none"; a kill
+`UpdateUnitHead`, the factory index slots, `GetFactoriesInRadius`, the five load slots and the six setup slots
+(`RefreshUnitInfo`, `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit`) say "Hooks: none"; a kill
 the two kill slots make is a Kill like any other, and raises the hook of its Death (section 4, "The event hooks"). The rest name a hook
 (ABI 6, "Hook points"): `UpdateAllUnits` GameFrame; `KillUnit` and `UpdateUnitTail` UnitDestroyed; `CreateUnit`
 UnitCreated; `AddBuildProgress` UnitFinished; `AddRepairProgress` RepairAmount; `UpdateUnitBody` SelfHeal; and
@@ -357,7 +356,7 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   movement class and each type's model, which after this load are addresses of the load region (ABI 18.4: never freed). The
   core makes them no-ops for an address of the region, or the entry moves the slots to the module.
 
-- **K17, no recording of the five setup slots.** `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`,
+- **K17, no recording of the six setup slots.** `RefreshUnitInfo`, `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`,
   `ReloadUnitType` and `FindMissionUnit` are `record: false` in `kit:data/replay_schema.json`, and no recording of the kit holds a
   call of one. The ticks are those of the ABI: no stored recording of `units` holds an `Apply` of kind 396 or 397 (KILL_ALL or
   RELOAD_TYPE), `console-units` included. The traces of the scenarios that reach them judge them (`kit:docs/module-abi.md`, section 18.9): `console-units`
@@ -370,6 +369,9 @@ What this spec needs and the kit doesn't give; the maintainer routes them:
   mission's own record and stay valid until the mission loads another. `kit:docs/module-abi.md` and `kit:docs/replay-format.md` say where the
   host places a `cstring` only for the replayer's order type table and for a field of a record, not for a struct an import fills, so whether the
   module can read them in the shared memory is not stated by the kit.
+- **K20, no message from units.** 3.1c shows a host message when `RefreshUnitInfo` drops a type by the version rule alone (section 4, "`RefreshUnitInfo()`", step 7). The entry of `units` imports no call that shows a message (`services.FatalError` ends the game and is not listed), so the module makes none. No unit file of the judged install is dropped, so no gate sees it. The maintainer decides whether a message call joins the entry.
+- **K21, the override file.** 3.1c reads an optional `units\<name>.OVR` bank to replace `fbiChecksum`. The entry imports no bank call and the kit states no bank format, and no archive of the judged install holds such a file (checked over the 6718 entries of the 27 mounted archives), so the module ignores it: unjudged and outside the contract.
+- **K22, an empty unit file.** `files.LengthByName` is 0 for a missing file and for an empty one, so the module takes an empty unit file as not there; 3.1c ends the slot at it (section 4, "A unit file without a UNITINFO section"). No unit file of the judged install is empty.
 
 Settled at `interfaces-v212` (once K14 and K15): the entry lists `orders.MissionTypeFromName`, `files.FindFirst`, `FindNext` and `FindClose`
 (in its `imports`; `module_imports` is the replay schema's own list, which the manifest merges). Settled at `interfaces-v268`: the entry's
@@ -379,6 +381,8 @@ and the module stays within it.
 Settled at `interfaces-v269` (#1994): the module keeps the table of category names in its statics, fills it in the match load and extends it in a
 reload (`ReloadUnitType`) inside the reload bracket with a category text that no earlier read has met, and the kit allows the change to the statics in a
 load bracket (`kit:docs/module-abi.md`, sections 12 and 18.6); at every other time the table is only read.
+
+Settled at `interfaces-v276` (#1973): the entry exports `RefreshUnitInfo`, the fifth export (kinds `[] -> void`), and has 10 `engine` slots and 34 exports; its `imports` are those of `interfaces-v269`. The slot is a setup slot that makes no `services.LoadAlloc` (`kit:docs/module-abi.md`, sections 18.2 and 18.9): the table is a block allocation and the working buffers are `services.SimAlloc` memory given back before it returns. The units interface is 7.3.
 
 ## 3. State
 
@@ -438,7 +442,7 @@ match loads, and the tick slots read them:
 
 - **The unit types**: `Game.defs`, `Game.unitDefCount` and `Game.unitDefCountBits` (the number of bits of
   `unitDefCount`), the records of `UnitDef` (585 bytes) of which the load writes every field the load slots below
-  name, `Game.unitDefEnumDirty` (1 at the end) and `Game.loadPctUnits` (100 at the end).
+  name, `Game.unitDefEnumDirty` (1 at the end of `LoadUnitTypes`) and `Game.loadPctUnits` (100 at the end). `RefreshUnitInfo`, a setup slot that runs before the load, makes `Game.defs` and `Game.unitDefCount` and writes in each record `id`, `fbiChecksum`, `weaponHashXor`, `maxThisUnit`, `name`, `unitname`, `side`, `aiWeight`, `aiLimit`, `objectname`, `energyCost`, `metalCost`, `flags1` bit 23 and `flags2` bits 15 (`norestrict`) and 16 (`wacky`), and `Game.unitDefEnumDirty` (0 at its end).
 - **The movement classes**: `SimGlobals.g_movementClasses`, 32 `MovementClass` records of 16 bytes (`kit:layout.json`,
   `MovementClassTable`); a class with `name` 0 is undefined. `name` is a linear address of a NUL-ended copy in the
   load region (ABI 7.1 and 18.4), the other fields are numbers.
@@ -489,7 +493,7 @@ without a script) and its `bitmap` (made 0), and stores the state in `u.state`.
 ### Read
 
 `Game`: `ticks`, `netGameFlags`, `players`, `width`, `height`, `seaLevel` (unsigned 8-bit), `mapFlags`, `playerIndex`, `localPlayer`,
-`commanderDeath`, `windDirection`, `windSpeed`, `windEnabled`, `unitDefCount`, `defs`, `types`, `cells`,
+`commanderDeath`, `windDirection`, `windSpeed`, `windEnabled`, `unitDefCount`, `unitDefEnumDirty`, `version`, `versionMinor` (signed 8-bit, both read by `RefreshUnitInfo`), `defs`, `types`, `cells`,
 `features`, `players_1b63` (the 11 `Player` records; `Game.players` is the first 10), `sideDefs`. `Player`:
 `active`, `type`, `index`, `id`, `info`, `allied`, `shareVision`, the slice; of a unit also `script` and `motion`. `PlayerInfo`: `side`, `bit6`.
 `SideDef`: `commander`. `UnitDef` (the type *d*): `unitname`, `id`, `hp`, `maxHealth`, `buildtime`,
@@ -500,15 +504,15 @@ unit type's script, load data), `ids`, `flags1`, `flags2`. `Cell.height`; `Featu
 and `UnitMotion.lastMoveTick` of `u.motion` (movement's record); `Game.types[t]`, the unit type's model (an
 `Object3do`, load data: `firstFace`, `vertices`, `faces`, and of the face `PieceFrame.indices`).
 
-What the load reads, besides the files it names (section 4): `Game.defs` and `Game.unitDefCount` (the table the
-engine's load of the unit files made, below), `Game.maxUnitsSetting` (unsigned 16-bit), `Game.players` (the 10 `Player`
+What the load reads, besides the files it names (section 4): `Game.defs` and `Game.unitDefCount` (the table that
+`RefreshUnitInfo` made, below), `Game.maxUnitsSetting` (unsigned 16-bit), `Game.players` (the 10 `Player`
 records: `index` 8-bit, `id` 32-bit unsigned, `unitsBegin`, `unitsEnd`) and `Game.weapons` (the 256 `WeaponDef`
 records, only the address of record 0, the block offset of the field itself). Before `LoadUnitTypes` the table of
-unit types is as the engine's load of the unit files left it: `unitDefCount` is the number of unit files plus 1, record 0 is
+unit types is as `RefreshUnitInfo` leaves it (section 4, "`RefreshUnitInfo()`"): `unitDefCount` is the number of unit files plus 1 (less the types it drops), record 0 is
 the type `None` (`unitname` `None`, `flags1` 0x00800000, every other field 0) and record *i* from 1 holds the
-`name`, `unitname`, `objectname`, `side`, `aiWeight`, `aiLimit` (texts), `id` *i*, `maxThisUnit` −1, `flags1`
-0x00800000 (a type of 3.1c's version, or the load does not keep it) and `flags2` with `norestrict` and `wacky` as the
-file says; the other fields are 0. The file's order of the records is that of a listing of the `units` directory.
+`name`, `unitname`, `objectname`, `side`, `aiWeight`, `aiLimit` (texts), `id` *i*, `fbiChecksum`, `weaponHashXor`, `energyCost`, `metalCost`, `maxThisUnit` −1, `flags1`
+0x00800000 (a type of 3.1c's version that comes from an archive, or the slot drops it) and `flags2` with `norestrict` and `wacky` as the
+file says; the other fields are 0. The records come in the order of a listing of the `units` directory. The module that exports `RefreshUnitInfo` makes this table itself, so the inputs of `LoadUnitTypes` are its own; an engine that does not load the module runs the native default.
 
 The bits of the type's words that the module reads:
 
@@ -1084,7 +1088,7 @@ slots (`kit:docs/module-abi.md`, section 18): the engine calls each once while a
 12 of `kit:docs/schedule.md`, "The load", in that order of steps, and never in a tick. None of them takes an argument
 but `GetMovementLimits`, and none returns anything but that one. They record no sim event, publish nothing with
 `Emit`, draw nothing from the load stream and make no call of another subsystem but the imports named below. They
-start from the block as the engine's earlier steps left it (the inputs of section 3, "Read") and write only the
+start from the block as the engine's earlier steps and `RefreshUnitInfo` left it (the inputs of section 3, "Read") and write only the
 fields section 3 names. Every address they store in a field that holds a pointer to load data is a linear address of
 the load region (`kit:docs/module-abi.md`, section 7.1), made with `services.LoadAlloc` and never freed; every other
 pointer they store is a block offset.
@@ -1522,14 +1526,55 @@ another writes the 16 bytes at `out` + 16 × *count*: `index` *i* (32-bit), then
 `MapMoveLimits` (`kit:interfaces/map.h`). The result is the number of entries written (15 for the recording's 32 classes).
 The call writes no field of the block and makes no import.
 
+### `RefreshUnitInfo()`
+
+Imports in order: `files.FindFirst`, `files.FindNext` and `files.FindClose` (the listing of the weapon files); for each weapon file that is read, `files.LengthByName` and `files.ReadAt`; `services.SimFree` of the old unit type table, when there is one; `files.FindFirst`, `files.FindNext` and `files.FindClose` (the listing of the unit files); `services.SimAllocTagged("UNITINFO", 585 × `unitDefCount`)` once; then for each unit file `files.LengthByName` and `files.ReadAt`, with the module's working buffers made by `services.SimAlloc` and each given back with `services.SimFree` before the slot returns. The calls of `files` leave no line in a recording (`kit:docs/replay-format.md`, "The imports of a load"), and no recording of the kit holds a call of this slot: `kit:data/replay_schema.json` marks it `record: false`, as a setup slot, and tick 1 of every scenario judges it (`kit:docs/module-abi.md`, section 18.9): the trace hashes every field of every record of `Game.defs` (`kit:docs/trace-format.md`, section 8.18, with `kit:data/trace_schema.json`, `UnitDefData`), `fbiChecksum` and `weaponHashXor` included, after `LoadUnitTypes` has changed the table.
+
+**What it is.** A setup slot (ABI 18.2, 18.9): the host calls it outside every load bracket, before the match load, from the menu frame of a match. It takes no argument and returns nothing. It makes no `services.LoadAlloc` (ABI 18.2: a setup slot outside the bracket keeps what it keeps in the block) and no other import than those above: no sim event, no `Emit`, no draw of a random number, no call of another subsystem. Everything it keeps is the table, a block allocation; everything else it makes with `services.SimAlloc` is working memory that `services.SimFree` gives back before it returns (ABI 18.3). It reads files through the files service only (section 4, "The load slots", "Paths", for how a path is built and a file read whole, and "The TDF text" for the reading).
+
+**When it does something.** It does nothing (no import, no write) when `Game.unitDefCount` is not 0 and `Game.unitDefEnumDirty` is 0. When `Game.unitDefCount` is 0 or `Game.unitDefEnumDirty` is not 0, it makes the table as below, and at the end, whichever way it ends (including "A unit file without a UNITINFO section"), writes 0 to `Game.unitDefEnumDirty`. (`LoadUnitTypes` ends by writing 1 there, so the slot makes the table again the next time the menus of a match are reached; the engine's slot `FreeUnitInfo` writes 0 to `Game.unitDefCount` and 0 to `Game.defs`.)
+
+**1. The weapon files.** A search of the path `Weapons\*.tdf` (state −1, recursive 1, a 280-byte find record, then `FindNext` until it returns −1, then `FindClose`; the entries `.` and `..` are left out) gives the entries in the order of the files service (`kit:docs/module-abi.md`, section 17, "The find record", and "What a search reads"). Each entry in that order is read exactly as `specs/weapons.md`, "The weapon files", reads a weapon file (the path `Weapons\<name without its last `.` and what follows>.TDF`; read only when the word at byte 12 of its find record is 0, the entry of an archive, and it is not a directory; a size of 0 or a read that returns 0 skips it) and is read with the TDF reading with its comments blanked as below. The weapon files are an input of step 4 only. The list of the files read, in that order, is *W*. A file that is not read (an entry on the disk, a directory, an empty file) is not in *W*, and takes no place in it.
+
+**2. The old table.** When `Game.defs` is not 0, `services.SimFree` is called with the table's linear address (the block's base plus `Game.defs`), and `Game.defs` becomes 0.
+
+**3. The unit files.** A search of the path `units\*.FBI` (state −1, recursive 1, as in step 1; `.` and `..` left out; a directory entry whose name matches is an entry like the others) gives *N* entries, in the order of the files service, with the entries the mount marks hidden left out and an entry stored twice in one archive listed twice. `Game.unitDefCount` becomes *N* + 1, with *c* the value for the rest of this text, and `services.SimAllocTagged("UNITINFO", 585 × *c*)` gives `Game.defs` (a block offset), a zeroed allocation of *c* `UnitDef` records. Record 0 gets `unitname` "None" (the 4 bytes `None` and a 0) and `flags1` 0x00800000; every other field of it is 0, `id` included. A *c* above 65535 is outside the contract.
+
+**4. A record.** For *i* from 1 to *N*, in the order of the listing, with *e* the *i*-th entry, and *u* record *i*:
+
+- `u.id` is *i*. The file is `units\<name>.FBI`, the entry's name with the text from its last `.` on dropped and `.FBI` added (the path rule of section 4, "Paths"). When `files.LengthByName(path)` is 0 the file is not there and the record keeps every field 0 but `id`, and nothing more is made for it (it is dropped, step 6, and no message is made, step 7). Otherwise the file is read whole (`files.ReadAt(path, buffer, 0, size)`), the *n* bytes of the file are *b*.
+- `u.fbiChecksum` is *K*(*b*) (below), written before the file is read as text.
+- The file is read with the TDF reading with its comments blanked, and *r* is the first root section named `UNITINFO` (a section lookup, without regard to case). When there is none, see "A unit file without a UNITINFO section".
+- Texts (the reading *text*(*k*, *n*) of section 4, "The TDF text", default empty, the plain key only: no language key, section 6, Q9): `name` from `name` (32), `unitname` from `unitname` (32), `side` from `side` (30), `aiWeight` from `ai_weight` (64), `aiLimit` from `ai_limit` (64), and `objectname` from `objectname` (32); when the key `objectname` is absent (an empty value is present) `objectname` is a copy of the `unitname` just written. `description` is not read here.
+- `energyCost` is *float*(*int*(`buildcostenergy`, 0)) and `metalCost` is *float*(*int*(`buildcostmetal`, 0)). `norestrict` (bit 15 of `flags2`) is the lowest bit of *int*(`norestrict`, 0) and `wacky` (bit 16 of `flags2`) the lowest bit of *int*(`wacky`, 0): 2 reads as 0 and 3 as 1. No other bit of `flags2` is written.
+- `weaponHashXor` is the xor, as a 32-bit pattern, of the five numbers *Q*(*v*) for *v* the raw value text (not cut) of the keys `weapon` followed by 1, `weapon` followed by 2, `weapon` followed by 3, `explodeas` and `selfdestructas` of *r*, in that order (the five terms are all made, and two terms that are equal cancel). *Q*(*v*) is 0 when the key is absent or its value is empty; otherwise it is the record checksum of the first section, in the root of the first file of *W* that has one, whose name equals *v* without regard to case (the first section of the file in its order); 0 when no file has one. The record checksum is below.
+- `maxThisUnit` is −1.
+- `flags1` bit 23 (0x00800000; the type can be created) is written by the three rules below, in order, each one after the one before it. The bit is 0 at the start. Rule 1, the version: *v* is *dbl*(`Version`, 0.0) of *r* (`Version`, any case; the double of `atof`), *M* is the integer floor of *v* (the kit runtime's `ftol` of `floor`), and *m* is the integer floor of (*v* − *M*) × 10.0, the arithmetic in doubles; the bit is set when *M* is below `Game.version` (a signed 8-bit number, 3 in a match), or *M* equals `Game.version` and *m* is at most `Game.versionMinor` (signed 8-bit, 1 in a match); otherwise it is cleared. So 1, 2.9, 3, 3.0, 3.1, 3.15, 3.19 and a text with no number (*v* 0) set it, and 3.2, 3.25 and 4 clear it. Rule 2, the archive: when the word at byte 12 of *e*'s find record is not 0 (the entry is on the disk), the bit is cleared and the flag *bad* is set. Rule 3, the copyright: *p* is *text*(`Copyright`, 128) with the default `Run to the Village!  Warn your brother!` (two blanks after the `!`), its bytes 10 to 13 overwritten with `0000`; when *p* is not equal to `Copyright 0000 Humongous Entertainment. All rights reserved.` (byte for byte, case included, as texts up to their first 0), the bit is cleared and *bad* is set. A text shorter than 14 bytes is never equal (for 10 to 13 bytes the game compares bytes it did not set: outside the contract, the module may take it as not equal). *bad* starts 0 for the slot.
+
+No other field of the record is written (`scriptChecksum` stays 0). *K*(*b*) and the record checksum are the same function, section 5 of `specs/mission.md`, "The checksum K", restated here: four 8-bit values *a*, *x*, *c*, *d* start 0; for each byte *b*[*j*] from *j* = 0: *a* = *a* + *b*[*j*], *x* = *x* xor *b*[*j*], *c* = *c* + (*j* xor *b*[*j*]), *d* = *d* xor (*j* + *b*[*j*]), each modulo 256 (*j* is the position, only its low 8 bits count); the result is *d* × 2^24 + *c* × 2^16 + *x* × 2^8 + *a*, as a 32-bit pattern (`fbiChecksum` is unsigned, `weaponHashXor` signed). *K* of no byte is 0, and *K*("ABC") is 0x47c540c6.
+
+**The checksum of the file** (`fbiChecksum`) is *K* over every byte of the file as stored, comments and all. **The checksum of a record** (a section) is *K* over the first *L* − 2 bytes of the section's body, 0 when *L* is below 3, where the body is the bytes after the section's `{` up to but not including the `}` that ends it in the TDF reading (so it holds the text of the sections inside it), *L* its length, and the bytes are those of the file with its comments blanked. **The blanking** is made on the whole text of the file before it is read, from its first byte: a `//` (and the bytes after it up to, not including, the next line feed, a carriage return before it included) and a `/*` (and the bytes up to and including the next `*/`; `/**/` is a whole comment, `/*/` is not closed) have every byte replaced by a blank (0x20), wherever it stands, inside a value too; an unclosed `/*` blanks every byte to the last byte of the file, which it leaves as it is. Example: the text `[W1]{ damage=5; // note\r\n range=9; /* x */ }` has a body of 38 bytes for `W1`, whose first 36 bytes give 0x0e967214; a section with a body of 0, 1 or 2 bytes has 0, one with 3 blanks has 0x20202020. (These values are computed from the rules, not read from a recording.)
+
+**The override file.** 3.1c, after it computes `fbiChecksum`, tries the file `units\<name>.OVR` (the same name rule) as a bank (the kit's `files` calls for a bank are not in units' imports, and the kit states no bank format): when it opens as a bank whose stored name is `TA Unit Override` and has an account named `Compatability` that already existed, `fbiChecksum` becomes that account's integer item named by the decimal text of the checksum as an unsigned number, when the account has one, else it stays. No archive of the judged install holds a file with the extension `.OVR` (the archives the game mounts from the install of `kit:docs/reference-traces.md`, "The game data": 27 archives, none of their 6718 entries), so the module may ignore the file: this is unjudged and outside the contract, as `specs/engine-play.md` says of the core.
+
+**A unit file without a UNITINFO section** (or whose text has no such root section; the game's data has none). The slot ends at once, with no compaction, no message and no further file read: the records before *u* are complete, *u* holds `id` and `fbiChecksum` only, the records after *u* are all 0 (their `id` too), `Game.unitDefCount` stays *c*, `Game.defs` stays the allocation, and the weapon files' working memory is given back. Then `Game.unitDefEnumDirty` becomes 0. A file of size 0 is not a file without the section but a file that is not there (the slot goes on); 3.1c ends the slot at it, which is unjudged.
+
+**5. Reading a file.** All the reading of the unit files and the weapon files is the TDF reading of section 4: a lookup of a key finds the last field of that name of its section, and the key of every lookup above is matched without regard to case. A text that does not follow the grammar is a fatal error in the game and outside the contract.
+
+**6. Dropping the unusable.** Then, with *c* the count at that point and from *j* = *c* − 1 down to 1: when record *j* has not `flags1` bit 23, then when *j* is not *c* − 1 the whole 585 bytes of the record *c* − 1 are copied over record *j* and `id` of record *j* becomes *j*; and in every case *c* falls by 1. (So an unusable record is replaced by the last record that is left, which is usable: every record above *j* was settled before. The records after the new last one are not cleared and the allocation is not made smaller.) `Game.unitDefCount` becomes *c*. A usable record that moves keeps every field it was given. With no unusable type, nothing moves and `Game.unitDefCount` is *N* + 1 (279 in the judged install, 278 files).
+
+**7. The message.** 3.1c, when at least one type was dropped and *bad* is 0 (a drop by the version rule alone), shows the host message "Incompatible units found.  They will be ignored.  Please download the latest version of the game." (caption `Error`, topmost; two blanks after each full stop). The units entry has no import that shows a message (`kit:wasm/modules.json`, the entry of `units`; `services.FatalError` ends the game and is not listed), so the module makes no message, and no unit file of the judged install is dropped, so it is unjudged.
+
+**What the slot leaves.** In the block: `Game.defs`, `Game.unitDefCount`, `Game.unitDefEnumDirty` (0), the `UNITINFO` allocation, and the old table's allocation given back. It writes no other field of `Game`: `Game.unitDefCountBits`, `Game.types`, `Game.loadPctUnits`, the movement classes and the build menus are the other load slots' (`LoadUnitTypes` then rewrites `energyCost`, `metalCost`, `unitname`, `name`, `objectname` and the rest from the same files, and sorts and numbers the types). Nothing is kept outside the block.
+
 ### The setup slots
 
-`UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` are the module's setup
+`RefreshUnitInfo`, `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `ReloadUnitType` and `FindMissionUnit` are the module's setup
 slots (`kit:docs/module-abi.md`, sections 18.6 and 18.9): the host calls each outside the tick. None records a sim event, draws
-a random number or makes a call of another subsystem but the imports its text below names, and `ReloadUnitType` makes `services.LoadAlloc` inside the reload bracket (`kit:docs/module-abi.md`, section 18.6) while the other four
-setup slots make none. The kills of the two kill slots publish and call as Kill and Death say. Each is judged by the traces of the
+a random number or makes a call of another subsystem but the imports its text below names, and `ReloadUnitType` makes `services.LoadAlloc` inside the reload bracket (`kit:docs/module-abi.md`, section 18.6) while the other five
+setup slots make none (`RefreshUnitInfo` makes `services.SimAlloc` and `services.SimAllocTagged` calls). The kills of the two kill slots publish and call as Kill and Death say. Each is judged by the traces of the
 scenarios that reach it (section 2, K17): no recording of the kit holds a call of any of them (a search of every recording of
-the kit for the five slot names finds none, and `kit:data/replay_schema.json` marks each of the five `record: false`).
+the kit for the six slot names finds none, and `kit:data/replay_schema.json` marks each of the six `record: false`).
 
 ### `UnitTypeSetAddTypeOrCategory(self, text, out)`
 
@@ -1619,8 +1664,8 @@ entry whose word is 0 is never named, and its mission unit's import is still mad
 `units` of 0 when *c* is above 0, are outside the contract (K18; no recording holds it, so no gate reaches it, and `kit:interfaces/units.h` states nothing for it). The case-insensitive equality is the one of "The search" (the
 kit's runtime `strcmpi`).
 
-**What the recordings show of these five slots.** No call line of any of them is in any recording of the kit
-(`kit:tests/replay`, all subsystems): no `units.UnitTypeSetAddTypeOrCategory`, `units.KillAllUnits`, `units.KillUnitsOfType`,
+**What the recordings show of these six slots.** No call line of any of them is in any recording of the kit
+(`kit:tests/replay`, all subsystems): no `units.RefreshUnitInfo`, `units.UnitTypeSetAddTypeOrCategory`, `units.KillAllUnits`, `units.KillUnitsOfType`,
 `units.ReloadUnitType` or `units.FindMissionUnit`. The two imports of `FindMissionUnit` are in one recording as calls of
 `mission`, made by the engine and not by units: `kit:tests/replay/mission/long/mission-build-unit.txt` has 4 `CountMissionUnits` calls
 (the first at tick 0, `o result 160`) and 547 `GetMissionUnit` calls (all at tick 0; each has one `a index <i>` line, the 12 `o out.*` lines of the unit and `o result 1`; `out.name`, `out.ident` and `out.initialMission` are strings or `null`). 47 of the 547 calls also
@@ -1638,6 +1683,7 @@ the low 32 bits. Comparisons are of the exact values. Integer arithmetic is 32-b
 toward zero and `>>` arithmetic, unless a line says unsigned. A narrow field is sign-extended when signed and
 zero-extended when unsigned (section 3 gives each type), and a write keeps the field's low bits.
 
+- **The checksums of `RefreshUnitInfo`:** *K* as the slot's text gives it (the 8-bit running values, `fbiChecksum` over the file as stored, a record's over the first *L* − 2 bytes of its body in the comment-blanked text); `energyCost` and `metalCost` are f32 of a 32-bit integer; the version test is made in f64 with `floor`, then `ftol`.
 - **Random draws:** `services.RandomInt` only (the generator of `rng.seed`, not a game logic stream), two per
   created unit: `RandomInt(d.buildangleUnsigned)` first, then `RandomInt(65536)`, as Create orders them. A range
   below 2 gives 0. No other slot draws. The load slots draw nothing, from either stream.
@@ -1733,6 +1779,7 @@ zero-extended when unsigned (section 3 gives each type), and a write keeps the f
 
 - **Q17**: the table of category names keeps the text of a category as it was first written (section 4, "The category names"). No recording or gate shows
   the stored case, since every lookup ignores it; it is what the reference does.
+- **Q18**: the table drops an unusable type by moving the last record into its place, so the types that follow a dropped one are reordered before `LoadUnitTypes` sorts them; `id` of the moved record is its new index. `weaponHashXor` is the xor of five terms, so a unit whose first weapon key and `explodeas` name one weapon has them cancel.
 
 ## 7. Examples
 
@@ -1868,15 +1915,15 @@ example `Order#N.link.owner`).
 
 ## 8. Kit version
 
-Kit `interfaces-v269` and `reference-traces-v128`.
+Kit `interfaces-v276` and `reference-traces-v133`.
 
 The canonical-NaN rule (ABI section 3.3) is in the kit from `interfaces-v237` on, and the pin above holds for the rest of this spec.
 
-The units interface is version 7.2 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 2), and the imports are against
+The units interface is version 7.3 (`UNITS_VERSION_MAJOR` 7, `UNITS_VERSION_MINOR` 3), and the imports are against
 `scripts` 4 (4.0 makes `SetCob` and `CreatePlayerObjectState` take the unit type, and `scripts.LoadScript` loads a
 type's script from units' load).
 
-**The pin.** This spec is judged at `interfaces-v269` and `reference-traces-v128`. `interfaces-v212` and `reference-traces-v108` are the first tags that carry the change of
+**The pin.** This spec is judged at `interfaces-v276` and `reference-traces-v133`. `interfaces-v212` and `reference-traces-v108` are the first tags that carry the change of
 #1753: the entry of `units` lists the five load slots, with `files` among its majors; its `imports` include
 `orders.MissionTypeFromName` (the lookup of the `defaultmissiontype` text is a seam call of orders, not units' read of
 orders' table: the maintainer's decision of 2026-12-13) and so do `files.FindFirst`, `FindNext` and
@@ -1887,7 +1934,7 @@ exports `UnitTypeSetAddTypeOrCategory`, `KillAllUnits`, `KillUnitsOfType`, `Relo
 `engine` slots, it lists `mission.CountMissionUnits` and `mission.GetMissionUnit` among its `imports`, and its `size_budget` is 100000. The nine
 recordings of `units` of the kit are the ones of `interfaces-v212`. `interfaces-v269` carries the change of #1994: a module may change its statics
 inside a load bracket (a match load or a reload), and the host takes the baseline hash again at the first hash after the bracket closes
-(`kit:docs/module-abi.md`, sections 12 and 18.6); the entry of `units` is the one of `interfaces-v268`.
+(`kit:docs/module-abi.md`, sections 12 and 18.6); the entry of `units` is the one of `interfaces-v268`. `interfaces-v276` carries the change of #1973: the entry exports `RefreshUnitInfo` (units 7.3) as its fifth export, has 34 exports and 10 `engine` slots, and keeps the same `imports`; a units module pinned before it stays at its tag until it exports the slot (`kit:docs/module-abi.md`, section 18.9).
 
 **What `interfaces-v212` settles.** The load slots (ABI 18): `LoadAlloc` for what the load keeps; a code field is the
 entry's number plus 1 and 0 for none; a pointer to load data is a linear address (ABI 7.1) and a block pointer is an
@@ -1901,4 +1948,4 @@ starts and the host copies them into the region; ABI 18.4 and 18.7 say a module 
 itself, in 3.1c's layout. This spec follows 18.4 and 18.7: units owns the unit types' models and makes them as "Making a
 model" says.
 
-The kit gaps of section 2 (K10 to K13, K17 to K19) are the maintainer's to route.
+The kit gaps of section 2 (K10 to K13, K17 to K22) are the maintainer's to route.
