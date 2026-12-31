@@ -81,8 +81,11 @@ fn kit_lines(text: &[u8]) -> Vec<u8> {
     let own = |line: &[u8]| {
         let line = String::from_utf8_lossy(line);
         let key = line.split_whitespace().next().unwrap_or("");
-        matches!(key, "share_sight" | "ai_mod" | "ai_mod_players" | "mod" | "mod_setting" | "mod_set" | "client_mod" | "client_mod_policy")
-            || key.strip_prefix("player").and_then(|k| k.split_once('.')).is_some_and(|(n, k)| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()) && matches!(k, "computer" | "name"))
+        key.starts_with("mod")
+            || key.starts_with("client_mod")
+            || key.starts_with("ai_mod")
+            || key == "share_sight"
+            || key.strip_prefix("player").and_then(|k| k.split_once('.')).is_some_and(|(n, k)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && matches!(k, "computer" | "name"))
     };
     text.split_inclusive(|b| *b == b'\n').flat_map(|l| if own(l) { &b"\n"[..] } else { l }.iter().copied()).collect()
 }

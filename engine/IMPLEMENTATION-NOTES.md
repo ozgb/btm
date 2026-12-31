@@ -154,3 +154,7 @@ was before (`G_*`, `at`, `defrag`, `keep_field`, `free_tree`); what they say of 
 
 `sh build.sh` in /work/engine on the last commit: exit status 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`.
 `hosttest/Cargo.toml` has `license = "MIT"` now (the licence job refused it).
+
+## Round 3 (third session)
+
+- The module gate cannot judge the engine module alone: ozgb/byte-tactics-moddable#2036.

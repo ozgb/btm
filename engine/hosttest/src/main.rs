@@ -18,7 +18,7 @@ struct Sim {
 impl plan::Env for Sim {
     fn alloc(&mut self, size: u32) -> u32 {
         let at = self.top;
-        self.top += (size + 7) / 8 * 8 + 8;
+        self.top += size.div_ceil(8) * 8 + 8;
         at
     }
     fn write(&mut self, offset: u32, bytes: &[u8]) {
