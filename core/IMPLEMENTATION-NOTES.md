@@ -957,3 +957,8 @@ The differing `events`, `host` and `rand` vectors are the ones `tools/gate.py` s
    has passed it (module-abi.md, section 15: "when the check could not run (exit 2)", and the engine entry is `blocked`); req4, the engine module of `main`, was refused by `check-module` for the three slots the kit's entry has and it lacked, so the check does run.
 3. req7 (the core of commit "Host the engine module's Setup and Next"): `engine_setup` 71 of 73 equal (`plan_stored_16` and `plan_stored_17` differ: the core's own reading of the scenario's keys refuses a `screen` line, and `plan` read the file with it);
    `host` 107 equal (the baseline's 106 and `tdf_select_at`); every other group and every `play` vector (959 equal, 47 differs, 10 failed) the same as the baseline, vector by vector and with the same first difference.
+4. req8 (the core of the commit "Read screen lines in the plan call"; the code of the last commit but its notes): `engine_setup` 73 of 73 equal; `host` 107 equal (`tdf_select_at` newly equal); every other group
+   and all of `play` (kinds `commands` equal, `setup` equal, `display`/`sound`/`ui` differs, `events`/`trace` failed, as in the baseline; 959 equal, 47 differs, 10 failed vectors) identical to the baseline vector by vector.
+
+Not done, noted: the scenarios with a `screen` line (`screen-*`) still end at the core's own reading of the keys, as in the baseline (`testmode: scenario line N: screen is not a key`), before `Setup` is called.
+`mission.GetGameType` is no longer called at the load (the plan has no such record). `map_setup`, `files`, `raster` and `raster-made` are not implemented in this core (the baseline lists them as failed).
