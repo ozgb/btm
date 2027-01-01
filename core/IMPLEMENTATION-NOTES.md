@@ -1285,3 +1285,6 @@ Verdict of req3 (head `Fix: Force the test stack and guard it with a test`): the
 4. risk, guard only in `engine`: not changed, same reason as 1; the setting is one file read by cargo for every test binary, so the guard in one binary
    checks it for all runs that include it. The dependence is named in `Cargo.toml` at `[profile.dev.package.wasmi]` and in config.toml.
 5. nit, CI citation: the CI file is `.github/workflows/lint.yml` (job `test-core`: `cargo test --locked -- $SKIP`, then `--no-default-features`, from `core/`). The release core is unchanged by this round (only a test and comments changed).
+
+Round 3 checks: core tests (debug, musl, CI's two skips) 152 passed in the unit binary, all other binaries ok; clippy `--locked --all-targets -D warnings` (musl) clean; no Cargo.toml or Cargo.lock changed.
+Verdict of req4 (head `Fix: Answer the second review of the test stack`): the core is byte-identical to req1/req3 (sha256 2af4dfad..., 29504080 bytes); every group and play kind as req3: hash, commands, loader, fuel, console, engine_setup, map_setup equal; events, rand, host differ; raster, raster-made, files failed; play commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed.
