@@ -1109,3 +1109,14 @@ Checks: clippy as CI does (`-D warnings`, `--all-targets`, default features, `--
 `core`. On this musl machine it needs `--target x86_64-unknown-linux-musl` (without it `.cargo/config.toml` is not used and proc-macros do not build,
 which `tools/lint.sh` does not pass). `cargo test --locked -- --skip eslots_mission::tests::campaign_mission_load_and_queries --skip eslots_mission::tests::size_tier_checksum_and_translation`: all pass.
 No Cargo.toml or Cargo.lock changed.
+
+### Round 2 (review of `impl/map-setup`)
+
+1. risk (panic recovery): fixed, `run` resumes a worker panic (`resume_unwind`) so `main`'s recovery sees it; a failed spawn is reported on stderr.
+2. nit (`unhex`): fixed, only `0-9a-f` accepted.
+3. nit (arguments): fixed, extra `grid` arguments, a bad `allocate` argument and any `free` argument end the run early; recorded in NONCONFORMANT.md.
+4. nit (`version` fields): fixed, cleared in `grid`.
+5. nit (module order): fixed, `mod map_setup;` moved into order. (`cargo fmt --check` on the whole package also reports older diffs in files this change does not touch, e.g. build.rs: outside this change.)
+6. nit (`alloc_log` tuple): fixed, `AllocEvent { Alloc, Free }`. `SimAllocTagged` and `SimRealloc` stay unlogged: the two slots import only `SimAlloc` and `SimFree` (module-abi 18.9).
+
+Checks: `tools/gate.py` map_setup 24 of 24 equal; clippy `--locked --all-targets -D warnings` (musl target) clean; core tests with CI's two skips: 151 passed. No Cargo file changed.

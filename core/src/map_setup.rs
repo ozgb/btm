@@ -1,7 +1,7 @@
 //! The `map_setup` group (`docs/core-gate.md`, "map_setup"; `specs/engine-core.md`, section 4.10): a made match, and the map module's
 //! `AllocateBuckets` and `FreeBuckets` run on it, each call reported with the allocations the slot made and the bucket grid it left.
 use crate::play::layout_gen as L;
-use crate::play::host::BLOCK_BASE;
+use crate::play::host::{AllocEvent, BLOCK_BASE};
 use crate::play::machine::*;
 use crate::play::routes::Module;
 use crate::Call;
@@ -9,6 +9,9 @@ use crate::Call;
 fn unhex(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
     if b.len() % 2 != 0 {
+        return None;
+    }
+    if !b.iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c)) {
         return None;
     }
     (0..b.len() / 2).map(|i| u8::from_str_radix(std::str::from_utf8(&b[2 * i..2 * i + 2]).ok()?, 16).ok()).collect()
@@ -24,6 +27,9 @@ fn fnv1a64(b: &[u8]) -> u64 {
 
 /// A new match with no buckets: the map of `grid`'s arguments.
 fn grid(call: &Call) -> Result<Machine, String> {
+    if call.args.len() > 6 {
+        return Err("grid: too many arguments".to_string());
+    }
     let n = |i: usize| -> Result<i64, String> { call.args.get(i).and_then(|s| s.trim().parse().ok()).ok_or_else(|| format!("grid: bad argument {i}")) };
     let (w, h, base_x, base_y, sea) = (n(0)?, n(1)?, n(2)?, n(3)?, n(4)?);
     if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) || !(0..=255).contains(&sea) {
@@ -40,6 +46,9 @@ fn grid(call: &Call) -> Result<Machine, String> {
     host(c).test_mode = true;
     let cells = sim_alloc(c, count as u32 * L::Cell::SIZE)?;
     let hh = host(c);
+    // the start block's own version fields are not part of this block: every other field is 0
+    hh.gw8(L::Game::version, 0);
+    hh.gw8(L::Game::versionMinor, 0);
     hh.gw32(L::Game::cells, hh.off(cells));
     hh.gw32(L::Game::width, w as u32);
     hh.gw32(L::Game::height, h as u32);
@@ -61,13 +70,13 @@ fn slot(m: &mut Machine, sizes: &mut Vec<(u32, u32)>, name: &str, hash: bool) ->
     r.map_err(|e| host(c).fatal.clone().unwrap_or_else(|| e.to_string()))?;
     // a free names the size its allocation had
     let mut allocs = Vec::new();
-    for (free, size, addr) in log {
-        if free {
+    for ev in log {
+        if let AllocEvent::Free { addr } = ev {
             // the module frees the pointer it holds, which is the block offset of what `SimAlloc` answered
             let at = sizes.iter().rposition(|(a, _)| *a == addr || a.wrapping_sub(BLOCK_BASE) == addr);
             let sz = at.map(|i| sizes.remove(i).1).unwrap_or(0);
             allocs.push(format!("[\"free\", {sz}]"));
-        } else {
+        } else if let AllocEvent::Alloc { size, addr } = ev {
             sizes.push((addr, size));
             allocs.push(format!("[\"alloc\", {size}]"));
         }
@@ -114,12 +123,20 @@ fn run_calls(calls: &[Call]) -> Vec<String> {
                 }
             },
             name @ ("allocate" | "free") => {
+                let hash = match (name, call.args.as_slice()) {
+                    (_, []) => false,
+                    ("allocate", [a]) if a == "hash" => true,
+                    _ => {
+                        eprintln!("map_setup: {name}: bad argument");
+                        break;
+                    }
+                };
                 let Some(m) = machine.as_mut() else {
                     eprintln!("map_setup: {name} before grid");
                     break;
                 };
                 let slot_name = if name == "allocate" { "AllocateBuckets" } else { "FreeBuckets" };
-                match slot(m, &mut sizes, slot_name, call.args.first().map(|s| s.as_str()) == Some("hash")) {
+                match slot(m, &mut sizes, slot_name, hash) {
                     Ok(v) => v,
                     Err(e) => {
                         eprintln!("map_setup: {name}: {e}");
@@ -142,7 +159,10 @@ pub fn run(calls: &[Call]) -> Vec<String> {
     let calls = calls.to_vec();
     let child = std::thread::Builder::new().name("map_setup".to_string()).stack_size(1 << 30).spawn(move || run_calls(&calls));
     match child {
-        Ok(h) => h.join().unwrap_or_default(),
-        Err(_) => Vec::new(),
+        Ok(h) => h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+        Err(e) => {
+            eprintln!("map_setup: no thread: {e}");
+            Vec::new()
+        }
     }
 }

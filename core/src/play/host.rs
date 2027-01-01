@@ -73,14 +73,20 @@ pub struct Search {
     pub next: usize,
 }
 
+/// A `SimAlloc` or `SimFree` call of a module, as the `map_setup` group records it.
+pub enum AllocEvent {
+    Alloc { size: u32, addr: u32 },
+    Free { addr: u32 },
+}
+
 pub struct Host {
     /// `scripts.GetSweetSpot` answers by unit, and the key of the state each unit's model was last posed from (machine.rs, `sweet_spot`).
     pub sweet_memo: HashMap<u32, (u64, [u8; 12])>,
     pub pose_key: HashMap<u32, u64>,
     pub pose_epoch: u64,
     pub sweet_hits: u64,
-    /// The `SimAlloc` and `SimFree` calls of a module, when the `map_setup` group records them: (is a free, size, address).
-    pub alloc_log: Option<Vec<(bool, u32, u32)>>,
+    /// The `SimAlloc` and `SimFree` calls of a module, when the `map_setup` group records them.
+    pub alloc_log: Option<Vec<AllocEvent>>,
     pub sweet_calls: u64,
     /// A unit script of a mod set's data, or a replacement scripts module, can make a sweet-spot query depend on more than the
     /// memo's key (a random draw, another unit), so then every query runs its script.

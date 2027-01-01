@@ -4,12 +4,12 @@ mod commands;
 mod console;
 mod engine;
 mod engine_setup;
-mod map_setup;
 mod events;
 mod hash;
 mod host;
 mod linkcheck;
 mod loader;
+mod map_setup;
 #[cfg(feature = "mods")]
 #[allow(dead_code)]
 mod mods;

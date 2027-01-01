@@ -108,7 +108,7 @@ pub fn resolve(name: &str) -> Option<Native> {
         "SimAlloc" => |c, p, r| {
             engine_slot(c, "SimAlloc", p, r)?;
             if let Some(log) = host(c).alloc_log.as_mut() {
-                log.push((false, au32(p, 0), au32(r, 0)));
+                log.push(AllocEvent::Alloc { size: au32(p, 0), addr: au32(r, 0) });
             }
             Ok(())
         },
@@ -121,7 +121,7 @@ pub fn resolve(name: &str) -> Option<Native> {
             check(c, "SimFree", 0, a, 1)?;
             engine_slot(c, "SimFree", p, r)?;
             if let Some(log) = host(c).alloc_log.as_mut() {
-                log.push((true, 0, a));
+                log.push(AllocEvent::Free { addr: a });
             }
             Ok(())
         },
