@@ -316,7 +316,7 @@ play state as it was. This is the kit's list of what each pick leaves the player
 and the panel's `CANCEL` set it, each to 1 to 4 (section 4.7). The kit's other cases, the order off (0), whose pick in
 category 0 or 1 asks for nothing and leaves the player stopped, and an order of 5 or more, whose pick in category 0 or 1
 asks for nothing and leaves it playing, come only from 3.1c's saved settings, which the interface does not carry (the same
-paragraph); a module that never keeps saved settings of its own meets neither, and this spec does not cover them, nor does any stored run.
+paragraph); a module that never keeps saved settings of its own meets neither, nor does one that keeps an order of 1 to 4 only (the frontend spec's 4.D.11), and this spec does not cover them, nor does any stored run.
 
 The player's switch changes nothing of the pick but its play requests. With the switch off the pick runs as above: the draw
 is made, so the number of draws does not depend on the switch (the frontend spec's 4.A.6.4); play all's current track goes

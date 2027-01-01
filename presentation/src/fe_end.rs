@@ -152,7 +152,7 @@ pub unsafe fn ended() {
         e.copied = 1;
         if e.game_type == 1 {
             crate::fe_camp::take_mission();
-            crate::fe_camp::mission_result(e.result != 0);
+            crate::fe_camp::mission_result(e.result != 0); #[cfg(feature = "mp")] crate::settings::campaign_end(e.result != 0);
         }
     }
     // the layers the battle left open are closed after the frame's flip; their items belong to the next frame

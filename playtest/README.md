@@ -61,7 +61,7 @@ wgpu's `WGPU_BACKEND` (`vulkan`, `dx12`, `metal`) and `WGPU_ADAPTER_NAME` (a par
 `btm-playtest` reads the player's settings from `btm/btm-config.toml` in the user's config directory (`~/.config` on Linux,
 `%APPDATA%` on Windows, `~/Library/Application Support` on macOS) when it is there, or from the file `--config FILE` (`-c`) names.
 A flag overrides its setting, and `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running` and `--no-fps` turn one off.
-`--headless` reads only a file given with `--config`, so that a script plays the same for everyone.
+`--headless` reads only a file given with `--config`, so that a script plays the same for everyone. In the same way it keeps what is set in the game's menus, and the campaign's progress, only with `--player-settings FILE`.
 
     btm-playtest --default-config FILE    # write a file with the defaults (never over one that exists); - prints it
     btm-playtest --check-config [FILE]    # print each problem as FILE:LINE: PROBLEM and exit with 1, or say it is ok

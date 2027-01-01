@@ -53,4 +53,6 @@ xattr -d com.apple.quarantine btm-playtest 2>/dev/null
 | `--frame-rate 60`, `--frame-rate display` | With `--gpu-renderer`: shows battles at 60 or more pictures a second, or at as many as your screen shows, in place of 30. The match itself stays the same. |
 | `--mod-shaders` | With `--gpu-renderer`: lets your mods run their own shaders, which change how the world looks. Off by default. |
 
+btm keeps the options and skirmish settings you choose in the game's menus, and your campaign progress, in `player-settings.bin` beside the settings file.
+
 The menus are always 640x480, scaled up by whole steps. Matches are scaled to fill the window without changing shape.

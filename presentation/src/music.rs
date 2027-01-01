@@ -622,3 +622,10 @@ pub unsafe fn take_options() {
     (d.music_vol, d.cd_music, d.play_order, d.locked_track, d.cat) = (k.volume, k.cd, k.play_order, k.locked, k.cat);
     (s.switch, s.order) = (k.switch, k.order);
 }
+
+/// The player's order and switch of the stored options (frontend spec 4.D.11).
+#[cfg(feature = "mp")]
+pub unsafe fn set_player(order: i32, cd: i32) {
+    let s = m();
+    (s.order, s.switch) = (order, (cd != 0) as i32);
+}

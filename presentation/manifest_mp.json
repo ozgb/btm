@@ -1,6 +1,7 @@
 {
   "majors": {
-    "netlobby": 1
+    "netlobby": 1,
+    "settings": 1
   },
   "imports": {
     "netlobby": {
@@ -12,6 +13,10 @@
       "MusicKept": [["linear", "int"], "int"],
       "Say": [["linear", "int"], "int"],
       "Heard": [["linear", "int"], "int"]
+    },
+    "settings": {
+      "Load": [["linear", "int"], "int"],
+      "Store": [["linear", "int"], "int"]
     }
   }
 }

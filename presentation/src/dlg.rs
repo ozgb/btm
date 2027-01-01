@@ -801,7 +801,7 @@ unsafe fn restore_music() {
 #[inline(never)]
 unsafe fn panel_button(name: &[u8]) -> bool {
     if name == b"PREV" {
-        play(b"OPTIONS");
+        play(b"OPTIONS"); #[cfg(feature = "mp")] crate::settings::save(crate::settings::OPTIONS);
         // the values stay as the controls left them: nothing to do; the panel closes
         return false;
     }

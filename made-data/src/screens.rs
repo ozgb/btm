@@ -30,8 +30,9 @@ fn gui(name: &str, place: [i32; 4], keys: &str, gadgets: &[Gadget]) -> (String, 
             for (k, v) in [("xpos", x), ("ypos", y), ("width", w), ("height", h), ("attribs", attribs), ("active", 1)] {
                 t.key(k, v);
             }
-            // a list and its slider are of one group
-            t.key("assoc", i32::from(id == List as i32 || id == Slider as i32));
+            // a list and its slider are of one group; the new campaign screen's second list is of another
+            let linked = id == List as i32 || id == Slider as i32;
+            t.key("assoc", if name == "Missions" { 2 } else { i32::from(linked) });
         });
     };
     let text = tdf::file(|t| {
@@ -116,6 +117,20 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     out.push(gui("YESORNO", [120, 190, 400, 100], "", &question));
     let message = [("TITLE", Label, [10, 10, 300, 40], "", ""), ("OK", Button, [112, 60, 96, 20], "OK", "")];
     out.push(gui("MSGBOX", [160, 190, 320, 100], "crdefault=OK escdefault=OK", &message));
+    // the options of the single player menu: the panel, and one page of it
+    let panel_buttons = [("SPEEDS", "Speeds"), ("PREV", "OK"), ("CANCEL", "Cancel")];
+    out.push(gui("STARTOPT", full, "crdefault=PREV escdefault=CANCEL", &column([20, 60], NARROW, &panel_buttons)));
+    out.push(gui("SPEEDS", full, "", &[("LEFTCLICK", Button, [300, 100, 120, 20], "Left|Right", "stages=2")]));
+    // the new campaign screen and the briefing before a mission
+    let new_game = [
+        ("PrevMenu", Button, [461, 372, 120, 20], "Previous Menu", ""),
+        ("Start", Button, [486, 416, 96, 20], "Start", ""),
+        ("Campaign", List, [34, 314, 318, 56], "", ""),
+        ("Missions", List, [34, 386, 318, 70], "", ""),
+    ];
+    out.push(gui("NEWGAME", full, "crdefault=Start escdefault=PrevMenu", &new_game));
+    let briefing = [("PrevMenu", Button, [461, 372, 120, 20], "Previous", ""), ("Start", Button, [486, 416, 96, 20], "Start", "")];
+    out.push(gui("MSNBRIEF", full, "crdefault=Start escdefault=PrevMenu", &briefing));
     // the end of a match, whose handler sets the button's height on the screen
     out.push(gui("ENDMSN", full, "escdefault=MainMenu", &[("MainMenu", Button, [260, 416, 120, 20], "Main Menu", "")]));
     pictures(out);

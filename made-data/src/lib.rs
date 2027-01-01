@@ -16,7 +16,7 @@ mod weapons;
 use files::write::{write_archive, ArchiveFile, ArchiveWriteOptions};
 use std::path::Path;
 
-pub use map::{MAP, STARTS};
+pub use map::{CAMPAIGN, MAP, MISSIONS, STARTS};
 pub use units::SIDES;
 
 /// The file of the game directory, one archive: the game reads the weapons from archives only.

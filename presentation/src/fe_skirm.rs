@@ -895,7 +895,7 @@ pub unsafe fn sk_keys(l: &mut Layer) {
             let s = sk();
             store();
             s.op.n = n;
-            s.st.n = n;
+            s.st.n = n; #[cfg(feature = "mp")] crate::settings::save(crate::settings::SKIRMISH);
             // the stored settings are loaded again
             for i in 0..n as usize {
                 s.op.slots[i] = s.st.slots[i];
@@ -969,7 +969,7 @@ unsafe fn start_rules(_l: &mut Layer) -> bool {
         return false;
     }
     // the match starts
-    store();
+    store(); #[cfg(feature = "mp")] crate::settings::save(crate::settings::SKIRMISH);
     crate::fe::release_cursor();
     fe().pend = P_START;
     true
@@ -1333,4 +1333,91 @@ pub unsafe fn sel_close(l: &mut Layer) {
         s.radar_live = 0;
     }
     free_backing(l);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The stored settings of an earlier run (4.D.11).
+
+#[cfg(feature = "mp")]
+fn take(v: i32, lo: i32, hi: i32, to: &mut i32) {
+    if v >= lo && v <= hi {
+        *to = v;
+    }
+}
+
+/// The values the clicks on `Metal<i>` and `Energy<i>` reach (4.C.2).
+#[cfg(feature = "mp")]
+fn money(v: i32, to: &mut i32) {
+    if v == 200 || (v >= 500 && v <= 10000 && v % 500 == 0) {
+        *to = v;
+    }
+}
+
+/// `name`, NUL ended, in `to`.
+#[cfg(feature = "mp")]
+pub fn copy_name(to: &mut [u8; 64], name: &[u8]) {
+    *to = [0; 64];
+    for (d, &c) in to.iter_mut().take(63).zip(name) {
+        *d = c;
+    }
+}
+
+/// The stored settings and the options take what the screens could have written of `f`, and the session its side and difficulty.
+#[cfg(feature = "mp")]
+#[inline(never)]
+pub unsafe fn take_stored(f: &Settings) {
+    let s = sk();
+    let t = &mut s.st;
+    take(f.n, 3, 10, &mut t.n);
+    take(f.commander_death, 0, 1, &mut t.commander_death);
+    take(f.mapping, 0, 1, &mut t.mapping);
+    take(f.los, 0, 1, &mut t.los);
+    take(f.los_type, 0, 1, &mut t.los_type);
+    take(f.fixed, 0, 1, &mut t.fixed);
+    take(f.diff, 0, 2, &mut t.diff);
+    take(f.side, 0, 1, &mut t.side);
+    // a map is kept by name: one of the map list's, never a path
+    if f.map.contains(&0) && cstr(&f.map).iter().all(|&c| c >= 0x20 && c != b'/' && c != b'\\') {
+        t.map = f.map;
+    }
+    // a slot takes any side that the data has, as the screen's `Side<i>` does; the two of the game when the count can't be read
+    let sides = match sides_count() {
+        0 => 2,
+        n => n,
+    };
+    for (to, v) in t.slots.iter_mut().zip(&f.slots) {
+        take(v.kind, 0, 2, &mut to.kind);
+        take(v.side, 0, sides - 1, &mut to.side);
+        take(v.color, -1, 9, &mut to.color);
+        take(v.team, 0, 5, &mut to.team);
+        money(v.metal, &mut to.metal);
+        money(v.energy, &mut to.energy);
+    }
+    // the screen allows one human slot, and gives no two of the slots in use one colour
+    let n = t.n.max(0) as usize;
+    let (mut human, mut used) = (false, 0u32);
+    for slot in t.slots.iter_mut().take(n) {
+        if slot.kind == 2 {
+            if human {
+                slot.kind = 1;
+            }
+            human = true;
+        }
+    }
+    for i in 0..10 {
+        let slot = t.slots[i];
+        if i >= n || slot.kind == 0 || slot.color < 0 {
+            continue;
+        }
+        if used & (1 << slot.color) != 0 {
+            let free = (0..10).find(|&c| !t.slots.iter().take(n).any(|o| o.color == c));
+            t.slots[i].color = free.unwrap_or(-1);
+        }
+        if t.slots[i].color >= 0 {
+            used |= 1 << t.slots[i].color;
+        }
+    }
+    s.op = s.st;
+    let f = fe();
+    (f.side, f.difficulty) = (s.st.side, s.st.diff);
 }

@@ -1196,7 +1196,7 @@ The module keeps these in its own memory from `Load`, with these start values (t
 | campaign mission status | 25 entries, each 0x55, one entry of 0 after them | reset by the new game screen's START (4.B.5); read by the end-of-mission screens |
 | saved side, saved difficulty | 0, 1 | written by the new game screen's START (the "save settings" of 4.B.5), by 4.C and by every other saving of the settings; read when the skirmish menu is entered, which sets side and difficulty from them |
 
-The values are not persisted beyond the session; within a session they are the module's.
+In the plain build the values are not persisted beyond the session; within a session they are the module's. btm's multiplayer build starts side and difficulty from the kept settings (4.D.11).
 
 **The two slots.** The campaign screens treat slot 0 as the human and slot 1 as the computer: the chosen side for slot 0, the other side for slot 1, the colours 0 and 1. These values are not part of the record that 4.B.9 passes (every player of that record is open: the mission's file decides the slots), and no screen of this chapter shows them; the session side is what the load's frames read (4.A.6.2).
 
@@ -1913,7 +1913,7 @@ buttons; that is the kit's rule, not this screen's. (Unrecorded: no stored scena
 #### 4.C.4 The stored settings
 
 Settings outlive a session in 3.1c; the module has no access to them, so it keeps its own copy in its memory, **for the whole
-session** (it outlives a match; see State below). In the kit's runs the copy starts as the defaults ("the menus start with no saved
+session** (it outlives a match; see State below). btm's multiplayer build keeps the copy between runs (4.D.11). In the kit's runs the copy starts as the defaults ("the menus start with no saved
 settings", `kit:docs/scenario-format.md`, 3.5). Its entries and defaults:
 
 | Entry | Default |
@@ -2259,7 +2259,7 @@ items and not the structures' (frame 45); with the shadows off it ends both (fra
 per-user settings: `HOST_SCOPE_GAME` of `kit:interfaces/host.h`; the module's files imports are the 13 read calls of `kit:docs/module-abi.md`,
 section 17, and it has no setting call; kit gap table, section 2). The interface gives no setting call; the module therefore starts with
 the table's first values, keeps its changes in memory for the session, and "saved as the player's settings" below has no
-observable effect. The single saved setting the interface carries is the interface type, in `PresentationLoad`. The saved
+observable effect. btm's multiplayer build keeps them between runs by calls of its own (4.D.11). The single saved setting the interface carries is the interface type, in `PresentationLoad`. The saved
 settings hold more than this chapter's values (the skirmish menu's slots, the nickname, and so on); they belong to the
 chapters of the screens that show them.
 
@@ -2679,6 +2679,73 @@ Selecting any gadget plays `OPTIONS` first. `Difficulty`: plays `OPTIONS` again 
 ends by its own rules or by the exit question's leave (`kit:docs/presentation-interface.md`, section 5, and `LeaveMatch` below); the module therefore requests none; Unrecorded); the dialog closes. `CANCEL`: the dialog closes. The exit menu is not reopened.
 
 **The question's main-menu intent** (interface spec 4.8.4, `CHOICE1` with the intent "to the main menu"): plays `EXIT`, then the module calls `LeaveMatch` (the interface spec, 4.8.4); what the frames after it hold is "Leaving a match early" in 4.F.1. The desktop intent is the interface spec's.
+
+#### 4.D.11 The kept settings (btm's own)
+
+3.1c keeps a player's settings between runs; the interface has no call for it (4.D.2). btm keeps them by two calls of its own, in the
+**multiplayer build** of the module only: the plain build has none of this section, imports nothing for it and behaves as the rest of this spec
+says, which is what the kit's runs judge. What a player sees is the same in every build but for where a run starts from.
+
+**The calls** (the import group `settings`, one block of bytes whose layout is below): `Load(buf, cap) -> len` gives the length of the block the
+host keeps, 0 for none, and writes it at `buf` when it fits `cap`; `Store(ptr, len) -> ok` gives the host the block to keep, 0 when it keeps
+nothing (a block of no length, above 65536 bytes, or outside the module's memory, or a host that keeps none). A host that keeps the block keeps it
+whole between runs, never half of it, in one place for every run of one player, and takes the last `Store` of several programs that run at once.
+A run without a window that was told no place for it keeps none, so that a scripted run plays the same for everyone.
+
+**When it is read.** In `Load`, after every option has its first value and before anything of the frames; and at the start of every frame, when it
+differs from what the module last read or wrote (the module of a match between people is a second instance, which writes the same block). A block
+whose length is not 860 or whose version is not 1 is ignored.
+
+**When it is written.** At the points where this spec saves the player's settings, and no other:
+
+| Point | Sections written |
+| --- | --- |
+| the options panel's `PREV`, in a match or at the menus (4.D.3; interface spec 4.8) | the options |
+| the same at the menus, where 4.C.4 writes every stored setting | the options and the skirmish settings |
+| the skirmish screen's successful `Start` and its cheat text (4.C.4), the campaign's start (4.B.5.8 step 5) | the skirmish settings |
+| the any-mission toggle (4.B.2.6) | none but the flag |
+| the statistics of a campaign match the new game screen or the end screen started (4.F.3, 4.F.13) | the campaign's progress |
+
+`CANCEL` writes nothing. A write takes the sections named from the module's values and leaves the others as the block had them, so a value changed
+and not saved is not written by another screen's write. Every write holds the any-mission flag.
+
+**The block** (whole numbers are 32-bit, little-endian; all in this order):
+
+| Part | Fields |
+| --- | --- |
+| header, 12 bytes | version (1); the sections that have been written (1 the options, 2 the skirmish settings, 4 the campaign's progress); the any-mission flag |
+| options, 216 bytes | interface type, message lines, text scroll, scroll speed, game speed, effects volume, sound mode, speech switch, unit chat level, unit chat text level, acknowledgement effects flag, build effects flag, music volume, CD music, play order, locked track, selected track, gamma, anti-alias, shading, shadows, unit shadows, feature shadows, dithered fog, display width, display height, the host's width and height; then the categories of tracks 0 to 103, a byte each |
+| skirmish settings, 528 bytes | N, `commanderDeath`, `mapping`, `lineOfSight`, `losType`, `fixed start locations`, `difficulty`, `side`; the map name, 256 bytes ending in 0; ten slots of kind, side, colour, team, metal, energy |
+| campaign's progress, 104 bytes | side, difficulty, the mission to go on with; the campaign's name, 64 bytes ending in 0; 25 mission marks (4.F.13) and three 0 bytes |
+
+**What is checked.** A section that was never written is not read. A value outside the range of 4.D.2's table, or outside what the screen that sets it
+can set, is not taken, and the value of 4.D.2 or 4.C.4 stands: chat levels 0, 5 and 10; tracks 0 to 103 and categories 0 to 4; N 3 to 10; kind 0 to 2,
+side one of the sides of `gamedata/sidedata.tdf` (0 or 1 when they can't be counted), colour -1 to 9, team 0 to 5; metal and energy 200 or a multiple of 500 from 500 to 10000; a map name with no `/`, `\` or byte below
+0x20. Among the slots below N a second human slot becomes a computer slot, and a slot that is not open with a colour an earlier one has takes the
+free colour of 4.C.2. A map that the data no longer has is left as 4.C.1 and 4.C.5 say. A game speed of 21 is taken as 20.
+
+**What a kept value does.**
+
+- The options are those of 4.D.2 from the first frame: a match between people reads them too, and none of them changes what another player or a
+  record sees. The music options of the menus' module, saved or not, still pass to a match's (`specs/host-display.md`, 4.8).
+- The **game speed** is also asked for with `RestoreSpeed` in the first view of a match that the menus started, when it is not the speed of that view
+  and the match is not between people. No other match takes it. A write in a match between people, or while watching, keeps the speed the block had.
+- The **display size** is kept only when the player picks it with the visual page's `VIDSLDR`, beside the host's size at that time
+  (`PresentationLoad.width` and `height`), and is taken only while the host still gives that size, so that the host's own setting wins once it
+  changes. The visual page's `RESTORE` and a pick of the host's own size keep none. A size that is not one of the three listed is not taken.
+- The skirmish settings become the stored settings of 4.C.4, and their `side` and `difficulty` the session's from the start of the run.
+
+**The campaign.** 3.1c carries a campaign's progress in saved games, which btm does not make; the new game screen already offers every mission
+(4.B.5.1, B-Q1). btm keeps the side, the difficulty, the campaign, its 25 marks and the mission to go on with: after a match, the mission
+following the one won when the campaign has one, else the same mission.
+
+- When the new game screen opens with stored progress, the first time in a run and again after a campaign match's statistics were taken or the
+  screen was left by `PrevMenu`, and the campaign the list of its side has, the session's side and difficulty
+  are the stored ones, the campaign's row and the mission's row are selected and scrolled into view; a mission the campaign no longer has leaves
+  its first row selected. A campaign that is gone leaves the screen as without progress.
+- The new game screen's start of the stored campaign at its stored mission takes the stored marks after the reset of 4.B.5.8 step 2. Any other
+  start keeps the reset marks.
+- The progress changes only when a campaign match's statistics are taken: a match left early, or another campaign started and left, changes nothing.
 
 ### 4.E The multiplayer menus: connecting, choosing and creating a game
 
@@ -3924,7 +3991,7 @@ No other dialog is reachable from any screen; nothing else is specified.
 A new campaign (chapter 4.B's "new game"), a skirmish start (chapter 4.A's start of a match) and a loaded saved game (the
 saved-game screens, chapter 4.G) reset it: 25 bytes of `U` (unplayed) and the 26th 0 (a loaded saved game then writes the file's bytes).
 Taking the statistics (4.F.3) in a **campaign** (game type 1) sets the byte of the current mission index to `W` when the result is
-1, else `L`. The table is the mission list's marks (4.F.7) and what the saved game keeps (chapter 4.G).
+1, else `L`. The table is the mission list's marks (4.F.7) and what the saved game keeps (chapter 4.G). btm also keeps it with the campaign's progress between runs (4.D.11).
 
 **The flow after a campaign match.**
 

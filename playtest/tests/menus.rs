@@ -21,6 +21,20 @@ const LARGER_BY: (i32, i32) = ((LARGER.0 - 640) / 2, (LARGER.1 - 480) / 2);
 const CTRL: u32 = 0x11;
 const F2: u32 = 0x71;
 
+const OPTIONS: (i32, i32) = (320, 250);
+const DIFFICULTY: (i32, i32) = (540, 270);
+const SPEEDS: (i32, i32) = (68, 70);
+const OPTIONS_OK: (i32, i32) = (68, 100);
+const OPTIONS_CANCEL: (i32, i32) = (68, 130);
+const LEFT_CLICK: (i32, i32) = (360, 110);
+
+const NEW_CAMPAIGN: (i32, i32) = (320, 190);
+/// The new campaign screen's buttons, where the briefing's Start is too. Its keyboard is on the missions: the arrows move there.
+const UP: u32 = 38;
+const DOWN: u32 = 40;
+const NEW_GAME_PREVIOUS: (i32, i32) = (520, 382);
+const NEW_GAME_START: (i32, i32) = (534, 426);
+
 /// A script for `--headless`: every step takes some frames, a tick each in a match.
 #[derive(Default)]
 struct Script {
@@ -263,6 +277,198 @@ fn a_skirmish_that_starts_again_is_the_same_match() {
     let (first, second) = (&shots[..21], &shots[21..51]);
     let same: Vec<bool> = second.iter().filter_map(|(tick, a)| Some(*a == first.iter().find(|(t, _)| t == tick)?.1)).collect();
     assert!(same.len() > 8 && same.iter().all(|s| *s), "{same:?}: {}", p.text);
+}
+
+/// From the main menu into the options: the interface type changed or not, then OK or Cancel.
+fn options(change: bool, leave: (i32, i32)) -> Script {
+    let mut s = Script::default();
+    s.wait(6);
+    s.click(SINGLE);
+    s.click(OPTIONS);
+    s.wait(10);
+    if change {
+        s.click(SPEEDS);
+        s.wait(10);
+        s.click(LEFT_CLICK);
+    }
+    s.click(leave);
+    s.wait(10);
+    s
+}
+
+/// Plays `script` with the menus' settings kept in `file`.
+fn kept(script: Script, name: &str, file: &std::path::Path) -> Played {
+    script.play_with(name, |run, _| {
+        run.arg("--player-settings").arg(file);
+    })
+}
+
+/// #229: what is set in the menus is there in the next run (specs/presentation-frontend.md, 4.D.11, which gives the offsets read here).
+#[test]
+fn what_the_menus_set_is_kept_for_the_next_run() {
+    let dir = Dir(std::env::temp_dir().join(format!("btm-playtest-kept-files-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&dir.0);
+    let file = dir.0.join("player-settings.bin");
+    let block = || std::fs::read(&file).unwrap();
+    let word = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let (interface_type, difficulty) = (12, 252);
+
+    kept(options(false, OPTIONS_OK), "kept-defaults", &file);
+    let defaults = block();
+    assert_eq!((defaults.len(), word(&defaults, 0), word(&defaults, 4)), (860, 1, 3));
+
+    // an option, then a setting of the skirmish screen, which its Start stores
+    let mut s = options(true, OPTIONS_OK);
+    s.click(SKIRMISH);
+    s.click(DIFFICULTY);
+    s.click(START);
+    s.wait(60);
+    kept(s, "kept-set", &file);
+    let set = block();
+    assert_ne!(word(&set, interface_type), word(&defaults, interface_type));
+    assert_ne!(word(&set, difficulty), word(&defaults, difficulty));
+
+    // the next run has them: its OK writes what it holds
+    kept(options(false, OPTIONS_OK), "kept-again", &file);
+    assert_eq!(block(), set);
+    kept(options(true, OPTIONS_CANCEL), "kept-cancel", &file);
+    assert_eq!(block(), set, "Cancel keeps nothing");
+
+    // a broken file, one cut short and one of another version give the defaults
+    let mut other_version = set.clone();
+    other_version[0] = 2;
+    for (name, broken) in [("kept-broken", vec![0xa5; 860]), ("kept-short", set[..100].to_vec()), ("kept-version", other_version)] {
+        std::fs::write(&file, broken).unwrap();
+        kept(options(false, OPTIONS_OK), name, &file);
+        assert_eq!(block(), defaults, "{name}");
+    }
+}
+
+#[test]
+fn a_scripted_run_keeps_no_settings_unless_told_where() {
+    let dir = Dir(std::env::temp_dir().join(format!("btm-playtest-unkept-home-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&dir.0);
+    std::fs::create_dir_all(&dir.0).unwrap();
+    options(true, OPTIONS_OK).play_with("unkept", |run, _| {
+        for user_directory in ["APPDATA", "HOME", "XDG_CONFIG_HOME"] {
+            run.env(user_directory, &dir.0);
+        }
+    });
+    // the run may write other things there, such as its module cache
+    let mut directories = vec![dir.0.clone()];
+    while let Some(d) = directories.pop() {
+        for entry in std::fs::read_dir(d).unwrap().map(Result::unwrap) {
+            assert!(!entry.file_name().to_string_lossy().starts_with("player-settings"), "{:?}", entry.path());
+            if entry.file_type().unwrap().is_dir() {
+                directories.push(entry.path());
+            }
+        }
+    }
+}
+
+/// From the single player menu to a new campaign's screen.
+fn new_campaign(s: &mut Script) {
+    s.click(NEW_CAMPAIGN);
+    s.wait(10);
+}
+
+/// From that screen through the briefing into the mission.
+fn mission(s: &mut Script) {
+    s.click(NEW_GAME_START);
+    s.wait(30);
+    s.click(NEW_GAME_START);
+    s.wait(60);
+}
+
+/// The commander destroyed, then the end screen left for the single player menu.
+fn lose(s: &mut Script) {
+    s.ctrl('C');
+    s.ctrl('D');
+    s.wait(500);
+    s.click(MAIN_MENU);
+    s.wait(10);
+    s.click(SINGLE);
+}
+
+/// The missions of the campaign matches a run loaded.
+fn missions(p: &Played) -> Vec<&str> {
+    p.matches.iter().filter_map(|m| m.split('"').nth(3)).collect()
+}
+
+/// The new campaign screen goes on with the mission of the kept progress (specs/presentation-frontend.md, 4.D.11).
+#[test]
+fn a_campaign_goes_on_where_it_was_left() {
+    let dir = Dir(std::env::temp_dir().join(format!("btm-playtest-campaign-files-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&dir.0);
+    let file = dir.0.join("player-settings.bin");
+    let second = btm_made_data::MISSIONS[1];
+
+    let mut s = Script::default();
+    s.wait(6);
+    s.click(SINGLE);
+    new_campaign(&mut s);
+    s.key(DOWN);
+    mission(&mut s);
+    lose(&mut s);
+    // opened again in the same run
+    new_campaign(&mut s);
+    mission(&mut s);
+    lose(&mut s);
+    // left without a start, with another mission selected, and opened again
+    new_campaign(&mut s);
+    s.key(UP);
+    s.click(NEW_GAME_PREVIOUS);
+    s.wait(10);
+    new_campaign(&mut s);
+    mission(&mut s);
+    let played = kept(s, "campaign", &file);
+    assert_eq!(missions(&played), [second; 3], "{}", played.text);
+    let block = std::fs::read(&file).unwrap();
+    // the mission to go on with and the marks
+    assert_eq!((block[764], &block[832..834]), (1, &b"UL"[..]));
+
+    let mut s = Script::default();
+    s.wait(6);
+    s.click(SINGLE);
+    new_campaign(&mut s);
+    mission(&mut s);
+    let played = kept(s, "campaign-again", &file);
+    assert_eq!(missions(&played), [second], "{}", played.text);
+}
+
+/// A kept size of 640 by 480 in the place of a larger one of btm's own: the host is told, in a match with no menus as after them.
+#[test]
+fn a_kept_small_size_is_the_size_of_the_screen() {
+    let dir = Dir(std::env::temp_dir().join(format!("btm-playtest-size-files-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&dir.0);
+    let file = dir.0.join("player-settings.bin");
+    kept(options(false, OPTIONS_OK), "size-defaults", &file);
+    // the display size and the host's beside it (4.D.11)
+    let mut block = std::fs::read(&file).unwrap();
+    for (i, v) in [640i32, 480, LARGER.0, LARGER.1].into_iter().enumerate() {
+        block[108 + 4 * i..][..4].copy_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(&file, block).unwrap();
+
+    let mut s = Script::default();
+    s.wait(60);
+    s.shot();
+    let [(red, _), (blue, _)] = btm_made_data::SIDES;
+    let scenario = format!("map {}\ngame_seed 7\nticks 100000\nstart_positions fixed\nplayer0.controller human\nplayer0.side {red}\nplayer1.controller human\nplayer1.side {blue}\n", btm_made_data::MAP);
+    let played = s.play_with("size-alone", |run, dir| {
+        let at = dir.join("scenario.txt");
+        std::fs::write(&at, scenario).unwrap();
+        run.args(["--size", &format!("{}x{}", LARGER.0, LARGER.1), "--scenario"]).arg(at).arg("--player-settings").arg(&file);
+    });
+    assert_eq!(played.sizes, [(640, 480)], "{}", played.text);
+
+    let mut s = Script::default();
+    s.wait(6);
+    s.skirmish();
+    let played = s.play_with("size-menus", |run, _| {
+        run.args(["--size", &format!("{}x{}", LARGER.0, LARGER.1), "--player-settings"]).arg(&file);
+    });
+    assert_eq!(played.sizes, [(640, 480)], "{}", played.text);
 }
 
 /// #388: the sparks behind the main menu were worked out and never drawn. Nothing else on it moves.
