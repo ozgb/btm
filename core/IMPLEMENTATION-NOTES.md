@@ -1140,3 +1140,8 @@ The build uses `--target`, as `.cargo/config.toml` says, because the host defaul
 
 Checks: local gate `host` 131/148 (same as req3), `loader` 217/217, `fuel` 12/12; clippy `--locked --all-targets -D warnings` (musl) clean; core
 tests with CI's two skips: 151 passed (also with `--no-default-features`).
+
+Verdict of req4 (round 2, the head `Fix: answer the review of the host glue`): `loader` 217 equal, `fuel` 12, `hash` 9, `commands` 9, `console` 19,
+`engine_setup` 74 equal; `host`, `events`, `rand` differ, `files`, `raster*`, `map_setup` failed, as at req3 (the verdict gives the group's
+status, not a count); `play` kinds: commands 165 and setup 11 equal; display, sound, ui differ; trace and events failed, as at req3. The local
+gate gives `host` 131/148 (the sixteen equal).
