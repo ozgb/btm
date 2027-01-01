@@ -196,6 +196,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     if sc.frontend {
         // the file is checked by the engine module's `Setup`, which hands over no plan: the match comes from the menus
         super::plan::call_setup(store, &super::plan::kit_lines(&sc.text), -1, &sc.path)?;
+        super::plan::refuse_screen(&sc)?;
         let mut trace = format!(
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word

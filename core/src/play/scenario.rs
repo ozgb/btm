@@ -110,8 +110,9 @@ fn trim_white(mut s: &[u8]) -> &[u8] {
     s
 }
 
-/// A number of the file as its reader takes one: decimal, `0x` hexadecimal or `0` octal, up to the first byte that is no digit of it,
-/// and a value that does not fit 32 bits is the largest one (4294967295); the sign is applied after. None when there is no digit.
+/// A number of the file as its reader takes one (specs/engine.md, part P2): decimal, `0x` hexadecimal or `0` octal, up to the first byte that
+/// is no digit of it, read as 32 bits unsigned: a magnitude above 4294967295 is 4294967295 whatever its sign, and `-` negates the
+/// others modulo 2^32. None when there is no digit.
 fn read_num(s: &[u8]) -> Option<i64> {
     let s = trim_white(s);
     let (neg, t) = match s.first() {
@@ -126,12 +127,18 @@ fn read_num(s: &[u8]) -> Option<i64> {
     };
     let mut v: u64 = 0;
     let mut any = radix != 10 || t == b"0";
+    let mut wide = false;
     for d in digits {
         let Some(n) = (*d as char).to_digit(radix) else { break };
-        v = (v * radix as u64 + n as u64).min(u32::MAX as u64);
+        v = v * radix as u64 + n as u64;
+        if v > u32::MAX as u64 {
+            wide = true;
+            v = u32::MAX as u64;
+        }
         any = true;
     }
-    any.then(|| if neg { -(v as i64) } else { v as i64 })
+    let v = if neg && !wide { (v as u32).wrapping_neg() } else { v as u32 };
+    any.then_some(v as i64)
 }
 
 /// The text of a script line: one character for each byte, so that a byte above 127 stays the byte (an `input` line's `char`).
@@ -301,7 +308,8 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
                 if sub != "name" && sub != "computer" {
                     sl.named = true;
                 }
-                let f = || read_num(valb).map(|v| v as f64).or_else(|| val.parse::<f64>().ok());
+                // the keys that take any number hold it as a 32-bit signed int
+                let f = || read_num(valb).map(|v| v as u32 as i32 as f64).or_else(|| val.parse::<f64>().ok());
                 match sub {
                     "controller" => match val {
                         "ai" | "human" => sl.controller = Some(val.to_string()),
