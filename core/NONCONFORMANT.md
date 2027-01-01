@@ -109,3 +109,7 @@
 - A `free` in `allocs` names the size of the allocation at the pointer the module passes, matched against the address `SimAlloc` answered (the module frees that same address); a pointer that matches no live allocation ends the run early (no vector reaches it).
 - A `grid` with an argument out of range (`baseX` and `baseY` must fit an `i32`; 4.10 leaves them open), a block the engine cannot allocate, or heights that do not fit the cells, ends the run early: the lines of the calls before it are written and the exit status is 0, as the other groups do. No vector gives one.
 - A `grid` with more than six arguments, heights that are not lowercase hex, an `allocate` argument other than `hash`, or an argument of `free` ends the run early like the other bad arguments (4.10 names no such case). The block's `Game.version` and `versionMinor`, which the engine start block sets, are cleared so every other field is 0.
+
+## Handle words of a TdfFile (`impl/handle-words`)
+
+None. The change has no code: the four vectors were already equal on `main`.

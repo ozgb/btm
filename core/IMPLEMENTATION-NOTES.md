@@ -1247,3 +1247,38 @@ The `wasm-encoder` move to `[dev-dependencies]` changed the locked sets of `netp
 package with a `Cargo.lock` in /work. `tools/lint.sh net netplay playtest host-window` is clean; clippy `--locked --all-targets -D warnings` of the core
 (musl) is clean. No source changed since the head of req5 (f70651a1); the outbox of this round held no earlier core file to compare, so the
 sha256 of the rebuilt core (46651e56...) is recorded here and no new gate request was made: the source and the core's lock are those of req5.
+
+## Handle words of a TdfFile (branch `impl/handle-words`)
+
+**What I changed: nothing in the source.** req1 was the core exactly as `main` (d5d5d1fd) builds it, and its verdict
+(/srv/inbox/req1.json) already has the four target vectors `tdf_root_unknown`, `tdf_current_unknown`, `tdf_load_root_unknown`
+and `tdf_second_match` of `host` **equal**. The refusal of a `root`/`current` word that names no handle of the call
+(`layout_in` in `src/host/parsers.rs`, unsigned number, `root` before `current`, 0 never refused) and the numbering of the
+records over the whole replay with handles restarting at 1 per call (`number_records`, `rec_count` kept across calls,
+`handles.clear()` per call) are in `main` already. The local gate (`tools/gate.py`) said the same before the submission:
+`host` 135 equal, 17 differ, the four equal. So the task's premise that the four differ at the baseline does not hold for this
+tree; I did not widen the change.
+
+### Baseline verdict (req1, the only one)
+
+`commands` 9/9, `console` 19/19, `engine_setup` 74/74, `fuel` 12/12, `hash` 9/9, `loader` 217/217, `map_setup` 24/24, `runtime` 41/41
+equal; `rand` 36 of 37; `events` 20 of 38; `host` 135 of 152; `raster` (65), `raster-made` (46) and `files` (52) failed whole (no
+game directory); `play` 974 equal, 43 differ, 11 failed. `play` per kind: `commands` equal (165), `setup` equal (11), `display`,
+`sound` and `ui` differ (165 each), `events` and `trace` failed (182 each).
+
+The 17 `host` vectors that differ (not mine, not touched): `alloc_dirty_again`, `alloc_past_block_64m`, `alloc_tagged_size`,
+`block_word_64m`, `block_word_max`, `free_chunk_reused`, `free_not_returned`, `free_outside_memory`, `realloc_grow`,
+`realloc_outside_memory`, `realloc_shrink_grow`, `record_event_kind_zero`, `script_call_by_name_text`, `weapon_fire_aim`,
+`weapon_fire_at_aim`, `weapon_fire_at_origin`, `weapon_fire_origin` (for instance a 64 MiB block is capped at 32 MiB, the
+pointer refusals lack the `network.` / "outside the sim block" texts, and the SimRealloc/SimAlloc lines are not listed). They
+are the same 17 the local gate shows.
+
+### Verdicts in order
+
+1. req1 (core as `main`): as above. No later request: the head's core is the same program as req1's, and the commit that
+   carries these notes changes only notes.
+
+### Unclear / to note
+
+- The task text counts the four target vectors among those that fail at the baseline (131 of 152); the verdict gives 135 of 152
+  with them equal.
