@@ -1123,4 +1123,20 @@ The build uses `--target`, as `.cargo/config.toml` says, because the host defaul
 
 - The 17 other `host` vectors that differ (`free_outside_memory`, `realloc_outside_memory`, `record_event_kind_zero`, `block_word_*`, `alloc_past_block_64m`,
   `weapon_fire_*`, `script_call_by_name_text`, the `players_*` allocator vectors) belong to other changes.
-- `Cargo.toml` still lists `wasm-encoder`, which cargo reports as unused.
+
+## Round 2: answers to the review (`/srv/inbox/review.md`)
+
+1. Fixed: every call of a slot of the engine module from an import (`engine_slot`, `engine_result`, `engine_result_val`: the services, the
+   network and the parser imports) now checks the cap of 16 on the stack first (`check_stack`). The stack is pushed only in a world view
+   replay, so the `MODULE` replay and `replay_other` (no nesting, no vector) are as before; recorded in NONCONFORMANT.md.
+2. Fixed: the run `value*n` expands at most `count` values, and a run past `u32::MAX` stops instead of wrapping.
+3. Not changed: the engine module's own `__fuel_get` after its load reads `i64::MAX - 12` (its start function's steps), and the vector
+   `engine_fuel_at_load` stores `i64::MAX` (I tried the read: that vector differs). So the counter stays the constant the vector and
+   `docs/module-abi.md` 11.1 give for an entry with no `fuel_budget`; the comment says why.
+4. Fixed in part: the table guard is tested before the memory is allocated. The 2^25 guard stays (a limit of wasmi, which allocates the
+   table eagerly; no class of 5.2 names it), recorded in NONCONFORMANT.md.
+5. Fixed in part: `nested_call` builds the arguments from the slot's own parameters. `nest` on the other replays: see NONCONFORMANT.md.
+6. Fixed: `wasm-encoder` is a dev-dependency (tests only).
+
+Checks: local gate `host` 131/148 (same as req3), `loader` 217/217, `fuel` 12/12; clippy `--locked --all-targets -D warnings` (musl) clean; core
+tests with CI's two skips: 151 passed (also with `--no-default-features`).

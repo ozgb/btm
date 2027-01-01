@@ -301,15 +301,16 @@ impl<T: 'static> Loader<T> {
         let m = self.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
         let pages = m.memory_pages as u32;
         let tsize = m.table_size as u32;
+        // checked first: a table past the guard must not cost the memory's allocation
+        if tsize > 1 << 25 {
+            return Result::Err(Err::new("layout"));
+        }
         let mem = Memory::new(&mut self.store, MemoryType::new(pages, Some(pages))).map_err(|e| {
             if std::env::var("CORE_DEBUG").is_ok() {
                 eprintln!("memory: {}", e);
             }
             Err::new("layout")
         })?;
-        if tsize > 1 << 25 {
-            return Result::Err(Err::new("layout"));
-        }
         let table = Table::new(&mut self.store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null))
             .map_err(|_| Err::new("layout"))?;
         self.memory = Some(mem);

@@ -658,10 +658,20 @@ fn result_i32(e: &Option<Entry>, game: u64) -> i32 {
 /// A call of the engine module's slot for an import it answers (`docs/module-abi.md`, section 19, "How the others reach it"): the
 /// refusal the module makes through `Fail` ends the call as the host's own would.
 fn engine_slot(c: &mut Caller<'_, State>, slot: &str, args: &[i32]) -> Result<i32, wasmi::Error> {
-    engine_result(c, |c| eng::call(c, slot, args))
+    engine_result(c, slot, |c| eng::call(c, slot, args))
 }
 
-fn engine_result(c: &mut Caller<'_, State>, call: impl FnOnce(&mut Caller<'_, State>) -> Result<i32, wasmi::Error>) -> Result<i32, wasmi::Error> {
+/// The glue error of a service call made with the stack full: a call of a slot of the engine module counts towards the cap of 16
+/// (`specs/engine-core-transition.md`, section 4.4, "Module calls on the stack").
+fn check_stack(c: &mut Caller<'_, State>, slot: &str) -> Result<(), wasmi::Error> {
+    if c.data().stack.len() >= STACK_CAP {
+        return Result::Err(stack_refusal(c.data_mut(), slot));
+    }
+    Ok(())
+}
+
+fn engine_result(c: &mut Caller<'_, State>, slot: &str, call: impl FnOnce(&mut Caller<'_, State>) -> Result<i32, wasmi::Error>) -> Result<i32, wasmi::Error> {
+    check_stack(c, slot)?;
     match call(c) {
         Ok(v) => Ok(v),
         Result::Err(e) => {
@@ -678,7 +688,8 @@ fn engine_result(c: &mut Caller<'_, State>, call: impl FnOnce(&mut Caller<'_, St
 }
 
 /// `engine_result` for a call whose result is not an `i32`.
-fn engine_result_val(c: &mut Caller<'_, State>, call: impl FnOnce(&mut Caller<'_, State>) -> Result<wasmi::Val, wasmi::Error>) -> Result<wasmi::Val, wasmi::Error> {
+fn engine_result_val(c: &mut Caller<'_, State>, slot: &str, call: impl FnOnce(&mut Caller<'_, State>) -> Result<wasmi::Val, wasmi::Error>) -> Result<wasmi::Val, wasmi::Error> {
+    check_stack(c, slot)?;
     match call(c) {
         Ok(v) => Ok(v),
         Result::Err(e) => {
@@ -942,7 +953,7 @@ fn define_network(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         linker.func_new("network", name, ty, move |mut c: Caller<'_, State>, args: &[Val], out: &mut [Val]| {
             let ptrs: Vec<(usize, i32)> = linear.iter().map(|i| (*i, args[*i].i32().unwrap_or(0))).collect();
             check_ptrs(&mut c, &slot, &ptrs)?;
-            let v = engine_result(&mut c, |c| eng::call_vals(c, &slot, args))?;
+            let v = engine_result(&mut c, &slot, |c| eng::call_vals(c, &slot, args))?;
             if let Some(o) = out.first_mut() {
                 *o = Val::I32(v);
             }
@@ -952,27 +963,36 @@ fn define_network(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     Ok(())
 }
 
+fn engine_block(l: &mut Loader<State>) -> Result<(u64, u64), Err> {
+    let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
+    let (bb, bsize) = (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.block_size);
+    let base = {
+        let v: serde_json::Value = serde_json::from_str(MANIFEST).map_err(|_| Err::new("manifest"))?;
+        v["load_data"].as_array().and_then(|a| a.first()).and_then(|b| b.as_u64()).unwrap_or(0)
+    };
+    let mem = l.memory;
+    let st = l.store.data_mut();
+    st.block_base = bb;
+    st.block_size = bsize;
+    st.load_base = base;
+    st.eng.mem = mem;
+    st.eng.test_mode = true;
+    Ok((bb, bsize))
+}
+
+/// The engine module loaded and attached, its counter as the load leaves it.
+fn load_engine(l: &mut Loader<State>) -> Result<(), Err> {
+    l.load(eng::NAME, eng::MODULE, false, eng::define_host::<State>)?;
+    eng::attach(l);
+    Ok(())
+}
+
 /// Loads the engine module as the first entry of the manifest, starts the block as a match starts one, and writes the class word table
 /// as the first allocation of the load region, inside the bracket of the process-start load (docs/module-abi.md, 7.1, 18.4, 19).
 fn init_engine(l: &mut Loader<State>) -> Result<(), Err> {
     let layout = || Err::new("layout");
-    let (bb, bsize) = {
-        let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
-        (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.block_size)
-    };
-    let v: serde_json::Value = serde_json::from_str(MANIFEST).map_err(|_| Err::new("manifest"))?;
-    let ld = v["load_data"].as_array().ok_or_else(|| Err::new("manifest"))?;
-    let base = ld[0].as_u64().unwrap_or(0);
-    {
-        let st = l.store.data_mut();
-        st.block_base = bb;
-        st.block_size = bsize;
-        st.load_base = base;
-        st.eng.mem = l.memory;
-        st.eng.test_mode = true;
-    }
-    l.load(eng::NAME, eng::MODULE, false, eng::define_host::<State>)?;
-    eng::attach(l);
+    let (bb, bsize) = engine_block(l)?;
+    load_engine(l)?;
     eng::start_block(&mut l.store, bb as u32, bsize as u32, crate::play::layout_gen::Game::SIZE, crate::play::layout_gen::SimGlobals::SIZE, [0; 3], 1).map_err(|_| layout())?;
     let words: serde_json::Value = serde_json::from_str(include_str!("play/class_words.json")).map_err(|_| Err::new("manifest"))?;
     let mut n = 0u64;
@@ -1423,7 +1443,8 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
             continue;
         }
         if c.name == "fuel" && c.args.first().map(|a| a.as_str()) == Some("engine") {
-            // the engine module's counter at load: its entry has no `fuel_budget`, so the largest i64 (docs/module-abi.md, section 11.1)
+            // the engine module's counter at load, the largest i64 (docs/module-abi.md, section 11.1, and the vector `engine_fuel_at_load`); the
+            // module's own `__fuel_get` after its load reads 12 less, the steps of its start, which the stored result does not count
             out.push(format!("fuel\t{}", i64::MAX));
             continue;
         }

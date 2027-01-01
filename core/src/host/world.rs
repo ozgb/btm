@@ -220,8 +220,11 @@ fn nested_call(mut c: Caller<'_, State>, _id: i32) -> Result<(), wasmi::Error> {
     let st = c.data_mut();
     st.nest_made += 1;
     st.stack.push(format!("{module}.{slot}"));
-    let mut results: Vec<Val> = func.ty(&c).results().iter().map(|_| Val::I32(0)).collect();
-    let res = func.call(&mut c, &[Val::I32(0), Val::I32(levels as i32)], &mut results);
+    let ty = func.ty(&c);
+    let mut results: Vec<Val> = ty.results().iter().map(|_| Val::I32(0)).collect();
+    // unit 0 and the levels to make, as the slot's own parameters allow (the other arguments are 0)
+    let args: Vec<Val> = ty.params().iter().enumerate().map(|(i, _)| Val::I32(if i == 1 { levels as i32 } else { 0 })).collect();
+    let res = func.call(&mut c, &args, &mut results);
     c.data_mut().stack.pop();
     res
 }
@@ -466,10 +469,11 @@ impl World<'_> {
                         Some((v, n)) => (v, n.parse::<usize>().unwrap_or(1)),
                         None => (tok, 1),
                     };
-                    values.extend(std::iter::repeat_n(v, n));
+                    values.extend(std::iter::repeat_n(v, n.min(count as usize)));
                 }
                 for (i, v) in values.into_iter().enumerate().take(count as usize) {
-                    self.set(&format!("{class}#{}.{fname}", first + i as u32), v);
+                    let Some(at) = first.checked_add(i as u32) else { break };
+                    self.set(&format!("{class}#{at}.{fname}"), v);
                 }
                 return;
             }
