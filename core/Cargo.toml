@@ -37,7 +37,8 @@ guest-profile = ["jit", "wasmtime?/call-hook"]
 mods = ["dep:sha2", "dep:blake3", "files/mods"]
 
 # The interpreter compiles a module's function on its first call, on the native stack: unoptimised, its translator takes a frame of
-# hundreds of KB per level, which the 2 MB stack of a test thread does not hold.
+# hundreds of KB per level, which the 2 MB stack of a test thread does not hold. The tests get the deep stack from `[env] RUST_MIN_STACK`
+# in .cargo/config.toml (no other mechanism): do not remove it.
 [profile.dev.package.wasmi]
 opt-level = 1
 [profile.dev.package.wasmi_ir]

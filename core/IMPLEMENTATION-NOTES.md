@@ -1247,3 +1247,44 @@ The `wasm-encoder` move to `[dev-dependencies]` changed the locked sets of `netp
 package with a `Cargo.lock` in /work. `tools/lint.sh net netplay playtest host-window` is clean; clippy `--locked --all-targets -D warnings` of the core
 (musl) is clean. No source changed since the head of req5 (f70651a1); the outbox of this round held no earlier core file to compare, so the
 sha256 of the rebuilt core (46651e56...) is recorded here and no new gate request was made: the source and the core's lock are those of req5.
+
+## Change `impl/one-test-stack` (one mechanism for the tests' deep stack)
+
+**Kept: `[env] RUST_MIN_STACK = "67108864"` in `.cargo/config.toml`. Removed: `big_stack` in `src/engine.rs` (the 64 MiB thread of 21 tests; their bodies now run directly, dedented, unchanged otherwise).** The static-link `rustflags` of the musl target stay.
+Why: the build setting reaches every test thread of every test binary (the unit tests of all modules, `eslots_mission`, the integration tests), so a test that needs the stack gets it without saying so; the helper reached only the 21 tests that named it and would have needed each other test that relies on the setting today to be found and wrapped. Cargo sets `[env]` for every process it starts (`cargo run`, build scripts, rustc too; a `cargo run` of the core gives its std threads 64 MiB), but the variable is not baked into the binary; the release executable is not touched: the release core built from this tree is byte-identical to `main`'s (sha256 2af4dfad11bdb01ff8bb6752d55a5c1307a7eab02cf6c1a1948827958f1ea845, 29504080 bytes), static, no dynamic section. No source outside the tests' module changed. Tests that spawn their own thread for another reason (`tests/*.rs`, `play/*`, `engine_setup`) are not this mechanism and stay.
+
+Checks (debug, `--target x86_64-unknown-linux-musl`, CI's two skips `eslots_mission::tests::campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`):
+- before (main): `cargo test --locked`: 315 passed, 0 failed, 3 ignored; `--no-default-features`: 294 passed, 0 failed, 2 ignored; `cargo clippy --locked --all-targets -- -D warnings`: clean.
+- after: the same counts (315/0/3 and 294/0/2), clippy clean. No Cargo.toml or Cargo.lock changed.
+
+Verdicts in order:
+1. req1 (`main` as built, the baseline): `hash` 9/9, `rand` 36/37, `events` 20/38, `commands` 9/9, `loader` 217/217, `fuel` 12/12, `host` 135/152, `console` 19/19, `engine_setup` 74/74, `map_setup` 24/24, `runtime` 41/41; `raster`, `raster-made`, `files` failed whole (no game directory); `play` 974 equal, 43 differ, 11 failed vectors; by kind: commands equal (165), setup equal (11), display/sound/ui differ (165 each), events/trace failed (182 each).
+2. req2 (this branch's head): identical to req1 in every group, vector and play kind (compared vector by vector, 1823 entries: 0 differences). No scenario differs from the baseline.
+
+Noticed, not changed (outside this change): `events` (18 differ), `rand` (1), `host` (17) and 43 `play` vectors differ and 11 fail at the baseline; see the earlier sections. Specs/kit unclear: nothing met in this change.
+
+## Round 2 (review of the change)
+
+1. risk, `force`: fixed, `RUST_MIN_STACK = { value = "67108864", force = true }`.
+2. risk, single-threaded runner: libtest may run tests on the main thread, which the variable does not size. Not fixable by the build setting; the new test `engine::tests::test_stack_is_configured` fails with a message there (main-thread check). CI uses the default runner.
+3. risk, cargo outside core/: same test asserts the variable is 64 MiB or more, so a lost file gives a message instead of a crash. CI runs from core/.
+4. nit: comments in `Cargo.toml` and `.cargo/config.toml` now name the setting and the requirement.
+5. nit: scope claim of `[env]` corrected above.
+
+Round 2 checks: tests (debug, musl, CI's two skips) 152 passed in the core's unit binary, 0 failed (the new test included); clippy `--locked --all-targets -D warnings` clean. No Cargo.lock changed.
+Verdict of req3 (head `Fix: Force the test stack and guard it with a test`): the core is byte-identical to req1/req2 (sha256 2af4dfad..., 29504080 bytes), and the verdict is as req1: every group (hash, commands, loader, fuel, console, engine_setup, map_setup, runtime equal; events, rand, host differ; raster, raster-made, files failed) and play kind (commands 165, setup 11 equal; display, sound, ui differ; events, trace failed) as the baseline. The last commit after it changes only these notes.
+
+## Round 3 (review of the change, second report)
+
+1. risk, guard cannot report before an overflow: not changed. A fail-fast check before any test needs a `ctor`-style crate or a `build.rs` (a new
+   dependency or file for a build that must stay as `main` builds it), or a second mechanism per test (what this change removes). CI runs
+   `cargo test` with `working-directory: core` (`.github/workflows/lint.yml`, job `test-core`), where the file is read; from elsewhere the
+   tests overflow as they would without any setting, and the guard reports it when it runs first. Accepted limit, stated in the comment of the guard.
+2. risk, dead main-thread assertion: fixed, removed (libtest names its test threads on this toolchain); only the value check remains.
+3. risk, `force`: kept, and the semantics stated: exactly 64 MiB (comment in config.toml and the test, now `assert_eq!`). `[env]` reaches every cargo process; the release executable does not carry it.
+4. risk, guard only in `engine`: not changed, same reason as 1; the setting is one file read by cargo for every test binary, so the guard in one binary
+   checks it for all runs that include it. The dependence is named in `Cargo.toml` at `[profile.dev.package.wasmi]` and in config.toml.
+5. nit, CI citation: the CI file is `.github/workflows/lint.yml` (job `test-core`: `cargo test --locked -- $SKIP`, then `--no-default-features`, from `core/`). The release core is unchanged by this round (only a test and comments changed).
+
+Round 3 checks: core tests (debug, musl, CI's two skips) 152 passed in the unit binary, all other binaries ok; clippy `--locked --all-targets -D warnings` (musl) clean; no Cargo.toml or Cargo.lock changed.
+Verdict of req4 (head `Fix: Answer the second review of the test stack`): the core is byte-identical to req1/req3 (sha256 2af4dfad..., 29504080 bytes); every group and play kind as req3: hash, commands, loader, fuel, console, engine_setup, map_setup equal; events, rand, host differ; raster, raster-made, files failed; play commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed.
