@@ -11,6 +11,7 @@ use files::write::GafWriteFrame;
 enum Kind {
     Button = 1,
     List = 2,
+    Input = 3,
     Slider = 4,
     Label = 5,
     HotSpot = 6,
@@ -30,8 +31,9 @@ fn gui(name: &str, place: [i32; 4], keys: &str, gadgets: &[Gadget]) -> (String, 
             for (k, v) in [("xpos", x), ("ypos", y), ("width", w), ("height", h), ("attribs", attribs), ("active", 1)] {
                 t.key(k, v);
             }
-            // a list and its slider are of one group
-            t.key("assoc", i32::from(id == List as i32 || id == Slider as i32));
+            // a list and its slider are of one group; the new campaign screen's second list is of another
+            let linked = id == List as i32 || id == Slider as i32;
+            t.key("assoc", if name == "Missions" { 2 } else { i32::from(linked) });
         });
     };
     let text = tdf::file(|t| {
@@ -108,7 +110,7 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
         out.push(gui(&format!("{prefix}MAIN2"), panel, "", &[]));
         out.push(gui(&format!("{prefix}GEN"), panel, "", &[]));
     }
-    let options = [("PREFS", "Options"), ("MISSION", "Briefing"), ("EXIT", "Exit"), ("OK", "Resume")];
+    let options = [("PREFS", "Options"), ("MISSION", "Briefing"), ("EXIT", "Exit"), ("OK", "Resume"), ("SAVEGAME", "Save Game"), ("LOADGAME", "Load Game")];
     out.push(gui("ARMOPT", panel, "crdefault=OK escdefault=OK defaultfocus=OK", &column([16, 60], NARROW, &options)));
     let exit = [("MAINMENU", "Exit to Menu"), ("EXITGAME", "Exit Game"), ("RESTART", "Restart"), ("CANCEL", "Cancel")];
     out.push(gui("EXITMENU", [300, 160, 150, 150], "escdefault=CANCEL", &column([15, 20], WIDE, &exit)));
@@ -116,8 +118,40 @@ pub fn add(out: &mut Vec<(String, Vec<u8>)>) {
     out.push(gui("YESORNO", [120, 190, 400, 100], "", &question));
     let message = [("TITLE", Label, [10, 10, 300, 40], "", ""), ("OK", Button, [112, 60, 96, 20], "OK", "")];
     out.push(gui("MSGBOX", [160, 190, 320, 100], "crdefault=OK escdefault=OK", &message));
+    // the saved games: the list, the name and the summary of the selected one
+    let saves = [
+        ("GAMES", List, [65, 71, 242, 176], "", ""),
+        ("LOAD", Button, [353, 324, 96, 20], "OK", ""),
+        ("CANCEL", Button, [353, 359, 96, 20], "Cancel", ""),
+        ("SLIDER", Slider, [317, 63, 16, 184], "", "range=178 knobsize=20"),
+        ("GAMENAME", Input, [111, 275, 230, 20], "", "maxchars=20"),
+        ("GAMETYPE", Label, [162, 315, 147, 12], "", ""),
+        ("MISSION", Label, [162, 346, 157, 12], "", ""),
+        ("TIME", Label, [162, 378, 155, 12], "", ""),
+        ("SIDE", Label, [162, 330, 157, 12], "", ""),
+        ("RADAR", HotSpot, [348, 71, 121, 113], "", ""),
+        ("DIFF", Label, [162, 362, 155, 12], "", ""),
+        ("DELETE", Button, [367, 207, 96, 20], "Delete Game", ""),
+    ];
+    out.push(gui("LOADGAME", [81, 27, 494, 420], "crdefault=LOAD escdefault=CANCEL", &saves));
+    // the new campaign screen and the briefing before a mission
+    let new_game = [
+        ("PrevMenu", Button, [461, 372, 120, 20], "Previous Menu", ""),
+        ("Start", Button, [486, 416, 96, 20], "Start", ""),
+        ("Campaign", List, [34, 314, 318, 56], "", ""),
+        ("Missions", List, [34, 386, 318, 70], "", ""),
+    ];
+    out.push(gui("NEWGAME", full, "crdefault=Start escdefault=PrevMenu", &new_game));
+    let briefing = [("PrevMenu", Button, [461, 372, 120, 20], "Previous", ""), ("Start", Button, [486, 416, 96, 20], "Start", "")];
+    out.push(gui("MSNBRIEF", full, "crdefault=Start escdefault=PrevMenu", &briefing));
     // the end of a match, whose handler sets the button's height on the screen
-    out.push(gui("ENDMSN", full, "escdefault=MainMenu", &[("MainMenu", Button, [260, 416, 120, 20], "Main Menu", "")]));
+    let end = [
+        ("MainMenu", Button, [260, 416, 120, 20], "Main Menu", ""),
+        ("Missions", List, [20, 40, 200, 100], "", ""),
+        ("LoadGame", Button, [20, 380, 120, 20], "Load Game", ""),
+        ("SaveGame", Button, [20, 350, 120, 20], "Save Game", ""),
+    ];
+    out.push(gui("ENDMSN", full, "escdefault=MainMenu", &end));
     pictures(out);
 }
 

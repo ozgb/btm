@@ -183,6 +183,15 @@ impl Hooks {
         Hooks { handlers: Vec::new(), modules: Vec::new(), raises: [0; N as usize], names, sends, running: None, queue: VecDeque::new(), delivering: false, left: 0, raised: 0, costs, logged, lua: None }
     }
 
+    /// The players whose `Leave` was delivered, a bit each, for a saved game.
+    pub fn left(&self) -> u16 {
+        self.left
+    }
+
+    pub fn set_left(&mut self, left: u16) {
+        self.left = left;
+    }
+
     /// The name of mod `m`.
     pub fn name(&self, m: u32) -> &str {
         self.names.get(m as usize).map_or("", String::as_str)

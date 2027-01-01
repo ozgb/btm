@@ -1044,6 +1044,7 @@ impl Machine {
         let mut manifest: Value = serde_json::from_str(MANIFEST).map_err(|e| e.to_string())?;
         if mp {
             super::netlobby::declare(&mut manifest);
+            super::savegame::declare(&mut manifest);
         }
         #[cfg(feature = "mods")]
         if client {
@@ -1524,7 +1525,7 @@ const MODULE_NAMES: [&str; 17] = [
 /// The module an import group names, if it is one.
 fn group_module(group: &str) -> Option<Module> {
     match group {
-        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "hooks" | "client" | "scene" => None,
+        "engine" | "services" | "files" | "network" | "econworld" | "pathworld" | "display" | "sound" | "music" | "interface" | "commands" | "netlobby" | "saves" | "hooks" | "client" | "scene" => None,
         g => Module::from_name(g),
     }
 }
@@ -1549,6 +1550,8 @@ fn resolve_import(imp: &ImportDesc, once: &mut HashMap<(Module, String), SlotCel
         "display" | "sound" | "music" | "interface" | "commands" => super::present::resolve(g, n),
         // only the multiplayer build of the presentation module imports it
         "netlobby" => super::netlobby::resolve(n),
+        // and this one
+        "saves" => super::savegame::resolve(n),
         #[cfg(feature = "mods")]
         "hooks" => crate::mods::hooks::resolve(n),
         // only the presentation module's mods builds import it
@@ -1607,9 +1610,10 @@ mod tests {
         #[cfg(feature = "mods")]
         let _one = crate::mods::machine_test::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         Machine::build(true, true, false).map(|_| ()).unwrap();
-        let imports = |wasm| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == "netlobby").count();
-        assert_eq!(imports(wasm_bytes!("presentation_mp")), 8);
-        assert_eq!(imports(wasm_bytes!("presentation")), 0);
+        let of = |wasm, group: &str| crate::linkcheck::Binary::read(wasm).imports.into_keys().filter(|(g, _)| g == group).count();
+        let imports = |wasm| (of(wasm, "netlobby"), of(wasm, "saves"));
+        assert_eq!(imports(wasm_bytes!("presentation_mp")), (8, 9));
+        assert_eq!(imports(wasm_bytes!("presentation")), (0, 0));
         let mut core: Value = serde_json::from_str(MANIFEST).unwrap();
         assert!(core["majors"].get("netlobby").is_none(), "core/manifest.json declares netlobby itself");
         super::super::netlobby::declare(&mut core);

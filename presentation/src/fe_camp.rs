@@ -28,7 +28,7 @@ const P_BRIEF_NOW: i32 = P_CAMP;
 const P_MATCH: i32 = P_CAMP + 1;
 
 const NC: usize = 512;
-const NM: usize = 64;
+pub const NM: usize = 64;
 const NB: usize = 15;
 const NL: usize = 12;
 
@@ -2143,4 +2143,25 @@ pub unsafe fn end_start(l: &mut Layer) -> bool {
     f.mode = MODE_MENUS;
     f.stage = ST_BR_OPEN;
     false
+}
+
+/// The campaign's name and the loaded mission, for a saved game (fe_saves.rs).
+#[cfg(feature = "mp")]
+pub unsafe fn campaign() -> (&'static [u8], i32) {
+    (sref(&st().cname), st().mission)
+}
+
+/// The file name of mission `n` without its directory and extension.
+#[cfg(feature = "mp")]
+pub unsafe fn mission_file(n: i32) -> &'static [u8] {
+    let i = (n.max(0) as usize).min(NM - 1);
+    base_name(sref(&el!(st().mfile, i)))
+}
+
+/// A loaded game's campaign and mission, as the match it was saved in had them.
+#[cfg(feature = "mp")]
+pub unsafe fn restore_campaign(name: &[u8], mission: i32) {
+    if load_campaign(name) {
+        load_mission(mission);
+    }
 }

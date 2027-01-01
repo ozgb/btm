@@ -215,7 +215,7 @@ unsafe fn load_stage(view: usize, nev: usize) {
                 break;
             }
         }
-        if load_events && (gg.tables == 0 || crate::fe::load_frame_of_menus()) {
+        #[cfg(feature = "mp")] let load_events = load_events || crate::fe_save::saves::loading(); if load_events && (gg.tables == 0 || crate::fe::load_frame_of_menus()) {
             crate::battle_load_frame();
         }
     }

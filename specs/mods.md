@@ -713,14 +713,12 @@ settings words, through its entry of the mod table: a handler module through its
 
 ### 4.9 Saved games
 
-btm writes no saved game yet (`specs/presentation-frontend.md`). A saved game written with a set other than the base set
-holds the canonical encoding of the set (section 5.1) and every byte of the mod region, and never the bytes of a mod. To
-load it, the set is resolved from that encoding as a replay's is (section 4.8); the region's header and options record
-must equal what the resolution writes, but for the header's words at offsets 48 and 52 (`unitCustomKeys` and
-`weaponCustomKeys`), which the match load writes and the save holds; and the region's bytes are then restored, so
-the sync span after the load is that of the save. A saved game with no mod set, one of 3.1c included, is of the base set. Loading a saved game of
-another set than the session's is refused, naming the first mod that differs (section 4.14). A campaign played with a
-set saves and loads the same way.
+A saved game (`specs/saved-games.md`) of a match with a set other than the base set holds the canonical encoding of the set
+(section 5.1) and every byte of the mod region, and never the bytes of a mod. It is loaded only in a session whose set has the same encoding.
+Another set is refused, naming the first mod that differs (section 4.14). The match load writes the region's header and options
+record as it did for the match that was saved; the region's bytes are then restored, so the sync span after the load is that of
+the save. A saved game with no mod set is of the base set. A campaign played with a set saves and loads the same way; a save of its
+next mission has no match in it, and so names no set.
 
 ### 4.10 The sync hash
 
@@ -1130,5 +1128,4 @@ the kit: the record layout, the replay format the kit reads and `kit:wasm/module
   `client_mod_policy` can restrict it. A declaration is transparency, not a sandbox.
 - **A match mod's unsynced parts:** section 4.17, a local switch outside the digest.
 - **Deferred:** the table sizes of #200 other than the units of a player (reserved words of the options record; other keys of `sizes` are refused), behaviour options of
-  #1 other than the COB value sets, removing a file, and the bytes of a saved game's file, which wait for btm to write
-  saved games.
+  #1 other than the COB value sets, and removing a file.

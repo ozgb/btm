@@ -366,6 +366,7 @@ dependencies = [
  "blake3",
  "btm-files",
  "btm-made-data",
+ "miniz_oxide",
  "serde_json",
  "sha2",
  "wasm-encoder 0.228.0",

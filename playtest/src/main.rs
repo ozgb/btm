@@ -28,7 +28,7 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--config FILE] [--headless --script FILE --shots DIR --frames N [--realtime]]
+const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--fullscreen] [--whole-steps] [--keep-running] [--fps] [--config FILE] [--saves DIR] [--headless --script FILE --shots DIR --frames N [--realtime]]
   --game DIR       the Total Annihilation 3.1c directory (default: $TA_DIR, then the settings file's game_dir)
   --size WxH       the size matches are shown at, 640x480 to 3840x2160 (default: 640x480); native: the monitor's
   --fullscreen     start in full screen; Alt+Enter switches
@@ -44,6 +44,8 @@ const USAGE: &str = "usage: btm-playtest [--game DIR] [--size WxH|native] [--ful
   --frame-rate 30|60|display  with it, and in a build with mods: the pictures a second battles are shown at; 30 is the game's own (default)
   -c, --config FILE  the settings file (default: btm/btm-config.toml in the user's config directory, if it is there; --headless
                    reads none unless it is given). A flag overrides its setting
+  --saves DIR      the folder of the saved games (default: btm/saves in the user's config directory; with --headless there are none
+                   unless it is given)
   --headless       no window: plays --script (lines '<frame> mouse move X Y', '<frame> key down K', '<frame> shot') and writes PNGs
   --scenario FILE  with --headless and no --host: plays that match alone, with no menus
  a match between people (no menus; the match starts when the host starts it and every player has loaded):
@@ -465,6 +467,8 @@ struct Args {
     script: Option<String>,
     /// The text of the match a headless run plays alone, with no menus.
     scenario: Option<String>,
+    /// The folder of the saved games, if there are any.
+    saves: Option<std::path::PathBuf>,
     shots: String,
     frames: u32,
     /// a match between people: `--host` or `--join`
@@ -512,6 +516,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
         realtime: false,
         script: None,
         scenario: None,
+        saves: None,
         shots: ".".into(),
         frames: 600,
         net: None,
@@ -600,6 +605,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
             "--size" => flags.size = Some(parse_size(&v()?).map_err(|e| format!("--size {e}"))?),
             "-c" | "--config" => config_file = Some(v()?),
             "--headless" => a.headless = true,
+            "--saves" => a.saves = Some(v()?.into()),
             "--realtime" => a.realtime = true,
             "--script" => a.script = Some(v()?),
             "--shots" => a.shots = v()?,
@@ -617,6 +623,7 @@ fn args(argv: Vec<String>, default_config: Option<&std::path::Path>) -> Result<A
     flags.game_dir = flags.game_dir.or_else(|| std::env::var("TA_DIR").ok().filter(|d| !d.is_empty()));
     // a scripted run plays the same whatever the user's own settings are
     let default_config = default_config.filter(|_| !a.headless);
+    a.saves = a.saves.take().or_else(|| default_config.map(|p| p.with_file_name("saves")));
     let given_config = config_file.as_deref().map(std::path::Path::new);
     let set = flags.over(config::load(given_config, default_config)?);
     a.game = set.game_dir.ok_or_else(|| {
@@ -1363,6 +1370,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     // the multiplayer build of the presentation module (docs/multiplayer-implementation.md, 10.2): its menus host and join matches between
     // people through the network side installed here; with --host or --join the match needs no menus, and only its notice is installed, below
     engine_core::play::machine::use_presentation_mp(true);
+    engine_core::play::savegame::use_folder(a.saves.clone());
     #[cfg(feature = "mods")]
     {
         use engine_core::mods::{author, session};
@@ -1762,6 +1770,14 @@ mod tests {
         assert!(run("--config missing.toml", true).is_err());
         assert_eq!(run("--join -c FILE", false), of_file);
         assert!(run("--check-config", true).is_err());
+        // the saved games are in the user's directory, whatever --config names; a scripted run has some only where it is told
+        let saves = |s: &str| {
+            let mut v = vec!["--game".to_string(), dir.display().to_string()];
+            v.extend(s.split_whitespace().map(|w| if w == "FILE" { file.display().to_string() } else { w.to_string() }));
+            args(v, Some(&file)).unwrap().saves
+        };
+        assert_eq!((saves(""), saves("-c FILE")), (Some(dir.join("saves")), Some(dir.join("saves"))));
+        assert_eq!((saves("--headless"), saves("--headless --saves s")), (None, Some("s".into())));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

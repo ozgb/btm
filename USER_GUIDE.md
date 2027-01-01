@@ -39,6 +39,17 @@ A player who comes back to a match it was dropped from, or someone who joins it 
 
 While watching you see the whole map and every unit. You give no orders, you can't pause the match, and nothing you type in the chat is sent. The match ends for you when it ends for the players, without a victory or defeat of your own.
 
+## Saved games
+
+**Save Game** is in the F2 menu and on the screen after a campaign mission. Type a name and press **OK**; a saved game with the same name is replaced. After a mission it saves the start of the mission selected in the list.
+
+**Load Game** is in the single player menu, the F2 menu and the screen after a mission. **Delete Game** is on the save screen.
+
+- A match between people can't be saved.
+- A game saved during a match loads only with the btm version, the mods and the game files it was saved with: an update of btm can leave it unloadable. One saved after a mission, for the next one, stays good.
+- btm's saved games are its own: it doesn't load those of the original game.
+- The files are in the folder `saves` beside your [settings file](#settings-file). `--saves DIR` names another.
+
 ## Settings file
 
 btm-playtest reads your settings from `btm-config.toml` when it exists:
@@ -96,6 +107,7 @@ Mods and matches aren't settings: they are given on the command line each time.
 | `--size WxH`, `--size native` | The size matches run at; `native` is your monitor's |
 | `--fullscreen`, `--whole-steps`, `--keep-running`, `--fps` | Turn on the setting of that name |
 | `--no-fullscreen`, `--no-whole-steps`, `--no-keep-running`, `--no-fps` | Turn it off when the settings file has it on |
+| `--saves DIR` | The folder of [saved games](#saved-games) |
 | `--graphics-card display`, `--graphics-card fast` | The same for `graphics_card` |
 | `--gpu-renderer`, `--no-gpu-renderer` | The same for `gpu_renderer` |
 | `--sharp-units`, `--no-sharp-units` | The same for `sharp_units` |
