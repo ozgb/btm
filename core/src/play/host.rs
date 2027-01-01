@@ -79,6 +79,8 @@ pub struct Host {
     pub pose_key: HashMap<u32, u64>,
     pub pose_epoch: u64,
     pub sweet_hits: u64,
+    /// The `SimAlloc` and `SimFree` calls of a module, when the `map_setup` group records them: (is a free, size, address).
+    pub alloc_log: Option<Vec<(bool, u32, u32)>>,
     pub sweet_calls: u64,
     /// A unit script of a mod set's data, or a replacement scripts module, can make a sweet-spot query depend on more than the
     /// memo's key (a random draw, another unit), so then every query runs its script.
@@ -169,6 +171,7 @@ impl Host {
             pose_key: HashMap::new(),
             pose_epoch: 0,
             sweet_hits: 0,
+            alloc_log: None,
             sweet_calls: 0,
             sweet_memo_off: false,
             tick: 0,

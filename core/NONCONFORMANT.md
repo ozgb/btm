@@ -95,3 +95,9 @@
 - **Limits of wasmi 2.0.3 for modules of exceptions, garbage collection or function references.** Such a module is kept as loaded without an instance, though 5.1 step 4 would instantiate it: its exports are not put into the table's free entries, its `data` words are not read, no `__fuel_set` runs, and a `call` into it or a dispatch through its slots fails. The runtime has no such feature, so nothing else can be done; no vector judges more than the load.
 - **The fallback cannot tell why the runtime refused such a module.** A module that needs one of the three features and also breaks another limit of the runtime (a shared memory without atomics, a memory64 or multi-memory form wasmi refuses) is kept as loaded, not `compile`; the module's contents are not checked beyond its imports and exports.
 - **No limit is set on a module's own memory** (the runtime's `memory64` and multi-memory are on): a module whose own memory is huge fails at `instantiate_and_start` (class `instantiate`) or in the allocator; no test of an oversized memory was run.
+
+## Change `impl/map-setup` (the `map_setup` group)
+
+- The group runs the map module the core hosts in a whole `Machine` (every module but the presentation), one machine for each `grid` call. The block is the engine's default size (`BLOCK_MAX`); the spec gives none. The cells are one `SimAlloc` of the engine module, which the `allocs` list does not show (the host's own allocation, not the slot's).
+- A `free` in `allocs` names the size of the allocation at the pointer the module passes, matched against the address of the `SimAlloc` answer both as an address and as a block offset, since the module stores offsets; a pointer that matches no allocation is reported with size 0 (no vector reaches it).
+- A `grid` with an argument out of range, or heights that do not fit the cells, ends the run early: the lines of the calls before it are written and the exit status is 0, as the other groups do. No vector gives one.

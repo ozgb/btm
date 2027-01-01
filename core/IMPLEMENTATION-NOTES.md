@@ -1081,3 +1081,23 @@ Verdict of round 2: req3 (head 93df2f14, 29312080 bytes): every group, vector an
 Checks of round 3: the 28 feature vectors equal locally and the loader group's 217 vectors give 216 equal (`manifest_table_size_32m` differs, as in req3). Clippy `-D warnings --all-targets` on core: clean. Core tests (`--bins`, CI's two skips): 151 passed.
 
 Verdict of round 3: req4 (head 99643065, static, 29319696 bytes): every group, vector and `play` kind as req3: commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 (only `manifest_table_size_32m` differs); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before; the six feature vectors equal.
+
+## Session `impl/map-setup`: the `map_setup` group
+
+What changed: `src/map_setup.rs` (new) answers `core map_setup CALLS OUT`. `grid` makes a new `Machine` (every module but the
+presentation), a block, and the map as `Game.width`, `Game.height`, `Game.baseX`, `Game.baseY`, `Game.seaLevel` and the cells (one
+`SimAlloc` of the engine module, `Cell.high` from the heights); `allocate` and `free` call the map module's `AllocateBuckets` and
+`FreeBuckets` and report the `SimAlloc`/`SimFree` calls the slot made, the five numbers of the bucket grid, the overflow bucket and
+the records (or their FNV-1a hash). For the report the host records the module's `SimAlloc` and `SimFree` services in
+`Host.alloc_log` (`src/play/host.rs`, `src/play/services.rs`); it is `None` outside the group, so no other run changes.
+`src/main.rs` lists the group. Nothing else is touched; no crate was added.
+
+Baseline (req1, the core of `main` unchanged, verdict /srv/inbox/req1.json): `hash` 9 equal, `commands` 9, `console` 19, `engine_setup` 74,
+`fuel` 12, `runtime` 41 equal; `rand`, `events`, `host`, `loader` differ (as the task's baseline: 36/37, 20/38, 116/148, 216/217);
+`map_setup`, `raster`, `raster-made`, `files` failed (`unknown group map_setup` / no game directory); `play` failed, kinds
+`commands` and `setup` equal, `display`, `sound`, `ui` differ, `events` and `trace` failed.
+
+Local check: `tools/gate.py` on `map_setup`: 24 of 24 equal.
+
+Unclear in the specs or the kit: nothing blocking. The spec does not say what block size the made match takes, or how a free in
+`allocs` finds its size (the module frees a block offset, `SimAlloc` answers an address): see NONCONFORMANT.md.

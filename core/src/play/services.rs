@@ -105,7 +105,13 @@ pub fn resolve(name: &str) -> Option<Native> {
             ret_i32(r, 0);
             Ok(())
         },
-        "SimAlloc" => |c, p, r| engine_slot(c, "SimAlloc", p, r),
+        "SimAlloc" => |c, p, r| {
+            engine_slot(c, "SimAlloc", p, r)?;
+            if let Some(log) = host(c).alloc_log.as_mut() {
+                log.push((false, au32(p, 0), au32(r, 0)));
+            }
+            Ok(())
+        },
         "SimAllocTagged" => |c, p, r| {
             check(c, "SimAllocTagged", 0, au32(p, 0), 1)?;
             engine_slot(c, "SimAlloc", &p[1.min(p.len())..], r)
@@ -113,7 +119,11 @@ pub fn resolve(name: &str) -> Option<Native> {
         "SimFree" => |c, p, r| {
             let a = au32(p, 0);
             check(c, "SimFree", 0, a, 1)?;
-            engine_slot(c, "SimFree", p, r)
+            engine_slot(c, "SimFree", p, r)?;
+            if let Some(log) = host(c).alloc_log.as_mut() {
+                log.push((true, 0, a));
+            }
+            Ok(())
         },
         "SimRealloc" => |c, p, r| {
             let a = au32(p, 0);

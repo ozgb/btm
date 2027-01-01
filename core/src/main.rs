@@ -4,6 +4,7 @@ mod commands;
 mod console;
 mod engine;
 mod engine_setup;
+mod map_setup;
 mod events;
 mod hash;
 mod host;
@@ -102,7 +103,7 @@ fn main() {
         }
     };
     let calls = parse_calls(&calls_text);
-    if !matches!(group.as_str(), "rand" | "events" | "commands" | "console" | "runtime" | "hash" | "loader" | "fuel" | "host") {
+    if !matches!(group.as_str(), "rand" | "events" | "commands" | "console" | "runtime" | "hash" | "loader" | "fuel" | "host" | "map_setup") {
         eprintln!("unknown group {group}");
         std::process::exit(2);
     }
@@ -115,6 +116,7 @@ fn main() {
             "runtime" => runtime::run(calls),
             "hash" => hash::run(calls),
             "host" => host::run(calls),
+            "map_setup" => map_setup::run(calls),
             _ => loader::run(calls),
         }))
         .ok()
