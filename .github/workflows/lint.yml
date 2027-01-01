@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # A fresh runner has no use for incremental state, which only slows its builds.
+  CARGO_INCREMENTAL: "0"
+  # Full debug info makes the kache stores about five times larger; backtraces keep their lines.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   # core includes the built modules, so they come first.
   modules:
@@ -18,17 +24,18 @@ jobs:
       BINARYEN: "133"
       BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           submodules: true
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+      - id: rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
       - name: Cache wasm-tools
         id: wasm-tools
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cargo/bin/wasm-tools
           key: wasm-tools-1.262.0
@@ -40,7 +47,7 @@ jobs:
         run: sudo ln -sf "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" /usr/local/bin/wasm-ld
       - name: Cache clang and Binaryen
         id: lua-tools
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/lua-tools
           key: lua-tools-llvm-${{ env.LLVM }}-binaryen-${{ env.BINARYEN }}
@@ -63,14 +70,48 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build
+      # After the tools, whose caches release.yml restores: release builds use nothing that kache made.
+      - &kache
+        uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288 # v1
+        with:
+          # Without it the action installs the latest release. Dependabot does not update it.
+          version: "2.6.1"
+          cache-dir: ${{ runner.temp }}/kache
+          # Its own key has no toolchain in it, and it also saves the partial cache of a failed build.
+          github-cache: false
+          max-size: 3GiB
+          pr-comment: false
+      # kache does not see that movement's ld-wrap.sh runs the one of wind_meteors, so the key has them.
+      - &kache-restore
+        name: Restore the kache store
+        id: kache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &kache-path |
+            ${{ runner.temp }}/kache/*
+            !${{ runner.temp }}/kache/incremental-seeds
+          key: kache-2.6.1-${{ github.job }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('**/ld-wrap.sh') }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: kache-2.6.1-${{ github.job }}-${{ runner.os }}-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('**/ld-wrap.sh') }}-
       # The Lua runtime (lua/build.sh) only: the Rust modules keep the toolchain's wasm-ld.
       - name: Build the modules
         run: LUA_TOOLS="$HOME/lua-tools/llvm/bin:$HOME/lua-tools/binaryen/bin" sh playtest/build-modules.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: modules
           path: core/modules/*.wasm
           if-no-files-found: error
+      - &kache-stop
+        name: Stop kache's daemon, which writes to the store
+        if: github.ref == 'refs/heads/main' && steps.kache.outputs.cache-hit != 'true' && env.KACHE_VERSION != ''
+        run: kache daemon stop
+      # GitHub keeps 10 GB for a repository, which the caches of branches would fill.
+      - &kache-save
+        name: Save the kache store
+        if: github.ref == 'refs/heads/main' && steps.kache.outputs.cache-hit != 'true' && env.KACHE_VERSION != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *kache-path
+          key: ${{ steps.kache.outputs.cache-primary-key }}
 
   clippy:
     needs: modules
@@ -88,20 +129,23 @@ jobs:
             crates: host-window net netplay playtest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+      - id: rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
           components: clippy
+      - *kache
+      - *kache-restore
       - name: Install the alsa headers
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: modules
           path: core/modules
@@ -110,19 +154,27 @@ jobs:
         env:
           CRATES: ${{ matrix.crates }}
         run: sh tools/lint.sh $CRATES
+      - *kache-stop
+      - *kache-save
 
   # The compiled runtime (the default) and the interpreter, which builds for the architectures Cranelift lacks use.
   test-core:
     needs: modules
     runs-on: ubuntu-24.04
+    env: &test-env
+      # The test programs are large and change with every commit.
+      KACHE_CACHE_EXECUTABLES: "0"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+      - id: rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.100.1"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - *kache
+      - *kache-restore
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: modules
           path: core/modules
@@ -138,23 +190,29 @@ jobs:
           set -eu
           cargo test --locked -- $SKIP
           cargo test --locked --no-default-features -- $SKIP
+      - *kache-stop
+      - *kache-save
 
   # Plays from the menus on made game data (playtest/README.md, "Tests on made game data").
   test-playtest:
     needs: modules
     runs-on: ubuntu-24.04
+    env: *test-env
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-11-04
+      - id: rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: "1.100.1"
+      - *kache
+      - *kache-restore
       - name: Install the alsa headers and a software Vulkan driver
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libvulkan1 mesa-vulkan-drivers
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: modules
           path: core/modules
@@ -167,3 +225,5 @@ jobs:
           BTM_NEED_GPU=1 cargo test --locked --features mods,gpu-renderer --test smooth
       - name: Check the mod reference against the code
         run: python3 -I tools/modding_reference.py --check
+      - *kache-stop
+      - *kache-save
