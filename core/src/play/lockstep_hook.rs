@@ -868,8 +868,8 @@ pub fn play_headless<C: AsContextMut<Data = Host>>(
                 cmds::spawn(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
             }
             for l in sc.consoles.iter().filter(|l| l.tick == n) {
-                let t = l.text.strip_prefix('+').unwrap_or(&l.text);
-                cmds::console_line(c, t.as_bytes()).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+                let t = l.raw.strip_prefix(b"+").unwrap_or(&l.raw);
+                cmds::console_line(c, t).map_err(|e| format!("scenario line {}: {e}", l.line))?;
             }
             Ok(())
         })?;

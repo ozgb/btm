@@ -3670,7 +3670,7 @@ mod tests {
         assert_eq!(line, "# player_colors -,0102FF,-,-,-,-,-,-,-,000000\n");
         assert_eq!(take_player_colors(&format!("ticks 9\n{line}map M\n")), ("ticks 9\nmap M\n".to_string(), colors));
         // a program that doesn't know the line reads the same match
-        assert!(engine_core::play::scenario::parse("t", &format!("ticks 9\n{line}")).is_ok());
+        engine_core::play::scenario::parse("t", &format!("ticks 9\n{line}"));
         // what isn't such a line gives none, and is no part of the match either
         for bad in ["", "x", "0102FF,", "0102FG", "\u{e9}\u{e9}\u{e9}", "-,-,-,-,-,-,-,-,-,-,0102FF"] {
             assert_eq!(take_player_colors(&format!("ticks 9\n# player_colors {bad}\n")), ("ticks 9\n".to_string(), SeatColors::default()), "{bad}");

@@ -378,7 +378,7 @@ mod tests {
                 let h = host(&mut st);
                 h.mem.w32(player_addr(h, i) + L::Player::info, h.off(info));
             }
-            let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n").unwrap();
+            let mut sc = scenario::parse("mission", "ticks 1\ngame_type 1\ncampaign C\nmap M\n");
             sc.player_slots = Some(0);
             let sides: Vec<setup::Side> = [b"Arm", core].iter().map(|n| setup::Side { name: n.to_vec(), ..Default::default() }).collect();
             setup::menu_mission_sides(&mut sc.slots, &sides, Some(campaignside));

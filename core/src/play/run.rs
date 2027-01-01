@@ -116,9 +116,11 @@ fn diag_code(e: &str) -> i32 {
 
 fn run_inner(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
-    let text = std::fs::read_to_string(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
-    // a refusal of the native reader ends the run as `Setup`'s does: exit status 2 (engine-core.md 4.1 step 1)
-    let sc = scenario::parse(&a.scenario, &text).map_err(|e| format!("{}{} is refused: {e} (status 2)", super::plan::REFUSED, a.scenario))?;
+    let bytes = std::fs::read(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
+    // the core's reader refuses nothing: the module's `Setup` judges the file and ends a run it refuses with exit status 2. (In the mods
+    // build the mods session starts before the module exists, so it reads the file cut as `Setup` cuts it, and `Setup` judges it after.)
+    let sc = scenario::parse_bytes(&a.scenario, &bytes);
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     #[cfg(feature = "mods")]
     {
         use crate::mods::session;
@@ -127,7 +129,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             Some(path) => super::lockstep_hook::read_record(path)?.mods,
             None => None,
         };
-        session::activate(Some(session::start(&a.mods, Some(&text), replayed.as_ref().map(|m| m.mod_set.as_slice()))?));
+        session::activate(Some(session::start(&a.mods, Some(&scenario::cooked_text(&bytes)), replayed.as_ref().map(|m| m.mod_set.as_slice()))?));
         session::expect_game_data(replayed.map(|m| m.game_data));
     }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
@@ -195,6 +197,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     if sc.frontend {
         // the file is checked by the engine module's `Setup`, which hands over no plan: the match comes from the menus
         super::plan::call_setup(store, &super::plan::kit_lines(&sc.text), -1, &sc.path)?;
+        super::plan::refuse_scenario(&sc)?;
         let mut trace = format!(
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
@@ -885,8 +888,8 @@ pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scena
         cmds::order(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }
     for l in sc.consoles.iter().filter(|l| l.tick == n) {
-        let t = l.text.strip_prefix('+').unwrap_or(&l.text);
-        cmds::console_line(c, t.as_bytes()).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+        let t = l.raw.strip_prefix(b"+").unwrap_or(&l.raw);
+        cmds::console_line(c, t).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }
     if let Some(e) = host(c).fatal.clone() {
         return Err(e);

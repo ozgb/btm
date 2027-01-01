@@ -133,15 +133,24 @@ fn check(r: &Rec, bracket: &mut bool, block_size: u32) -> Result<(), String> {
 /// The scenario's text as `Setup` reads it: the lines of the keys that btm itself reads (the mods', the shared sight, a player's name)
 /// are emptied, so that the line numbers a refusal names stay those of the file.
 pub fn kit_lines(text: &[u8]) -> Vec<u8> {
-    // the key as `Setup` lexes it: after the blanks (space, TAB), up to the first of the six white bytes
+    // the line as `Setup` lexes it (P1): the key after the blanks (space, TAB) up to the first of the six white bytes, a value after it
+    // that is not empty; a line `Setup` would refuse, or a key it does not know that btm does not read, is left for it to judge
     let own = |line: &[u8]| {
+        let line = &line[..line.len().min(511)];
         let rest = &line[line.iter().take_while(|b| matches!(**b, b' ' | b'\t')).count()..];
-        let key = &rest[..rest.iter().take_while(|b| !matches!(**b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).count()];
-        key.starts_with(b"mod")
-            || key.starts_with(b"client_mod")
-            || key.starts_with(b"ai_mod")
-            || key == b"share_sight"
-            || key.strip_prefix(b"player").and_then(|k| k.get(1..).map(|r| (k[0], r))).is_some_and(|(n, k)| n.is_ascii_digit() && matches!(k, b".computer" | b".name"))
+        let klen = rest.iter().take_while(|b| !matches!(**b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')).count();
+        let key = &rest[..klen];
+        let val = rest.get(klen + 1..).unwrap_or(&[]);
+        let val = &val[val.iter().take_while(|b| matches!(**b, b' ' | b'\t')).count()..];
+        // the value ends at the line's end or its NUL
+        let val = &val[..val.iter().position(|b| *b == 0).unwrap_or(val.len())];
+        if val.iter().all(|b| matches!(*b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')) {
+            return false;
+        }
+        let mods = cfg!(feature = "mods");
+        matches!(key, b"ai_mod" | b"ai_mod_players")
+            || (mods && matches!(key, b"mod" | b"mod_setting" | b"mod_set" | b"client_mod" | b"client_mod_policy" | b"share_sight"))
+            || key.strip_prefix(b"player").and_then(|k| k.get(1..).map(|r| (k[0], r))).is_some_and(|(n, k)| n.is_ascii_digit() && (k == b".name" || (mods && k == b".computer")))
     };
     let mut out = Vec::with_capacity(text.len());
     for l in text.split_inclusive(|b| *b == b'\n') {
@@ -230,7 +239,7 @@ pub fn setup_raw<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i32
     h.mem.write(SCRATCH_BASE, &text[..keep]);
     let lines = h.plan.lines.take();
     h.plan = PlanRun { lines, ..Default::default() };
-    let r = call_i(c, Module::Engine, "Setup", &[SCRATCH_BASE as i32, text.len() as i32, seat]).map_err(|e| engine_err(c, e))?;
+    let r = call_i(c, Module::Engine, "Setup", &[SCRATCH_BASE as i32, i32::try_from(text.len()).unwrap_or(i32::MAX), seat]).map_err(|e| engine_err(c, e))?;
     let h = host(c);
     let line = if r != 0 { h.mem.r32(SCRATCH_BASE) } else { 0 };
     Ok((r, line))
@@ -245,6 +254,19 @@ pub fn call_setup<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i3
     if r != 0 {
         let at = if line == 0 { String::new() } else { format!(" line {line}") };
         return Err(format!("{REFUSED}{path} is refused:{at} (status {r})"));
+    }
+    Ok(())
+}
+
+/// What the core refuses of a file `Setup` has accepted, as the core's own reader refused it before: the `screen` line (the display size is
+/// not the core's yet: a separate change) and a `block_bytes` out of the manifest's range, which `Setup` does not read in a file with a
+/// `load` line (specs/engine.md, part P1) and which the scenario's reading refuses (specs/engine-core-transition.md, section 4.4).
+pub fn refuse_scenario(sc: &Scenario) -> Result<(), String> {
+    if let Some(line) = sc.keys.get("screen") {
+        return Err(format!("{REFUSED}{} is refused: testmode: scenario line {line}: screen is not a key (status 2)", sc.path));
+    }
+    if let Some(line) = sc.block_bad {
+        return Err(format!("{REFUSED}{} is refused: testmode: scenario line {line}: block_bytes is out of range (status 2)", sc.path));
     }
     Ok(())
 }
@@ -451,6 +473,7 @@ pub fn setup_part<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     let seat = host(c).plan_seat;
     let text = text_of(sc);
     call_setup(c, &text, seat, &sc.path)?;
+    refuse_scenario(sc)?;
     run_records(c, sc, st, true)?;
     if !host(c).plan.mission {
         // a file with a `load` line (or `frontend 1`) has no plan: its match is a saved game's, or the menus'
@@ -474,10 +497,14 @@ mod tests {
     use super::kit_lines;
 
     #[test]
-    fn only_the_listed_keys_are_blanked_by_setups_lexing() {
-        assert_eq!(kit_lines(b"mod0 x\n  player3.name \"a\"\nshare_sight 1\n"), b"\n\n\n");
-        // a key `Setup` does not lex as one of the list is kept
-        let keep: &[u8] = b"\x0bmod0 x\nplayer.name x\nplayer12.name x\nplayer1.names x\n";
+    fn only_the_keys_btm_reads_are_blanked() {
+        assert_eq!(kit_lines(b"ai_mod x\n  player3.name \"a\"\nai_mod_players 1\n"), b"\n\n\n");
+        // the mods' keys are btm's only in the mods build; elsewhere `Setup` refuses them
+        let mods: &[u8] = b"mod0 x\nmod foo\nshare_sight 1\nplayer1.computer x\n";
+        let want: &[u8] = if cfg!(feature = "mods") { b"mod0 x\n\n\n\n" } else { mods };
+        assert_eq!(kit_lines(mods), want);
+        // a key `Setup` does not lex as one of the list, or a line with no value, is kept for it to judge
+        let keep: &[u8] = b"\x0bmod0 x\nplayer.name x\nplayer12.name x\nplayer1.names x\nplayer1.name\nplayer1.name \x0b\nai_modx 1\nmodx 1\n";
         assert_eq!(kit_lines(keep), keep);
     }
 }

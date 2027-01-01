@@ -28,7 +28,7 @@ fn vk(name: &str) -> Option<i32> {
 
 /// An `input` line as an input event.
 pub fn parse_input(text: &str) -> Option<FInput> {
-    let w: Vec<&str> = text.split_whitespace().collect();
+    let w: Vec<&str> = text.split(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')).filter(|w| !w.is_empty()).collect();
     let num = |s: &str| super::scenario::parse_num(s).map(|v| v as i32);
     Some(match w.first()?.to_ascii_lowercase().as_str() {
         "key" => {
@@ -37,7 +37,12 @@ pub fn parse_input(text: &str) -> Option<FInput> {
         }
         "char" => {
             let s = *w.get(1)?;
-            let a = if s.len() == 1 { s.as_bytes()[0] as i32 } else { num(s)? };
+            // a script line keeps a byte above 127 as the character of that value
+            let mut cs = s.chars();
+            let a = match (cs.next(), cs.next()) {
+                (Some(c), None) => c as i32,
+                _ => num(s)?,
+            };
             FInput { kind: 3, a, b: 0 }
         }
         "mouse" => match w.get(1)?.to_ascii_lowercase().as_str() {
@@ -741,17 +746,17 @@ fn run_scripted<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, n: u32, 
         skip(cmds::order(c, &l.text).map_err(|e| e.to_string()), l.line);
     }
     for l in sc.consoles.iter().filter(|l| l.tick == n) {
-        let t = l.text.strip_prefix('+').unwrap_or(&l.text);
+        let t = l.raw.strip_prefix(b"+").unwrap_or(&l.raw);
         let before = host(c).g16(L::Game::uiOptionFlags);
-        skip(cmds::console_line(c, t.as_bytes()).map_err(|e| e.to_string()), l.line);
+        skip(cmds::console_line(c, t).map_err(|e| e.to_string()), l.line);
         let after = host(c).g16(L::Game::uiOptionFlags);
         if (before ^ after) & 2 != 0 {
             s.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
         }
-        if let Some(a) = iface_arg(t.as_bytes()) {
+        if let Some(a) = iface_arg(t) {
             s.host_events.push(FInput { kind: 9, a, b: 0 });
         }
-        if let Some(ev) = music_event(t.as_bytes()) {
+        if let Some(ev) = music_event(t) {
             s.host_events.push(ev);
         }
     }
