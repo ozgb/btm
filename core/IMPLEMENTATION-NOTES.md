@@ -1018,3 +1018,66 @@ Checks: clippy `--all-targets -D warnings` on core (musl) and `--target wasm32-u
 `sh build.sh` in /work/engine: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`; in /work/units: exit 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.
 Round 5 units module request (req1): equal on all recordings.
 Round 5 core request (req2, the head ba413f37's source, static, no dynamic section): `engine_setup` 73 of 73 equal; commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal; events (20 equal, 18 differ), rand (36 equal, 1 differs), host (107 equal, 17 differ); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events and trace failed as before; 1471 vectors equal, the same as round 4; `files`, `raster`, `raster-made` failed and `map_setup` unknown as the baseline. Nothing worse than round 4 or the baseline.
+
+
+## Session: loader post-MVP features (branch `impl/loader-features`, kit interfaces-v281 / reference-traces-v137)
+
+### Baseline (req1: the core `main` (998e8df7) builds, no change)
+
+`hash` 9/9, `rand` 36/37, `events` 20/38, `commands` 9/9, `loader` 210/217, `fuel` 12/12, `host` 116/148, `console` 19/19,
+`engine_setup` 74/74, `runtime` 41/41; `map_setup` (unknown group), `raster`, `raster-made`, `files` failed whole. `play` (176 vectors):
+kinds `commands` 165 equal, `setup` 11 equal, `display`, `sound`, `ui` differ, `events`, `trace` failed. The seven `loader` vectors that differ:
+the six of this change and `manifest_table_size_32m` (`memory` gives `layout`; not mine, not touched, it fails in the local gate too).
+
+### What changed
+
+- `nan::has_atomic` reads every function body as instructions (wasmparser's operator list, the proposals `threads` and
+  `shared_everything_threads`) and the loader refuses a module with one as `compile` before the canonical-NaN check: `feature_atomics_float` and
+  `feature_threads_float` are `compile`.
+- Cargo feature `memory64` of wasmi (the runtime's feature setting; no other crate, Cargo.lock unchanged in its package set): `feature_memory64` loads.
+- exceptions, gc and function references are not supported by wasmi 2.0.3 (its `Config` has no setting for them), so a module that
+  validates with every feature but that wasmi cannot compile, with no export, data word or start function, is kept without an instance after its imports are
+  checked (`Loader::load_unrunnable`, `Loaded.instance` is an `Option`). See NONCONFORMANT.md.
+- Local gate (`tools/gate.py`) after the change: every group as the baseline, `loader` 216/217 (only `manifest_table_size_32m` differs).
+
+### Unclear
+
+- The spec's "a module that uses the feature loads" for exceptions, gc and function references leaves open what a later call does; nothing judges it.
+
+### Checks
+
+Clippy `cargo clippy --locked --target x86_64-unknown-linux-musl --all-targets -- -D warnings` on core: clean (only core changed). Core tests with CI's two skips,
+default features and `--no-default-features`: 605 passed, 0 failed in total. Static: `readelf -d` shows no dynamic section.
+
+### Verdicts in order
+
+1. req1 (main, no change): the baseline above.
+2. req2 (head 968a6045): every group, vector and `play` kind as the baseline; the six vectors (`feature_atomics_float`, `feature_threads_float`,
+   `feature_exceptions`, `feature_memory64`, `feature_gc`, `feature_function_references`) `equal`; `loader` still differs only by `manifest_table_size_32m`.
+
+### Round 2: answers to the code review of the change
+
+1. Fixed: a module of exceptions, gc or function references with exports or data words now loads (no instance); the names are checked against its export section. A start function stays `compile` (it cannot run; engine-core.md and the ABI say nothing on such a module, no vector judges one).
+2. Answered: engine-core.md 4.9 says "No vector judges a shared memory without such an instruction"; the core leaves it to the runtime (it does not compile a shared memory, so the module is `compile` by finding 4's rule unless it needs one of the three features). The defined shared memory is not refused by the import check (that check is for imports).
+3. Fixed: `has_atomic` tests the byte at the operator's offset (0xfe), not the proposal tag; a unit test covers `fence`, an immediate 0xfe and a 0xfb operator.
+4. Fixed: the fallback needs the module to fail validation with exceptions, gc, function references (and their type/legacy flags) off; else `compile`.
+5. Answered: import kinds the host never defines (global, tag, reference-typed parameters) are `instantiate` by 5.2 ("an import the host did not define or of another type"); start/segments do not run, see NONCONFORMANT.md.
+6. Answered: an unrunnable module has nothing to meter; documented in NONCONFORMANT.md, no vector judges it.
+7. Partly fixed: `budget` is passed in instead of re-read; unit test added for `has_atomic`. The extra decoding passes stay (load time only, small modules; merging the scan into `nan::scan` would change the order rule's code for no verdict). Import/`instance: None` paths are covered by the gate only.
+
+Checks of round 2: clippy `--locked --all-targets -D warnings` (musl) clean; core tests `--bins`: 152 passed, 1 ignored; static (no dynamic section); local gate `loader` 216/217, `fuel` 12/12.
+Verdict of round 2: req3 (head 93df2f14, 29312080 bytes): every group, vector and `play` kind as req2 (commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 with only `manifest_table_size_32m` differing; `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before); the six feature vectors equal.
+
+## Round 3 (answers to the second review)
+
+1. Fixed: `load_unrunnable` reads the type of a `data` global through `Binary::read` (i32 required, else `export`).
+2. Start function: the module is still `compile` (wasmi cannot run it; recorded as a limit in NONCONFORMANT.md), but only after the imports are checked, so an undefined import is `instantiate`.
+3. Recorded as a limit of wasmi 2.0.3 in NONCONFORMANT.md.
+4. Recorded in NONCONFORMANT.md (no limiter; untested). Adding one would change every module's load, so it is left.
+5. Recorded in NONCONFORMANT.md.
+6. Fixed: the doc comment is back on `export_type_fault`.
+7. `has_atomic` now answers true for code it cannot read (`compile`). The repeated parsing is left as load-time cost only; `load_unrunnable` now shares `Binary::read` for the global types.
+
+Checks of round 3: the 28 feature vectors equal locally and the loader group's 217 vectors give 216 equal (`manifest_table_size_32m` differs, as in req3). Clippy `-D warnings --all-targets` on core: clean. Core tests (`--bins`, CI's two skips): 151 passed.
+
+Verdict of round 3: req4 (head 99643065, static, 29319696 bytes): every group, vector and `play` kind as req3: commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 (only `manifest_table_size_32m` differs); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before; the six feature vectors equal.

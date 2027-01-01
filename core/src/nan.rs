@@ -123,6 +123,24 @@ pub fn is_core_module(wasm: &[u8]) -> bool {
     matches!(Parser::new(0).parse_all(wasm).next(), Some(Ok(Payload::Version { encoding: wasmparser::Encoding::Module, .. })))
 }
 
+/// True when a function the module defines has an instruction of the prefix 0xfe, read as an instruction (an immediate or a data
+/// byte of that value is none). The loader refuses such a module as `compile`, before the canonical-NaN check.
+pub fn has_atomic(wasm: &[u8]) -> bool {
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Ok(Payload::CodeSectionEntry(body)) = payload {
+            let Ok(reader) = body.get_operators_reader() else { return true };
+            for op in reader.into_iter_with_offsets() {
+                match op {
+                    Ok((_, offset)) if wasm.get(offset) == Some(&0xfe) => return true,
+                    Ok(_) => {}
+                    Err(_) => return true,
+                }
+            }
+        }
+    }
+    false
+}
+
 fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
     let mut index = 0u32;
     for payload in Parser::new(0).parse_all(wasm) {
@@ -190,6 +208,17 @@ mod tests {
         c.extend_from_slice(op);
         c.push(0x1a);
         module(&c)
+    }
+
+    #[test]
+    fn atomic_is_the_instruction_of_prefix_0xfe_not_the_byte() {
+        use super::has_atomic;
+        // `fence` is 0xfe 0x03 0x00
+        assert!(has_atomic(&module(&[0xfe, 0x03, 0x00])));
+        // a 0xfe that is an immediate (i32.const -2) is none
+        assert!(!has_atomic(&module(&[0x41, 0x7e, 0x1a])));
+        // a GC operator of the shared-everything group outside the prefix (ref.i31) is none
+        assert!(!has_atomic(&module(&[0x41, 0x00, 0xfb, 0x1c, 0x1a])));
     }
 
     #[test]
