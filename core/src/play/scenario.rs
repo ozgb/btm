@@ -89,6 +89,76 @@ pub fn parse_num(s: &str) -> Option<i64> {
     Some(if neg { -v } else { v })
 }
 
+/// The white bytes of the file's reader: blank, tab, line feed, vertical tab, form feed and carriage return.
+fn is_white(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
+}
+
+fn trim_white(mut s: &[u8]) -> &[u8] {
+    while let [f, r @ ..] = s {
+        if !is_white(*f) {
+            break;
+        }
+        s = r;
+    }
+    while let [r @ .., l] = s {
+        if !is_white(*l) {
+            break;
+        }
+        s = r;
+    }
+    s
+}
+
+/// A number of the file as its reader takes one: decimal, `0x` hexadecimal or `0` octal, up to the first byte that is no digit of it,
+/// and a value that does not fit 32 bits is the largest one (4294967295); the sign is applied after. None when there is no digit.
+fn read_num(s: &[u8]) -> Option<i64> {
+    let s = trim_white(s);
+    let (neg, t) = match s.first() {
+        Some(b'-') => (true, &s[1..]),
+        Some(b'+') => (false, &s[1..]),
+        _ => (false, s),
+    };
+    let (radix, digits) = match t {
+        [b'0', b'x' | b'X', r @ ..] => (16, r),
+        [b'0', r @ ..] if !r.is_empty() => (8, r),
+        _ => (10, t),
+    };
+    let mut v: u64 = 0;
+    let mut any = radix != 10 || t == b"0";
+    for d in digits {
+        let Some(n) = (*d as char).to_digit(radix) else { break };
+        v = (v * radix as u64 + n as u64).min(u32::MAX as u64);
+        any = true;
+    }
+    any.then(|| if neg { -(v as i64) } else { v as i64 })
+}
+
+/// The text of a script line: one character for each byte, so that a byte above 127 stays the byte (an `input` line's `char`).
+fn latin1(b: &[u8]) -> String {
+    b.iter().map(|b| *b as char).collect()
+}
+
+/// The lines of the file as the module's reader counts them: nothing after a 0x1A byte, a line cut at a NUL byte, and a line of more
+/// than 511 bytes as pieces of that many, each a line of its own (`plan::kit_lines` makes the same count).
+fn file_lines(text: &[u8]) -> Vec<&[u8]> {
+    let text = &text[..text.iter().position(|b| *b == 0x1a).unwrap_or(text.len())];
+    let mut out = Vec::new();
+    for l in text.split_inclusive(|b| *b == b'\n') {
+        let lf = l.last() == Some(&b'\n');
+        let mut content = &l[..l.len() - usize::from(lf)];
+        if lf && content.last() == Some(&b'\r') {
+            content = &content[..content.len() - 1];
+        }
+        let mut pieces: Vec<&[u8]> = content.chunks(511).collect();
+        if pieces.is_empty() || (lf && content.len() % 511 == 0) {
+            pieces.push(&[]);
+        }
+        out.extend(pieces.into_iter().map(|p| &p[..p.iter().position(|b| *b == 0).unwrap_or(p.len())]));
+    }
+    out
+}
+
 /// A player's name as the match may hold it: at most 20 bytes, cut at a character, with no control character, and no spaces at its ends.
 pub fn player_name(s: &str) -> String {
     let mut out = String::new();
@@ -109,14 +179,12 @@ fn unquote(val: &str) -> &str {
     }
 }
 
-fn bad(line: usize, key: &str, what: &str) -> String {
-    format!("testmode: scenario line {line}: {key} {what}")
-}
-
-pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
+/// The scenario file as the core needs it. The module's `Setup` has judged the file (it is given first, and refuses what the
+/// reference's reader refuses), so this reads the keys the core uses and refuses nothing: a line or a value it cannot use is left.
+pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
     let mut s = Scenario {
         path: path.to_string(),
-        text: text.as_bytes().to_vec(),
+        text: text.to_vec(),
         game_seed: 1,
         crt_seed: 1,
         view_seed: 1,
@@ -152,99 +220,72 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
         has_save: false,
         keys: HashMap::new(),
     };
-    let mut have_ticks = false;
-    for (i, raw) in text.lines().enumerate() {
+    for (i, raw) in file_lines(text).into_iter().enumerate() {
         let ln = i + 1;
-        let t = raw.trim();
-        if t.is_empty() || t.starts_with('#') {
+        let t = trim_white(raw);
+        if t.is_empty() || t[0] == b'#' {
             continue;
         }
-        let (key, val) = match t.find(|c: char| c.is_whitespace()) {
-            Some(p) => (&t[..p], t[p..].trim()),
-            None => return Err(bad(ln, t, "has no value")),
-        };
-        let num = |what: &str| -> Result<i64, String> { parse_num(val).ok_or_else(|| bad(ln, key, what)) };
+        let Some(p) = t.iter().position(|b| is_white(*b)) else { continue };
+        let key = String::from_utf8_lossy(&t[..p]).into_owned();
+        let key = key.as_str();
+        let valb = trim_white(&t[p..]);
+        let val = String::from_utf8_lossy(valb).into_owned();
+        let val = val.as_str();
+        let num = || read_num(valb).unwrap_or(0);
         s.keys.insert(key.to_string(), ln);
         match key {
-            "game_seed" => s.game_seed = num("is not a number")? as u32,
-            "crt_seed" => s.crt_seed = num("is not a number")? as u32,
-            "view_seed" => s.view_seed = num("is not a number")? as u32,
-            "fpu_control_word" => s.fpu_control_word = num("is not a number")? as u32,
-            "ticks" => {
-                s.ticks = num("is not a number")? as u32;
-                have_ticks = true;
-            }
-            "steps_per_frame" => {
-                let v = num("is not a number")?;
-                if !(1..=8).contains(&v) {
-                    return Err(bad(ln, key, "is out of range"));
-                }
-                s.steps_per_frame = v as u32;
-            }
-            "game_type" => {
-                let v = num("is not a number")?;
-                if !(1..=3).contains(&v) {
-                    return Err(bad(ln, key, "is out of range"));
-                }
-                s.game_type = v as u32;
-            }
+            "game_seed" => s.game_seed = num() as u32,
+            "crt_seed" => s.crt_seed = num() as u32,
+            "view_seed" => s.view_seed = num() as u32,
+            "fpu_control_word" => s.fpu_control_word = num() as u32,
+            "ticks" => s.ticks = num() as u32,
+            "steps_per_frame" => s.steps_per_frame = Some(num()).filter(|v| (1..=8).contains(v)).unwrap_or(1) as u32,
+            "game_type" => s.game_type = Some(num()).filter(|v| (1..=3).contains(v)).unwrap_or(2) as u32,
             "campaign" => s.campaign = Some(unquote(val).to_string()),
             "map" => s.map = Some(unquote(val).to_string()),
-            "difficulty" => s.difficulty = num("is not a number")? as u32,
-            "commander_death" => s.commander_death = num("is not a number")? as u32,
-            "mapping" => s.mapping = num("is not a number")? as u32,
-            "line_of_sight" => s.line_of_sight = num("is not a number")? as u32,
-            "los_type" => s.los_type = num("is not a number")? as u32,
+            "difficulty" => s.difficulty = num() as u32,
+            "commander_death" => s.commander_death = num() as u32,
+            "mapping" => s.mapping = num() as u32,
+            "line_of_sight" => s.line_of_sight = num() as u32,
+            "los_type" => s.los_type = num() as u32,
             // the mods build of los_radar reads the marks it sets
             #[cfg(feature = "mods")]
-            "share_sight" => s.share_sight = num("is not a number")? != 0,
+            "share_sight" => s.share_sight = num() != 0,
             "start_positions" => match val {
                 "fixed" => s.start_random = false,
                 "random" => s.start_random = true,
-                _ => return Err(bad(ln, key, "is not fixed or random")),
+                _ => {}
             },
-            "player_slots" => s.player_slots = Some(num("is not a number")? as u32),
-            "local_player" => s.local_player = Some(num("is not a number")? as u32),
-            "frontend" => s.frontend = num("is not a number")? != 0,
-            "after_end" => s.after_end = Some(num("is not a number")? as u32),
+            "player_slots" => s.player_slots = Some(num() as u32),
+            "local_player" => s.local_player = Some(num() as u32),
+            "frontend" => s.frontend = num() != 0,
+            "after_end" => s.after_end = Some(num() as u32),
             "frames" => {
-                for w in val.split_whitespace() {
-                    s.frames.push(parse_num(w).ok_or_else(|| bad(ln, key, "is not a number"))? as u32);
-                }
+                s.frames.extend(valb.split(|b| is_white(*b)).filter(|w| !w.is_empty()).map(|w| read_num(w).unwrap_or(0) as u32));
             }
             "save" => s.has_save = true,
             "load" => s.has_load = true,
-            "quirks" | "pathfinder" | "ai" | "record" => {}
-            // a match between people names the computer-player mod every machine must load (docs/multiplayer-implementation.md, section 7);
-            // the keys are the match's, checked by the program that joins it, and mean nothing to the load here
-            "ai_mod" | "ai_mod_players" => {}
-            // the mod keys (specs/mods.md, section 4.1): read whole by the mods' own reader, before the match is made
-            #[cfg(feature = "mods")]
-            "mod" | "mod_setting" | "mod_set" | "client_mod" | "client_mod_policy" => {}
-            "debug_keys" => s.debug_keys = num("is not a number")? != 0,
+            "debug_keys" => s.debug_keys = num() != 0,
             // 0 leaves the size to the core
             "block_bytes" => {
-                let n = num("is not a number")?;
-                if n != 0 && (n % 65536 != 0 || !(BLOCK_MIN as i64..=BLOCK_MAX as i64).contains(&n)) {
-                    return Err(bad(ln, key, "is out of range"));
-                }
-                s.block_bytes = n as u32;
+                let n = num();
+                s.block_bytes = if n % 65536 == 0 && (BLOCK_MIN as i64..=BLOCK_MAX as i64).contains(&n) { n as u32 } else { 0 };
             }
-            "search_steps" => s.search_steps = num("is not a number")? as u32,
-            "quirks_tamper" => s.quirks_tamper = Some(num("is not a number")? as u32),
-            "quirks_reach" => {}
-            "roundtrip" => s.roundtrip.push(num("is not a number")? as u32),
+            "search_steps" => s.search_steps = num() as u32,
+            "quirks_tamper" => s.quirks_tamper = Some(num() as u32),
+            "roundtrip" => s.roundtrip.push(num() as u32),
             "spawn" | "order" | "console" | "input" => {
-                let (tick_word, rest) = match val.find(|c: char| c.is_whitespace()) {
-                    Some(p) => (&val[..p], val[p..].trim()),
-                    None => (val, ""),
+                let (tick_word, rest) = match valb.iter().position(|b| is_white(*b)) {
+                    Some(p) => (&valb[..p], trim_white(&valb[p..])),
+                    None => (valb, &valb[valb.len()..]),
                 };
-                let (tick, frame) = match tick_word.split_once('.') {
-                    Some((a, b)) if key == "input" => (parse_num(a), parse_num(b)),
-                    _ => (parse_num(tick_word), None),
+                let (tick, frame) = match tick_word.iter().position(|b| *b == b'.') {
+                    Some(d) if key == "input" => (read_num(&tick_word[..d]), read_num(&tick_word[d + 1..])),
+                    _ => (read_num(tick_word), None),
                 };
-                let tick = tick.ok_or_else(|| bad(ln, key, "has no tick"))? as u32;
-                let l = Line { line: ln, tick, frame: frame.map(|f| f as u32), text: rest.to_string() };
+                let Some(tick) = tick else { continue };
+                let l = Line { line: ln, tick: tick as u32, frame: frame.map(|f| f as u32), text: latin1(rest) };
                 match key {
                     "spawn" => s.spawns.push(l),
                     "order" => s.orders.push(l),
@@ -253,68 +294,44 @@ pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
                 }
             }
             k if k.starts_with("player") => {
-                let rest = &k[6..];
-                let (n, sub) = match rest.split_once('.') {
-                    Some(x) => x,
-                    None => return Err(bad(ln, key, "is not a key")),
-                };
-                let n: usize = n.parse().map_err(|_| bad(ln, key, "is not a key"))?;
-                if n > 9 {
-                    return Err(bad(ln, key, "names a slot above 9"));
-                }
+                let Some((n, sub)) = k[6..].split_once('.') else { continue };
+                let Some(n) = n.parse::<usize>().ok().filter(|n| *n <= 9) else { continue };
                 let sl = &mut s.slots[n];
                 // a name or an AI alone does not make a slot a player's: it is of the player a slot's other keys make
                 if sub != "name" && sub != "computer" {
                     sl.named = true;
                 }
-                let f = || parse_num(val).map(|v| v as f64).or_else(|| val.parse::<f64>().ok());
+                let f = || read_num(valb).map(|v| v as f64).or_else(|| val.parse::<f64>().ok());
                 match sub {
                     "controller" => match val {
                         "ai" | "human" => sl.controller = Some(val.to_string()),
-                        _ => return Err(bad(ln, key, "is not ai or human")),
+                        _ => {}
                     },
                     "side" => sl.side = Some(unquote(val).to_string()),
-                    "team" => sl.team = Some(num("is not a number")?),
-                    "color" => sl.color = Some(num("is not a number")?),
-                    "metal" => sl.metal = Some(f().ok_or_else(|| bad(ln, key, "is not a number"))?),
-                    "energy" => sl.energy = Some(f().ok_or_else(|| bad(ln, key, "is not a number"))?),
-                    "remote" => sl.remote = num("is not a number")? != 0,
+                    "team" => sl.team = Some(num()),
+                    "color" => sl.color = Some(num()),
+                    "metal" => sl.metal = Some(f().unwrap_or(0.0)),
+                    "energy" => sl.energy = Some(f().unwrap_or(0.0)),
+                    "remote" => sl.remote = num() != 0,
                     "metal_storage" => sl.metal_storage = f(),
                     "energy_storage" => sl.energy_storage = f(),
                     "share_metal" => sl.share_metal = f(),
                     "share_energy" => sl.share_energy = f(),
-                    "share_mapping" => sl.share_mapping = Some(num("is not a number")?),
-                    // read by the mods' own reader, as the mod keys are
-                    #[cfg(feature = "mods")]
-                    "computer" => {}
+                    "share_mapping" => sl.share_mapping = Some(num()),
                     "name" => sl.name = Some(player_name(val)).filter(|v| !v.is_empty()),
-                    _ => return Err(bad(ln, key, "is not a key")),
+                    _ => {}
                 }
             }
-            _ => return Err(bad(ln, key, "is not a key")),
+            // the other keys are the module's (`quirks`, `pathfinder`, `ai`, `record`, the mods' keys): the core reads nothing of them
+            _ => {}
         }
     }
-    if !have_ticks {
-        return Err("testmode: scenario has no ticks line".to_string());
-    }
-    // the checks of the file that the run depends on
-    for f in &s.frames {
-        if *f < 1 || *f >= s.ticks {
-            return Err("testmode: a frames tick is outside 1 to before ticks".to_string());
-        }
-    }
-    for l in s.spawns.iter().chain(&s.orders).chain(&s.consoles) {
-        if l.tick < 1 || l.tick > s.ticks {
-            return Err(format!("testmode: scenario line {}: tick {} is outside 1 to ticks", l.line, l.tick));
-        }
-    }
-    if !s.frontend {
-        let named = s.slots.iter().filter(|x| x.named).count();
-        if named < 2 && s.game_type != 1 {
-            // two players are required: the default scenarios of the kit name at least two slots through side keys
-        }
-    }
-    Ok(s)
+    s
+}
+
+/// `parse_bytes` of a text: the core's own scripts (a menu's record) and the tests.
+pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
+    Ok(parse_bytes(path, text.as_bytes()))
 }
 
 #[cfg(test)]
@@ -333,9 +350,19 @@ mod tests {
     fn a_block_size_is_0_or_whole_pages_of_the_manifests_range() {
         let read = |v: &str| parse("t", &format!("ticks 10\nblock_bytes {v}\n")).map(|s| s.block_bytes);
         assert_eq!(["0", "33554432", "67108864", "268435456"].map(|v| read(v).unwrap()), [0, 33554432, 67108864, 268435456]);
+        // the module's `Setup` judges the value; the core leaves the size to itself
         for v in ["-1", "65536", "33554433", "268500992", "4328521728"] {
-            assert_eq!(read(v).unwrap_err(), "testmode: scenario line 2: block_bytes is out of range");
+            assert_eq!(read(v).unwrap(), 0);
         }
+    }
+
+    #[test]
+    fn the_reader_takes_what_the_module_accepts() {
+        let text = b"game_seed\x0b4294967296\nview_seed 0x1ffffffff\nticks 12\x0c\n\0 junk\nmap A\0 B\ninput 3 char \xe9\n\x1aticks 99\n";
+        let s = parse_bytes("t", text);
+        assert_eq!((s.game_seed, s.view_seed, s.ticks), (u32::MAX, u32::MAX, 12));
+        assert_eq!(s.map.as_deref(), Some("A"));
+        assert_eq!((s.inputs.len(), s.inputs[0].line, s.inputs[0].text.as_str()), (1, 6, "char \u{e9}"));
     }
 
     #[test]
