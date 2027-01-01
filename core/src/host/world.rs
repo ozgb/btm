@@ -466,7 +466,7 @@ impl World<'_> {
                         Some((v, n)) => (v, n.parse::<usize>().unwrap_or(1)),
                         None => (tok, 1),
                     };
-                    values.extend(std::iter::repeat(v).take(n));
+                    values.extend(std::iter::repeat_n(v, n));
                 }
                 for (i, v) in values.into_iter().enumerate().take(count as usize) {
                     self.set(&format!("{class}#{}.{fname}", first + i as u32), v);
