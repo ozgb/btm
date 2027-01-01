@@ -115,3 +115,17 @@ The module's raw addresses and its copies of the memory helpers are gone: it rea
 - Not judged by the gate yet, and not replayed on the recordings, which aren't in this repository. It was compared with the module
   before the change on 360,000 random matches of a few calls each: the results, the imports with their arguments, the head and the settings at
   every import, the whole region at `BeginSearch` and `EndSearch`, and the region and the buffers at the end are the same.
+
+## Values read once a turn
+A probe and a turn of a search look up thousands of cells, and an import call lies between two of them. The compiler can't know that the
+import leaves the region alone, so the module read the grid's size, the class, the footprint, the player, the goal and the weight again for
+every cell. `grid.rs` now holds them in `Look`, which is read at the start of the probe and of each turn. Nothing writes those fields until
+the turn ends, and the imports only read the block. No behaviour changed, and no spec.
+- The imports, their order and arguments, and the module's writes are the same. The fuel was the same too in the 60 worlds where it was counted.
+- `Region::node_at` still rounds a reference down to a node for every item. It looks as if only item -1 needs that (Q6), but it doesn't: once
+  the pool was full, the write to item -1 and to the node that it seems to refer to can spoil the pool and the items, and then any item may hold
+  a reference that isn't a node's. Without the rounding the module gave other results there, or trapped.
+- Not judged by the gate yet, and not replayed on the recordings, which aren't in this repository. It was compared with the module before the
+  change on 1,318 random worlds of up to 59 ticks, with 3.6 billion import calls: the imports with their arguments, the whole region after each
+  `Step`, and the events are the same. In about half of 665 of them the pool was made small enough to fill, and
+  it was full at the end of 6,107 ticks.

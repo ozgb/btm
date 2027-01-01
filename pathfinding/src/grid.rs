@@ -1,5 +1,6 @@
 //! The cells of the search, the directions between them, and what the world view says of the ground.
-use crate::import;
+use crate::goal::Goal;
+use crate::import::{self, PathClass};
 use crate::region::{DirtyWord, Pos, Region};
 use btm_abi::{record, Pod};
 
@@ -75,27 +76,93 @@ pub enum Ground {
     Free,
 }
 
-impl Region {
+/// What the cells of a search are looked up with: the words of the head and the settings that stay the same while a search
+/// probes or expands (the imports only read the block, and the module writes none of them then). Held in locals, they are not
+/// read again for every neighbour after each import call.
+#[derive(Clone, Copy)]
+pub struct Look {
+    region: Region,
+    width: i32,
+    height: i32,
+    cells_at: u32,
+    dirty_at: u32,
+    class: PathClass,
+    footprint: Pos,
+    seen_width: i32,
+    seen_height: i32,
+    player: i32,
+    goal: Goal,
+    cost_scale: i32,
+}
+
+impl Look {
     #[inline]
-    fn cell_index(self, pos: Pos) -> u32 {
-        self.width().get().wrapping_mul(pos.y).wrapping_add(pos.x) as u32
+    fn cell_index(&self, pos: Pos) -> u32 {
+        self.width.wrapping_mul(pos.y).wrapping_add(pos.x) as u32
     }
 
     #[inline]
-    pub fn cell(self, pos: Pos) -> Cell {
-        self.part(self.cells_at(), self.cell_index(pos))
+    pub fn cell(&self, pos: Pos) -> Cell {
+        self.region.part_at(self.cells_at, self.cell_index(pos))
     }
 
     #[inline]
-    pub fn on_grid(self, pos: Pos) -> bool {
-        (pos.x as u32) < self.width().get() as u32 && (pos.y as u32) < self.height().get() as u32
+    pub fn on_grid(&self, pos: Pos) -> bool {
+        (pos.x as u32) < self.width as u32 && (pos.y as u32) < self.height as u32
     }
 
     #[inline]
-    pub fn mark_dirty(self, pos: Pos) {
+    pub fn mark_dirty(&self, pos: Pos) {
         let index = self.cell_index(pos);
-        let bits = self.part::<DirtyWord>(self.dirty_at(), index / 256).bits();
+        let bits = self.region.part_at::<DirtyWord>(self.dirty_at, index / 256).bits();
         bits.set(bits.get() | 1 << (index / 8 % 32));
+    }
+
+    pub fn ground(&self, pos: Pos) -> Ground {
+        let Pos { x, y } = pos;
+        if import::in_bounds(self.class, x, y) == 0 {
+            return Ground::Blocked;
+        }
+        let seen_x = (x >> 1).wrapping_add(self.footprint.x >> 2);
+        let seen_y = (y >> 1).wrapping_add(self.footprint.y >> 2);
+        if seen_x >= self.seen_width || seen_y >= self.seen_height {
+            return Ground::Blocked;
+        }
+        if import::seen(self.player, seen_x, seen_y) == 0 {
+            return Ground::Free;
+        }
+        match import::pass(self.class, x, y) {
+            0 => Ground::Blocked,
+            1 => Ground::Costly,
+            _ => Ground::Free,
+        }
+    }
+
+    /// The estimated cost from a cell to the goal.
+    #[inline]
+    pub fn estimate(&self, pos: Pos) -> i32 {
+        ((self.cost_scale as i64 * self.goal.distance(pos) as i64) >> 16) as i32
+    }
+}
+
+impl Region {
+    /// The values of the running search, read once.
+    #[inline]
+    pub fn look(self) -> Look {
+        Look {
+            region: self,
+            width: self.width().get(),
+            height: self.height().get(),
+            cells_at: self.cells_at().get(),
+            dirty_at: self.dirty_at().get(),
+            class: self.owner().get(),
+            footprint: self.footprint().get(),
+            seen_width: self.seen_width().get(),
+            seen_height: self.seen_height().get(),
+            player: self.player().get() as i32,
+            goal: self.goal().get(),
+            cost_scale: self.cost_scale().get(),
+        }
     }
 
     /// Clears the flags of the cells that may hold any.
@@ -115,33 +182,5 @@ impl Region {
                 }
             }
         }
-    }
-
-    pub fn ground(self, pos: Pos) -> Ground {
-        let Pos { x, y } = pos;
-        let class = self.owner().get();
-        if import::in_bounds(class, x, y) == 0 {
-            return Ground::Blocked;
-        }
-        let footprint = self.footprint().get();
-        let seen_x = (x >> 1).wrapping_add(footprint.x >> 2);
-        let seen_y = (y >> 1).wrapping_add(footprint.y >> 2);
-        if seen_x >= self.seen_width().get() || seen_y >= self.seen_height().get() {
-            return Ground::Blocked;
-        }
-        if import::seen(self.player().get() as i32, seen_x, seen_y) == 0 {
-            return Ground::Free;
-        }
-        match import::pass(class, x, y) {
-            0 => Ground::Blocked,
-            1 => Ground::Costly,
-            _ => Ground::Free,
-        }
-    }
-
-    /// The estimated cost from a cell to the goal.
-    pub fn estimate(self, pos: Pos) -> i32 {
-        let distance = self.goal().get().distance(pos);
-        ((self.cost_scale().get() as i64 * distance as i64) >> 16) as i32
     }
 }

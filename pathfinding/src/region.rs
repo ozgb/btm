@@ -172,8 +172,14 @@ impl Region {
     /// The record `index` of the part at the offset `part`.
     #[inline]
     pub fn part<R: Record>(self, part: Field<u32>, index: u32) -> R {
+        self.part_at(part.get(), index)
+    }
+
+    /// As `part`, with the part's offset already read.
+    #[inline]
+    pub fn part_at<R: Record>(self, offset: u32, index: u32) -> R {
         // SAFETY: the callers ask for records that the part has.
-        unsafe { R::at(self.addr().wrapping_add(part.get()).wrapping_add(R::SIZE.wrapping_mul(index))) }
+        unsafe { R::at(self.addr().wrapping_add(offset).wrapping_add(R::SIZE.wrapping_mul(index))) }
     }
 
     /// The reference to the part that starts `offset` into the region.
