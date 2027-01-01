@@ -545,7 +545,7 @@ at the end of the frame, after that frame's own scripted input is queued.
 #### The load record
 
 `PresentationLoad` is built before the first frame from the setup: `viewSeed` and `crtSeed` are the scenario's `view_seed`
-and `crt_seed`; `width` 640 and `height` 480; `fromSave`, `cameraX` and `cameraZ` 0 (no saved game is played);
+and `crt_seed`; `width` and `height` the scenario's screen size ("The screen size", below; 640 and 480 without a `screen` line); `fromSave`, `cameraX` and `cameraZ` 0 (no saved game is played);
 `map` is the scenario's `map` as the scenario spells it (256 bytes, empty for a session at the menus); for `game_type 1`
 that is the mission's name in the campaign (`1: Arm Arrives on Hydross` in `mission-cc-skeeters`), not its file's, and the record has no
 field for the campaign, so the core passes the name as it is and the presentation module finds the mission's file itself
@@ -556,6 +556,19 @@ of the side of the viewed player's slot (its `side` key, else the slot's number 
 mission's file gives). The module's `Load` returns 0, or the run ends with `Load returned <n>`. The three values of a
 session that starts in a match are known only after the setup, so the setup (and for game type 1 the mission file) is read
 before frame 1, and the load itself (4.3) runs after frame 1.
+
+#### The screen size
+
+A scenario's `screen <width> <height>` line (`kit:docs/scenario-format.md`, 3.7) sets the size the match is drawn at, and the core reads it as part of the setup, with the other keys (4.2). The size is one of 640 by 480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Any other pair, a number that is missing or extra, a second `screen` line, a `screen` line in a scenario with `frontend 1` and a `screen` line in a scenario with a `load` line each end the run with status 2 (4.13). A scenario with no `screen` line is 640 by 480, and every output of it is what this spec says without the size.
+
+The size is set once, before the match is set up, and it is the only size the match has: the match is loaded at it, and the loading screen before it stays at 640 by 480. What it changes:
+
+- `width` and `height` of the `PresentationLoad` record (above) and of the `screen` target that the core draws the module's display lists into (4.12);
+- the window positions an `input` line may name: `x` from 0 to `width - 1` and `y` from 0 to `height - 1` (the limits of 4.4 are those of 640 by 480 without the line);
+- the size of each frame the run writes (`kit:docs/frame-dump.md`), and of the `draw` and `frame-dump` calls of the raster groups (`kit:docs/core-gate.md`, "The raster group");
+- the header of the run's `presentation.bin` (`kit:docs/presentation-recordings.md`), which holds the width and the height.
+
+The view the module draws, its sidebar and its bars follow from `width` and `height` in the module (`specs/presentation-battle.md`); the core adds nothing to them. No other output of a run changes: the trace, the events, the commands and the sound do not depend on the size.
 
 #### The frames before the first pass
 
@@ -1126,7 +1139,7 @@ per frame`, found when the scenario is read; and, during the run, `names a frame
 game ran tick <t> first` (any undelivered line of a tick below the one that is starting; a line of tick 0 fires when tick 1
 starts) and `names a frame that the game did not draw, the run ended first` (any undelivered line when the run ends)),
 `map "<name>" has fewer start positions than the scenario's <n> players`, and, each with the `scenario line <n>:` prefix of the
-format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`kit:docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
+format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A `screen` line the format refuses ("The screen size", 4.6) is such a key error. A scripted `order`, `spawn` or `console` line the format refuses (`kit:docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
@@ -1296,6 +1309,8 @@ module calls in the click's frame; the speed record for a request outside 1 to 2
 of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll in a live session (4.11).
 
 ## 8. Kit version
+
+The screen size (4.6, "The screen size", and the `width` and `height` of the load record) is stated at `interfaces-v283` and `reference-traces-v139`; the pin below holds for the rest of this spec.
 
 Kit `interfaces-v267` and `reference-traces-v128`. Interfaces `presentation` 1.20, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
