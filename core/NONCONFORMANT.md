@@ -16,6 +16,13 @@
   `specs/los_radar.md`, "Shared sight"). Skirmishes, campaigns, scenarios without the
   key and matches without a team of two are as before.
 
+## Scenario reader after `Setup`
+
+- **`screen` is still refused by the core**, after `Setup` accepts the file, with the message the old reader gave (`screen is not a key`): the display size is a separate change and the five `screen-*` scenarios must stay as they are. Without it they would run at 640x480 and differ.
+- **Keys the core does not know, and values it cannot use, are left** (no refusal of the core's own): `Setup` decides them. `block_bytes` that is not 0 or whole pages of the range is taken as 0, as are `steps_per_frame` and `game_type` outside their ranges (1 and 2), which `Setup` refuses anyway.
+- **`metal`, `energy`, `*_storage` and `share_*` are held as a signed 32-bit number** (4294967296 reads as -1): not stated by a spec; `reader_numbers_wide` judges it.
+- **A byte above 127 in a script line** is kept as the character of that value; in a name, map, campaign or side it is replaced by U+FFFD (outside the contract).
+
 ## Earlier decisions
 
 - **A stopped frame taken back** (`Sess::snapshot` and `restore`, `core/src/play/`): when a mouse release is delivered in a pass that is stopped and the presentation module then calls `Pause(0)`, the core takes the trial frame back (module memory, host display state, logs, counters), runs the pass's tick and makes the frame again, so that the pass has `steps` 1. The spec does not say how the reference orders this; a simpler rule readable from the scenario may exist. It moved 14 `display` `tick` differences.

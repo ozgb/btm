@@ -1288,3 +1288,35 @@ Verdict of req3 (head `Fix: Force the test stack and guard it with a test`): the
 
 Round 3 checks: core tests (debug, musl, CI's two skips) 152 passed in the unit binary, all other binaries ok; clippy `--locked --all-targets -D warnings` (musl) clean; no Cargo.toml or Cargo.lock changed.
 Verdict of req4 (head `Fix: Answer the second review of the test stack`): the core is byte-identical to req1/req3 (sha256 2af4dfad..., 29504080 bytes); every group and play kind as req3: hash, commands, loader, fuel, console, engine_setup, map_setup equal; events, rand, host differ; raster, raster-made, files failed; play commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed.
+
+## Scenario reader after `Setup` (branch `impl/scenario-reader`)
+
+**Changed.** `CORE play` no longer refuses a file with its own reader. `scenario::parse_bytes` (`src/play/scenario.rs`) reads the bytes and
+refuses nothing; the module's `Setup` gets the file (`plan::setup_part`, or `call_setup` for `frontend 1`) and a refusal ends the run with
+exit status 2 and `Setup`'s line. The reader takes the lines as `Setup` counts them (nothing after 0x1A, a line cut at NUL, 511-byte pieces,
+the six white bytes), reads numbers as specs/engine.md part P2 (32 bits unsigned, a magnitude above 4294967295 is 4294967295, `-` negates
+modulo 2^32; `metal`, `energy`, the storages and `share_*` are held as signed 32-bit floats), keeps a script line's bytes above 127 as
+characters of that value (`input ... char`), and splits an `input` line only at the six white bytes. `main.rs` reads the file as bytes. The
+`screen` key stays refused, after `Setup` accepts the file (`plan::refuse_screen`), as the display size is a separate change.
+
+**Baseline (req1, `main` unchanged):** `hash` 9/9, `rand` differs (36/37), `events` differs (20/38), `commands` 9/9, `loader` 217/217,
+`fuel` 12/12, `host` differs (135/152), `console` 19/19, `engine_setup` 74/74, `map_setup` 24/24, `runtime` 41/41; `raster`, `raster-made`,
+`files` failed whole (no game directory); `play`: per kind (scenarios that ran) commands 165 equal, display 150/15 differ, events 165 equal/8
+differ/2 failed, setup 11 equal, sound 160/5 differ, trace 164 equal/9 differ/2 failed, ui 159/6 differ; five `screen-*` and four `reader_*` scenarios failed whole.
+
+**Verdicts in order.**
+1. req1: the baseline above.
+2. req2 (reader lenient): the target scenarios equal except `reader_numbers_wide` trace (energy and metal clamped unsigned); but the five `screen-*`
+   scenarios ran (they were failed at baseline; `screen` was refused as "not a key") and differed: out of scope, so the refusal was put back.
+3. req3 (P2 number reading, signed metal/energy, `screen` refused): every vector equals req1 except the target: `reader_ctrl_z`,
+   `reader_high_byte`, `reader_nul`, `reader_numbers_wide`, `reader_white_space` all equal (trace and events); `reader_numbers_radix` and
+   `parse_reader` still equal. Per kind now: events 169 equal/8 differ, trace 169 equal/8 differ, the others as the baseline. No scenario is worse.
+
+**Local checks.** Debug tests with CI's two skips: `cargo test --locked --target x86_64-unknown-linux-musl -- --skip ...` and with
+`--no-default-features`: all pass (153 and 148 tests; this host is musl, so the tests need `--target`, else a proc macro cannot be built).
+`cargo clippy --locked --target x86_64-unknown-linux-musl --all-targets -- -D warnings` clean. No Cargo.toml or lock changed. The binary has
+no dynamic section.
+
+**Unclear in the specs/kit.** The kit's text says numbers wider than 32 bits read "as the largest 32-bit value"; specs/engine.md P2 states 4294967295
+with the sign rule, and only the verdict showed that `metal`/`energy` hold it as a signed int (the seeds are unsigned). Outside this change,
+noticed: `cargo fmt --check` differs on `build.rs` (not part of CI's check for core).
