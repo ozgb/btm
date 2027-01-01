@@ -1282,3 +1282,7 @@ are the same 17 the local gate shows.
 
 - The task text counts the four target vectors among those that fail at the baseline (131 of 152); the verdict gives 135 of 152
   with them equal.
+
+### Clippy and tests
+
+Not run for this change: no source, Cargo.toml or Cargo.lock file changed, so the tree's lint and test state is that of `main`.
