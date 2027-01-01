@@ -1065,7 +1065,7 @@ The module exports it (ABI section 18.9: called when the match ends, with no arg
   address of the off-map bucket, when `Game.overflowBucket` isn't 0. Those are the imports, in that order. A 0 makes
   no import.
 - `Grid2.width`, `Grid2.height`, `Grid2.count`, `Grid2.cells` and `Game.overflowBucket` become 0, and a module sets them to 0 too. The two pointers must be 0 afterwards: the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0 (Q26).
-- `Grid2.widthFixed` and `Grid2.heightFixed` keep their values in the reference (Q26: nothing in the gate reads them after this call, so a module may keep them or not).
+- `Grid2.widthFixed` and `Grid2.heightFixed` keep their values (Q26: the core gate's `map_setup` vectors read them after this call).
 - `Unit.spatialBucket` of every unit keeps the value it had: this slot writes no unit. A call of `Apply` or
   `UnitsInRange` between this slot and the next `AllocateBuckets` is outside the contract: this slot runs when the match is
   over, and no call of either follows it; a module may behave in any way for one.
@@ -1362,10 +1362,9 @@ Returns the unit's stamp (as an int), or 0 when `Unit.motion` is null. Nothing i
 - **Q23.** The pick starts from entry 0 and the value 0.0. When none of the three drawn entries has a value above
   0.0 (every drawn value negative), the pick is entry 0, which may not have been drawn.
 - **Q24.** `AllocateBuckets` allocates a new off-map bucket every call and doesn't free the previous one. It does
-  free the previous grid, when `Grid2.cells` isn't 0. After a `FreeBuckets` both pointers are 0 (Q26), so the previous off-map bucket is then not there to free. No recording and no scenario of the gate shows a second call without a `FreeBuckets`.
+  free the previous grid, when `Grid2.cells` isn't 0. After a `FreeBuckets` both pointers are 0 (Q26), so the previous off-map bucket is then not there to free. No recording and no scenario of the gate shows a second call without a `FreeBuckets`; the core gate's vector `reallocate` does (`kit:docs/core-gate.md`, "map_setup"): the second call allocates 10 bytes, frees the 80 bytes of the previous records and allocates 80 again, and leaves the previous off-map bucket behind.
 - **Q25.** When the grid is one bucket wide or one bucket tall, every bucket's *b* is 0, whatever the heights.
-- **Q26.** `FreeBuckets` sets `Grid2.cells` and `Game.overflowBucket` to 0 after freeing them, and a module must do the same, since the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0. It leaves `Grid2.widthFixed` and `Grid2.heightFixed` as they were. No recording and no scenario of
-  the gate shows this, since nothing reads those two before the next `AllocateBuckets` writes them: their state isn't observable, so a module may leave them or not.
+- **Q26.** `FreeBuckets` sets `Grid2.cells` and `Game.overflowBucket` to 0 after freeing them, and a module must do the same, since the next `AllocateBuckets` frees the grid when `Grid2.cells` isn't 0. It leaves `Grid2.widthFixed` and `Grid2.heightFixed` as they were: the core gate's vectors `free-after-allocate`, `free-twice` and `allocate-after-free` read them after the call (`kit:docs/core-gate.md`, "map_setup"), so a module must leave them.
 - **Q27.** `RefreshMovedUnits` doesn't keep the unit's stamp at `Game.ticks`: the stamp is `Game.ticks` only while
   the call runs (the pass values of the cells the unit holds use `Game.ticks` as its stamp), and the call ends with
   the stamp it started with.
