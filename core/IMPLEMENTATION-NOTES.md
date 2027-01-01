@@ -1081,3 +1081,114 @@ Verdict of round 2: req3 (head 93df2f14, 29312080 bytes): every group, vector an
 Checks of round 3: the 28 feature vectors equal locally and the loader group's 217 vectors give 216 equal (`manifest_table_size_32m` differs, as in req3). Clippy `-D warnings --all-targets` on core: clean. Core tests (`--bins`, CI's two skips): 151 passed.
 
 Verdict of round 3: req4 (head 99643065, static, 29319696 bytes): every group, vector and `play` kind as req3: commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 (only `manifest_table_size_32m` differs); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before; the six feature vectors equal.
+
+## Session: impl/host-glue (interfaces-v281, reference-traces-v137)
+
+### Baseline (req1, the core of `main` 2229d6f5, no change)
+
+`hash` 9/9, `rand` 36/37, `events` 20/38, `commands` 9/9, `loader` 216/217, `fuel` 12/12, `host` 116/148, `console` 19/19,
+`engine_setup` 74/74, `runtime` 41/41; `map_setup`, `raster`, `raster-made`, `files` failed whole (no game directory / no such group);
+`play` 962 of 1016 kind results equal: `commands` equal, `setup` equal, `display`, `sound`, `ui` differs, `events` and `trace` failed
+(as kinds; counts 962 equal, 43 differs, 11 failed).
+
+### What changed
+
+- `host.rs`: `fuel engine` answers 9223372036854775807; `FatalError` of the host group is cut at the first line break and at 699 bytes;
+  `RecordSimEvent` with a negative count returns at once (nothing queued, no line); the `nest` call form (depth as third argument), the
+  stack of module calls and its cap of 16 (`stack_refusal`), `world_set`; `nest` answers under its own name.
+- `host/world.rs`: a world view pointer argument is refused when the whole answer (36/60/44/24 bytes, 4 for each `SeenSize` word) is not inside the
+  memory; `econworld` before `Init` is `the world view is not set`; `services.SchedPassDeliver` of a nest run calls the slot again;
+  the `Poll` argument over scratch size - 16384 is a glue error; `r` lines `Kind#first+count.field` and the cell, sea level, map flags
+  and pass map class fields that `path_terrain` sets (TerrainPass itself is the engine module's).
+- `loader.rs`: a table of up to 2^25 slots (`manifest_table_size_32m`; 135 MB peak in the local gate).
+
+### Verdicts in order
+
+1. req1 (unchanged `main`): the baseline above.
+2. req2 (commit 5b9960c4): the sixteen vectors equal; `host` 131/148, `loader` 217/217; every other group and vector, and all `play`
+   kinds and scenarios, unchanged from req1 (the only 16 vector statuses that differ between req1 and req2 are the sixteen).
+3. req3 (the head, after a clippy-only change `repeat_n`): the same as req2: the same sixteen vectors differ from req1 and are equal, nothing else changed.
+
+Clippy (`cargo clippy --locked --target x86_64-unknown-linux-musl --all-targets -- -D warnings` in core, CI's command on the core crate; the
+other packages are untouched): clean. `cargo test --locked --target x86_64-unknown-linux-musl` with CI's two skips: 151 passed, 0 failed.
+The build uses `--target`, as `.cargo/config.toml` says, because the host default cannot build the proc-macros with the static flags.
+
+### Unclear points
+
+- "Line break" in the fatal text: `\n` only or also `\r`: the vector has `\n`; I cut at either.
+- Whether the unset world view is per replay or per module: one module per replay here, so the same.
+- The stack count of world view imports the host answers itself (walk, `UnitInfo`): counted like the engine's, by the same rule.
+
+### Noticed, not changed
+
+- The 17 other `host` vectors that differ (`free_outside_memory`, `realloc_outside_memory`, `record_event_kind_zero`, `block_word_*`, `alloc_past_block_64m`,
+  `weapon_fire_*`, `script_call_by_name_text`, the `players_*` allocator vectors) belong to other changes.
+
+## Round 2: answers to the review (`/srv/inbox/review.md`)
+
+1. Fixed: every call of a slot of the engine module from an import (`engine_slot`, `engine_result`, `engine_result_val`: the services, the
+   network and the parser imports) now checks the cap of 16 on the stack first (`check_stack`). The stack is pushed only in a world view
+   replay, so the `MODULE` replay and `replay_other` (no nesting, no vector) are as before; recorded in NONCONFORMANT.md.
+2. Fixed: the run `value*n` expands at most `count` values, and a run past `u32::MAX` stops instead of wrapping.
+3. Not changed: the engine module's own `__fuel_get` after its load reads `i64::MAX - 12` (its start function's steps), and the vector
+   `engine_fuel_at_load` stores `i64::MAX` (I tried the read: that vector differs). So the counter stays the constant the vector and
+   `docs/module-abi.md` 11.1 give for an entry with no `fuel_budget`; the comment says why.
+4. Fixed in part: the table guard is tested before the memory is allocated. The 2^25 guard stays (a limit of wasmi, which allocates the
+   table eagerly; no class of 5.2 names it), recorded in NONCONFORMANT.md.
+5. Fixed in part: `nested_call` builds the arguments from the slot's own parameters. `nest` on the other replays: see NONCONFORMANT.md.
+6. Fixed: `wasm-encoder` is a dev-dependency (tests only).
+
+Checks: local gate `host` 131/148 (same as req3), `loader` 217/217, `fuel` 12/12; clippy `--locked --all-targets -D warnings` (musl) clean; core
+tests with CI's two skips: 151 passed (also with `--no-default-features`).
+
+Verdict of req4 (round 2, the head `Fix: answer the review of the host glue`): `loader` 217 equal, `fuel` 12, `hash` 9, `commands` 9, `console` 19,
+`engine_setup` 74 equal; `host`, `events`, `rand` differ, `files`, `raster*`, `map_setup` failed, as at req3 (the verdict gives the group's
+status, not a count); `play` kinds: commands 165 and setup 11 equal; display, sound, ui differ; trace and events failed, as at req3. The local
+gate gives `host` 131/148 (the sixteen equal).
+
+## Round 4: answers to the review of the third session (`/srv/inbox/review.md`)
+
+1. Fixed: `FatalError` reads at most 700 bytes from the pointer before it cuts at the line break and at 699.
+2. Fixed: the `Kind#first+count.field` run is walked lazily; it ends at `count`, at the end of the addresses and at the first refusal of the
+   host (no vector of values is built; `*n` is a u64).
+3. Not changed: `fuel engine` stays the constant `i64::MAX` the vector `engine_fuel_at_load` and module-abi 11.1 give for an entry without
+   `fuel_budget`; reading `__fuel_get` gives 12 less and the vector then differs (tried before). Recorded in NONCONFORMANT.md as a constant.
+4. Not changed: the check in `engine_slot` protects the imports that do not go through `answer()`; removing either changes no vector but is
+   not worth the risk of changing the refusal order.
+5. Fixed: results and the arguments other than the unit and levels are built with `Val::default_for_ty` of the slot's own types; the levels
+   go to parameter 1 only when it is an i32. `(module, slot)` are still recovered from the stack text (no vector depends on it).
+6. Fixed: `engine_block` answers `manifest` again for a missing or empty `load_data`. The constant `MANIFEST` is parsed per replay as
+   `init_engine` did on `main`.
+7. Not changed: no unit tests added; the boundaries are judged by the gate vectors (`nest_*`, `world_pointer_*`, `record_event_negative_count`,
+   `fatal_*`, `scratch_past`), which the local gate runs.
+
+Checks: local gate `host` 131/148, `loader` 217/217, `fuel` 12/12 (as req4); clippy `--locked --all-targets -D warnings` (musl) clean;
+core tests with CI's two skips: 151 passed.
+
+## Round 4 (third review): the review answers
+
+1. Fixed: `FatalError` reads at most 700 bytes from the pointer before it cuts at the line break and at 699.
+2. Fixed: the `Kind#first+count.field` run is walked lazily; it ends at `count`, at the end of the addresses and at the first refusal of the
+   host (no vector of values is built; `*n` is a u64).
+3. Not changed: `fuel engine` stays the constant `i64::MAX` the vector `engine_fuel_at_load` and module-abi 11.1 give for an entry without
+   `fuel_budget`; reading `__fuel_get` gives 12 less and the vector then differs. Recorded in NONCONFORMANT.md as a constant.
+4. Not changed: the check in `engine_slot` protects imports that do not go through `answer()`; no vector depends on it.
+5. Fixed: nested call results and the other arguments use `Val::default_for_ty` of the slot's own types; the levels go to parameter 1 only
+   when it is an i32. `(module, slot)` are still recovered from the stack text.
+6. Fixed: `engine_block` answers `manifest` again for a missing or empty `load_data`.
+7. Not changed: no unit tests added; the gate vectors judge the boundaries.
+
+Checks: local gate `host` 131/148, `loader` 217/217, `fuel` 12/12; clippy `--locked --all-targets -D warnings` (musl) clean; core tests
+with CI's two skips: 151 passed.
+
+Verdict of req5 (head `Fix: answer the third review of the host glue`): the sixteen vectors equal; every group and play kind as at req4
+(`loader`, `fuel`, `hash`, `commands`, `console`, `engine_setup` equal; `host`, `events`, `rand` differ; `files`, `raster*`, `map_setup` failed;
+`play`: commands 165 and setup 11 equal, display, sound, ui differ, trace and events failed).
+
+## Round 4 (continuous integration)
+
+The `wasm-encoder` move to `[dev-dependencies]` changed the locked sets of `netplay` and `playtest`; their `Cargo.lock` files are regenerated
+(only the second `wasm-encoder 0.228.0` entry and its two references are removed; no version moves). `cargo metadata --locked` exits 0 for every
+package with a `Cargo.lock` in /work. `tools/lint.sh net netplay playtest host-window` is clean; clippy `--locked --all-targets -D warnings` of the core
+(musl) is clean. No source changed since the head of req5 (f70651a1); the outbox of this round held no earlier core file to compare, so the
+sha256 of the rebuilt core (46651e56...) is recorded here and no new gate request was made: the source and the core's lock are those of req5.

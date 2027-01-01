@@ -176,7 +176,7 @@ pub(super) fn get_double(c: &mut Caller<'_, State>, rec: i32, key: i32, def: f64
     line(c, text);
     let addr = record_of(c, "TdfRecord_GetFieldDouble", rec)?;
     let params = [Val::I32(addr), Val::I32(key), Val::F64(def.into())];
-    let r = engine_result_val(c, |c| eng::call_val(c, "TdfRecord_GetFieldDouble", &params))?;
+    let r = engine_result_val(c, "TdfRecord_GetFieldDouble", |c| eng::call_val(c, "TdfRecord_GetFieldDouble", &params))?;
     Ok(match r {
         Val::F64(v) => f64::from_bits(v.to_bits()),
         _ => 0.0,

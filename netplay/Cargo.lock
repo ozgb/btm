@@ -404,7 +404,6 @@ dependencies = [
  "btm-files",
  "serde_json",
  "sha2",
- "wasm-encoder 0.228.0",
  "wasmi",
  "wasmparser 0.228.0",
  "wasmtime",
@@ -1007,16 +1006,6 @@ checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
 name = "wasm-encoder"
-version = "0.228.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05d30290541f2d4242a162bbda76b8f2d8b1ac59eab3568ed6f2327d52c9b2c4"
-dependencies = [
- "leb128fmt",
- "wasmparser 0.228.0",
-]
-
-[[package]]
-name = "wasm-encoder"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b883a26aea02eaabe2d2c3fba7eb039ef5cdcb5d5201ae5551e73d5e251a81f"
@@ -1162,7 +1151,7 @@ dependencies = [
  "serde_derive",
  "smallvec",
  "target-lexicon",
- "wasm-encoder 0.263.0",
+ "wasm-encoder",
  "wasmparser 0.263.0",
  "wasmprinter",
  "wasmtime-internal-component-util",
