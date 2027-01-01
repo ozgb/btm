@@ -5,6 +5,7 @@
 rustflags = ["-C", "target-feature=+crt-static", "-C", "relocation-model=static"]
 
 # Every thread (the tests' included) gets 64 MiB: in a debug build a module's slot compiles on the native stack, which the 2 MiB of a
-# test thread does not hold. The unit tests rely on this alone.
+# test thread does not hold. The unit tests rely on this alone; `force` so that an exported RUST_MIN_STACK cannot shrink it.
+# Cargo reads this file only from core/ or below: run the tests from there (the test `test_stack_is_configured` checks it).
 [env]
-RUST_MIN_STACK = "67108864"
+RUST_MIN_STACK = { value = "67108864", force = true }

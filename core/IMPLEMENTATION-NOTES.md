@@ -1251,7 +1251,7 @@ sha256 of the rebuilt core (46651e56...) is recorded here and no new gate reques
 ## Change `impl/one-test-stack` (one mechanism for the tests' deep stack)
 
 **Kept: `[env] RUST_MIN_STACK = "67108864"` in `.cargo/config.toml`. Removed: `big_stack` in `src/engine.rs` (the 64 MiB thread of 21 tests; their bodies now run directly, dedented, unchanged otherwise).** The static-link `rustflags` of the musl target stay.
-Why: the build setting reaches every test thread of every test binary (the unit tests of all modules, `eslots_mission`, the integration tests), so a test that needs the stack gets it without saying so; the helper reached only the 21 tests that named it and would have needed each other test that relies on the setting today to be found and wrapped. Cargo applies `[env]` to `cargo build/test/clippy` only; the release executable is not touched: the release core built from this tree is byte-identical to `main`'s (sha256 2af4dfad11bdb01ff8bb6752d55a5c1307a7eab02cf6c1a1948827958f1ea845, 29504080 bytes), static, no dynamic section. No source outside the tests' module changed. Tests that spawn their own thread for another reason (`tests/*.rs`, `play/*`, `engine_setup`) are not this mechanism and stay.
+Why: the build setting reaches every test thread of every test binary (the unit tests of all modules, `eslots_mission`, the integration tests), so a test that needs the stack gets it without saying so; the helper reached only the 21 tests that named it and would have needed each other test that relies on the setting today to be found and wrapped. Cargo sets `[env]` for every process it starts (`cargo run`, build scripts, rustc too; a `cargo run` of the core gives its std threads 64 MiB), but the variable is not baked into the binary; the release executable is not touched: the release core built from this tree is byte-identical to `main`'s (sha256 2af4dfad11bdb01ff8bb6752d55a5c1307a7eab02cf6c1a1948827958f1ea845, 29504080 bytes), static, no dynamic section. No source outside the tests' module changed. Tests that spawn their own thread for another reason (`tests/*.rs`, `play/*`, `engine_setup`) are not this mechanism and stay.
 
 Checks (debug, `--target x86_64-unknown-linux-musl`, CI's two skips `eslots_mission::tests::campaign_mission_load_and_queries` and `size_tier_checksum_and_translation`):
 - before (main): `cargo test --locked`: 315 passed, 0 failed, 3 ignored; `--no-default-features`: 294 passed, 0 failed, 2 ignored; `cargo clippy --locked --all-targets -- -D warnings`: clean.
@@ -1262,3 +1262,11 @@ Verdicts in order:
 2. req2 (this branch's head): identical to req1 in every group, vector and play kind (compared vector by vector, 1823 entries: 0 differences). No scenario differs from the baseline.
 
 Noticed, not changed (outside this change): `events` (18 differ), `rand` (1), `host` (17) and 43 `play` vectors differ and 11 fail at the baseline; see the earlier sections. Specs/kit unclear: nothing met in this change.
+
+## Round 2 (review of the change)
+
+1. risk, `force`: fixed, `RUST_MIN_STACK = { value = "67108864", force = true }`.
+2. risk, single-threaded runner: libtest may run tests on the main thread, which the variable does not size. Not fixable by the build setting; the new test `engine::tests::test_stack_is_configured` fails with a message there (main-thread check). CI uses the default runner.
+3. risk, cargo outside core/: same test asserts the variable is 64 MiB or more, so a lost file gives a message instead of a crash. CI runs from core/.
+4. nit: comments in `Cargo.toml` and `.cargo/config.toml` now name the setting and the requirement.
+5. nit: scope claim of `[env]` corrected above.
