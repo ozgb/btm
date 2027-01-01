@@ -15,7 +15,7 @@ spec and nothing is built for them). It is a library (`host_window`) and the smo
 | `src/mixer.rs`, `src/sound.rs` | the mixer (a function of the requests and the clock to stereo `i16`, no device needed) and the three layouts of a sound file |
 | `src/music.rs` | the music device: tracks `music/0.mp3`..`music/98.mp3` through the files layer, the length of a track from its MPEG frame headers, decoding with `symphonia` |
 | `src/player.rs` | the music player of `host-display.md` 4.8, "Music": the module's requests on the music device, the fades and the gap, the narration's delay, the pauses and the ends. It finds the end of a play from `host_music_playing`, not from `MEDIA_NOTIFY`: a notice still in the queue could be taken for the end of the play that replaced it |
-| `src/audio.rs` | the audio output: the system's default device through `cpal`, or a clock that runs the mixer and drops its output when there is none or when the device fails |
+| `src/audio.rs` | the audio output: the system's default device through `cpal`, or a clock that runs the mixer and drops its output while there is none; a device that fails for good is opened again (below) |
 | `src/requests.rs` | what the presentation asks of the host besides frames: the game directory, the sound table, `sound_request` (the fields of a sound-log line), the stream request, the map's size for `dmax` |
 | `src/cursor.rs`, `src/listplayer.rs` | the `cursor` line (a frame of the GAF entry drawn as a `sprite` would, its pixels as a layer over the picture shown) and a display list played through the host's own slots |
 | `src/bin/smoke.rs`, `smoke.sh` | the windowed smoke check |
@@ -136,6 +136,17 @@ offset moved by one pixel fails B2 and C2; the SYS rule off fails C and C2.
 - The pump waits in slices of 5 ms of the window system, so a post from another thread or the audio thread is seen within 5 ms.
 - The audio device is opened when the audio is first used (a request, a mixer line or the music), not at start. With no device
   (this machine) the audio thread writes one line to the log and runs the mixer from a clock at 44100 Hz.
+- A lost device (4.7). Of `cpal` 0.18.2's stream errors, `Xrun`, `DeviceChanged` and `RealtimeDenied` leave the stream playing;
+  every other one drops it, and the default output is opened again (after 200 ms, then each second; after 1 s when the device had
+  not played for a second, so that one that fails as it opens is not reopened in a loop). On Linux the wait doubles from 1 s to
+  30 s while tries go on failing, as an ALSA plugin may leak file descriptors at a failed open. While a device opens, a scoped
+  thread runs the clock. A panic of the open is a failed try, and on Linux the host is asked for by id, as `default_host` panics
+  when ALSA cannot be set up. Following a new default output: on
+  Windows `cpal` reports it as `StreamInvalidated`, so the same path opens the new one; on macOS `cpal`'s default-output unit moves
+  by itself (`DeviceChanged`); on Linux it is ALSA's `default` device, and a sound server behind it moves the stream. With plain ALSA
+  nothing tells of a changed default, and the old device goes on until it fails. On Linux, alsa-lib may write to stderr at each try
+  that finds no usable device; the longer waits make that rare.
+- The audio thread's steps (`Session`, `audio.rs`) take the devices and the time through a trait, which the unit tests fake.
 - A `HOST_EVENT_MOUSE_MOVE` that follows a move at the tail of the queue replaces it (the spec lets the host drop it).
 - A sound that is started while a table entry has all four voices playing restarts the one that has played furthest; a new voice
   of an entry is made at the highest free index, as the informative text of `host-display.md` says.
