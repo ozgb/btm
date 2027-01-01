@@ -187,14 +187,11 @@ pub unsafe fn match_start() {
 // ---------------------------------------------------------------------------------------------------------------------
 // Accessors for the other parts.
 
-#[inline(never)]
-pub unsafe fn hover_button() -> &'static [u8] {
-    let ww = gui::w();
-    let mut n = 0;
-    while n < 16 && ww.hover_name[n] != 0 {
-        n += 1;
-    }
-    bytes(ww.hover_name.as_ptr() as usize, n)
+/// The name of the button that the pointer is over, which is empty without one.
+pub fn hover_button(name: &[u8; 20]) -> &[u8] {
+    const LONGEST: usize = 16;
+    let len = name[..LONGEST].iter().position(|&c| c == 0).unwrap_or(LONGEST);
+    &name[..len]
 }
 #[inline(never)]
 pub unsafe fn hover_unit() -> Option<u32> {
@@ -222,9 +219,9 @@ pub unsafe fn space_held() -> bool {
 }
 #[inline(never)]
 pub unsafe fn text_focus() -> bool {
-    let ww = gui::w();
+    let ww = gui::window();
     match gui::top() {
-        Some(l) => ww.focus > 0 && ww.focus < l.ngad && gui::gad(l, ww.focus as usize).kind == gui::K_INPUT,
+        Some(l) => ww.focus.get() > 0 && ww.focus.get() < l.ngad && gui::gad(l, ww.focus.get() as usize).kind == gui::K_INPUT,
         None => false,
     }
 }
@@ -724,18 +721,15 @@ pub unsafe fn selected(layer: usize, gadget: usize, btn: i32) -> bool {
     match l.owner {
         gui::LK_FE => crate::fe::selected(l, gadget, btn),
         gui::LK_ORDERS | gui::LK_BUILD => side::selected(l, gadget, btn),
-        gui::LK_MAIN => {
-            // a selected gadget of the main layout does nothing but clear the hot gadget
-            gui::w().hot = -1;
-            true
-        }
+        // a selected gadget of the main layout does nothing
+        gui::LK_MAIN => true,
         _ => crate::dlg::selected(l, gadget, btn),
     }
 }
 #[inline(never)]
 pub unsafe fn slider_changed(l: &Layer, i: usize) {
     if l.owner == gui::LK_FE {
-        crate::fe::slider_changed(gui::layer(gui::w().n.max(1) as usize - 1), i);
+        crate::fe::slider_changed(gui::layer(gui::window().n.get().max(1) as usize - 1), i);
         return;
     }
     crate::dlg::slider_changed(l, i);
@@ -864,7 +858,7 @@ pub unsafe fn leave_check() {
     while gui::count() > 0 {
         gui::close_top();
     }
-    gui::w().key_commands = 0;
+    gui::window().key_commands.set(false);
     fe_clear_input();
     crate::fe::leave();
 }

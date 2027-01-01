@@ -255,9 +255,8 @@ unsafe fn rescale() {
         crate::fe::light_bars();
         crate::panels::draw_again();
         BLANKED = g().frame as i32;
-        let ww = gui::w();
-        for l in ww.layers.iter_mut().take(ww.n as usize) {
-            l.dirty = 1;
+        for i in 0..gui::window().n.get() as usize {
+            gui::layer(i).dirty = 1;
         }
     }
 }

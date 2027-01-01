@@ -187,7 +187,7 @@ pub unsafe fn open_options() {
                 gui::set_text(l, i, b"Settings", true);
             }
         }
-        gui::w().key_commands = 1;
+        gui::window().key_commands.set(true);
         l.kbmode = 1;
         ui::target_layer(l);
         gui::redraw(l, true, false);
@@ -204,7 +204,7 @@ pub unsafe fn on_close(idx: usize) {
     let l = gui::layer(idx);
     match l.owner {
         LK_OPT => {
-            gui::w().key_commands = 0;
+            gui::window().key_commands.set(false);
             lightbar_stop(false);
             let gt = game_type();
             if gt == 1 || gt == 2 {
@@ -226,7 +226,7 @@ pub unsafe fn on_close(idx: usize) {
         LK_EXIT | LK_YESNO | LK_TAB | LK_SHARE => {
             match l.owner {
                 LK_TAB => {
-                    gui::w().key_commands = 0;
+                    gui::window().key_commands.set(false);
                     u().tab_open = 0;
                 }
                 LK_SHARE => {
@@ -341,7 +341,7 @@ unsafe fn open_panel() {
     let s = u();
     s.options_flag = 1;
     if gui::open(b"PREFS.GUI", M_NOBG, LK_PREFS) {
-        gui::w().key_commands = 1;
+        gui::window().key_commands.set(true);
         let gt = game_type();
         if let Some(l) = gui::top() {
             l.kbmode = 1;
@@ -414,7 +414,7 @@ pub unsafe fn light_bar() {
     if x > l && x < 277 {
         t.lb_x += 1;
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -489,7 +489,7 @@ unsafe fn open_page_layers(file: &[u8]) {
     if !gui::open(file, mode, LK_PREFS) {
         return;
     }
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     let l = match gui::top() {
         Some(l) => l,
         None => return,
@@ -639,7 +639,7 @@ pub unsafe fn music_write(l: &Layer) {
     if t.play_order == 3 && sel <= music_player().0 {
         t.locked_track = sel;
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The page's opening write: with the play order 3 the selected track := the locked track first.
@@ -730,7 +730,7 @@ pub unsafe fn slider_changed(l: &Layer, i: usize) {
     } else if name == b"METAL" || name == b"ENERGY" {
         share_slider(l, i);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 #[inline(never)]
@@ -1100,7 +1100,7 @@ unsafe fn prefs_button(l: &Layer, gi: usize, name: &[u8]) -> bool {
             if u().options_flag != 0 {
                 crate::c::drop_pictures();
             }
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
             true
         }
         b"PREV" | b"CANCEL" | b"SPEEDS" | b"VISUALS" | b"SOUND" | b"MUSIC" => {
@@ -1242,7 +1242,7 @@ unsafe fn question_layer(modes: i32, owner: i32, title: &[u8], watch: bool) -> b
         if watch {
             // the text writes of the opening leave the changed flag set: the pass of the frame redraws the layer once more, and its
             // items open the next frame's list (`ui-watch-prompt`, frame 364; the same rule as the share dialog's, 4.8.6)
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
         }
     }
     true
@@ -1305,7 +1305,7 @@ pub unsafe fn key_tab() {
         if let Some(i) = gui::find_exact(l, b"CONTROL") {
             gui::set_active(l, i, true);
         }
-        gui::w().key_commands = 1;
+        gui::window().key_commands.set(true);
         // the tab menu's update takes no key: with its keyboard mode off the key stays in the queue for the game keys (`h` opens the
         // share dialog with the menu open: `ui-share-flag`, frame 34)
         l.kbmode = 0;
@@ -1403,7 +1403,7 @@ pub unsafe fn open_share() {
             gui::set_text(l, i, b"0", false);
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     l.kbmode = 1;
     ui::target_layer(l);
     gui::redraw(l, true, false);
@@ -1426,7 +1426,7 @@ unsafe fn share_button(l: &Layer, _gi: usize, name: &[u8]) -> bool {
     match name {
         b"SHARUNIT" | b"MAPINFO" => {
             play(b"OPTIONS");
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
             true
         }
         b"OK" => {
@@ -1519,8 +1519,8 @@ pub unsafe fn key_enter() {
     if let Some(l) = gui::top() {
         if let Some(i) = gui::find_exact(l, b"TALK") {
             l.cur = i as i32;
-            let ww = gui::w();
-            ww.focus = i as i32;
+            let ww = gui::window();
+            ww.focus.set(i as i32);
             let g = gui::gad(l, i);
             g.caret = g.tlen;
             ui::keys_clear();
@@ -1536,7 +1536,7 @@ pub unsafe fn key_enter() {
                 }
             }
             gui::redraw(l, false, false);
-            ww.changed = 1;
+            ww.changed.set(true);
         }
     }
 }
@@ -1731,8 +1731,7 @@ pub unsafe fn msgbox(text: &[u8], wrap: i32, shown: bool, fit: bool) {
     // 7. keyboard mode, the full draw again, one whole update
     l.kbmode = 1;
     gui::full_draw(l);
-    gui::w().hot = -1;
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     tmp_release(mk);
     if g().view == 0 {
         // a frame of the frontend: the update is the menu's (frontend spec 4.F.9, step 7)

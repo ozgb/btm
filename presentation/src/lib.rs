@@ -1627,7 +1627,7 @@ pub unsafe extern "C" fn Load(load: *const u32) -> i32 {
     SCAN_SEEN = false;
     CLICK_ADDS = [0; 8];
     ui::load();
-    gui::w().drop_keys = AT_MENUS as i32;
+    gui::window().drop_keys.set(AT_MENUS);
     dlg::load(); #[cfg(feature = "mp")] music::take_options();
     side::keep_page_bits(*load.add(7 + 64 + 1) as usize, *load.add(7 + 64 + 2) as usize);
     a::load();

@@ -10,10 +10,11 @@ use crate::{defs, display, side, text};
 /// F1 (code 226, no Shift), 4.7: the unit type is the hovered button's, or else the hover unit's.
 #[inline(never)]
 pub unsafe fn key() {
-    let ww = gui::w();
+    let ww = gui::window();
     // each F1 that finds a unit type opens one more dialog over the layers there are (4.8.8, "A second dialog over the first")
-    let def = if ww.hover >= 0 {
-        let hb = ui::hover_button();
+    let def = if ww.hover.get() >= 0 {
+        let name = gui::window().hover_name.get();
+        let hb = ui::hover_button(&name);
         match side::find_type(hb) {
             Some(d) => d,
             None => return,
@@ -44,7 +45,7 @@ unsafe fn open(def: u32) {
     if !gui::open(text!("UNITINFOx.GUI"), M_VIEWCENTRED, LK_UINFO) {
         return;
     }
-    let ww = gui::w();
+    let ww = gui::window();
     let l = match gui::top() {
         Some(l) => l,
         None => return,
@@ -54,7 +55,7 @@ unsafe fn open(def: u32) {
     if let Some(i) = gui::find_exact(l, text!("NAME")) {
         gui::set_text(l, i, ud.key(b"name").unwrap_or(b""), false);
     }
-    ww.changed = 1;
+    ww.changed.set(true);
 }
 
 /// 1. The hot spot's picture: `unitpics/<UnitName>.PCX` decoded without the picture cache and without a `pixels` item, into the target
@@ -234,7 +235,6 @@ pub unsafe fn selected(name: &[u8]) -> bool {
         crate::request_named(text!("smlbutton"), -585);
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 

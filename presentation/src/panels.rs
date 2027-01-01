@@ -654,7 +654,7 @@ unsafe fn slot_reload(v: usize, row: usize, def: Option<&defs::UnitDef>, k: usiz
 unsafe fn snapshot(v: usize, viewer: u32) -> Snap {
     let mut s = Snap {
         button: [0; 16],
-        has_button: crate::gui::w().hover.max(-1).wrapping_add(1).min(1) as u32,
+        has_button: crate::gui::window().hover.get().max(-1).wrapping_add(1).min(1) as u32,
         unit: 0,
         feature: ui::hover_feature(),
         health: 0,
@@ -665,7 +665,8 @@ unsafe fn snapshot(v: usize, viewer: u32) -> Snap {
         target: 0,
         target_health: 0,
     };
-    let b = ui::hover_button();
+    let name = crate::gui::window().hover_name.get();
+    let b = ui::hover_button(&name);
     let n = b.len().min(16);
     for i in 0..n {
         if b[i] == 0 {
@@ -748,11 +749,12 @@ unsafe fn make_use(c: &Ctx, sd: &Sd, k: usize, colour: i32, sign: u8, bits: u32,
 unsafe fn bottom_panel(sd: &Sd, c: &Ctx, v: usize, viewer: u32) {
     let h = crate::screen::h();
     tiles(sd, false, h - 32);
-    let hb = ui::hover_button();
+    let name = crate::gui::window().hover_name.get();
+    let hb = ui::hover_button(&name);
     let hb = &hb[..hb.iter().position(|&x| x == 0).unwrap_or(hb.len()).min(16)];
     // a hovered button: a unit type's name gives its cost and description; any other name gives nothing, and the unit and the
     // feature are not drawn in both cases
-    if crate::gui::w().hover >= 0 {
+    if crate::gui::window().hover.get() >= 0 {
         let mut found = None;
         if !eq_ci(hb, b"CORBUILD") {
             for i in 1..=defs::unit_count() as u32 {

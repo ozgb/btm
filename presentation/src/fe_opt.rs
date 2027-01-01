@@ -582,7 +582,7 @@ unsafe fn open_full() {
     t.targets = 1 + made as i32;
     // 4. STARTOPT.GUI opens with the no-background mode, key commands on, drawn in full; its backing picture is set after the full
     // draw and a redraw copies it
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     if gui::open(text!("STARTOPT.GUI"), M_NOBG, LK_FE) {
         if let Some(l) = gui::top() {
             // 5. the layer's handler is the panel's (`selected`), the keyboard mode is on
@@ -665,9 +665,6 @@ pub unsafe fn selected(l: &mut Layer, gi: usize, _btn: i32) -> Option<bool> {
     } else {
         restart_selected(l, gi)
     };
-    if r {
-        gui::w().hot = -1;
-    }
     Some(r)
 }
 
@@ -892,7 +889,7 @@ unsafe fn drop_kept_backing(k: i32) {
 /// redraw; then the saved screen goes back and the two targets are freed (once).
 #[inline(never)]
 unsafe fn open_page(k: i32) {
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     if !gui::open(text!("STARTOPT.GUI"), M_NOBG, LK_FE) {
         drop_kept_backing(k);
         return;
@@ -1128,7 +1125,7 @@ pub unsafe fn slider_changed(l: &mut Layer, gi: usize) {
             gui::set_text(l, i, size_text(sz.0, sz.1), false);
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The counter label of a slider (Exactness, "Message lines text"): `None` for a message line count of 0, else the decimal number, the
@@ -1157,7 +1154,7 @@ unsafe fn speed_selected(l: &mut Layer, gi: usize) -> bool {
         play_opt();
         ui::u().itype = gd.stage;
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     true
 }
 
@@ -1184,7 +1181,7 @@ unsafe fn sound_selected(l: &mut Layer, gi: usize) -> bool {
         // `PlayFile` of `sounds\explode.wav` at -585 under the gates; the button stays
         crate::play_test_file();
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     true
 }
 
@@ -1206,7 +1203,7 @@ unsafe fn music_selected(l: &mut Layer, gi: usize) -> bool {
     } else if crate::music::disc(gd.name()) {
         dlg::music_write(l);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     true
 }
 
@@ -1226,7 +1223,7 @@ unsafe fn visual_selected(l: &mut Layer, gi: usize) -> bool {
         // shadows, unit shadows and feature shadows := the stage (no kept picture to drop: no match is loaded)
         set_shadow_options(stg, stg, stg);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     true
 }
 
@@ -1279,7 +1276,7 @@ unsafe fn help_put(l: &mut Layer, page: i32) {
         }
     }
     tmp_release(m);
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 #[inline(never)]
@@ -1483,7 +1480,7 @@ pub unsafe fn open_restart() {
             gui::set_status(l, i, 1);
         }
         l.kbmode = 1;
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
         gui::redraw(l, true, false);
     }
 }
@@ -1773,7 +1770,7 @@ unsafe fn brief_page(l: &mut Layer) {
         gui::set_text(l, i, bar, false);
         gad(l, i).colorf = BRIEF_COLORS[(side * 4 + 1) as usize] as i32;
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     // the gadgets of the previous page are dropped, the blink words cleared
     l.ngad = t.br_base;
     t.blink_n = 0;
@@ -1870,7 +1867,7 @@ unsafe fn add_blink(txt: &[u8], x: i32, y: i32, col: i32) {
     b.pa = 1.0;
     b.pb = 0.25;
     b.phase = 0;
-    b.next = 30.0f32 * b.pa + (gui::w().clock as f32);
+    b.next = 30.0f32 * b.pa + (gui::window().clock.get() as f32);
     t.blink_n += 1;
 }
 
@@ -1886,7 +1883,7 @@ unsafe fn brief_selected(l: &mut Layer, gi: usize) -> bool {
         if s().br_text != 0 {
             brief_page(l);
         }
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
     }
     true
 }

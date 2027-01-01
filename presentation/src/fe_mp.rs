@@ -375,9 +375,9 @@ unsafe fn focus_input(l: &mut Layer, gi: usize, eq1: bool) {
     }
     l.cur = gi as i32;
     st().cur_prev = gi as i32;
-    gui::w().focus = gi as i32;
+    gui::window().focus.set(gi as i32);
     ui::keys_clear();
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// A gadget becomes the current one (a button: the focus stays clear).
@@ -385,8 +385,8 @@ unsafe fn focus_input(l: &mut Layer, gi: usize, eq1: bool) {
 unsafe fn make_current(l: &mut Layer, gi: usize) {
     l.cur = gi as i32;
     st().cur_prev = gi as i32;
-    gui::w().focus = -1;
-    gui::w().changed = 1;
+    gui::window().focus.set(-1);
+    gui::window().changed.set(true);
 }
 
 /// E-Q1 for the keyboard's navigation: a text input that has become current by the keys while longer than its maximum is emptied.
@@ -401,8 +401,8 @@ unsafe fn eq1_check(l: &mut Layer) {
     if cur <= 0 || cur >= l.ngad {
         return;
     }
-    let ww = gui::w();
-    let down = ww.point_msg == 2 || ww.point_msg == 4;
+    let ww = gui::window();
+    let down = ww.point_msg.get() == 2 || ww.point_msg.get() == 4;
     let g = gad(l, cur as usize);
     if g.kind == gui::K_INPUT && g.tlen > g.maxchars && !down {
         g.text = [0; 128];
@@ -424,7 +424,7 @@ unsafe fn labels_shadow(l: &Layer) {
 /// Opens a layer of the module from its file with the open modes; the layer, or None when the file is missing.
 #[inline(never)]
 unsafe fn open_layer(file: &[u8], modes: i32) -> Option<&'static mut Layer> {
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     if !gui::open(file, modes, gui::LK_FE) {
         return None;
     }
@@ -447,9 +447,8 @@ unsafe fn text_of(l: &Layer, n: &[u8]) -> &'static [u8] {
     }
 }
 
-/// The layer stays: the selection is cleared.
+/// The layer stays.
 fn stay() -> bool {
-    gui::w().hot = -1;
     true
 }
 
@@ -982,7 +981,7 @@ unsafe fn show_account(l: &mut Layer) {
     if let Some(i) = ni {
         focus_input(l, i, true);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// 4.E.6, "commit the account": the texts of `NAME` and `NUMBER` become the selected account's (at most 128 characters each), the
@@ -1213,7 +1212,7 @@ unsafe fn fill_columns(l: &mut Layer) {
     if let Some(i) = named(l, list_name(0)) {
         selection_rule(l, i);
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// 4.E.7 steps 7 to 9, after a successful refresh of the opening.
@@ -1222,7 +1221,7 @@ unsafe fn list_finish(l: &mut Layer) {
     let s = st();
     if let Some(i) = named(l, list_name(0)) {
         l.cur = i as i32;
-        gui::w().focus = -1;
+        gui::window().focus.set(-1);
     }
     labels_shadow(l);
     l.kbmode = 1;
@@ -1231,7 +1230,7 @@ unsafe fn list_finish(l: &mut Layer) {
     if s.reject != 0 && s.reject != 2 {
         gui::redraw(l, true, false);
         msg(reject_text(s.reject), 320);
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
         s.reject = 0;
     }
     // step 9: the error line
@@ -1268,17 +1267,17 @@ unsafe fn selection_rule(l: &mut Layer, gi: usize) {
             let nx = gui::nav_next(l, i, false);
             if nx >= 0 {
                 l.cur = nx;
-                let ww = gui::w();
-                ww.focus = -1;
+                let ww = gui::window();
+                ww.focus.set(-1);
                 if gad(l, nx as usize).kind == gui::K_INPUT {
-                    ww.focus = nx;
+                    ww.focus.set(nx);
                     let g = gad(l, nx as usize);
                     g.caret = g.tlen;
                 }
             }
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 // ---- the join and the watch (4.E.7) ---------------------------------------------------------------------------------------------------
@@ -1545,13 +1544,11 @@ unsafe fn prov_selected(l: &mut Layer, gi: usize) -> bool {
     if n == text!("SETTINGS") {
         play(text!("OPTIONS"));
         crate::fe_opt::open_panel();
-        gui::w().hot = -1;
         return true;
     }
     if starts_ci(n, text!("SERVICE")) && n.len() > 7 {
         return service_selected(n);
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1564,7 +1561,6 @@ unsafe fn service_selected(n: &[u8]) -> bool {
     let k = atoi(&n[7..]).max(0) as usize;
     let (res, m) = host::service_run(k);
     set_cursor(19);
-    gui::w().hot = -1;
     if res == 0 {
         fe().pend = P_EXIT;
         return false;
@@ -1595,7 +1591,6 @@ unsafe fn tcp_selected(l: &mut Layer, gi: usize) -> bool {
         fe().pend = A_PROV;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1627,7 +1622,6 @@ unsafe fn serial_selected(l: &mut Layer, gi: usize) -> bool {
         fe().pend = A_PROV;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1668,9 +1662,8 @@ unsafe fn modem_selected(l: &mut Layer, gi: usize) -> bool {
         s.done = 1;
         s.host = 0;
         play(text!("SMLBUTTON"));
-        // E-Q7: the box's open clears the hot gadget, so the screen stays; the connection stage runs with both layers under
+        // E-Q7: the screen stays; the connection stage runs with both layers under
         msg(text!("Connecting... press ESC to abort"), 250);
-        gui::w().hot = -1;
         fe().pend = A_CONN;
         return true;
     }
@@ -1679,7 +1672,6 @@ unsafe fn modem_selected(l: &mut Layer, gi: usize) -> bool {
         fe().pend = A_PROV;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1694,8 +1686,7 @@ unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
         play(text!("MULTI"));
         s.opening = 0;
         fe().pend = A_REFRESH;
-        gui::w().changed = 1;
-        gui::w().hot = -1;
+        gui::window().changed.set(true);
         return true;
     }
     if n == text!("PREVMENU") {
@@ -1720,10 +1711,8 @@ unsafe fn game_selected(l: &mut Layer, gi: usize) -> bool {
         if join_or_watch(l, watch) {
             return false;
         }
-        gui::w().hot = -1;
         return true;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1735,21 +1724,18 @@ unsafe fn new_selected(l: &mut Layer, gi: usize) -> bool {
         if let Some(i) = named(l, text!("NICKNAME")) {
             focus_input(l, i, true);
         }
-        gui::w().hot = -1;
         return true;
     }
     if n == text!("NICKNAME") {
         if let Some(i) = named(l, text!("PASSWORD")) {
             focus_input(l, i, true);
         }
-        gui::w().hot = -1;
         return true;
     }
     if n == text!("PASSWORD") {
         if let Some(i) = named(l, text!("OK")) {
             make_current(l, i);
         }
-        gui::w().hot = -1;
         return true;
     }
     if n == text!("OK") {
@@ -1757,7 +1743,6 @@ unsafe fn new_selected(l: &mut Layer, gi: usize) -> bool {
             fe().pend = A_CREATE;
             return false;
         }
-        gui::w().hot = -1;
         return true;
     }
     if n == text!("CANCEL") {
@@ -1765,7 +1750,6 @@ unsafe fn new_selected(l: &mut Layer, gi: usize) -> bool {
         fe().pend = A_LIST;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1777,7 +1761,6 @@ unsafe fn report_selected(l: &mut Layer, gi: usize) -> bool {
         fe().pend = A_REPORT;
         return false;
     }
-    gui::w().hot = -1;
     true
 }
 
@@ -1861,7 +1844,7 @@ pub unsafe fn end_state0() {
     if s.reject != 0 && s.reject != 2 {
         fe_msg::open(reject_text(s.reject), 320, true, true);
         fe_msg::flush();
-        gui::w().changed = 1;
+        gui::window().changed.set(true);
         if let Some(l) = gui::top() {
             l.dirty = 1;
         }
@@ -1882,11 +1865,11 @@ pub unsafe fn end_state1() {
         return;
     }
     if gui::count() > 0 {
-        let ww = gui::w();
+        let ww = gui::window();
         let k0 = ui::mq_head_kind();
-        ww.fe = 1;
+        ww.fe.set(true);
         ui::fe_update::<false>(menu_tick(crate::mem::g().frame));
-        ww.fe = 0;
+        ww.fe.set(false);
         ui::fe_second_take(k0);
     }
     if fe().mode != MODE_END {

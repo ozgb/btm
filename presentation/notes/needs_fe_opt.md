@@ -31,7 +31,7 @@
    once more for `Difficulty`, `RESTART` and `CANCEL` close).
 
 3. **`fe_mp.rs` (4.E.3, the network service selection menu's `SETTINGS`)**: the handler calls `crate::fe_opt::open_panel()` after its sound and the
-   hourglass, as `fe_main::single_selected` does for `Options`, and then `gui::w().hot = -1; true`.
+   hourglass, as `fe_main::single_selected` does for `Options`, and then `true`.
 
 4. **`fe_camp.rs` (4.B.9, the campaign's `Start`)**: the settings, briefing and restart dialogs read the record of the last `StartMatch`. The skirmish's is
    read from `fe_skirm::sk().rec`; a campaign start should either write its `PresentationMatch` into `sk().rec` or call `crate::fe_opt::keep_record(rec)`

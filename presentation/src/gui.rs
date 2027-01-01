@@ -1,13 +1,14 @@
 //! The widget kit (interface spec 4.3): the layers built from `.GUI` files, their layout, their draws into their own targets, the
 //! stack with its blits to the screen, and the update that the input passes run (see `gui_in.rs`).
 //!
-//! State: `W` at `R_UI + 0x2_0000`; the gadgets of each layer live in the permanent arena (`Layer.gads`).
+//! State: `Window` at `R_UI + 0x2_0000`; the gadgets of each layer live in the permanent arena (`Layer.gads`).
 
 use crate::display;
 use crate::formats::{Gaf, GafEntry};
 use crate::gaffont::{self, GFont};
 use crate::mem::*;
 use crate::tdf::{self, Tdf};
+use core::cell::{Cell, UnsafeCell};
 
 pub const MAX_LAYERS: usize = 8;
 /// The panel, at most 200 gadgets after it and the two end buttons of each slider.
@@ -164,54 +165,55 @@ pub struct Layer {
     pub alias: i32,
 }
 
+/// The state of the window kit, whose memory starts as zeroes. The kit's functions and its owners' change it while others up the stack
+/// look at it, so each field is a cell.
 #[repr(C)]
-pub struct W {
-    pub n: i32,
+pub struct Window {
+    pub n: Cell<i32>,
     /// The gadget tables of the layer slots, made once (from the permanent arena) and reused by every layer opened in the slot.
-    pub pool: [u32; MAX_LAYERS],
-    pub layers: [Layer; MAX_LAYERS],
+    pool: [Cell<u32>; MAX_LAYERS],
+    layers: [UnsafeCell<Layer>; MAX_LAYERS],
     /// The colour table C (entries 0..255), made at a match load; 0 until then.
-    pub ctab: [u8; 256],
-    pub ctab_ok: i32,
-    pub key_commands: i32,
-    pub changed: i32,
-    pub focus: i32,
-    pub hot: i32,
-    pub hover: i32,
+    ctab: [Cell<u8>; 256],
+    ctab_ok: Cell<bool>,
+    pub key_commands: Cell<bool>,
+    pub changed: Cell<bool>,
+    pub focus: Cell<i32>,
+    pub hover: Cell<i32>,
     /// The first 16 characters of the hovered gadget's name (kept: the hover belongs to the layer it was set on).
-    pub hover_name: [u8; 20],
-    pub clock: i32,
-    pub last_clock: i32,
-    pub point_x: i32,
-    pub point_y: i32,
-    pub point_msg: i32,
-    pub held: i32,
+    pub hover_name: Cell<[u8; 20]>,
+    pub clock: Cell<i32>,
+    pub last_clock: Cell<i32>,
+    pub point_x: Cell<i32>,
+    pub point_y: Cell<i32>,
+    pub point_msg: Cell<i32>,
+    pub held: Cell<i32>,
     // a drag of a slider knob
-    pub drag: i32,
-    pub drag_start: i32,
-    pub drag_knob: i32,
+    pub drag: Cell<bool>,
+    pub drag_start: Cell<i32>,
+    pub drag_knob: Cell<i32>,
     // a held slider end button
-    pub hold_n: i32,
-    pub hold_clock: i32,
-    pub hold_valid: i32,
-    pub press_state: i32,
-    pub sel_btn: i32,
-    pub selected: i32,
-    /// The generic frame numbering of targets freed: the number of the layers' targets made in this frame (not used by the host's names).
-    pub cursor_set: i32,
-    /// 1 while the frontend runs an update (its hooks are called).
-    pub fe: i32,
-    /// 1 in a menus session before its first match: a full draw first drops the quick key of every button (frontend spec 4.A.1.2).
-    pub drop_keys: i32,
+    pub hold_n: Cell<i32>,
+    pub hold_clock: Cell<i32>,
+    pub hold_valid: Cell<bool>,
+    pub press_state: Cell<i32>,
+    pub sel_btn: Cell<i32>,
+    pub selected: Cell<i32>,
+    /// Whether the frontend runs an update (its hooks are called).
+    pub fe: Cell<bool>,
+    /// Whether this is a menus session before its first match: a full draw first drops the quick key of every button (frontend spec
+    /// 4.A.1.2).
+    pub drop_keys: Cell<bool>,
     /// The key an update left (a key no command or quick key took), -1 when none.
-    pub left_key: i32,
+    pub left_key: Cell<i32>,
 }
 
-pub const W_ADDR: usize = R_UI + 0x2_0000;
+const WINDOW: usize = R_UI + 0x2_0000;
 
 #[inline(always)]
-pub fn w() -> &'static mut W {
-    unsafe { &mut *(W_ADDR as *mut W) }
+pub fn window() -> &'static Window {
+    // SAFETY: the kit alone uses this part of the module's memory, all zeroes are a state, and nothing takes a `&mut` of it.
+    unsafe { &*(WINDOW as *const Window) }
 }
 
 #[inline(always)]
@@ -222,16 +224,12 @@ pub unsafe fn gad(l: &Layer, i: usize) -> &'static mut Gadget {
 /// The top layer.
 #[inline(never)]
 pub unsafe fn top() -> Option<&'static mut Layer> {
-    let ww = w();
-    if ww.n <= 0 {
-        None
-    } else {
-        Some(&mut ww.layers[ww.n as usize - 1])
-    }
+    let n = window().n.get();
+    (n > 0).then(|| layer(n as usize - 1))
 }
 
 pub unsafe fn layer(i: usize) -> &'static mut Layer {
-    &mut w().layers[i.min(MAX_LAYERS - 1)]
+    &mut *window().layers[i.min(MAX_LAYERS - 1)].get()
 }
 
 impl Layer {
@@ -289,7 +287,7 @@ impl Gadget {
 pub unsafe fn make_ctab() {
     let m = tmp_mark();
     // a palette that cannot be read leaves no table (not the one of an earlier call)
-    w().ctab_ok = 0;
+    window().ctab_ok.set(false);
     if let Some((bp, bn)) = crate::fs::read_tmp(b"palettes/PALETTE.PAL") {
         if bn >= 1024 {
             make_ctab_with(bp);
@@ -301,8 +299,8 @@ pub unsafe fn make_ctab() {
 /// Makes C[0..255] against the palette at `bp` (1024 bytes).
 #[inline(never)]
 pub unsafe fn make_ctab_with(bp: usize) {
-    let ww = w();
-    ww.ctab_ok = 0;
+    let ww = window();
+    ww.ctab_ok.set(false);
     let m = tmp_mark();
     if let Some((ap, an)) = crate::fs::read_tmp(b"palettes/guipal.pal") {
         if an >= 1024 {
@@ -317,9 +315,9 @@ pub unsafe fn make_ctab_with(bp: usize) {
                         bj = j;
                     }
                 }
-                ww.ctab[i] = bj as u8;
+                ww.ctab[i].set(bj as u8);
             }
-            ww.ctab_ok = 1;
+            ww.ctab_ok.set(true);
         }
     }
     tmp_release(m);
@@ -328,17 +326,17 @@ pub unsafe fn make_ctab_with(bp: usize) {
 /// The table before it is first made: every colour 0 (frontend spec 4.A.1.5).
 #[inline(never)]
 pub unsafe fn ctab_zero() {
-    let ww = w();
-    ww.ctab = [0; 256];
-    ww.ctab_ok = 1;
+    let ww = window();
+    ww.ctab.iter().for_each(|entry| entry.set(0));
+    ww.ctab_ok.set(true);
 }
 
 /// Colour `n` of the colour table (`C[n]`); the battle part's interface colours before the table is made.
 #[inline(never)]
 pub fn c(n: usize) -> i32 {
-    let ww = w();
-    if ww.ctab_ok != 0 {
-        ww.ctab[n & 255] as i32
+    let ww = window();
+    if ww.ctab_ok.get() {
+        ww.ctab[n & 255].get() as i32
     } else if n < 16 {
         crate::a::UI[n] as i32
     } else {
@@ -637,54 +635,52 @@ pub unsafe fn target_screen() {
 
 #[inline(never)]
 pub unsafe fn load() {
-    zero(W_ADDR, core::mem::size_of::<W>());
-    let ww = w();
-    ww.focus = -1;
-    ww.hot = -1;
-    ww.hover = -1;
+    zero(WINDOW, core::mem::size_of::<Window>());
+    let ww = window();
+    ww.focus.set(-1);
+    ww.hover.set(-1);
 }
 
 /// A match is set up: the stack is empty, the colour table is made.
 #[inline(never)]
 pub unsafe fn match_start() {
-    let ww = w();
+    let ww = window();
     // a unit info dialog open at the change is closed with the stack: its picture is freed (4.3.4)
     for i in 0..count() {
         if layer(i).owner == LK_UINFO {
             crate::uinfo::on_close(i);
         }
     }
-    ww.n = 0;
-    ww.pool = [0; MAX_LAYERS];
-    ww.key_commands = 0;
-    ww.changed = 0;
-    ww.focus = -1;
-    ww.hot = -1;
-    ww.hover = -1;
-    ww.hover_name = [0; 20];
-    ww.clock = 0;
-    ww.last_clock = 0;
-    ww.point_x = 0;
-    ww.point_y = 0;
-    ww.point_msg = 0;
-    ww.held = 0;
-    ww.drag = 0;
-    ww.hold_n = 0;
-    ww.hold_valid = 0;
-    ww.drop_keys = 0;
+    ww.n.set(0);
+    ww.pool.iter().for_each(|table| table.set(0));
+    ww.key_commands.set(false);
+    ww.changed.set(false);
+    ww.focus.set(-1);
+    ww.hover.set(-1);
+    ww.hover_name.set([0; 20]);
+    ww.clock.set(0);
+    ww.last_clock.set(0);
+    ww.point_x.set(0);
+    ww.point_y.set(0);
+    ww.point_msg.set(0);
+    ww.held.set(0);
+    ww.drag.set(false);
+    ww.hold_n.set(0);
+    ww.hold_valid.set(false);
+    ww.drop_keys.set(false);
     make_ctab();
 }
 
 #[inline(never)]
 unsafe fn alloc_gads(idx: usize) -> u32 {
-    let ww = w();
+    let ww = window();
     let size = MAX_GAD * core::mem::size_of::<Gadget>();
-    if ww.pool[idx] == 0 {
-        ww.pool[idx] = alloc(size) as u32;
+    if ww.pool[idx].get() == 0 {
+        ww.pool[idx].set(alloc(size) as u32);
     } else {
-        zero(ww.pool[idx] as usize, size);
+        zero(ww.pool[idx].get() as usize, size);
     }
-    ww.pool[idx]
+    ww.pool[idx].get()
 }
 
 #[inline(never)]
@@ -716,17 +712,16 @@ unsafe fn set_names(l: &mut Layer, file: &[u8]) {
 /// ends in `#n` as given: a plain name means the newest live surface of it, and each dialog's own draws and final blit need their own).
 #[inline(never)]
 unsafe fn nest_name(idx: usize) {
-    let ww = w();
-    let n = ww.layers[idx].nlen as usize;
+    let n = layer(idx).nlen as usize;
     let mut live = 0;
     for i in 0..idx {
-        let o = &ww.layers[i];
-        if o.owner == LK_UINFO && o.name().len() >= n && o.name()[..n] == ww.layers[idx].name()[..n] {
+        let o = &*layer(i);
+        if o.owner == LK_UINFO && o.name().len() >= n && o.name()[..n] == layer(idx).name()[..n] {
             live += 1;
         }
     }
-    if live > 0 && n + 2 < ww.layers[idx].name.len() {
-        let l = &mut ww.layers[idx];
+    if live > 0 && n + 2 < layer(idx).name.len() {
+        let l = layer(idx);
         l.name[n] = b'#';
         l.name[n + 1] = b'1' + live as u8;
         l.nlen += 2;
@@ -765,11 +760,11 @@ unsafe fn place_panel(l: &mut Layer, xpos: i32, ypos: i32) {
 /// missing or the stack is full. The layer is laid out and given its first full draw unless deferred.
 #[inline(never)]
 pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
-    let ww = w();
+    let ww = window();
     if modes & M_MERGE != 0 {
         return merge(file, modes);
     }
-    if ww.n as usize >= MAX_LAYERS {
+    if ww.n.get() as usize >= MAX_LAYERS {
         return false;
     }
     if !gui_exists(file) {
@@ -789,8 +784,8 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
         }
     }
     // 2. the layer goes on top
-    let idx = ww.n as usize;
-    let l = &mut ww.layers[idx];
+    let idx = ww.n.get() as usize;
+    let l = layer(idx);
     *l = core::mem::zeroed();
     l.gads = alloc_gads(idx);
     l.cur = -1;
@@ -804,11 +799,11 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
     if owner == LK_UINFO {
         nest_name(idx);
     }
-    ww.n += 1;
-    ww.focus = -1;
+    ww.n.set(ww.n.get() + 1);
+    ww.focus.set(-1);
     let n = read_file(l, file, 0).unwrap_or(0);
     if n == 0 {
-        ww.n -= 1;
+        ww.n.set(ww.n.get() - 1);
         return false;
     }
     l.ngad = n as i32;
@@ -834,12 +829,12 @@ pub unsafe fn open(file: &[u8], modes: i32, owner: i32) -> bool {
 /// frontend part), dirty so that the first frame blits it.
 #[inline(never)]
 pub unsafe fn open_main(file: &[u8]) -> bool {
-    let ww = w();
-    if ww.n as usize >= MAX_LAYERS || !gui_exists(file) {
+    let ww = window();
+    if ww.n.get() as usize >= MAX_LAYERS || !gui_exists(file) {
         return false;
     }
-    let idx = ww.n as usize;
-    let l = &mut ww.layers[idx];
+    let idx = ww.n.get() as usize;
+    let l = layer(idx);
     *l = core::mem::zeroed();
     l.gads = alloc_gads(idx);
     l.cur = -1;
@@ -850,10 +845,10 @@ pub unsafe fn open_main(file: &[u8]) -> bool {
     l.modes = M_NOSAVE;
     l.dirty = 1;
     set_names(l, file);
-    ww.n += 1;
+    ww.n.set(ww.n.get() + 1);
     let n = read_file(l, file, 0).unwrap_or(0);
     if n == 0 {
-        ww.n -= 1;
+        ww.n.set(ww.n.get() - 1);
         return false;
     }
     l.ngad = n as i32;
@@ -875,7 +870,7 @@ pub unsafe fn after_open(l: &mut Layer) {
     l.enter_g = find_default(l, true);
     l.esc_g = find_default(l, false);
     // 6. the current gadget
-    let ww = w();
+    let ww = window();
     l.cur = -1;
     let df = cstr_at(l.deffocus.as_ptr() as usize);
     if !df.is_empty() {
@@ -888,11 +883,10 @@ pub unsafe fn after_open(l: &mut Layer) {
     } else {
         l.cur = nav_next(l, 0, false);
     }
-    ww.hot = -1;
     // 7. a file whose only gadget is a text input
     if l.ngad == 2 && gad(l, 1).kind == K_INPUT {
         l.cur = 1;
-        ww.focus = 1;
+        ww.focus.set(1);
         let g = gad(l, 1);
         g.caret = g.tlen;
         crate::ui::keys_clear();
@@ -1855,7 +1849,7 @@ unsafe fn draw_input(l: &mut Layer, i: usize) {
     }
     let t = g.text();
     font.draw(g.x, g.y + 3, t, Some(g.w - 1), g.flash.max(0));
-    if w().focus == i as i32 {
+    if window().focus.get() == i as i32 {
         let cx = g.x + font.width(&t[..(g.caret.max(0) as usize).min(t.len())]);
         display::Line(cx, g.y + 3, cx, g.y + 3 + lh, c(9));
     }
@@ -2086,8 +2080,8 @@ pub unsafe fn draw_gadget(l: &mut Layer, i: usize, full: bool) {
 /// The selection box (4.3.10): six `outline_lit` rectangles around the current gadget.
 #[inline(never)]
 unsafe fn selection_box(l: &mut Layer) {
-    let ww = w();
-    if l.cur < 0 || ww.key_commands == 0 {
+    let ww = window();
+    if l.cur < 0 || !ww.key_commands.get() {
         return;
     }
     for i in 0..l.ngad as usize {
@@ -2100,11 +2094,11 @@ unsafe fn selection_box(l: &mut Layer) {
     let g = gad(l, cur);
     if g.kind == K_INPUT {
         g.flash = 30;
-        ww.changed = 1;
+        ww.changed.set(true);
         return;
     }
     if g.kind == K_LABEL || g.kind == K_LIST {
-        ww.changed = 1;
+        ww.changed.set(true);
         return;
     }
     let (left, top, right, bottom) = if cur == 0 { (0, 0, l.w - 1, l.h - 1) } else { (g.x, g.y, g.right(), g.bottom()) };
@@ -2114,7 +2108,7 @@ unsafe fn selection_box(l: &mut Layer) {
         display::OutlineLit(left - d, top - d, right + d, bottom + d, *row);
     }
     l.dirty = 1;
-    ww.changed = 1;
+    ww.changed.set(true);
 }
 
 /// A redraw on the existing target (4.3.5): the background (when `bg`), every active gadget, the selection box.
@@ -2140,7 +2134,7 @@ pub unsafe fn redraw(l: &mut Layer, bg: bool, full: bool) {
 #[inline(never)]
 pub unsafe fn full_draw(l: &mut Layer) {
     crate::ui::keys_clear();
-    if w().drop_keys != 0 {
+    if window().drop_keys.get() {
         for i in 1..l.ngad as usize {
             let g = gad(l, i);
             if g.kind == K_BUTTON && g.laid == 0 {
@@ -2149,7 +2143,7 @@ pub unsafe fn full_draw(l: &mut Layer) {
         }
     }
     layout(l);
-    let clock = w().clock;
+    let clock = window().clock.get();
     for i in 0..l.ngad as usize {
         let g = gad(l, i);
         if g.kind == K_LIST {
@@ -2217,11 +2211,11 @@ pub unsafe fn relayout_full_draw(l: &mut Layer) {
 
 #[inline(never)]
 unsafe fn merge(file: &[u8], modes: i32) -> bool {
-    let ww = w();
-    if ww.n == 0 || !gui_exists(file) {
+    let ww = window();
+    if ww.n.get() == 0 || !gui_exists(file) {
         return false;
     }
-    let l = &mut ww.layers[ww.n as usize - 1];
+    let l = layer(ww.n.get() as usize - 1);
     let at = l.ngad as usize;
     let cnt = match read_file(l, file, at) {
         Some(c) if c >= 1 => c,
@@ -2289,17 +2283,16 @@ unsafe fn after_merge(_l: &mut Layer) {}
 /// Closes the top layer (4.3.4); the owner's close rule runs first.
 #[inline(never)]
 pub unsafe fn close_top() {
-    let ww = w();
-    if ww.n <= 0 {
+    let ww = window();
+    if ww.n.get() <= 0 {
         return;
     }
-    ww.hot = -1;
-    ww.focus = -1;
-    ww.hover = -1;
-    ww.hover_name = [0; 20];
-    let idx = ww.n as usize - 1;
+    ww.focus.set(-1);
+    ww.hover.set(-1);
+    ww.hover_name.set([0; 20]);
+    let idx = ww.n.get() as usize - 1;
     crate::ui::on_close(idx);
-    let l = &mut ww.layers[idx];
+    let l = layer(idx);
     if l.has_tgt != 0 {
         if l.has_save != 0 {
             target_screen();
@@ -2310,7 +2303,7 @@ pub unsafe fn close_top() {
         l.has_tgt = 0;
     }
     let was_dim = l.modes & M_DIM != 0;
-    ww.n -= 1;
+    ww.n.set(ww.n.get() - 1);
     if let Some(t) = top() {
         t.dirty = 1;
         if was_dim {
@@ -2333,10 +2326,10 @@ pub unsafe fn pop_to_main() {
 /// Stage 25 of the battle frame: each layer from the bottom that is dirty or overlaps the battle view is blitted to the screen.
 #[inline(never)]
 pub unsafe fn blit_layers() {
-    let ww = w();
+    let ww = window();
     let mut any = false;
-    for i in 0..ww.n as usize {
-        let l = &mut ww.layers[i];
+    for i in 0..ww.n.get() as usize {
+        let l = layer(i);
         if l.has_tgt == 0 {
             continue;
         }
@@ -2355,10 +2348,10 @@ pub unsafe fn blit_layers() {
 /// The frontend's blit of the layers (interface spec 4.3.5): each layer from the bottom that is dirty.
 #[inline(never)]
 pub unsafe fn blit_layers_dirty() {
-    let ww = w();
+    let ww = window();
     let mut any = false;
-    for i in 0..ww.n as usize {
-        let l = &mut ww.layers[i];
+    for i in 0..ww.n.get() as usize {
+        let l = layer(i);
         if l.has_tgt == 0 || l.dirty == 0 {
             continue;
         }
@@ -2451,9 +2444,9 @@ pub unsafe fn set_active(l: &Layer, i: usize, a: bool) {
 /// Index of the layer named `n` (case-insensitively), from the top.
 #[inline(never)]
 pub unsafe fn find_layer(n: &[u8]) -> Option<usize> {
-    let ww = w();
-    for i in (0..ww.n as usize).rev() {
-        if ww.layers[i].is(n) {
+    let ww = window();
+    for i in (0..ww.n.get() as usize).rev() {
+        if layer(i).is(n) {
             return Some(i);
         }
     }
@@ -2470,7 +2463,7 @@ pub unsafe fn top_is(n: &[u8]) -> bool {
 }
 
 pub unsafe fn count() -> usize {
-    w().n.max(0) as usize
+    window().n.get().max(0) as usize
 }
 
 /// Whether the file has a build button (bit 2 of `commonattribs`) of this name.

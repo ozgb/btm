@@ -582,7 +582,7 @@ unsafe fn give_rows(l: &mut Layer, gi: usize, rows: usize, n: usize) {
         }
     }
     gui::bar_from_list(l, gi);
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// A slider is made active or not, with the buttons of its group (4.F.7: "setting a slider's activity also sets its group's buttons").
@@ -774,7 +774,7 @@ unsafe fn difficulty_stage(l: &Layer) {
     if (0..=2).contains(&d) && s.ni[N_DIFF] > 0 {
         gad(l, s.ni[N_DIFF] as usize).stage = d;
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// Steps 6 and 7 of the opening: the lists.
@@ -808,7 +808,7 @@ unsafe fn ng_lists(l: &mut Layer) {
 #[inline(never)]
 unsafe fn ng_full() {
     let s = st();
-    gui::w().key_commands = 1;
+    gui::window().key_commands.set(true);
     list_camps();
     s.simple = (s.nc <= 2) as i32;
     if !gui::open(text!("NEWGAME.GUI"), gui::M_DEFERRED, gui::LK_FE) {
@@ -853,7 +853,6 @@ unsafe fn ng_full() {
 unsafe fn ng_selected(l: &mut Layer, gi: usize) -> bool {
     let s = st();
     let g = gi as i32;
-    gui::w().hot = -1;
     let start = g == s.ni[N_START] || (s.variant == 0 && g == s.ni[N_MISS]) || (s.variant != 0 && s.simple == 0 && g == s.ni[N_CAMP]);
     if start {
         return !ng_start(l);
@@ -1333,7 +1332,7 @@ unsafe fn show_page(l: &mut Layer) {
         gui::set_text(l, mi, mt, false);
         gad(l, mi).colorf = s.more_col;
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
     // the gadgets of the previous page are dropped, the blink words cleared
     l.ngad = s.nfile;
     s.nblink = 0;
@@ -1521,7 +1520,7 @@ unsafe fn rule_planet(l: &mut Layer) {
         let g = gad(l, s.bi[B_SHUT] as usize);
         if g.stage != 0 {
             g.stage = 0;
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
         }
     }
     let gf = match Gaf::open(cz(&s.gaf_path)) {
@@ -1678,10 +1677,9 @@ unsafe fn brief_rules() {
 unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
     let s = st();
     let g = gi as i32;
-    let ww = gui::w();
-    ww.hot = -1;
+    let ww = gui::window();
     s.sel_gi = g;
-    s.sel_key = !matches!(ww.point_msg, 2 | 3 | 4 | 5) as i32;
+    s.sel_key = !matches!(ww.point_msg.get(), 2 | 3 | 4 | 5) as i32;
     if g == s.bi[B_START] {
         play(text!("BIGBUTTON"));
         release_cursor();
@@ -1714,7 +1712,7 @@ unsafe fn br_selected(l: &mut Layer, gi: usize) -> bool {
         play(text!("MORE"));
         if s.has_text != 0 {
             show_page(l);
-            gui::w().changed = 1;
+            gui::window().changed.set(true);
         }
     }
     true
@@ -2086,7 +2084,7 @@ pub unsafe fn end_fill_missions(l: &mut Layer) {
             gad(l, k).stage = d;
         }
     }
-    gui::w().changed = 1;
+    gui::window().changed.set(true);
 }
 
 /// The list's selected row becomes `sel` and is scrolled into view; the slider follows the first row.
@@ -2130,7 +2128,6 @@ pub unsafe fn end_start(l: &mut Layer) -> bool {
         None => -1,
     };
     if !load_mission(sel) {
-        gui::w().hot = -1;
         return true;
     }
     // the frontend goes to the main menu as a base and enters the briefing with the screen mode 2
