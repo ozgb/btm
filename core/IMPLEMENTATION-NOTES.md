@@ -1054,3 +1054,13 @@ default features and `--no-default-features`: 605 passed, 0 failed in total. Sta
 1. req1 (main, no change): the baseline above.
 2. req2 (head 968a6045): every group, vector and `play` kind as the baseline; the six vectors (`feature_atomics_float`, `feature_threads_float`,
    `feature_exceptions`, `feature_memory64`, `feature_gc`, `feature_function_references`) `equal`; `loader` still differs only by `manifest_table_size_32m`.
+
+### Round 2: answers to the code review of the change
+
+1. Fixed: a module of exceptions, gc or function references with exports or data words now loads (no instance); the names are checked against its export section. A start function stays `compile` (it cannot run; engine-core.md and the ABI say nothing on such a module, no vector judges one).
+2. Answered: engine-core.md 4.9 says "No vector judges a shared memory without such an instruction"; the core leaves it to the runtime (it does not compile a shared memory, so the module is `compile` by finding 4's rule unless it needs one of the three features). The defined shared memory is not refused by the import check (that check is for imports).
+3. Fixed: `has_atomic` tests the byte at the operator's offset (0xfe), not the proposal tag; a unit test covers `fence`, an immediate 0xfe and a 0xfb operator.
+4. Fixed: the fallback needs the module to fail validation with exceptions, gc, function references (and their type/legacy flags) off; else `compile`.
+5. Answered: import kinds the host never defines (global, tag, reference-typed parameters) are `instantiate` by 5.2 ("an import the host did not define or of another type"); start/segments do not run, see NONCONFORMANT.md.
+6. Answered: an unrunnable module has nothing to meter; documented in NONCONFORMANT.md, no vector judges it.
+7. Partly fixed: `budget` is passed in instead of re-read; unit test added for `has_atomic`. The extra decoding passes stay (load time only, small modules; merging the scan into `nan::scan` would change the order rule's code for no verdict). Import/`instance: None` paths are covered by the gate only.

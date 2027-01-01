@@ -123,39 +123,15 @@ pub fn is_core_module(wasm: &[u8]) -> bool {
     matches!(Parser::new(0).parse_all(wasm).next(), Some(Ok(Payload::Version { encoding: wasmparser::Encoding::Module, .. })))
 }
 
-/// True for the operators of the prefix 0xfe (the proposals `threads` and `shared_everything_threads`).
-fn is_atomic(op: &O) -> bool {
-    macro_rules! prefix_of {
-        (threads) => {
-            true
-        };
-        (shared_everything_threads) => {
-            true
-        };
-        ($other:ident) => {
-            false
-        };
-    }
-    macro_rules! arms {
-        ($( @$proposal:ident $name:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident ($($ann:tt)*) )*) => {
-            match op {
-                $( O::$name { .. } => prefix_of!($proposal), )*
-                _ => false,
-            }
-        };
-    }
-    wasmparser::for_each_operator!(arms)
-}
-
 /// True when a function the module defines has an instruction of the prefix 0xfe, read as an instruction (an immediate or a data
 /// byte of that value is none). The loader refuses such a module as `compile`, before the canonical-NaN check.
 pub fn has_atomic(wasm: &[u8]) -> bool {
     for payload in Parser::new(0).parse_all(wasm) {
         if let Ok(Payload::CodeSectionEntry(body)) = payload {
             let Ok(reader) = body.get_operators_reader() else { return false };
-            for op in reader {
+            for op in reader.into_iter_with_offsets() {
                 match op {
-                    Ok(op) if is_atomic(&op) => return true,
+                    Ok((_, offset)) if wasm.get(offset) == Some(&0xfe) => return true,
                     Ok(_) => {}
                     Err(_) => return false,
                 }
@@ -232,6 +208,17 @@ mod tests {
         c.extend_from_slice(op);
         c.push(0x1a);
         module(&c)
+    }
+
+    #[test]
+    fn atomic_is_the_instruction_of_prefix_0xfe_not_the_byte() {
+        use super::has_atomic;
+        // `fence` is 0xfe 0x03 0x00
+        assert!(has_atomic(&module(&[0xfe, 0x03, 0x00])));
+        // a 0xfe that is an immediate (i32.const -2) is none
+        assert!(!has_atomic(&module(&[0x41, 0x7e, 0x1a])));
+        // a GC operator of the shared-everything group outside the prefix (ref.i31) is none
+        assert!(!has_atomic(&module(&[0x41, 0x00, 0xfb, 0x1c, 0x1a])));
     }
 
     #[test]

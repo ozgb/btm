@@ -394,11 +394,12 @@ impl<T: 'static> Loader<T> {
             Ok(m) => m,
             Err(_) if type_fault => return Result::Err(Err::named("export", name)),
             Err(_) => {
-                // the validation above took every feature; the runtime's own compile lacks some (exceptions, garbage collection, function references)
-                if !exports.is_empty() || !data.is_empty() {
+                // the validation above took every feature; the runtime's own compile lacks three (exceptions, garbage collection, function
+                // references): only a module that needs one of them is kept, any other the runtime refuses is `compile`
+                if !needs_unsupported_feature(wasm) {
                     return Result::Err(Err::named("compile", name));
                 }
-                return self.load_unrunnable(name, wasm, &mut linker, adapted);
+                return self.load_unrunnable(name, wasm, &mut linker, adapted, &exports, &data, budget);
             }
         };
         let instance = linker
@@ -446,10 +447,21 @@ impl<T: 'static> Loader<T> {
     }
 
     /// Loads a module the runtime cannot compile and the validation accepted (step 7 of the order, without running anything): its imports are
-    /// checked against what the host defines, and it is kept with no instance. Only for a module with no start function, whose entry
-    /// lists no export and no data word; any other is `compile`, as before.
-    fn load_unrunnable(&mut self, name: &str, wasm: &[u8], linker: &mut Linker<T>, adapted: HashMap<String, Adapter>) -> Result<(), Err> {
-        use wasmparser::{CompositeInnerType, Payload, TypeRef};
+    /// checked against what the host defines, the names of the entry are looked up among the module's exports, and it is kept with no
+    /// instance. Only for a module with no start function (it cannot be run); a module with one is `compile`, as before.
+    #[allow(clippy::too_many_arguments)]
+    fn load_unrunnable(
+        &mut self,
+        name: &str,
+        wasm: &[u8],
+        linker: &mut Linker<T>,
+        adapted: HashMap<String, Adapter>,
+        exports: &[String],
+        data: &[String],
+        budget: Option<i64>,
+    ) -> Result<(), Err> {
+        use wasmparser::{CompositeInnerType, ExternalKind, Payload, TypeRef};
+        let mut defined: Vec<(String, ExternalKind)> = Vec::new();
         let compile = || Err::named("compile", name);
         let instantiate = || Err::named("instantiate", name);
         let mut types: Vec<Option<(Vec<wasmparser::ValType>, Vec<wasmparser::ValType>)>> = Vec::new();
@@ -469,6 +481,12 @@ impl<T: 'static> Loader<T> {
                 Payload::ImportSection(reader) => {
                     for import in reader {
                         imports.push(import.map_err(|_| compile())?);
+                    }
+                }
+                Payload::ExportSection(reader) => {
+                    for export in reader {
+                        let export = export.map_err(|_| compile())?;
+                        defined.push((export.name.to_string(), export.kind));
                     }
                 }
                 Payload::StartSection { .. } => return Result::Err(compile()),
@@ -510,7 +528,10 @@ impl<T: 'static> Loader<T> {
                 return Result::Err(instantiate());
             }
         }
-        let budget = self.manifest.as_ref().and_then(|m| m.modules.iter().find(|e| e.name == name)).and_then(|e| e.fuel_budget);
+        let has = |n: &String, k: ExternalKind| defined.iter().any(|(d, dk)| d == n && *dk == k);
+        if !exports.iter().all(|n| has(n, ExternalKind::Func)) || !data.iter().all(|n| has(n, ExternalKind::Global)) {
+            return Result::Err(Err::named("export", name));
+        }
         self.modules.insert(name.to_string(), Loaded { adapted, instance: None, data_words: Vec::new(), budget, fuel_pending: true });
         Ok(())
     }
@@ -629,6 +650,14 @@ impl<T: 'static> Loader<T> {
 }
 
 /// Whether a function export of the module has a type other than the entry's (section 5.2).
+/// True when the module validates with every feature but not without exceptions, garbage collection and function references: the
+/// runtime lacks those three, so a module it cannot compile for another reason (a shared memory, a limit) stays `compile`.
+fn needs_unsupported_feature(wasm: &[u8]) -> bool {
+    use wasmparser::WasmFeatures as F;
+    let without = F::all() - (F::EXCEPTIONS | F::GC | F::GC_TYPES | F::FUNCTION_REFERENCES | F::LEGACY_EXCEPTIONS);
+    wasmparser::Validator::new_with_features(without).validate_all(wasm).is_err()
+}
+
 fn export_type_fault(manifest: &Manifest, entry: &Entry, sigs: &HashMap<String, WSig>) -> bool {
     use wasmparser::ValType as V;
     if let Some(s) = sigs.get("__fuel_set") {
