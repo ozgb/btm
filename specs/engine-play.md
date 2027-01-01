@@ -563,7 +563,7 @@ A scenario's `screen <width> <height>` line (`kit:docs/scenario-format.md`, 3.7)
 
 The size is set once, before the match is set up, and the `screen` target is 640 by 480 for the two loading frames (frames 1 and 2) and the scenario's size from frame 3 on, as the stored display logs of the screen scenarios show: the module's `Clear` covers the target's whole surface (`kit:docs/display-log.md`), and the lists of frames 1 and 2 clear `0 0 640 480` where those of frame 3 on clear the scenario's size. What it changes:
 
-- `width` and `height` of the `PresentationLoad` record (above) and of the `screen` target that the core draws the module's display lists into (4.12);
+- `width` and `height` of the `PresentationLoad` record (above) and, from frame 3 on, of the `screen` target that the core draws the module's display lists into (4.12);
 - the window position of a mouse `input` line (`kit:docs/scenario-format.md`, 4.4; a key or character line has none): `x` from 0 to `width - 1` and `y` from 0 to `height - 1`, and a position outside the window is refused when the scenario is read, with status 2, as a key error (4.13);
 - the size of each frame the run writes (`kit:docs/frame-dump.md`), and of the `draw` and `frame-dump` calls of the raster groups (`kit:docs/core-gate.md`, "The raster group");
 - the header of the run's `presentation.bin` (`kit:docs/presentation-recordings.md`), which holds the width and the height.
