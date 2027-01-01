@@ -102,3 +102,10 @@
 - **The scratch room of a world view replay is the scratch size less 16384 bytes**, read from the manifest, as `docs/core-gate.md` states for `scratch_past`; only the pathfinding `Poll` fixture uses it.
 - **`nest` of a recording of the `MODULE` replay or of `replay_other`** runs no nesting: the depth is ignored and the output is labelled `nest`, as no vector judges it. In a world view replay the nested call builds its arguments from the slot's own parameters (unit 0, the levels second, the rest 0).
 - **`fuel engine` answers the constant 9223372036854775807**, not a reading of the engine module's `__fuel_get` (which reads 12 less after its start function, and the vector `engine_fuel_at_load` then differs); it answers so even after a `call` or `replay` burned engine fuel, and without loading the engine module.
+
+## Change `impl/map-setup` (the `map_setup` group)
+
+- The group runs the map module the core hosts in a whole `Machine` (every module but the presentation), one machine for each `grid` call. The block is the engine's default size (`BLOCK_MAX`); the spec gives none. The cells are one `SimAlloc` of the engine module, which the `allocs` list does not show (the host's own allocation, not the slot's).
+- A `free` in `allocs` names the size of the allocation at the pointer the module passes, matched against the address `SimAlloc` answered (the module frees that same address); a pointer that matches no live allocation ends the run early (no vector reaches it).
+- A `grid` with an argument out of range (`baseX` and `baseY` must fit an `i32`; 4.10 leaves them open), a block the engine cannot allocate, or heights that do not fit the cells, ends the run early: the lines of the calls before it are written and the exit status is 0, as the other groups do. No vector gives one.
+- A `grid` with more than six arguments, heights that are not lowercase hex, an `allocate` argument other than `hash`, or an argument of `free` ends the run early like the other bad arguments (4.10 names no such case). The block's `Game.version` and `versionMinor`, which the engine start block sets, are cleared so every other field is 0.

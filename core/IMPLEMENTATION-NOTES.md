@@ -1082,6 +1082,61 @@ Checks of round 3: the 28 feature vectors equal locally and the loader group's 2
 
 Verdict of round 3: req4 (head 99643065, static, 29319696 bytes): every group, vector and `play` kind as req3: commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 (only `manifest_table_size_32m` differs); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before; the six feature vectors equal.
 
+## Session `impl/map-setup`: the `map_setup` group
+
+What changed: `src/map_setup.rs` (new) answers `core map_setup CALLS OUT`. `grid` makes a new `Machine` (every module but the
+presentation), a block, and the map as `Game.width`, `Game.height`, `Game.baseX`, `Game.baseY`, `Game.seaLevel` and the cells (one
+`SimAlloc` of the engine module, `Cell.high` from the heights); `allocate` and `free` call the map module's `AllocateBuckets` and
+`FreeBuckets` and report the `SimAlloc`/`SimFree` calls the slot made, the five numbers of the bucket grid, the overflow bucket and
+the records (or their FNV-1a hash). For the report the host records the module's `SimAlloc` and `SimFree` services in
+`Host.alloc_log` (`src/play/host.rs`, `src/play/services.rs`); it is `None` outside the group, so no other run changes.
+`src/main.rs` lists the group. Nothing else is touched; no crate was added.
+
+Baseline (req1, the core of `main` unchanged, verdict /srv/inbox/req1.json): `hash` 9 equal, `commands` 9, `console` 19, `engine_setup` 74,
+`fuel` 12, `runtime` 41 equal; `rand`, `events`, `host`, `loader` differ (as the task's baseline: 36/37, 20/38, 116/148, 216/217);
+`map_setup`, `raster`, `raster-made`, `files` failed (`unknown group map_setup` / no game directory); `play` failed, kinds
+`commands` and `setup` equal, `display`, `sound`, `ui` differ, `events` and `trace` failed.
+
+Local check: `tools/gate.py` on `map_setup`: 24 of 24 equal.
+
+Unclear in the specs or the kit: nothing blocking. The spec does not say what block size the made match takes, or how a free in
+`allocs` finds its size (the module frees a block offset, `SimAlloc` answers an address): see NONCONFORMANT.md.
+
+Verdicts in order: req1 (unchanged `main`): the baseline above. req2 (commit cae22105): `map_setup` equal on 24 of 24; every other group
+and every `play` kind has the status of req1 (the verdict is `failed` as at the baseline, for the groups that need the game directory and for `play`).
+
+Checks: clippy as CI does (`-D warnings`, `--all-targets`, default features, `--features mods`, `--no-default-features --features mods`) is clean for
+`core`. On this musl machine it needs `--target x86_64-unknown-linux-musl` (without it `.cargo/config.toml` is not used and proc-macros do not build,
+which `tools/lint.sh` does not pass). `cargo test --locked -- --skip eslots_mission::tests::campaign_mission_load_and_queries --skip eslots_mission::tests::size_tier_checksum_and_translation`: all pass.
+No Cargo.toml or Cargo.lock changed.
+
+### Round 2 (review of `impl/map-setup`)
+
+1. risk (panic recovery): fixed, `run` resumes a worker panic (`resume_unwind`) so `main`'s recovery sees it; a failed spawn is reported on stderr.
+2. nit (`unhex`): fixed, only `0-9a-f` accepted.
+3. nit (arguments): fixed, extra `grid` arguments, a bad `allocate` argument and any `free` argument end the run early; recorded in NONCONFORMANT.md.
+4. nit (`version` fields): fixed, cleared in `grid`.
+5. nit (module order): fixed, `mod map_setup;` moved into order. (`cargo fmt --check` on the whole package also reports older diffs in files this change does not touch, e.g. build.rs: outside this change.)
+6. nit (`alloc_log` tuple): fixed, `AllocEvent { Alloc, Free }`. `SimAllocTagged` and `SimRealloc` stay unlogged: the two slots import only `SimAlloc` and `SimFree` (module-abi 18.9).
+
+Checks: `tools/gate.py` map_setup 24 of 24 equal; clippy `--locked --all-targets -D warnings` (musl target) clean; core tests with CI's two skips: 151 passed. No Cargo file changed.
+
+Verdict of round 2: req3 (head 8be1bdba, static, 29334032 bytes): `map_setup` 24 of 24 equal; commands 9, console 19, engine_setup 74, fuel 12, hash 9 equal; events, host, loader, rand differ and `files`, `raster`, `raster-made` fail, with the statuses of req2; `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events and trace failed, as req2.
+
+### Round 3 (review of `impl/map-setup`, second report)
+
+1. risk (`init_state_sized` failure): fixed, `grid` returns an error when `host.fatal` is set after the init call.
+2. risk (free lookup): fixed, only the address `SimAlloc` answered is matched (the logged `Free` address is that same absolute address, as the vectors show; the offset form was never needed); an unmatched free ends the run early instead of reporting size 0.
+3. risk (`count` out of bounds): fixed, `Mem::ok` is checked before the read and an error ends the run early.
+4. nit (`baseX`/`baseY`): fixed, must fit an `i32`; recorded in NONCONFORMANT.md.
+5. nit (failed spawn): fixed, the process exits with status 1.
+6. nit (machine per `grid`): not changed. A fresh `Machine` guarantees a clean memory, allocator and module state for every match; `start_block` resets only the block, so reusing the machine would risk state carried over between matches, and the 24 vectors run in seconds.
+7. nit (helper copies): not changed. The other copies are private to modules of different semantics (`mods::hex` is behind the `mods` feature; `unhex` there accepts upper case; the FNV copies are private to `wasm::cache` and `statehash`); sharing them would touch files outside this change.
+
+Checks: `tools/gate.py` map_setup 24 of 24 equal.
+
+Verdict of round 3: req4 (head fix commit after da44e21d, static, 29376224 bytes): `map_setup` 24 of 24 equal; every other group and `play` kind (commands 165, setup 11 equal; display, sound, ui differ; events, trace failed) as req3. Checks: clippy `--locked --all-targets -D warnings` clean; core tests with CI's two skips: 151 passed.
+
 ## Session: impl/host-glue (interfaces-v281, reference-traces-v137)
 
 ### Baseline (req1, the core of `main` 2229d6f5, no change)
