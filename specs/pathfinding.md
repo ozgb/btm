@@ -629,7 +629,7 @@ The engine's handler of SET_SEARCH, not this module, applies the event: a nonzer
 step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
 nonzero, is passed to this slot. The module has no inbox. No recording has a `SetSearchScale` call:
 the slot is `unrecorded`, and no recording has it, and the scenarios that reach it are `console-units` and the made scenarios `search_scale_*` (ABI section 18.9). `console-units` calls
-it at tick 100 with 0x18000 (1.5 in 16.16), the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. The six made scenarios each give the scale by a `search` console line at tick 10, with the scale 1.5, 3.0, 0.5, 0, -1.5 and 20000.0 (0x18000, 0x30000, 0x8000, 0, -0x18000 and 0x4E200000 in 16.16), and order eight kbots across the map from tick 160, after the refresh of the weights at tick 150 (section 4, `Step`, step 4). The scale is stored as given, with no clamp: 0 and a negative scale make the weights of step 4 zero or negative, and 0x4E200000 makes the products 6 × `baseScale` and 3 × `baseScale` wrap in 32 bits. The searches that follow the refresh use those weights, so the traces of each scenario but `search_scale_default` (the scale 1.5) differ from those of `search_scale_default` from the first search after the refresh. A call while the block's `Game.pathfinder` is 0 is judged by no scenario.
+it at tick 100 with 0x18000 (1.5 in 16.16), the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. The six made scenarios each give the scale by a `search` console line at tick 10, with the scale 1.5, 3.0, 0.5, 0, -1.5 and 20000.0 (0x18000, 0x30000, 0x8000, 0, -0x18000 and 0x4E200000 in 16.16), and order eight kbots across the map from tick 160, after the refresh of the weights (section 4, `Step`, step 4), whose counter reaches 150 at tick 150 in these scenarios (`docs/core-gate.md`, "Made scenarios"). A search that starts after the refresh takes its `costScale` from the player's weight (`Step`, the turn of a search). The scale is stored as given, with no clamp: 0 and a negative scale make the weights of step 4 zero or negative, and 0x4E200000 makes the products 6 × `baseScale` and 3 × `baseScale` wrap in 32 bits, to 0xD4C00000 and 0xEA600000, both negative as signed ints, while `baseScale` itself (0x4E200000) does not wrap. With a zero weight every estimate *H* is 0, and with a negative one every estimate is zero or negative (the shift keeps the sign); the formula of section 3 and the signed comparisons of section 5 apply to them unchanged, and `search_scale_zero`, `search_scale_negative` and `search_scale_wrap` judge these paths. The searches that follow the refresh use those weights, so the traces of each scenario but `search_scale_default` (the scale 1.5) differ from those of `search_scale_default` from the first search after the refresh. A call while the block's `Game.pathfinder` is 0 is judged by no scenario.
 
 ### The engine slots
 
@@ -754,7 +754,7 @@ call ends with 666 for players 0 and 1 (`w region 364:9a0200 368:9a0200`).
 **Not in any recording:** these are stated by this spec alone, and no recording checks them. The gate's
 verdict is on the recordings alone (section 2, "The gate"); the scenarios that would reach more of them are
 judged in the final validation, once the modules are in.
-- The slots `Shutdown`, `WriteState` and `DebugCell`, and `CellsChanged` with the cause 1
+- The slots `Shutdown`, `WriteState` and `DebugCell`, `SetSearchScale` while the block's `Game.pathfinder` is 0, and `CellsChanged` with the cause 1
   (with the cause 2 it is recorded, and does nothing).
 - An event PROGRESS, and the outcomes PARTIAL and FAILED.
 - A start in the goal area or off the grid, and a probe at or above *H*(start).
@@ -793,4 +793,4 @@ records.
 ## 8. Kit version
 
 Kit `interfaces-v282` and `reference-traces-v138`, the versions the gate judges against. Interface
-`pathfinding` 4.1. The entry exports `SetSearchScale` from `interfaces-v266` (ABI section 18.9).
+`pathfinding` 4.1. The entry exports `SetSearchScale` (ABI section 18.9).
