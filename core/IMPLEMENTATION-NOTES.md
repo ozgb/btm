@@ -1101,3 +1101,11 @@ Local check: `tools/gate.py` on `map_setup`: 24 of 24 equal.
 
 Unclear in the specs or the kit: nothing blocking. The spec does not say what block size the made match takes, or how a free in
 `allocs` finds its size (the module frees a block offset, `SimAlloc` answers an address): see NONCONFORMANT.md.
+
+Verdicts in order: req1 (unchanged `main`): the baseline above. req2 (commit cae22105): `map_setup` equal on 24 of 24; every other group
+and every `play` kind has the status of req1 (the verdict is `failed` as at the baseline, for the groups that need the game directory and for `play`).
+
+Checks: clippy as CI does (`-D warnings`, `--all-targets`, default features, `--features mods`, `--no-default-features --features mods`) is clean for
+`core`. On this musl machine it needs `--target x86_64-unknown-linux-musl` (without it `.cargo/config.toml` is not used and proc-macros do not build,
+which `tools/lint.sh` does not pass). `cargo test --locked -- --skip eslots_mission::tests::campaign_mission_load_and_queries --skip eslots_mission::tests::size_tier_checksum_and_translation`: all pass.
+No Cargo.toml or Cargo.lock changed.
