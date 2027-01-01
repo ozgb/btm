@@ -7,6 +7,7 @@ mod frametimes;
 #[cfg(feature = "mods")]
 mod mods;
 mod music;
+mod report;
 #[cfg(feature = "gpu-renderer")]
 mod smooth;
 mod sounds;
@@ -21,8 +22,9 @@ use engine_core::play::session::{live, parse_input};
 use host_window::display::CursorAt;
 use host_window::input as hi;
 use host_window::slots::*;
-use host_window::state::{audio, lock, now_ms, shared};
+use host_window::state::{audio, lock, now_ms};
 use std::collections::VecDeque;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1302,7 +1304,7 @@ fn windowed(a: &Args, rx: Receiver<Sent>, link: &Link, own: (u32, u32)) -> Resul
         let mut f = match drawn.recv_timeout(Duration::from_millis(3)) {
             Ok(f) => f,
             Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => return drawer.join().unwrap_or_else(|_| Err("the drawing thread panicked".into())),
+            Err(RecvTimeoutError::Disconnected) => return drawer.join().unwrap_or_else(|p| Err(thread_panicked("drawing", p))),
         };
         lock(&link.queues).shown = f.scroll;
         if let Some(m) = &f.map {
@@ -1354,9 +1356,29 @@ fn windowed(a: &Args, rx: Receiver<Sent>, link: &Link, own: (u32, u32)) -> Resul
     }
 }
 
+/// The error of a run whose thread panicked, with the panic's message.
+fn thread_panicked(thread: &str, panic: Box<dyn std::any::Any + Send>) -> String {
+    format!("the {thread} thread panicked: {}", panic_message(&*panic))
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
+    let text = panic.downcast_ref::<String>().map(String::as_str);
+    text.or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("no message")
+}
+
 /// The exit status (section 5.1 of docs/multiplayer-implementation.md): 0 with no match between people.
-fn run(argv: Vec<String>) -> Result<i32, String> {
-    let a = args(argv, config::default_path().as_deref()).map_err(|e| if e.starts_with("mods: ") { e } else { format!("{e}\n{USAGE}") })?;
+fn run(argv: Vec<String>, bad_command_line: &mut bool) -> Result<i32, String> {
+    let a = args(argv, config::default_path().as_deref()).map_err(|e| {
+        // a game directory that isn't there is not a mistake in what was typed
+        *bad_command_line = !e.starts_with("no game directory");
+        if e.starts_with("mods: ") {
+            e
+        } else {
+            format!("{e}\n{USAGE}")
+        }
+    })?;
+    #[cfg(feature = "gpu-renderer")]
+    report::graphics(a.gpu_renderer, a.mod_shaders);
     if a.fast_card {
         host_window::gpu::prefer_fast();
     }
@@ -1452,7 +1474,7 @@ fn run(argv: Vec<String>) -> Result<i32, String> {
     .map_err(|e| e.to_string())?;
     let shown = if a.headless { headless(&a, rx, &script.unwrap_or_default()) } else { windowed(&a, rx, &link, size) };
     link.quit.store(true, Ordering::SeqCst);
-    let played = sim.join().unwrap_or_else(|_| Err("the game's thread panicked".into()));
+    let played = sim.join().unwrap_or_else(|p| Err(thread_panicked("game", p)));
     // the program closes in a room of the menus: the others are told at once (a host's guests that it closed the game, a guest's
     // host that its seat is free), and the goodbyes are given a moment to go out
     let in_room = engine_core::play::netlobby::with(|l| matches!(l.state().get(1), Some(1..=3))).unwrap_or(false);
@@ -1797,32 +1819,36 @@ fn main() {
         return;
     }
     btm_netplay::install_crash_report();
+    report::start(&argv);
     let net_out = net_out_of(&argv);
-    #[cfg(feature = "mods")]
-    let headless = argv.iter().any(|a| a == "--headless");
-    let result = match &net_out {
-        Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv)),
-        None => run(argv),
+    let mut bad_command_line = false;
+    let ran = catch_unwind(AssertUnwindSafe(|| match &net_out {
+        Some(out) => btm_netplay::clear_reason(out).and_then(|_| run(argv, &mut bad_command_line)),
+        None => run(argv, &mut bad_command_line),
+    }));
+    let result = match ran {
+        Ok(r) => r,
+        Err(p) => {
+            // the status that a panic which unwinds out of `main` leaves
+            report::ended(report::End::Panic(panic_message(&*p)));
+            end_program(101);
+        }
     };
     if let Some(out) = &net_out {
         btm_netplay::leave_reason(out, &result);
     }
-    let code = result.unwrap_or_else(|e| {
-        eprintln!("btm-playtest: {e}");
-        // a player with a window sees no terminal; one who came from the lobby is told there
-        #[cfg(feature = "mods")]
-        if net_out.is_none() && !headless && e.starts_with(engine_core::play::run::NO_MAP) {
-            // the sound stops and the window goes first: nothing draws it while the box is up
-            if shared().audio.get().is_some() {
-                close_program();
-            }
-            host_window::errorbox::show("btm", &e);
-            std::process::exit(btm_netplay::Outcome::Error.code());
+    match &result {
+        Err(e) => {
+            eprintln!("btm-playtest: {e}");
+            report::ended(if bad_command_line { report::End::CommandLine(e) } else { report::End::Error(e) });
         }
-        btm_netplay::Outcome::Error.code()
-    });
-    if shared().audio.get().is_some() {
-        end_program(code);
+        Ok(code @ 1..) => {
+            // what the run left in its --net-out folder, or in the default one
+            let why = net_out.as_ref().and_then(|out| std::fs::read_to_string(std::path::Path::new(out).join(btm_netplay::REASON_FILE)).ok());
+            report::ended(report::End::Status(*code, why.unwrap_or_default().trim()));
+        }
+        Ok(_) => {}
     }
-    std::process::exit(code);
+    // not `std::process::exit`: that would take away a box another thread shows
+    end_program(result.unwrap_or(btm_netplay::Outcome::Error.code()));
 }

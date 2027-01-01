@@ -156,7 +156,8 @@ Under the output directory (`--out DIR` for `btm-netplay`; `--net-out DIR`, defa
 No name, map name or other text a peer supplied reaches a path.
 
 `install_crash_report` (both programs, Windows) prints the fault, its address, the program's base, the address
-touched and the thread when the program dies of a fault the system raises.
+touched and the thread when the program dies of a fault the system raises. `btm-playtest` puts the line in its log too
+(`note_crashes`; specs/host-window.md, 4.9).
 
 ## 4. The lockstep protocol
 

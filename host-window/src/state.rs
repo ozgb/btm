@@ -55,26 +55,24 @@ pub fn now_ms() -> u32 {
     shared().epoch.elapsed().as_millis() as u32
 }
 
-/// A line of the host's log. It is kept in memory (the last 1000 lines) and written to the file that `BTM_HOST_LOG` names.
+/// A line of the host's log. It is kept in memory (the last 1000 lines) and written to the run's log file (`logfile`).
 pub fn log_line(text: &str) {
-    let s = shared();
-    {
-        let mut l = lock(&s.log);
-        if l.len() >= 1000 {
-            l.pop_front();
-        }
-        l.push_back(text.to_string());
+    keep(text);
+    crate::logfile::write(text, false);
+}
+
+/// The same for why something failed, which the file takes even when it is full.
+pub fn log_error(text: &str) {
+    keep(text);
+    crate::logfile::write(text, true);
+}
+
+fn keep(text: &str) {
+    let mut l = lock(&shared().log);
+    if l.len() >= 1000 {
+        l.pop_front();
     }
-    if let Some(path) = std::env::var_os("BTM_HOST_LOG") {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
-            let _ = writeln!(f, "{text}");
-        }
-    }
+    l.push_back(text.to_string());
 }
 
 /// The lines logged so far.

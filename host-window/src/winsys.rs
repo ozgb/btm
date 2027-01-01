@@ -20,7 +20,7 @@ use crate::gpu::{Gpu, Screen, Shown};
 use crate::input::{MouseKey, EVENT_DESTROY};
 use crate::keys;
 use crate::platform::{self, HiddenPointer};
-use crate::state::{lock, log_line, now_ms, push_simple, shared};
+use crate::state::{lock, log_error, log_line, now_ms, push_simple, shared};
 
 /// What the window holds. The surface goes before the window in the drop order.
 pub struct Win {
@@ -250,10 +250,12 @@ pub fn resize_frame(width: u32, height: u32) {
     redraw();
 }
 
-/// Fail as section 4.9 says: log, write to standard error and end the program with status 1.
+/// Fail as section 4.9 says: log, write to standard error, tell the player in the program's box if it has one, and end the
+/// program with status 1. A window that is open is hidden by the caller first.
 fn die(cause: &str) -> ! {
-    log_line(cause);
+    log_error(cause);
     eprintln!("{cause}");
+    crate::errorbox::fatal(cause);
     crate::slots::end_program(1)
 }
 
@@ -303,7 +305,10 @@ pub fn open(title: &str) -> bool {
     set_inner(size.width, size.height);
     let (gpu, screen) = match Screen::new(window.clone(), (size.width, size.height)) {
         Ok(x) => x,
-        Err(e) => die(&e.to_string()),
+        Err(e) => {
+            window.set_visible(false);
+            die(&e.to_string())
+        }
     };
     *lock(&OWNER) = Some(std::thread::current().id());
     *win() = Some(Win {
@@ -386,7 +391,17 @@ fn redraw_from(from_present: bool) {
     let mut guard = win();
     let Some(w) = guard.as_mut() else { return };
     let snap = w.snapshot();
-    show(w, snap, from_present, 0);
+    let lost = show(w, snap, from_present, 0);
+    die_unheld(guard, lost);
+}
+
+/// `die` with the window let go of, where `show` found the adapter lost: the box stays up a long while, and the thread that pumps
+/// the window's messages (which hide it) must not wait for the window meanwhile.
+fn die_unheld(guard: MutexGuard<'_, Option<Win>>, lost: Option<String>) {
+    drop(guard);
+    if let Some(why) = lost {
+        die(&format!("the graphics adapter is lost: {why}"));
+    }
 }
 
 /// The least time from a picture to one that only moves the cursor. The game's next frame waits for such a picture, so one for
@@ -414,11 +429,13 @@ fn retry_surface() {
     };
     let Some(w) = guard.as_mut() else { return };
     let snap = w.snapshot();
-    show(w, snap, false, round);
+    let lost = show(w, snap, false, round);
+    die_unheld(guard, lost);
 }
 
-/// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try).
-fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
+/// `round` is 0 for a first show and the number of the retry for the housekeeper's (one try). Gives why the adapter is lost, if it
+/// is: the window is hidden then, and the caller ends the program.
+fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) -> Option<String> {
     if w.cursor_visible != snap.windowed {
         platform::show_pointer(&w.window, &w.hidden_pointer, snap.windowed);
         w.cursor_visible = snap.windowed;
@@ -446,7 +463,10 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
     for _ in 0..tries {
         match w.screen.show(&mut w.gpu, true, from_present) {
             Shown::Again => continue,
-            Shown::Dead(why) => die(&format!("the graphics adapter is lost: {why}")),
+            Shown::Dead(why) => {
+                w.window.set_visible(false);
+                return Some(why.to_string());
+            }
             Shown::Done | Shown::Skipped => {
                 done = true;
                 break;
@@ -463,9 +483,11 @@ fn show(w: &mut Win, snap: Snapshot, from_present: bool, round: u32) {
             Instant::now() + Duration::from_millis(wait),
         ))
     };
-    if let Some(why) = crate::gpu::take_failure() {
-        die(&format!("the graphics adapter is lost: {why}"));
+    let lost = crate::gpu::take_failure();
+    if lost.is_some() {
+        w.window.set_visible(false);
     }
+    lost.map(|why| why.to_string())
 }
 
 fn grab(w: &mut Win) {

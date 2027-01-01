@@ -10,6 +10,8 @@ fn run(dir: &Path, args: &[&str]) -> (Option<i32>, Option<String>) {
         .args(args)
         .arg("--net-out")
         .arg(&out)
+        // not the user's own log
+        .env("BTM_HOST_LOG", dir.join("btm.log"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

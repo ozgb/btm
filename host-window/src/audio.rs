@@ -26,6 +26,10 @@ fn render_into(mixer: &Mutex<Mixer>, out: &mut [i16], on_end: &OnMusicEnd) {
         let frames = out.len() / 2;
         m.render(out, frames)
     };
+    // a box that says why the program ends is up
+    if crate::errorbox::silent() {
+        out.fill(0);
+    }
     if ended {
         on_end();
     }

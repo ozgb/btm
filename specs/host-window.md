@@ -499,8 +499,30 @@ line to its log. A device that fails while playing is treated the same way from 
   window, inside that call (before it returns), whatever the game does with the NULL. A second `host_window_open` while the window is open returns the same
   non-null value and changes nothing; a NULL `title` is an empty title. The host does not fall back to a drawing path of its own.
 - **A surface that is lost, outdated or timed out** is made again and the frame shown again, with no event and no change in the
-  frame. (*Lost*, *outdated* and *timed out* are the window system's own words for the three outcomes; a host that names them otherwise maps its outcomes onto these three.) An adapter that is lost for good ends the program with status 1 and one line, in the log and on standard error, that names the cause: inside the call that finds it out, before the call returns, when that call is `host_window_open`, and within 1 s of a present or a redraw that finds it out.
+  frame. (*Lost*, *outdated* and *timed out* are the window system's own words for the three outcomes; a host that names them otherwise maps its outcomes onto these three.) An adapter that is lost for good ends the program with status 1 and one line, in the log and on standard error, that names the cause: inside the call that finds it out, before the call returns, when that call is `host_window_open`, and within 1 s of a present or a redraw that finds it out. Where the program shows a box (below), the line is written
+  within that time, the window goes, and the end of the program waits for the box to be closed.
 - **No display server.** The program writes a line to standard error and ends with status 1 before it opens anything.
+
+**Telling the player.** A program that was started by a double click loses its terminal with its window, so the windowed program (the player's,
+`btm-playtest`, not the host's check of section 7.1) also says why it ended in a message box and in a log file. Only Windows has the box.
+
+- **What gets a box.** Every end that is not a success: an error of the run or of the command line, a match between people that did not start,
+  was lost or went out of step (exit status 2 to 4), a panic that ends the program, a failure of the host listed above, and a fault that the
+  system raises and nothing handles. One box at most in a run. The window goes and the sound stops first (at a fault that the system raises the
+  window may stay, frozen, behind the box). The box says what happened in plain words, then the reason, then where the log is. For a lost or
+  missing graphics adapter it names what may help, among it turning mod shaders and the GPU renderer off where they are on.
+- **When there is none.** An end that the player chose: closing the window or leaving a match between people, also while it still loads (the
+  exit status stays as it is; a match out of step has its box all the same). A run with `--headless` or `--net-out`; a run whose standard error goes into a file or a pipe, since whoever started
+  the program keeps what it said (the null device keeps nothing); and an error of the command line where other programs share the console, since the terminal stays. A game
+  directory that is missing or not there is no error of the command line.
+- **The log.** A run that is not `--headless` writes `btm.log` in the directory `btm` of the user's local data directory: its version and
+  system, the lines of the host's log, its errors, panics and the line of a fault, each as it happens. The log of the run before is kept as
+  `btm.previous.log`. A program started while another runs writes `btm-2.log` and so on, up to `btm-4.log`, each with its own previous log, so
+  that no log is written by two. A log holds at most 1 MiB of ordinary lines and 64 KiB more of errors, a line at most 4096 bytes. It holds no
+  invite or reply code, no value of `--secret` and no IPv4 address. A log that can't be written is no error. The environment variable
+  `BTM_HOST_LOG` names a file that is written in its place, in any run: it is added to, with no limit.
+- **For tests.** With `BTM_ERROR_BOX_FILE` set, the title and the text of the box are added to that file and no box is shown, whatever standard
+  error is.
 
 ## 5. Exactness
 

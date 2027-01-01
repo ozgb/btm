@@ -28,6 +28,7 @@ unsafe fn text(p: *const c_char) -> Option<String> {
 
 /// End the program: stop all sound, end the music, give up the pointer and the window, and exit with `code`.
 pub fn end_program(code: i32) -> ! {
+    crate::errorbox::wait_for_box();
     close_program();
     std::process::exit(code)
 }
@@ -90,6 +91,9 @@ pub unsafe extern "C" fn host_message(
 pub unsafe extern "C" fn host_fatal(owner: *mut c_void, title: *const c_char, body: *const c_char) {
     if !body.is_null() {
         host_message(owner, title, body, 1);
+        if let Some(why) = text(body) {
+            crate::errorbox::fatal(&why);
+        }
     }
     end_program(1)
 }

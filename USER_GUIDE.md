@@ -543,7 +543,7 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 
 ## If something goes wrong
 
-- **"no game directory"**: check `--game`, `TA_DIR` or `game_dir`. The directory must exist.
+- **"btm can't find your Total Annihilation folder"** (or "no game directory"): check `--game`, `TA_DIR` or `game_dir`. The directory must exist.
 - **A setting has no effect**: run `--check-config`, and look for a flag that overrides it.
 - **A mod doesn't load**: run `--check-mods` with the same mod flags. It names the mod and what is wrong.
 - **F10 does nothing**: no mod with client scripts or shaders is loaded, or a dialog or the chat line is open.
@@ -551,4 +551,21 @@ The full rules are in the specs: [mods.md](specs/mods.md) for the manifest, [cli
 - **A mod's shader does nothing**: it needs `--gpu-renderer` and `--mod-shaders`. The terminal that btm was started from says when a shader is off, and why, and which graphics adapter the shaders run on. On a PC with two, `--graphics-card fast` gives heavy shaders the faster one.
 - **A match between people fails**: see [docs/multiplayer.md](docs/multiplayer.md#if-something-goes-wrong).
 
-When you report a problem, include the line that `--version` prints.
+### When btm ends with an error
+
+On Windows btm says why in a message box. It also writes a log on every system, which you can read afterwards:
+
+| System | The log |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\btm\btm.log` (paste that into the address bar of File Explorer) |
+| Linux | `~/.local/share/btm/btm.log` |
+| macOS | `~/Library/Application Support/btm/btm.log` |
+
+The log of the run before is `btm.previous.log` beside it: if you have started btm again since the problem, that is the one. Two btm
+programs that run at the same time write a log each, the second as `btm-2.log`.
+
+When you report a problem, send the log and say what you were doing. Its first line says which version you run, as `--version`
+prints it. The log holds no invite codes and no IP addresses, but it can hold the names of your folders, your user name among them.
+
+There is no box when you closed the window or left the match yourself, when btm-lobby started btm (the lobby says what happened itself), with `--headless` or `--net-out`, or with btm's error
+output sent to a file.
