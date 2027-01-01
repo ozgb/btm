@@ -88,6 +88,7 @@ records over (section 4.5); the kinds, their arguments and the order that counts
   | `loader`, `fuel` | section 4.8 for how the run ends, and `specs/engine-core-transition.md`, section 2, for the checks |
   | `host` | `specs/engine-core-transition.md`, section 4.4 |
 | `engine_setup` | section 4.1, "The setup and the load" (the host side of `Setup` and `Next`, and the vectors' call forms), and section 4.7 for `fscan` and `ftol`; what the module decides is `specs/engine.md`, sections 4.11 and 4.12 |
+  | `map_setup` | section 4.10 (the core's side: the made match and the two slots' reports); what the slots do is `specs/map.md` |
   | `files` | the files service, `kit:docs/files-gate.md` |
 
   The gate's verdict covers every group, `loader`, `fuel` and `host` included: a core fails the gate when any
@@ -503,6 +504,20 @@ this one (`kit:docs/module-abi.md`, section 4.1). It refuses by rule version 1 w
 whatever it holds. The fixture manifests of the `loader` group, `kit:reference/core/loader/nan_any.json` and
 `kit:reference/core/loader/base.json`, have none, and no vector gives a `nan` entry of another version or form. Rewriting a module at load to make its NaNs canonical is scaffolding:
 a core drops it once every module it loads is built with the pass.
+
+### 4.10 The map setup vectors
+
+The `map_setup` group (`kit:docs/core-gate.md`, "map_setup") sets up one made match and runs the map module's two setup slots on it, `AllocateBuckets` and `FreeBuckets` (`kit:docs/module-abi.md`, section 18.9). The core hosts the map module as it hosts any module, and the slots do what `specs/map.md` says; the core's part is the match it makes, the run of the slots, and the report. Every vector starts with a `grid` call, and a group it does not answer is a vector that fails whole (status `failed`, not `differs`).
+
+- **`grid`** (width, height, baseX, baseY, sea, heights) answers `null`. The core makes a new match with no buckets: a map of `width` by `height` cells (1 to 4096 each) held by `Game.cells`, `Game.baseX`, `Game.baseY` and `Game.seaLevel` as given, and the `high` byte of each cell, in row order, from `heights` (two lowercase hex digits for each of the `width * height` cells, or `-` for all 0). Every other field of the block and of the cells is 0.
+- **`allocate`** (with no argument, or `hash`) runs `AllocateBuckets` once and answers the report below. **`free`** runs `FreeBuckets` once and answers the same report.
+- **The report** is a JSON object with the keys `allocs`, `width`, `height`, `count`, `widthFixed`, `heightFixed`, `overflow` and `buckets`, in that order:
+  - `allocs` lists the `SimAlloc` and `SimFree` calls the slot made, in order, as `["alloc", size]` and `["free", size]` (a free names the size its allocation had);
+  - `width`, `height` and `count` are the numbers of the bucket grid in the block after the slot, as the block holds them (the fields `width_142a3`, `height_142a7` and the word after them), and `widthFixed` and `heightFixed` the next two words, as signed integers;
+  - `overflow` is the 10 bytes of the overflow bucket (`Game.overflowBucket`) as 20 lowercase hex digits, or `null` when there is none;
+  - `buckets` is the `count` records of 10 bytes that `Game.cells_1429f` holds, as lowercase hex, or `null` when there are none; with `hash` it is `fnv1a64:` and the 16 lowercase hex digits of the 64-bit FNV-1a hash (offset basis 0xcbf29ce484222325, prime 0x100000001b3) of those `count * 10` bytes.
+
+The vectors need no game directory. A module that does what `specs/map.md` says for the slots gives the stored reports; the grid's size and the records are that module's (and not judged beyond these vectors), and no vector judges that a core calls `FreeBuckets` at the match end (`kit:docs/core-gate.md`, "map_setup"). A `baseX` or `baseY` of 32656 or more is not judged.
 
 ## 5. Exactness
 
