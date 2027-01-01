@@ -2215,6 +2215,51 @@ fn a_script_reads_the_wind_and_the_tides() {
 }
 
 #[test]
+fn finish_moves_ends_only_a_last_move_that_stands_near_its_goal() {
+    let _one = lock();
+    // the match script's own API, made of tables: unit 1 stands near its goal, 2 far from it, 3 has an order queued behind the move,
+    // 4 has an order of another kind, 5 still walks, 6 gets another goal at tick 50, 7's change is refused once, and 8 gets the same goal
+    // again at tick 50
+    let stub = "local frame, done, tick = nil, {}, 0
+        local refuse = true
+        local goal6, given8 = 100, 1
+        Mod = {setting = function(n) return ({6, 90})[n] end,
+          on = function(_, fn) frame = fn end,
+          change = function(name, f)
+            assert(name == 'ORDERS_CANCEL' and f.type == 26)
+            if f.unit == 7 and refuse then refuse = false return nil end
+            done[#done + 1] = f.unit .. '@' .. tick
+            return 1
+          end}
+        local x5 = 100
+        Read = {units = function()
+            return {1, 2, 3, 4, 5, 6, 7, 8}, {150, 500, 150, 150, x5, 150, 150, 150}, {100, 100, 100, 100, 100, 100, 100, 100}
+          end,
+          order = function(unit, n)
+            if n == 2 then return unit == 3 and 26 or nil end
+            return unit == 4 and 3 or 26, unit == 6 and goal6 or 100, 100, unit == 8 and given8 or 1
+          end}\n";
+    let driver = "\nClient.on('frame', function()
+          for t = 0, 150, 10 do
+            tick = t
+            x5 = 100 + (t // 10) % 2 * 20
+            if t == 50 then goal6, given8 = 110, 50 end
+            frame(t)
+          end
+          error(table.concat(done, ' '), 0)
+        end)";
+    let main = include_str!("../../../../mods/finish-moves/main.lua");
+    let digest = crate::mods::hex(&crate::mods::sha256(main.as_bytes()));
+    assert!(include_str!("../../../../mods/finish-moves/mod.json").contains(&digest), "mods/finish-moves/mod.json names main.lua by its digest, {digest}");
+    // the script in a block of its own, so that the driver reaches only the stubs
+    let script = format!("{stub}do\n{main}\nend{driver}");
+    let mut g = Game::new(&[&script]);
+    g.input(&[]);
+    // unit 7's refused change is asked again at the next look; the stubs' units stay in the list, so each stands anew after its change
+    assert_eq!(g.said(0), ["1@90 7@100 6@140 8@140"]);
+}
+
+#[test]
 fn snap_puts_an_extractor_on_the_whole_of_a_deposit_or_leaves_it() {
     let _one = lock();
     // deposits (west, north, size, metal of a cell) on ground with a little metal; no site is valid on column 60 or beyond, where the

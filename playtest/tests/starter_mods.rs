@@ -1,5 +1,5 @@
-//! The starter mods of `mods/starters` load and do what `docs/modding.md` says, on made game data (`made-data`), and so does the
-//! example `mods/pads`.
+//! The starter mods of `mods/starters` load and do what `docs/modding.md` says, on made game data (`made-data`), and so do the
+//! examples `mods/pads` and `mods/finish-moves`.
 #![cfg(all(feature = "mods", feature = "jit"))]
 use engine_core::mods::{hex, sha256};
 use std::path::{Path, PathBuf};
@@ -127,6 +127,43 @@ fn the_match_starter_pays_and_pays_more_for_kills() {
     let gains: Vec<(i32, i32)> = metal.windows(2).map(|w| (w[1].0, w[1].1 - w[0].1)).filter(|(_, gain)| *gain >= 50).collect();
     assert!(gains.iter().map(|g| g.0).eq((1..=6).map(|i| 60 * i)), "paid at the wrong ticks: {gains:?}");
     assert_eq!(gains.iter().filter(|g| g.1 >= 350).count(), 1, "one unit was destroyed: {gains:?}");
+}
+
+/// Sends each of RED's carts to one spot, says at each tick the kind of its first order, and at the end how far from the spot it is.
+const GATHER: &str = "Client.on('frame', function()
+  local units, orders, far = View.units({'id', 'type', 'own', 'x', 'z', 'order'}), {}, {}
+  for i = 1, units.n do
+    if units.own[i] and UnitDefs[units.type[i]].unitname == 'REDCART' then
+      if Client.tick() == 10 then Order.give({units.id[i]}, 2, 1400, 0, 1100) end
+      orders[#orders + 1] = units.order[i]
+      far[#far + 1] = math.max(math.abs(units.x[i] - 1400), math.abs(units.z[i] - 1100)) // 1
+    end
+  end
+  Client.log(table.concat(orders, ' ') .. ' | ' .. table.concat(far, ' '))
+end)";
+
+#[test]
+fn a_move_to_a_taken_spot_ends_with_finish_moves_alone() {
+    let dir = Dir::new("finish");
+    let (mods, probe) = (dir.add("finish-moves"), dir.probe(GATHER));
+    let scenario = "spawn 5 0 REDCART 1300 1100\nspawn 5 0 REDCART 1240 1100\nspawn 5 0 REDCART 1300 1040\n";
+    let play = |run: &str, args: &[&str]| -> Vec<Vec<Vec<i32>>> {
+        let (said, _) = dir.play(run, scenario, "", &[args, &["--client-mod", &probe]].concat());
+        assert!(!said.contains("Finish Moves"), "{said}");
+        let numbers = |part: &str| part.split_whitespace().map(|n| n.parse().unwrap()).collect();
+        said.lines().filter_map(|l| l.strip_prefix("Probe: ")).map(|l| l.split('|').map(numbers).collect()).collect()
+    };
+    let moving = |ticks: &[Vec<Vec<i32>>]| ticks.last().unwrap()[0].iter().filter(|kind| **kind == 26).count();
+    let without = play("without", &[]);
+    assert_eq!(moving(&without), 2, "one cart has the spot, and the others go on trying: {:?}", without.last());
+    let with = play("with", &["--mod-set", &mods, "--mod-setting", "1:patience=90"]);
+    assert_eq!(moving(&with), 0, "{:?}", with.last());
+    // up to the first end the two matches are one
+    let same = without.iter().zip(&with).take_while(|(a, b)| a == b).count();
+    assert!(same > 100, "an order ended after {same} ticks");
+    assert!(with.last().unwrap()[1].iter().all(|far| *far <= 96), "{:?}", with.last());
+    let patient = play("patient", &["--mod-set", &mods, "--mod-setting", "1:patience=900"]);
+    assert_eq!(patient, without, "nothing has stood for 900 ticks yet");
 }
 
 /// Says at each tick how much energy RED has and where its first two carts are, and sends the first away once it has been moved.

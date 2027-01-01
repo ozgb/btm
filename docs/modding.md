@@ -203,6 +203,7 @@ In a match mod:
 | give metal, energy or a unit | `Mod.change` with `ECONOMY_INCOME` or `UNITS_CREATE` | [the reference](modding-reference.md#match-scripts-changes) |
 | make a player pay for something | `Player.energy` or `Player.metal` to see whether they can, and `Mod.change` with `ECONOMY_REQUEST` | [Pads](../mods/pads/main.lua) |
 | move, heal, destroy or order a unit | `Mod.change` with `UNITS_SET_POSITION`, `UNITS_SET_HEALTH`, `UNITS_KILL` or `ORDERS_COMMAND` | [Pads](../mods/pads/main.lua) |
+| end an order that will never be done, such as a move to a spot that friends stand on | `Read.order` and `Mod.change` with `ORDERS_CANCEL` | [Finish Moves](../mods/finish-moves/main.lua) |
 | keep a value during a match | `store` in the manifest, `Store.save` and `Store.load` | the walkthrough |
 | let people choose a number for the match | `settings` in the manifest, and `Mod.setting` | the walkthrough |
 | say who wins, and when the match ends | `MatchResult` | [who wins](modding-reference.md#who-wins) |
