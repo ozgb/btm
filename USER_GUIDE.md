@@ -359,6 +359,7 @@ No mods ship with btm. Its source has a few as examples, to try or to start your
 | [Glow](mods/glow/README.md) | `--client-mod` | Puts light around shots, explosions, flames and the brightest places of units, with shaders. How strong it is is in the [mod menu](#the-mod-menu). It needs `--gpu-renderer --mod-shaders` |
 | [Starters](mods/starters/README.md) | both | Two small mods to copy: the ranges of the selected units' weapons, and a regular payment of metal |
 | [Pads](mods/pads/README.md) | `--mod-set` | Two places on the map. A unit that stands on one is moved to the other, for some of its owner's energy |
+| [Right of Way](mods/right-of-way/README.md) | `--mod-set` | Your own units get past each other: they drive through each other when they meet head on in a narrow road, make room near a goal, and settle beside a spot that is taken |
 | [Rivals](mods/examples/rivals/main.lua) | `--mod-set` | Two AIs for computer players, `settler` and `raider`, to choose with [`--computers`](#matches-between-people) |
 | [TADR keys](mods/tadr-keys/README.md) | `--mod-set` | Gives unit and weapon keys of the TADR community patch their effect, for the mods that use them. Load it after those mods |
 
@@ -429,7 +430,7 @@ The main keys of the manifest are:
 | `parts` | yes | The mod's files (below). It may be empty |
 | `requires` | no | The versions of btm's interfaces the mod needs, such as `client_lua` |
 | `settings` | no | What players can set (below) |
-| `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit, the [rules in the manifest](docs/modding.md#rules-in-the-manifest), or `{"build_over_own_units": 1}`: you can place a building where only your own mobile units stand (the box is yellow there), and the builder sends them off |
+| `options` | no | Built-in options of the match, such as `{"sizes": {"max_units": 1500}}` for the unit limit, the [rules in the manifest](docs/modding.md#rules-in-the-manifest), `{"pass_own_units": 1}` to let a player's own units [get past each other](mods/right-of-way/README.md), or `{"build_over_own_units": 1}`: you can place a building where only your own mobile units stand (the box is yellow there), and the builder sends them off |
 | `hides` | no | Files and directories of the game's own data to leave out |
 | `hooks` | no | The game rules that the mod's scripts answer |
 | `computers` | no | The mod's AIs for computer players, up to 16, such as `[{"name": "raider", "title": "Raider"}]`: the name is for `--computers`, and the title is what people see. With `"player": "Raider"` its players have that name in the match in the place of their side's, up to 20 characters, and `"color": "4A1470"` is the colour that a lobby starts its seat with. btm 0.5.3 doesn't know these two and refuses a mod that has them. It goes with the hook `ComputerTurn` ([Adding an AI](docs/modding.md#adding-an-ai)) |

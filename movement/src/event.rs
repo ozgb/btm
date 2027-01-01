@@ -5,6 +5,7 @@ use crate::goal::{search, Goal, LITE_CHANGED};
 use crate::import::{allocate, free, path_cancel};
 use crate::steer;
 use crate::target::{path, report, set_altitude, Target};
+use crate::traffic;
 use btm_abi::{record, AiSearchGoal, BlockRef, Field, LiteGoal, OrderFx, PackedGoal, PathGoal, PatrolGoal, Unit, UnitMotion};
 
 record! {
@@ -229,6 +230,10 @@ pub fn apply_path(event: PathEvent, size: u32, waypoints: u32) -> Option<()> {
     let count = event.count().get();
     if count < 0 {
         return None;
+    }
+    if count == 0 && traffic::goes_on(goal) {
+        goal.flags().update(|flags| flags & !search::WANTS_ROUTE | search::CHANGED);
+        return Some(());
     }
     if count == 0 {
         report_no_route(goal.into());

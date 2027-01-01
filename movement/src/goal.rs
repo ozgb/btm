@@ -4,6 +4,7 @@ use crate::effect::Progress;
 use crate::import;
 use crate::math::ftol;
 use crate::target::{distance, heading_between, report, Place, Target};
+use crate::traffic;
 use btm_abi::{AiSearchGoal, BlockRef, LiteGoal, Order, OrderFx, PackedGoal, PathGoal, PatrolGoal, Record, Unit, UnitMotion};
 
 #[derive(Clone, Copy)]
@@ -69,7 +70,7 @@ pub struct PathRequest {
 }
 
 /// The place of a unit in the whole world units of a route.
-fn whole_pos(unit: Unit) -> [i16; 2] {
+pub fn whole_pos(unit: Unit) -> [i16; 2] {
     let [x, _, z] = unit.pos().get();
     [whole(x), whole(z)]
 }
@@ -201,6 +202,7 @@ fn give_search(goal: AiSearchGoal, target: Option<Target>) {
     let base = PathGoal::from(goal);
     import::path_cancel(reference(base));
     replace_target(base, target);
+    traffic::start_over(goal);
     let last = last_point(goal);
     let route_ends_in = |target: Target| last.is_some_and(|[x, y]| target.contains(x as i32 >> 4, y as i32 >> 4));
     let (has_route, wants_route) = match target {
@@ -262,6 +264,8 @@ fn tick_search(goal: AiSearchGoal, motion: UnitMotion) {
             goal.flags().update(|flags| flags | search::WANTS_ROUTE);
             ask(goal, Target::of(target));
         }
+    } else {
+        traffic::tick_without_target(goal);
     }
 }
 

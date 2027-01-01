@@ -90,6 +90,7 @@ fn report(args: &LaunchArgs, session: Session) -> Result<Report, String> {
     r.options.extend(largest(&set, "unit_number_delay", |m| m.unit_number_delay));
     r.options.extend(largest(&set, "no_allied_jamming", |m| m.no_allied_jamming));
     r.options.extend(largest(&set, "build_over_own_units", |m| m.build_over_own_units));
+    r.options.extend(largest(&set, "pass_own_units", |m| m.pass_own_units));
     let mut paths: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
     for (i, m) in set.mods.iter().enumerate() {
         for s in &m.manifest.cob_value_sets {

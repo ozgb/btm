@@ -302,6 +302,7 @@ pub const OPTION_SEARCH_STEPS: usize = 11;
 pub const OPTION_UNIT_NUMBER_DELAY: usize = 12;
 pub const OPTION_NO_ALLIED_JAMMING: usize = 13;
 pub const OPTION_BUILD_OVER_OWN_UNITS: usize = 14;
+pub const OPTION_PASS_OWN_UNITS: usize = 15;
 
 /// Resolves an input list (section 4.3): the mods with their settings, the data files, the module set, the hook handler
 /// order, the options record and the mod-set digest. `mod_set` is the match text's key, which the digest must equal.
@@ -359,6 +360,7 @@ pub fn resolve(list: &[Entry], store: &Store, base: &[Base], mod_set: Option<&Di
         options[OPTION_UNIT_NUMBER_DELAY] = options[OPTION_UNIT_NUMBER_DELAY].max(m.manifest.unit_number_delay);
         options[OPTION_NO_ALLIED_JAMMING] = options[OPTION_NO_ALLIED_JAMMING].max(m.manifest.no_allied_jamming);
         options[OPTION_BUILD_OVER_OWN_UNITS] = options[OPTION_BUILD_OVER_OWN_UNITS].max(m.manifest.build_over_own_units);
+        options[OPTION_PASS_OWN_UNITS] = options[OPTION_PASS_OWN_UNITS].max(m.manifest.pass_own_units);
     }
     let has_lua = mods.iter().any(|m| m.manifest.has_synced_lua());
     let mut r = Resolved { mods, modules, handlers, options, has_lua, encoding: Vec::new(), digest: [0; 32] };

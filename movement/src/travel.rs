@@ -4,6 +4,7 @@ use crate::effect::{self, Script};
 use crate::import;
 use crate::steer::{step, stop};
 use crate::target::{cell_of, centre};
+use crate::traffic;
 use btm_abi::{Player, Unit, UnitDef, UnitMotion};
 
 /// Of `UnitDef.flags1`: a unit that is carried no lower than the water line.
@@ -61,17 +62,40 @@ fn go(unit: Unit, motion: UnitMotion, def: UnitDef) {
     if cell == old_cell && same_mode {
         return effect::move_to(unit, pos);
     }
+    let gets_past = traffic::is_on(def);
+    let mut slid = None;
     if follow(unit.player().get()).is_some_and(checks_map) {
-        let fits = import::can_place(def, unit.id().get() as i32, &cell, mode.get() as i32) != 0;
+        let mut fits = import::can_place(def, unit.id().get() as i32, &cell, mode.get() as i32) != 0;
+        if !fits && gets_past {
+            fits = traffic::passes(unit, motion, def, cell);
+            if !fits {
+                slid = traffic::slide(unit, def, cell);
+                fits = slid.is_some();
+            }
+        }
         motion.flags().update(|flags| if fits { flags & !BLOCKED } else { flags | BLOCKED });
-    }
-    if !is_blocked(motion) {
-        return effect::change_cell(unit, pos, cell, mode);
     }
     let [x, z] = centre(old_cell, footprint);
     // Not `clamp`: the bounds wrap at 32 bits and may cross, which `clamp` makes a panic.
-    pos[0] = pos[0].max(x.wrapping_sub(STRAY)).min(x.wrapping_add(STRAY));
-    pos[2] = pos[2].max(z.wrapping_sub(STRAY)).min(z.wrapping_add(STRAY));
+    let keep_in = |along: i32, middle: i32| along.max(middle.wrapping_sub(STRAY)).min(middle.wrapping_add(STRAY));
+    if !is_blocked(motion) {
+        if gets_past {
+            traffic::moved_on(motion);
+        }
+        if let Some(slid) = slid {
+            if slid[0] == old_cell[0] {
+                pos[0] = keep_in(pos[0], x);
+            } else {
+                pos[2] = keep_in(pos[2], z);
+            }
+        }
+        return effect::change_cell(unit, pos, slid.unwrap_or(cell), mode);
+    }
+    if gets_past {
+        traffic::hold_up(unit, motion, cell);
+    }
+    pos[0] = keep_in(pos[0], x);
+    pos[2] = keep_in(pos[2], z);
     let half = def.max_velocity().get() / 2;
     if motion.speed().get() > half {
         motion.speed().set(half);

@@ -291,7 +291,7 @@ The 16 words at offset 64 hold every built-in option of the set, combined as sec
 | 12 | `unitNumberDelay` | the ticks a dead unit's number stays unused, 1 to 18000 (`specs/units.md`, "The unit number delay"); 0, none |
 | 13 | `noAlliedJamming` | 1 when allies' jammers don't act on the viewing player's sensors (`specs/los_radar.md`, `UpdateSensorRadarAndCloak`); else 0 |
 | 14 | `buildOverOwnUnits` | 1 when a building may be placed where only mobile units of the player's own stand (`specs/client-lua.md`, section 4.7, "Building over your own units"); else 0 |
-| 15 | | reserved: 0 |
+| 15 | `passOwnUnits` | 1 when the units of a player get past each other (`specs/movement.md`, section 4, "Units that get past each other"); else 0 |
 
 What each set answers is `specs/scripts.md`. With the base set both toggles are off: there is no region, and a module
 that finds `g_modRegion` 0 behaves as if every word of this record but `optionsVersion` were 0.
@@ -611,7 +611,7 @@ The module set is every module that plays the logic or answers hooks, each by na
 
 - the base modules of the build: the modules of the modules' manifest other than `presentation`, each with the digest
   of the file the build carries. With a set other than the base set, the **mods builds** of scripts, units, weapons,
-  targeting, orders, economy, features, los_radar, players and ai are the ones that run, and the module set names their digests: each is the module's build with the
+  targeting, orders, economy, features, los_radar, movement, players and ai are the ones that run, and the module set names their digests: each is the module's build with the
   `mods` feature, whose manifest entry is its plain entry with the additions its spec gives (`g_modRegion`, and for a
   module that raises hooks `g_hookWords`, the `hooks` major, `hooks.Raise` and `raises`; `specs/hooks.md`, section 2).
   The base set names the plain modules, and runs them, but for the mods build of los_radar in a match whose teams share their
@@ -644,10 +644,12 @@ It may also hold these keys, whose word of the options record is the largest val
 - `unit_number_delay`, an integer from 0 to 18000: the ticks a dead unit's number stays unused (`unitNumberDelay`);
 - `no_allied_jamming`, 0 or 1: 1 keeps allies' radar and sonar jammers from acting on your sensors (`noAlliedJamming`);
 - `build_over_own_units`, 0 or 1: with 1 a building may be placed where only mobile units of the player's own stand, and the builder's order sends them off
-  the site (`buildOverOwnUnits`, `specs/client-lua.md`, section 4.7, "Building over your own units").
+  the site (`buildOverOwnUnits`, `specs/client-lua.md`, section 4.7, "Building over your own units");
+- `pass_own_units`, 0 or 1: with 1 a player's own units change places, go through each other head on and settle beside a taken spot
+  (`passOwnUnits`, `specs/movement.md`, section 4, "Units that get past each other").
 
 They change a match as `specs/engine-play.md`, section 4.14, `specs/units.md`, "The unit number delay", and
-`specs/los_radar.md`, `UpdateSensorRadarAndCloak`, say, and nothing else can: no key of the match text, launch argument or option of
+`specs/los_radar.md`, `UpdateSensorRadarAndCloak`, and the two sections named above say, and nothing else can: no key of the match text, launch argument or option of
 the battle room sets them, so a match of the base set always has 3.1c's. Any other key, of `options` or of `sizes`, makes the mod refused, as an
 option this btm doesn't support. `mods/examples/large-armies/` is an example.
 
@@ -876,9 +878,9 @@ client mod's too (`specs/client-lua.md`, section 4.10). A mod that wants finer s
 
 ### 4.18 The reference mods
 
-Six mods with synced parts live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
+Seven mods that change a match live in btm's own repository, in its `mods` folder, as examples of the formats of this spec: **TADR keys**,
 in `mods/tadr-keys/`, an example of the COB value sets, in `mods/examples/cob-values/`, one of a higher unit limit, in
-`mods/examples/large-armies/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, one that finds units with
+`mods/examples/large-armies/`, one that sets the option `pass_own_units` and nothing else, in `mods/right-of-way/`, one of changes by name (`specs/lua.md`, section 4.11), in `mods/pads/`, one that finds units with
 the unit grid, in `mods/examples/near-units/` (`specs/lua-read.md`), and one of two AIs that play computer players, in `mods/examples/rivals/`. They are not part of the
 base set and play only when a session's list names them. What the TADR keys mod does is observable, so it is stated
 here. A weapon key is **on** when its value reads, by Lua's `tonumber`, as a number other than 0. A weapon or unit type without a
@@ -938,7 +940,7 @@ error stream; an error in the arguments is written there too. Without `--json` i
   `client_mods`: the player's, each with `digest`, `name` and `version`; `options` and `warnings`, below;
 - when it is refused, `ok`: `false` and `error`: the line.
 
-A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units`, `search_steps`, `unit_number_delay`, `no_allied_jamming` and `build_over_own_units` (a mod that sets 0 is not listed) are each
+A mod is named in `options` and `warnings` by its place in the set, from 1. `options` has a key only for an option that a mod sets: `max_units`, `search_steps`, `unit_number_delay`, `no_allied_jamming`, `build_over_own_units` and `pass_own_units` (a mod that sets 0 is not listed) are each
 `{"value": V, "from": N, "overrides": [{"mod": M, "value": W}, ...]}`, with the value the match has, the first mod that asks for it, and every mod that asks for
 less; `cob_value_sets` is a list of `{"set": S, "mods": [N, ...]}`, the mods that turn each set on.
 
