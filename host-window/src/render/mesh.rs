@@ -9,6 +9,7 @@ use btm_raster::raster::{Renderer, COLOURS};
 
 use super::atlas::Atlas;
 use super::bytes::Bytes;
+use super::models::Moved;
 
 pub const FLAT: u32 = 0x8000_0000;
 pub const NONE: u32 = u32::MAX;
@@ -24,6 +25,8 @@ pub struct Mesh {
     /// Per piece: its first vertex among the model's, and its number of faces.
     pub first_vertex: Vec<u32>,
     pub face_count: Vec<u32>,
+    /// Per piece: the first one of its name, which a field of that name is of.
+    first_named: Vec<usize>,
     /// How high it reaches above its place while its pieces are as the file has them.
     pub top: f32,
 }
@@ -184,7 +187,8 @@ impl Meshes {
         let end = (self.indices.len() / 4) as u32;
         self.indices.u32s(&edges);
         self.changed = true;
-        Mesh { faces, all_faces: start..end, all_edges: end..(self.indices.len() / 4) as u32, first_vertex, face_count, top: top as f32 / 65536.0 }
+        let first_named = model.pieces.iter().enumerate().map(|(i, p)| model.find(&p.name).unwrap_or(i)).collect();
+        Mesh { faces, all_faces: start..end, all_edges: end..(self.indices.len() / 4) as u32, first_vertex, face_count, first_named, top: top as f32 / 65536.0 }
     }
 }
 
@@ -200,6 +204,10 @@ impl Place {
         let mut m = Place::HERE;
         // each step turns two of the coordinates
         for (angle, u, w) in [(a[0], 0, 1), (a[2], 1, 2), (a[1], 0, 2)] {
+            // most pieces are not turned
+            if angle as i16 == 0 {
+                continue;
+            }
             let (s, c) = (angle as i16 as f64 * K_TURN).sin_cos();
             let (s, c) = (s as f32, c as f32);
             let (ru, rw) = (m.0[u], m.0[w]);
@@ -231,37 +239,65 @@ impl Place {
     }
 }
 
-/// The pieces of an item as the shader takes them, in the model's order, all turned by `whole`; the number of faces.
-pub fn place_pieces(out: &mut Bytes, model: &Model, mesh: &Mesh, it: &MItem, whole: Option<&Place>) -> u32 {
+/// The lists of `place_pieces`, kept from one model to the next.
+#[derive(Default)]
+pub struct Placing {
+    /// Per piece of the model: which field of the item is its.
+    field: Vec<Option<usize>>,
+    /// The pieces in the order of the fields.
+    drawn: Vec<usize>,
+    /// Per piece: the number of faces drawn before its own.
+    first: Vec<u32>,
+    places: Vec<Place>,
+}
+
+impl Mesh {
+    /// The piece that a field of this name is of, `model.find`'s. The fields are nearly always in the order of the pieces, one way or the
+    /// other, so it is looked for beside the one before it first.
+    fn piece(&self, model: &Model, name: &str, before: Option<usize>) -> Option<usize> {
+        let beside = before.map_or([0, model.pieces.len().wrapping_sub(1)], |i| [i + 1, i.wrapping_sub(1)]);
+        let named = |i: &usize| model.pieces.get(*i).is_some_and(|p| p.name.eq_ignore_ascii_case(name));
+        beside.into_iter().find(named).map(|i| self.first_named[i]).or_else(|| model.find(name))
+    }
+}
+
+/// The pieces of an item as the shader takes them, in the model's order, all turned by `whole`; the number of faces. `now` is where the
+/// item is, if not where its words say.
+pub fn place_pieces(out: &mut Bytes, lists: &mut Placing, (model, mesh): (&Model, &Mesh), it: &MItem, now: Option<&Moved>, whole: Option<&Place>) -> u32 {
     let n = model.pieces.len();
-    let mut field = vec![None; n];
-    let mut drawn = Vec::with_capacity(n);
-    for f in &it.pieces {
-        if let Some(i) = model.find(&f.name) {
-            if field[i].is_none() {
-                field[i] = Some(f);
-                drawn.push(i);
-            }
+    let Placing { field, drawn, first, places } = lists;
+    field.clear();
+    field.resize(n, None);
+    drawn.clear();
+    let mut before = None;
+    for (k, f) in it.pieces.iter().enumerate() {
+        let Some(i) = mesh.piece(model, &f.name, before) else { continue };
+        before = Some(i);
+        if field[i].is_none() {
+            field[i] = Some(k);
+            drawn.push(i);
         }
     }
     // The last field's piece is drawn first, and the kept pieces before the live ones.
-    let mut first = vec![0; n];
+    first.clear();
+    first.resize(n, 0);
     let mut faces = 0;
     for kept in [true, false] {
         for &i in drawn.iter().rev() {
-            if field[i].is_some_and(|f| (f.flags & 2 != 0) == kept) {
+            if field[i].is_some_and(|k| (it.pieces[k].flags & 2 != 0) == kept) {
                 first[i] = faces;
                 faces += mesh.face_count[i];
             }
         }
     }
-    let mut places: Vec<Place> = Vec::with_capacity(n);
+    let turned = now.map_or(it.a, |now| now.a);
+    places.clear();
     for (i, piece) in model.pieces.iter().enumerate() {
-        let (t, m) = field[i].map_or(([0; 3], [0; 3]), |f| (f.t, f.m));
+        let [t, m] = field[i].map_or([[0; 3]; 2], |k| now.map_or([it.pieces[k].t, it.pieces[k].m], |now| now.pieces[k]));
         let mut a = [t[2], t[1], t[0]];
         if piece.parent.is_none() {
             for k in 0..3 {
-                a[k] = a[k].wrapping_add(it.a[k]);
+                a[k] = a[k].wrapping_add(turned[k]);
             }
         }
         let by = std::array::from_fn(|k| m[k] as f64 + piece.offset[k] as f64);
@@ -275,7 +311,7 @@ pub fn place_pieces(out: &mut Bytes, model: &Model, mesh: &Mesh, it: &MItem, who
         for row in &whole.map_or(place, |w| place.within(w)).0 {
             out.f32s(row);
         }
-        out.u32s(&[field[i].map_or(0, |f| f.flags as u32 & 3), first[i], 0, 0]);
+        out.u32s(&[field[i].map_or(0, |k| it.pieces[k].flags as u32 & 3), first[i], 0, 0]);
     }
     faces
 }

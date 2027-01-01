@@ -96,7 +96,7 @@ impl Pic2 {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct PField {
     pub name: String,
     pub flags: i32,
@@ -104,6 +104,7 @@ pub struct PField {
     pub m: [i32; 3],
 }
 
+#[derive(Clone)]
 pub struct MItem {
     pub model: String,
     pub x: i32,
@@ -138,6 +139,35 @@ fn spelled_name(s: &str) -> String {
     if s.is_ascii() && !s.contains('%') { s.to_string() } else { name_str(&decode_name(s)) }
 }
 
+/// A piece of an item: its name and seven numbers, with commas between. They are most of what a battle's frame has to be read.
+fn pfield(p: &str) -> Option<PField> {
+    let (name, rest) = p.split_once(',')?;
+    let b = rest.as_bytes();
+    let (mut n, mut from) = ([0; 7], 0);
+    for (k, n) in n.iter_mut().enumerate() {
+        let below = b.get(from) == Some(&b'-');
+        let first = from + below as usize;
+        let (mut at, mut v) = (first, 0);
+        while let Some(d @ b'0'..=b'9') = b.get(at).filter(|_| at < first + 9) {
+            v = v * 10 + (d - b'0') as i32;
+            at += 1;
+        }
+        if at > first && matches!(b.get(at), None | Some(b',')) {
+            *n = if below { -v } else { v };
+        } else {
+            // a long one, or none
+            at = rest[from..].find(',').map_or(b.len(), |i| from + i);
+            *n = pnum(&rest[from..at]);
+        }
+        if at == b.len() && k < 6 {
+            return None;
+        }
+        from = at + 1;
+    }
+    let [flags, tx, ty, tz, mx, my, mz] = n;
+    Some(PField { name: spelled_name(name), flags, t: [tx, ty, tz], m: [mx, my, mz] })
+}
+
 pub fn parse_mitem(f: &[&str]) -> Option<MItem> {
     if f.len() < 17 {
         return None;
@@ -147,19 +177,7 @@ pub fn parse_mitem(f: &[&str]) -> Option<MItem> {
     let light = [light.next()?, light.next()?, light.next()?];
     // no list is made of an item's fields: there are some hundred models a frame, of a dozen pieces each
     let mut pieces = Vec::with_capacity(f.len() - 17);
-    for p in &f[17..] {
-        let mut fields = p.split(',');
-        let q: [Option<&str>; 8] = std::array::from_fn(|_| fields.next());
-        let [Some(name), Some(flags), Some(tx), Some(ty), Some(tz), Some(mx), Some(my), Some(mz)] = q else {
-            continue;
-        };
-        pieces.push(PField {
-            name: spelled_name(name),
-            flags: pnum(flags),
-            t: [pnum(tx), pnum(ty), pnum(tz)],
-            m: [pnum(mx), pnum(my), pnum(mz)],
-        });
-    }
+    pieces.extend(f[17..].iter().filter_map(|p| pfield(p)));
     Some(MItem {
         model: name_str(&decode_name(f[1])).to_ascii_lowercase(),
         x: pnum(f[2]),
@@ -1476,6 +1494,27 @@ fn own_plane(t: &mut Target, clip: &Clip, c: &[u8], own: &[u8], w: i32, h: i32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_piece_is_read_as_its_words_are() {
+        let by_words = |p: &str| {
+            let f: Vec<&str> = p.split(',').collect();
+            let n = |i: usize| pnum(f[i]);
+            (f.len() >= 8).then(|| (name_str(&decode_name(f[0])), n(1), [n(2), n(3), n(4)], [n(5), n(6), n(7)]))
+        };
+        let numbers = ["0", "7", "-1", "65535", "-2147483648", "2147483647", "999999999", "1000000000", "4294967297", "-", "", "+5", "x", "1x", "-0", "007", "99999999999999999999"];
+        let mut read = 0;
+        for (i, a) in numbers.iter().enumerate() {
+            for b in numbers {
+                for p in [format!("base,{a},{b},{a},0,{b},1,{a}"), format!("a%20b,1,{b},2,3,4,{a},{b},9,{a}"), format!("gun,{a},1,2,3,4,{b}"), format!("{b},{a}"), format!("é,{a},0,0,0,0,{b},")] {
+                    let got = pfield(&p).map(|f| (f.name, f.flags, f.t, f.m));
+                    assert_eq!(got, by_words(&p), "{p}");
+                    read += got.is_some() as usize;
+                }
+            }
+            assert!(read > i);
+        }
+    }
 
     #[test]
     fn an_items_fields_and_pieces_are_read_as_they_are_spelled() {

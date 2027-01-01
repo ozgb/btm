@@ -23,6 +23,10 @@ pub enum Kind {
     Wire,
     /// Behind what is there, as far as that lets it through.
     Fill,
+    /// `Opaque` of the map's tiles alone.
+    Terrain,
+    /// `Model` of one that lets nothing through and has nothing out of the ordinary: no other colours, no bands and nothing cut off.
+    ModelPlain,
     /// `ModelNearest` of a see-through model, where a shader reads what lies over the world (`WithMore` alone).
     ModelOver,
 }
@@ -219,6 +223,8 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         _ => ["over_fs", "over_fs", "gray_fs", "mesh_fs", ""],
     };
     let [lighten_fs, shadow_fs, wire_fs] = if more.units { ["lighten_mark_fs", "shadow_mark_fs", "wire_mark_fs"] } else { ["lighten_fs", "shadow_fs", "wire_fs"] };
+    // these two have shaders of their own where the colour is all that is drawn
+    let (terrain_fs, plain_fs, plain_blend) = if more == Reads::default() { ("terrain_fs", "mesh_plain_fs", None) } else { (opaque_fs, mesh_fs, over) };
     let mut kinds = vec![
         (Kind::Over, make(over_fs, false, over, all, flat, triangles)),
         (Kind::Opaque, make(opaque_fs, false, None, all, flat, triangles)),
@@ -231,6 +237,8 @@ fn kinds(device: &wgpu::Device, layouts: [&wgpu::PipelineLayout; 2], text: &'sta
         (Kind::Shadow, make(shadow_fs, true, over, all, Some((C::Greater, true)), triangles)),
         (Kind::Wire, make(wire_fs, true, over, all, Some((C::GreaterEqual, false)), lines)),
         (Kind::Fill, make("over_fs", false, behind, all, flat, triangles)),
+        (Kind::Terrain, make(terrain_fs, false, None, all, flat, triangles)),
+        (Kind::ModelPlain, make(plain_fs, true, plain_blend, all, Some((C::GreaterEqual, true)), triangles)),
     ];
     if more.units {
         kinds.push((Kind::ModelOver, make("mesh_mark_fs", true, over, all, Some((C::Equal, false)), triangles)));

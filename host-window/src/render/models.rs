@@ -2,7 +2,7 @@
 
 use btm_raster::formats::Model;
 use btm_raster::items::pair;
-use btm_raster::model::{parse_mitem, pose, rot, whole, BuildBands, MItem};
+use btm_raster::model::{parse_mitem, pose, rot, whole, BuildBands, MItem, PField};
 use btm_raster::raster::{decode_name, name_str, pnum, Renderer};
 use std::rc::Rc;
 
@@ -103,6 +103,12 @@ impl Item {
         self.alpha < 1.0 || self.paint.above_alpha < 1.0
     }
 
+    /// It lets nothing through and has nothing out of the ordinary, `Kind::ModelPlain`.
+    fn plain(&self) -> bool {
+        let p = &self.paint;
+        self.alpha == 1.0 && self.bits & (BUILDING | HOVER) == 0 && p.tint == 0 && p.split == f32::MAX && p.more & (UNSEEN | DENSE) == 0
+    }
+
     fn hidden(&self) -> bool {
         self.alpha == 0.0 && (self.paint.split == f32::MAX || self.paint.above_alpha == 0.0)
     }
@@ -111,6 +117,47 @@ impl Item {
     fn any(&self, alpha: impl Fn(f32) -> bool) -> bool {
         alpha(self.alpha) || self.paint.split != f32::MAX && alpha(self.paint.above_alpha)
     }
+}
+
+/// Where an item is, if not where its words say: its place, its turn, and the turn and the place of each of its fields. The rest of it is
+/// as they say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moved {
+    pub w: [i32; 3],
+    pub a: [i32; 3],
+    pub pieces: Vec<[[i32; 3]; 2]>,
+}
+
+/// The light on a structure's vertices, and what it was made from. It stays the same from picture to picture until a piece moves.
+pub(super) struct Lit {
+    model: Rc<Model>,
+    light: [f32; 3],
+    a: [i32; 3],
+    pieces: Vec<PField>,
+    rows: Vec<f32>,
+}
+
+/// The most structures whose light is kept.
+const MOST_LIT: usize = 4096;
+
+impl Lit {
+    fn is_of(&self, model: &Rc<Model>, it: &MItem, now: Option<&Moved>) -> bool {
+        Rc::ptr_eq(&self.model, model)
+            && self.light == it.light
+            && self.a == now.map_or(it.a, |now| now.a)
+            && match now {
+                None => self.pieces == it.pieces,
+                Some(now) => self.pieces.len() == it.pieces.len() && self.pieces.iter().zip(&it.pieces).zip(&now.pieces).all(|((l, f), at)| [l.t, l.m] == *at && l.flags == f.flags && l.name == f.name),
+            }
+    }
+}
+
+/// The item where it is now.
+fn moved(it: &MItem, now: &Moved) -> MItem {
+    let mut it = it.clone();
+    (it.w, it.a) = (now.w, now.a);
+    it.pieces.iter_mut().zip(&now.pieces).for_each(|(p, at)| [p.t, p.m] = *at);
+    it
 }
 
 /// A cargo as it is drawn.
@@ -155,6 +202,7 @@ impl GpuRenderer {
         // one that says what lies over the world, and has no height, leaves the rest
         let over = kind == Kind::ModelNearest && it.bits >> 16 == 0 && it.bits >> 12 != 0;
         let kind = if over { Kind::ModelOver } else { kind };
+        let kind = if kind == Kind::Model && it.plain() { Kind::ModelPlain } else { kind };
         self.put_blacks();
         let n = (self.items.len() / ITEM) as u32;
         self.items.f32s(&[it.origin[0] + self.by[0], it.origin[1] + self.by[1], it.z_add, slice as f32]);
@@ -168,7 +216,7 @@ impl GpuRenderer {
         self.items.f32s(&[p.above_alpha, p.split, p.up[0], p.up[1], p.up[2]]);
         self.items.u32s(&[p.more]);
         self.items.f32s(&[p.bend[0], p.bend[1], 0.0, 0.0]);
-        self.steps.push(Step::Mesh(kind, faces, n));
+        self.on.steps.push(Step::Mesh(kind, faces, n));
         self.drew(it.clip);
     }
 
@@ -183,18 +231,30 @@ impl GpuRenderer {
         let no_picture = it.cache == b'-' && !it.has('s') && !it.has('z');
         let own = (!it.has('z') && it.build.to_bits() == 0) || no_picture;
         let uses = !no_picture && it.cache != b'n' && it.cache != b'-';
-        let no_depth = match self.has_depth.get(&it.key) {
-            Some(d) if uses => !d,
+        let kept = self.has_depth.get_mut(&it.key);
+        let no_depth = match &kept {
+            Some(d) if uses => !**d,
             _ => own,
         };
         if !no_picture && it.cache != b'-' {
-            self.has_depth.insert(it.key.clone(), !no_depth);
+            match kept {
+                Some(d) => *d = !no_depth,
+                None => {
+                    self.has_depth.insert(it.key.clone(), !no_depth);
+                }
+            }
         }
         Path { no_picture, no_depth }
     }
 
-    fn lights_of(&mut self, r: &Renderer, model: &Model, mesh: &Mesh, it: &MItem, place: Option<&Place>) -> u32 {
+    fn lights_of(&mut self, r: &Renderer, model: &Rc<Model>, mesh: &Mesh, it: &MItem, now: Option<&Moved>, place: Option<&Place>) -> u32 {
         let start = (self.lights.len() / 4) as u32;
+        if let Some(lit) = self.lit.get(&it.key).filter(|l| place.is_none() && l.is_of(model, it, now)) {
+            self.lights.f32s(&lit.rows);
+            return start;
+        }
+        let there = now.map(|now| moved(it, now));
+        let it = there.as_ref().unwrap_or(it);
         let vertices: usize = model.pieces.iter().map(|p| p.verts.len()).sum();
         let mut rows = vec![15.0; vertices];
         let mut posed = pose(model, it);
@@ -207,6 +267,12 @@ impl GpuRenderer {
             }
         }
         self.lights.f32s(&rows);
+        if place.is_none() {
+            if self.lit.len() >= MOST_LIT {
+                self.lit.clear();
+            }
+            self.lit.insert(it.key.clone(), Lit { model: model.clone(), light: it.light, a: it.a, pieces: it.pieces.clone(), rows });
+        }
         start
     }
 
@@ -223,24 +289,35 @@ impl GpuRenderer {
         self.mesh_step(Kind::Wire, mesh.all_edges.clone(), &wire, slice);
     }
 
-    /// A `model` operation on the screen, with the `cargo` ones that follow it.
+    /// A `model` operation on the screen, with the `cargo` ones that follow it, by their words.
     pub fn model(&mut self, r: &mut Renderer, tk: &[&str], tick: i32, cargos: &[Vec<&str>]) {
         if tk.len() < 6 {
             return;
         }
-        let clip = self.cut_of(std::array::from_fn(|i| pnum(tk[2 + i])));
-        let mut posed = std::mem::take(&mut self.posed);
-        let Some(it) = posed.first_mut().and_then(Option::take).or_else(|| parse_mitem(&tk[6..])) else { return };
+        let item = |tk: &[&str]| tk.get(6..).and_then(parse_mitem);
+        let Some(it) = item(tk) else { return };
+        let cargos: Vec<_> = cargos.iter().map(|c| item(c)).collect();
+        self.model_item(r, std::array::from_fn(|i| pnum(tk[2 + i])), &it, tick, &cargos.iter().map(Option::as_ref).collect::<Vec<_>>());
+    }
+
+    /// The same, read already. A `cargo` that can't be read is `None`.
+    pub fn model_item(&mut self, r: &mut Renderer, area: [i32; 4], it: &MItem, tick: i32, cargos: &[Option<&MItem>]) {
+        let clip = self.cut_of(area);
+        let posed = std::mem::take(&mut self.posed);
+        let now = posed.first().and_then(Option::as_ref);
+        let w = now.map_or(it.w, |now| now.w);
         let Some((model, mesh)) = self.mesh_of(r, &it.model) else { return };
         if self.slices + 3 + cargos.len() as u32 >= SLICES {
             self.flush();
         }
-        let path = self.path(&it);
+        let path = self.path(it);
         let (structure, build) = (it.has('s'), it.build.to_bits() != 0);
         let hover = it.has('h');
         let bias = if hover { 125 } else { 50 };
-        let wy = whole(it.w[1]);
-        let map = r.cur_map.clone().and_then(|m| r.map(&m));
+        let wy = whole(w[1]);
+        let on = r.cur_map.take();
+        let map = on.as_ref().and_then(|m| r.map(m));
+        r.cur_map = on;
         let sea = map.as_ref().map_or(0, |m| m.sea);
 
         // as a script has it drawn: higher, turned and in other colours
@@ -249,9 +326,9 @@ impl GpuRenderer {
         let wy_up = wy.saturating_add(own.up.round() as i32);
 
         let pieces = (self.pieces.len() / 64) as u32;
-        let faces = place_pieces(&mut self.pieces, &model, &mesh, &it, place.as_ref());
+        let faces = place_pieces(&mut self.pieces, &mut self.placing, (&model, &mesh), it, now, place.as_ref());
         let lit = structure && !it.has('l') && !path.no_picture;
-        let light = if lit { self.lights_of(r, &model, &mesh, &it, place.as_ref()) } else { NONE };
+        let light = if lit { self.lights_of(r, &model, &mesh, it, now, place.as_ref()) } else { NONE };
         // a thing on land gets no sea over it however low a script has it, nor does its shadow, which stays
         let still = if sea > wy && !path.no_depth { ((sea - wy + bias) as u8) as f32 } else { DRY };
         let water = match () {
@@ -288,7 +365,7 @@ impl GpuRenderer {
         let mut shadow = None;
         if !it.has('n') && !path.no_picture && own.shadow > 0.0 {
             // no `terrain` before the model: the ground counts as 0 (host/SPEC-QUESTIONS.md)
-            let ground = map.as_ref().map_or(0, |m| m.ground(it.w[0], it.w[2]));
+            let ground = map.as_ref().map_or(0, |m| m.ground(w[0], w[2]));
             let mut s = base;
             // however high a script has it drawn, its shadow is on the ground under its place
             let by = self.moved(&own, 0.0);
@@ -341,7 +418,7 @@ impl GpuRenderer {
         self.say_of(&mut base, wy_up - bias, 0);
         // a structure has no shadow under it, which shows where the effect leaves the structure out
         let cuts = see_through && structure;
-        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, &it, base, (place.as_ref(), mesh.top), path.no_depth, cargos, posed) };
+        let carried = if path.no_picture { Vec::new() } else { self.carried(r, tick, (it, w), base, (place.as_ref(), mesh.top), path.no_depth, cargos, &posed) };
         let hidden = base.hidden();
         if cuts && !hidden {
             self.mesh_step(Kind::ModelDepth, mesh.all_faces.clone(), &base, slice);
@@ -368,7 +445,7 @@ impl GpuRenderer {
                 self.mesh_step(Kind::ModelDepth, c.mesh.all_faces.clone(), &c.item, slice);
             }
             if builds {
-                self.built(&mesh, base, &BuildBands::new(&it, tick), 0, slice);
+                self.built(&mesh, base, &BuildBands::new(it, tick), 0, slice);
             } else {
                 self.mesh_step(Kind::ModelNearest, mesh.all_faces.clone(), &base, slice);
             }
@@ -410,18 +487,19 @@ impl GpuRenderer {
     /// The cargo of a model that is drawn as `base`, `top` high, and turned by `place`. What a script has of the carrier's place goes for
     /// the cargo too, which has its own on top; the colours are each one's own.
     #[allow(clippy::too_many_arguments)]
-    fn carried(&mut self, r: &mut Renderer, tick: i32, it: &MItem, base: Item, (place, top): (Option<&Place>, f32), no_depth: bool, cargos: &[Vec<&str>], mut posed: Vec<Option<MItem>>) -> Vec<Carried> {
+    fn carried(&mut self, r: &mut Renderer, tick: i32, (it, at): (&MItem, [i32; 3]), base: Item, (place, top): (Option<&Place>, f32), no_depth: bool, cargos: &[Option<&MItem>], posed: &[Option<Moved>]) -> Vec<Carried> {
         let mut carried = Vec::new();
         let carrier = self.looks.own;
-        for (k, c) in cargos.iter().enumerate().filter(|(_, c)| c.len() >= 6) {
+        for (k, ci) in cargos.iter().enumerate().filter_map(|(k, c)| Some((k, (*c)?))) {
             let own = self.looks.cargo.get(k).copied().unwrap_or_default();
-            let Some(ci) = posed.get_mut(k + 1).and_then(Option::take).or_else(|| parse_mitem(&c[6..])) else { continue };
+            let now = posed.get(k + 1).and_then(Option::as_ref);
+            let w = now.map_or(ci.w, |now| now.w);
             let Some((model, mesh)) = self.mesh_of(r, &ci.model) else { continue };
-            let [dx, dy, dz] = std::array::from_fn(|k| whole(ci.w[k].wrapping_sub(it.w[k])));
+            let [dx, dy, dz] = std::array::from_fn(|k| whole(w[k].wrapping_sub(at[k])));
             let pieces = (self.pieces.len() / 64) as u32;
             let turned = own.place();
             let turned_by = place.map(|p| turned.unwrap_or(Place::HERE).within(p)).or(turned);
-            let faces = place_pieces(&mut self.pieces, &model, &mesh, &ci, turned_by.as_ref());
+            let faces = place_pieces(&mut self.pieces, &mut self.placing, (&model, &mesh), ci, now, turned_by.as_ref());
             // where it is from its carrier: to the right, down the screen, and higher by
             let (mut right, mut down, rise) = match place {
                 None => (dx as f32, (dz - (dy >> 1)) as f32, dy as f32),
@@ -450,10 +528,10 @@ impl GpuRenderer {
             item.alpha = veil * own.paint.alpha;
             item.paint = Painted::new(&own, turned_by.as_ref(), mesh.top, veil);
             // its height: `up` has what a script moves it by over its carrier in it
-            let moved = whole(ci.w[1]) + carrier.up.round() as i32 + up - dy;
+            let moved = whole(w[1]) + carrier.up.round() as i32 + up - dy;
             self.say_of(&mut item, moved - deep, k + 1);
             self.has_depth.insert(ci.key.clone(), true);
-            let bands = (!no_depth && ci.build.to_bits() != 0 && own.split.is_none()).then(|| BuildBands::new(&ci, tick));
+            let bands = (!no_depth && ci.build.to_bits() != 0 && own.split.is_none()).then(|| BuildBands::new(ci, tick));
             carried.push(Carried { mesh, item, bands, up: deep - foot });
         }
         carried
