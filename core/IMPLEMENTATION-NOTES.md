@@ -1122,3 +1122,15 @@ No Cargo.toml or Cargo.lock changed.
 Checks: `tools/gate.py` map_setup 24 of 24 equal; clippy `--locked --all-targets -D warnings` (musl target) clean; core tests with CI's two skips: 151 passed. No Cargo file changed.
 
 Verdict of round 2: req3 (head 8be1bdba, static, 29334032 bytes): `map_setup` 24 of 24 equal; commands 9, console 19, engine_setup 74, fuel 12, hash 9 equal; events, host, loader, rand differ and `files`, `raster`, `raster-made` fail, with the statuses of req2; `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events and trace failed, as req2.
+
+### Round 3 (review of `impl/map-setup`, second report)
+
+1. risk (`init_state_sized` failure): fixed, `grid` returns an error when `host.fatal` is set after the init call.
+2. risk (free lookup): fixed, only the address `SimAlloc` answered is matched (the logged `Free` address is that same absolute address, as the vectors show; the offset form was never needed); an unmatched free ends the run early instead of reporting size 0.
+3. risk (`count` out of bounds): fixed, `Mem::ok` is checked before the read and an error ends the run early.
+4. nit (`baseX`/`baseY`): fixed, must fit an `i32`; recorded in NONCONFORMANT.md.
+5. nit (failed spawn): fixed, the process exits with status 1.
+6. nit (machine per `grid`): not changed. A fresh `Machine` guarantees a clean memory, allocator and module state for every match; `start_block` resets only the block, so reusing the machine would risk state carried over between matches, and the 24 vectors run in seconds.
+7. nit (helper copies): not changed. The other copies are private to modules of different semantics (`mods::hex` is behind the `mods` feature; `unhex` there accepts upper case; the FNV copies are private to `wasm::cache` and `statehash`); sharing them would touch files outside this change.
+
+Checks: `tools/gate.py` map_setup 24 of 24 equal.

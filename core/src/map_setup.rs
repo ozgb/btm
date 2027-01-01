@@ -1,20 +1,17 @@
 //! The `map_setup` group (`docs/core-gate.md`, "map_setup"; `specs/engine-core.md`, section 4.10): a made match, and the map module's
 //! `AllocateBuckets` and `FreeBuckets` run on it, each call reported with the allocations the slot made and the bucket grid it left.
 use crate::play::layout_gen as L;
-use crate::play::host::{AllocEvent, BLOCK_BASE};
+use crate::play::host::AllocEvent;
 use crate::play::machine::*;
 use crate::play::routes::Module;
 use crate::Call;
 
+/// Lowercase hexadecimal only, as the group's heights are written.
 fn unhex(s: &str) -> Option<Vec<u8>> {
-    let b = s.as_bytes();
-    if b.len() % 2 != 0 {
+    if s.len() % 2 != 0 || !s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
         return None;
     }
-    if !b.iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c)) {
-        return None;
-    }
-    (0..b.len() / 2).map(|i| u8::from_str_radix(std::str::from_utf8(&b[2 * i..2 * i + 2]).ok()?, 16).ok()).collect()
+    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect()
 }
 
 fn hex(b: &[u8]) -> String {
@@ -32,7 +29,8 @@ fn grid(call: &Call) -> Result<Machine, String> {
     }
     let n = |i: usize| -> Result<i64, String> { call.args.get(i).and_then(|s| s.trim().parse().ok()).ok_or_else(|| format!("grid: bad argument {i}")) };
     let (w, h, base_x, base_y, sea) = (n(0)?, n(1)?, n(2)?, n(3)?, n(4)?);
-    if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) || !(0..=255).contains(&sea) {
+    let base = i32::MIN as i64..=i32::MAX as i64;
+    if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) || !(0..=255).contains(&sea) || !base.contains(&base_x) || !base.contains(&base_y) {
         return Err("grid: argument out of range".to_string());
     }
     let count = (w * h) as usize;
@@ -43,6 +41,9 @@ fn grid(call: &Call) -> Result<Machine, String> {
     let mut m = Machine::new_with(false)?;
     m.init_state_sized(0);
     let c = &mut m.store;
+    if let Some(e) = host(c).fatal.clone() {
+        return Err(format!("grid: {e}"));
+    }
     host(c).test_mode = true;
     let cells = sim_alloc(c, count as u32 * L::Cell::SIZE)?;
     let hh = host(c);
@@ -52,8 +53,8 @@ fn grid(call: &Call) -> Result<Machine, String> {
     hh.gw32(L::Game::cells, hh.off(cells));
     hh.gw32(L::Game::width, w as u32);
     hh.gw32(L::Game::height, h as u32);
-    hh.gw32(L::Game::baseX, base_x as u32);
-    hh.gw32(L::Game::baseY, base_y as u32);
+    hh.gw32(L::Game::baseX, base_x as i32 as u32);
+    hh.gw32(L::Game::baseY, base_y as i32 as u32);
     hh.gw8(L::Game::seaLevel, sea as u8);
     for (i, v) in heights.iter().enumerate() {
         hh.mem.w8(cells + i as u32 * L::Cell::SIZE + L::Cell::high, *v);
@@ -72,9 +73,9 @@ fn slot(m: &mut Machine, sizes: &mut Vec<(u32, u32)>, name: &str, hash: bool) ->
     let mut allocs = Vec::new();
     for ev in log {
         if let AllocEvent::Free { addr } = ev {
-            // the module frees the pointer it holds, which is the block offset of what `SimAlloc` answered
-            let at = sizes.iter().rposition(|(a, _)| *a == addr || a.wrapping_sub(BLOCK_BASE) == addr);
-            let sz = at.map(|i| sizes.remove(i).1).unwrap_or(0);
+            // the module frees the address `SimAlloc` answered; the offset form is not tried, it could name another allocation
+            let at = sizes.iter().rposition(|(a, _)| *a == addr).ok_or_else(|| format!("free of {addr:#x}, which is no live allocation"))?;
+            let sz = sizes.remove(at).1;
             allocs.push(format!("[\"free\", {sz}]"));
         } else if let AllocEvent::Alloc { size, addr } = ev {
             sizes.push((addr, size));
@@ -91,6 +92,9 @@ fn slot(m: &mut Machine, sizes: &mut Vec<(u32, u32)>, name: &str, hash: bool) ->
     let buckets = if cells == 0 || count == 0 {
         "null".to_string()
     } else {
+        if !h.mem.ok(cells, count as usize * 10) {
+            return Err("the bucket grid lies outside the block".to_string());
+        }
         let b = h.mem.read(cells, count as usize * 10);
         if hash { format!("\"fnv1a64:{:016x}\"", fnv1a64(&b)) } else { format!("\"{}\"", hex(&b)) }
     };
@@ -162,7 +166,7 @@ pub fn run(calls: &[Call]) -> Vec<String> {
         Ok(h) => h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
         Err(e) => {
             eprintln!("map_setup: no thread: {e}");
-            Vec::new()
+            std::process::exit(1)
         }
     }
 }
