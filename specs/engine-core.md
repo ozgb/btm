@@ -507,7 +507,7 @@ a core drops it once every module it loads is built with the pass.
 
 ### 4.10 The map setup vectors
 
-The `map_setup` group (`kit:docs/core-gate.md`, "map_setup") sets up one made match and runs the map module's two setup slots on it, `AllocateBuckets` and `FreeBuckets` (`kit:docs/module-abi.md`, section 18.9). The core hosts the map module as it hosts any module, and the slots do what `specs/map.md` says; the core's part is the match it makes, the run of the slots, and the report.. Every vector starts with a `grid` call.
+The `map_setup` group (`kit:docs/core-gate.md`, "map_setup") sets up one made match and runs the map module's two setup slots on it, `AllocateBuckets` and `FreeBuckets` (`kit:docs/module-abi.md`, section 18.9). The core hosts the map module as it hosts any module, and the slots do what `specs/map.md` says; the core's part is the match it makes, the run of the slots, and the report. Every vector starts with a `grid` call.
 
 - **`grid`** (width, height, baseX, baseY, sea, heights) answers `null`. The core makes a new match with no buckets: a map of `width` by `height` cells (1 to 4096 each), as `Game.width` and `Game.height` and the cells of `Game.cells`, with `Game.baseX`, `Game.baseY` and `Game.seaLevel` as given, and `Cell.high` of each cell, in row order, from `heights` (two lowercase hex digits for each of the `width * height` cells, or `-` for all 0). Every other field of the block and of the cells is 0.
 - **`allocate`** (with no argument, or `hash`) runs `AllocateBuckets` once and answers the report below. **`free`** runs `FreeBuckets` once and answers the same report.
