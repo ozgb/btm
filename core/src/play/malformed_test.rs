@@ -120,7 +120,7 @@ impl Match {
             spawn 1 1 BLUCART 700 700\nspawn 1 0 REDPOST 1000 700\norder 2 1:BLUCART:1 attack 0:REDPOST:1\norder 2 1:BLUCART:2 move 1400 700\n",
             btm_made_data::MAP
         );
-        let sc = scenario::parse("malformed", &text).unwrap();
+        let sc = scenario::parse("malformed", &text);
         let mut m = Machine::new().unwrap();
         m.init_state();
         let c = &mut m.store;

@@ -99,6 +99,20 @@ fn is_white(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
+fn is_blank(b: u8) -> bool {
+    matches!(b, b' ' | b'\t')
+}
+
+fn trim_white_end(mut s: &[u8]) -> &[u8] {
+    while let [r @ .., l] = s {
+        if !is_white(*l) {
+            break;
+        }
+        s = r;
+    }
+    s
+}
+
 fn trim_white(mut s: &[u8]) -> &[u8] {
     while let [f, r @ ..] = s {
         if !is_white(*f) {
@@ -171,6 +185,16 @@ fn file_lines(text: &[u8]) -> Vec<&[u8]> {
     out
 }
 
+/// The file's text as the module's reader sees it (P1): the lines of `file_lines`, each with its LF.
+pub fn cooked_text(text: &[u8]) -> String {
+    let mut out = Vec::with_capacity(text.len());
+    for l in file_lines(text) {
+        out.extend_from_slice(l);
+        out.push(b'\n');
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// A player's name as the match may hold it: at most 20 bytes, cut at a character, with no control character, and no spaces at its ends.
 pub fn player_name(s: &str) -> String {
     let mut out = String::new();
@@ -235,14 +259,20 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
     };
     for (i, raw) in file_lines(text).into_iter().enumerate() {
         let ln = i + 1;
-        let t = trim_white(raw);
-        if t.is_empty() || t[0] == b'#' {
+        // P1 steps 1 and 2: skip blanks; a line left empty or starting `#`, LF or CR is ignored; the key ends at the first white byte,
+        // one byte after it is skipped whatever it is, then blanks are skipped and the value loses its trailing white space
+        let t = &raw[raw.iter().take_while(|b| is_blank(**b)).count()..];
+        if t.is_empty() || matches!(t[0], b'#' | b'\n' | b'\r') {
             continue;
         }
-        let Some(p) = t.iter().position(|b| is_white(*b)) else { continue };
+        let p = t.iter().position(|b| is_white(*b)).unwrap_or(t.len());
         let key = String::from_utf8_lossy(&t[..p]).into_owned();
         let key = key.as_str();
-        let valb = trim_white(&t[p..]);
+        let rest = t.get(p + 1..).unwrap_or(&[]);
+        let valb = trim_white_end(&rest[rest.iter().take_while(|b| is_blank(**b)).count()..]);
+        if valb.is_empty() {
+            continue;
+        }
         let val = String::from_utf8_lossy(valb).into_owned();
         let val = val.as_str();
         let num = || read_num(valb).unwrap_or(0);
@@ -275,7 +305,7 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
             "frontend" => s.frontend = num() != 0,
             "after_end" => s.after_end = Some(num() as u32),
             "frames" => {
-                s.frames.extend(valb.split(|b| is_white(*b)).filter(|w| !w.is_empty()).map(|w| read_num(w).unwrap_or(0) as u32));
+                s.frames.extend(valb.split(|b| is_blank(*b)).filter(|w| !w.is_empty()).map(|w| read_num(w).unwrap_or(0) as u32));
             }
             "save" => s.has_save = true,
             "load" => s.has_load = true,
@@ -291,8 +321,8 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
             "quirks_tamper" => s.quirks_tamper = Some(num() as u32),
             "roundtrip" => s.roundtrip.push(num() as u32),
             "spawn" | "order" | "console" | "input" => {
-                let (tick_word, rest) = match valb.iter().position(|b| is_white(*b)) {
-                    Some(p) => (&valb[..p], trim_white(&valb[p..])),
+                let (tick_word, rest) = match valb.iter().position(|b| is_blank(*b)) {
+                    Some(p) => (&valb[..p], &valb[p..][valb[p..].iter().take_while(|b| is_blank(**b)).count()..]),
                     None => (valb, &valb[valb.len()..]),
                 };
                 let (tick, frame) = match tick_word.iter().position(|b| *b == b'.') {
@@ -346,8 +376,8 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
 }
 
 /// `parse_bytes` of a text: the core's own scripts (a menu's record) and the tests.
-pub fn parse(path: &str, text: &str) -> Result<Scenario, String> {
-    Ok(parse_bytes(path, text.as_bytes()))
+pub fn parse(path: &str, text: &str) -> Scenario {
+    parse_bytes(path, text.as_bytes())
 }
 
 #[cfg(test)]
@@ -356,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_quoted_value_is_read_exactly_without_its_quotes() {
-        let s = parse("t", "ticks 10\ngame_type 1\ncampaign \"Core Campaign - Core Contingency \"\nmap \" Two  Spaces\"\nplayer0.side \"Core\"\n").unwrap();
+        let s = parse("t", "ticks 10\ngame_type 1\ncampaign \"Core Campaign - Core Contingency \"\nmap \" Two  Spaces\"\nplayer0.side \"Core\"\n");
         assert_eq!(s.campaign.as_deref(), Some("Core Campaign - Core Contingency "));
         assert_eq!(s.map.as_deref(), Some(" Two  Spaces"));
         assert_eq!(s.slots[0].side.as_deref(), Some("Core"));
@@ -364,11 +394,11 @@ mod tests {
 
     #[test]
     fn a_block_size_is_0_or_whole_pages_of_the_manifests_range() {
-        let read = |v: &str| parse("t", &format!("ticks 10\nblock_bytes {v}\n")).map(|s| s.block_bytes);
-        assert_eq!(["0", "33554432", "67108864", "268435456"].map(|v| read(v).unwrap()), [0, 33554432, 67108864, 268435456]);
+        let read = |v: &str| parse("t", &format!("ticks 10\nblock_bytes {v}\n")).block_bytes;
+        assert_eq!(["0", "33554432", "67108864", "268435456"].map(read), [0, 33554432, 67108864, 268435456]);
         // a value outside the range is kept as 0 and its line noted: the run refuses it (`plan::refuse_scenario`)
         for v in ["-1", "65536", "33554433", "268500992", "4328521728"] {
-            let s = parse("t", &format!("ticks 10\nblock_bytes {v}\n")).unwrap();
+            let s = parse("t", &format!("ticks 10\nblock_bytes {v}\n"));
             assert_eq!((s.block_bytes, s.block_bad), (0, Some(2)));
         }
     }
@@ -405,14 +435,52 @@ mod tests {
     }
 
     #[test]
+    fn a_line_is_cut_and_lexed_as_p1_says() {
+        // a lone CR line is ignored, as is one left empty after its blanks; a CR inside a line is white space
+        let s = parse_bytes("t", b"ticks 5\n\rticks 99\n \t\rgame_seed 7\n\r# x\n\rconsole 2 x\nmap\x0b\x0b A \r\n");
+        assert_eq!((s.ticks, s.game_seed, s.consoles.len()), (5, 1, 0));
+        // one byte after the key is skipped whatever it is, and only blanks after it: the value keeps a leading VT
+        assert_eq!(s.map.as_deref(), Some("\x0b A"));
+        // the words of `frames` are split at blanks only
+        assert_eq!(parse_bytes("t", b"frames 1 2\t3\n").frames, [1, 2, 3]);
+        assert_eq!(parse_bytes("t", b"frames 1\x0b2\n").frames, [1]);
+    }
+
+    #[test]
+    fn lines_are_counted_as_the_module_counts_them() {
+        let lines = |t: &[u8]| file_lines(t).into_iter().map(<[u8]>::len).collect::<Vec<_>>();
+        assert_eq!(lines(b""), Vec::<usize>::new());
+        assert_eq!(lines(b" \t \x0b\r"), [5]);
+        // a line of 511 bytes with its LF is followed by a blank line, one of 512 bytes is two lines, 1022 is two and a blank
+        let l = |n: usize, lf: &str| [vec![b'x'; n], lf.as_bytes().to_vec()].concat();
+        assert_eq!(lines(&l(511, "\n")), [511, 0]);
+        assert_eq!(lines(&l(511, "")), [511]);
+        assert_eq!(lines(&l(512, "\n")), [511, 1]);
+        assert_eq!(lines(&l(1022, "\n")), [511, 511, 0]);
+        // a NUL cuts the line but it counts, 0x1A ends the text, a CR before LF drops
+        assert_eq!(lines(b"ab\0cd\nef\r\ngh\x1aij\nkl"), [2, 2, 2]);
+        let s = parse_bytes("t", &[&l(511, "\n")[..], b"map M\n"].concat());
+        assert_eq!(s.keys["map"], 3);
+    }
+
+    #[test]
+    fn the_refusals_after_setup_are_the_cores_own() {
+        let s = parse("t", "ticks 10\nblock_bytes 65536\n");
+        assert!(crate::play::plan::refuse_scenario(&s).unwrap_err().ends_with("scenario line 2: block_bytes is out of range (status 2)"));
+        let s = parse("t", "ticks 10\nscreen 640 480\n");
+        assert!(crate::play::plan::refuse_scenario(&s).unwrap_err().ends_with("scenario line 2: screen is not a key (status 2)"));
+        assert!(crate::play::plan::refuse_scenario(&parse("t", "ticks 10\n")).is_ok());
+    }
+
+    #[test]
     fn a_player_name_keeps_its_quotes() {
-        let s = parse("t", "ticks 10\nplayer0.name \"Ace\"\n").unwrap();
+        let s = parse("t", "ticks 10\nplayer0.name \"Ace\"\n");
         assert_eq!(s.slots[0].name.as_deref(), Some("\"Ace\""));
     }
 
     #[test]
     fn an_unquoted_value_keeps_its_inner_quotes() {
-        let s = parse("t", "ticks 10\ncampaign Arm Campaign\nmap a \"b\" c\nplayer0.name \"\n").unwrap();
+        let s = parse("t", "ticks 10\ncampaign Arm Campaign\nmap a \"b\" c\nplayer0.name \"\n");
         assert_eq!(s.campaign.as_deref(), Some("Arm Campaign"));
         assert_eq!(s.map.as_deref(), Some("a \"b\" c"));
         assert_eq!(s.slots[0].name.as_deref(), Some("\""));

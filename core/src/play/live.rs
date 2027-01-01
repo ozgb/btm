@@ -655,7 +655,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         Some(a) => a.text.clone(),
         None => format!("frontend 1\ngame_seed {}\ncrt_seed {}\nview_seed {}\nticks 1000\n", seed() >> 1, seed() >> 1, seed() >> 1),
     };
-    let mut sc = scenario::parse("live", &text)?;
+    let mut sc = scenario::parse("live", &text);
     sc.after_end = Some(1);
     {
         let h = host(c);
@@ -1202,7 +1202,7 @@ impl<F: Front> Live<'_, F> {
     fn net_match_on(&mut self, game: &str, m: &NetMatch, ls: &mut dyn lockstep_hook::Lockstep, frame: u32) -> Result<(String, u32), String> {
         #[cfg(feature = "mods")]
         let _set = crate::mods::session::enter_match(&m.scenario)?;
-        let sc = scenario::parse("match", &m.scenario)?;
+        let sc = scenario::parse("match", &m.scenario);
         let mut mach = crate::play::machine::with_shared_sight(sc.share_sight, Machine::new_live)?;
         mach.init_state_sized(sc.block_bytes);
         let c = &mut mach.store;

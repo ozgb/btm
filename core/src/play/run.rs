@@ -117,7 +117,8 @@ fn diag_code(e: &str) -> i32 {
 fn run_inner(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
     let bytes = std::fs::read(&a.scenario).map_err(|e| format!("testmode: cannot read {}: {e}", a.scenario))?;
-    // the core's reader refuses nothing: the module's `Setup` gets the file first and ends a run it refuses with exit status 2
+    // the core's reader refuses nothing: the module's `Setup` judges the file and ends a run it refuses with exit status 2. (In the mods
+    // build the mods session starts before the module exists, so it reads the file cut as `Setup` cuts it, and `Setup` judges it after.)
     let sc = scenario::parse_bytes(&a.scenario, &bytes);
     let text = String::from_utf8_lossy(&bytes).into_owned();
     #[cfg(feature = "mods")]
@@ -128,7 +129,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
             Some(path) => super::lockstep_hook::read_record(path)?.mods,
             None => None,
         };
-        session::activate(Some(session::start(&a.mods, Some(&text), replayed.as_ref().map(|m| m.mod_set.as_slice()))?));
+        session::activate(Some(session::start(&a.mods, Some(&scenario::cooked_text(&bytes)), replayed.as_ref().map(|m| m.mod_set.as_slice()))?));
         session::expect_game_data(replayed.map(|m| m.game_data));
     }
     let use_pres = std::env::var_os("CORE_NOPRES").is_none();
