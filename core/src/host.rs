@@ -728,7 +728,8 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         let mem = c.data().mem.unwrap();
         let m = mem.data(&c);
         // the host group's message: up to the first line break, and at most 699 bytes (docs/module-abi.md, section 13)
-        let raw = read_cstr(m, msg as u32 as usize);
+        let from = (msg as u32 as usize).min(m.len());
+        let raw = read_cstr(&m[..m.len().min(from + 700)], from);
         let end = raw.iter().position(|b| *b == b'\n' || *b == b'\r').unwrap_or(raw.len()).min(699);
         let text = String::from_utf8_lossy(&raw[..end]).into_owned();
         Result::Err(refuse(c.data_mut(), "fatal", text))
@@ -968,7 +969,8 @@ fn engine_block(l: &mut Loader<State>) -> Result<(u64, u64), Err> {
     let (bb, bsize) = (m.block_base.ok_or_else(|| Err::new("manifest"))?, m.block_size);
     let base = {
         let v: serde_json::Value = serde_json::from_str(MANIFEST).map_err(|_| Err::new("manifest"))?;
-        v["load_data"].as_array().and_then(|a| a.first()).and_then(|b| b.as_u64()).unwrap_or(0)
+        let ld = v["load_data"].as_array().ok_or_else(|| Err::new("manifest"))?;
+        ld.first().ok_or_else(|| Err::new("manifest"))?.as_u64().unwrap_or(0)
     };
     let mem = l.memory;
     let st = l.store.data_mut();

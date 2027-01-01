@@ -1145,3 +1145,22 @@ Verdict of req4 (round 2, the head `Fix: answer the review of the host glue`): `
 `engine_setup` 74 equal; `host`, `events`, `rand` differ, `files`, `raster*`, `map_setup` failed, as at req3 (the verdict gives the group's
 status, not a count); `play` kinds: commands 165 and setup 11 equal; display, sound, ui differ; trace and events failed, as at req3. The local
 gate gives `host` 131/148 (the sixteen equal).
+
+## Round 4: answers to the review of the third session (`/srv/inbox/review.md`)
+
+1. Fixed: `FatalError` reads at most 700 bytes from the pointer before it cuts at the line break and at 699.
+2. Fixed: the `Kind#first+count.field` run is walked lazily; it ends at `count`, at the end of the addresses and at the first refusal of the
+   host (no vector of values is built; `*n` is a u64).
+3. Not changed: `fuel engine` stays the constant `i64::MAX` the vector `engine_fuel_at_load` and module-abi 11.1 give for an entry without
+   `fuel_budget`; reading `__fuel_get` gives 12 less and the vector then differs (tried before). Recorded in NONCONFORMANT.md as a constant.
+4. Not changed: the check in `engine_slot` protects the imports that do not go through `answer()`; removing either changes no vector but is
+   not worth the risk of changing the refusal order.
+5. Fixed: results and the arguments other than the unit and levels are built with `Val::default_for_ty` of the slot's own types; the levels
+   go to parameter 1 only when it is an i32. `(module, slot)` are still recovered from the stack text (no vector depends on it).
+6. Fixed: `engine_block` answers `manifest` again for a missing or empty `load_data`. The constant `MANIFEST` is parsed per replay as
+   `init_engine` did on `main`.
+7. Not changed: no unit tests added; the boundaries are judged by the gate vectors (`nest_*`, `world_pointer_*`, `record_event_negative_count`,
+   `fatal_*`, `scratch_past`), which the local gate runs.
+
+Checks: local gate `host` 131/148, `loader` 217/217, `fuel` 12/12 (as req4); clippy `--locked --all-targets -D warnings` (musl) clean;
+core tests with CI's two skips: 151 passed.

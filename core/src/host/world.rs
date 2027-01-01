@@ -221,9 +221,9 @@ fn nested_call(mut c: Caller<'_, State>, _id: i32) -> Result<(), wasmi::Error> {
     st.nest_made += 1;
     st.stack.push(format!("{module}.{slot}"));
     let ty = func.ty(&c);
-    let mut results: Vec<Val> = ty.results().iter().map(|_| Val::I32(0)).collect();
+    let mut results: Vec<Val> = ty.results().iter().map(|t| Val::default_for_ty(*t)).collect();
     // unit 0 and the levels to make, as the slot's own parameters allow (the other arguments are 0)
-    let args: Vec<Val> = ty.params().iter().enumerate().map(|(i, _)| Val::I32(if i == 1 { levels as i32 } else { 0 })).collect();
+    let args: Vec<Val> = ty.params().iter().enumerate().map(|(i, t)| if i == 1 && matches!(t, ValType::I32) { Val::I32(levels as i32) } else { Val::default_for_ty(*t) }).collect();
     let res = func.call(&mut c, &args, &mut results);
     c.data_mut().stack.pop();
     res
@@ -463,17 +463,18 @@ impl World<'_> {
         if let Some((class, run)) = object.split_once('#') {
             if let Some((first, count)) = run.split_once('+') {
                 let (first, count): (u32, u32) = (first.parse().unwrap_or(0), count.parse().unwrap_or(0));
-                let mut values = Vec::new();
-                for tok in value.split(' ').filter(|t| !t.is_empty()) {
+                let mut i: u32 = 0;
+                'run: for tok in value.split(' ').filter(|t| !t.is_empty()) {
                     let (v, n) = match tok.rsplit_once('*') {
-                        Some((v, n)) => (v, n.parse::<usize>().unwrap_or(1)),
+                        Some((v, n)) => (v, n.parse::<u64>().unwrap_or(1)),
                         None => (tok, 1),
                     };
-                    values.extend(std::iter::repeat_n(v, n.min(count as usize)));
-                }
-                for (i, v) in values.into_iter().enumerate().take(count as usize) {
-                    let Some(at) = first.checked_add(i as u32) else { break };
-                    self.set(&format!("{class}#{at}.{fname}"), v);
+                    for _ in 0..n {
+                        // a run ends at its count, at the end of the addresses and at the first element the host refuses
+                        let Some(at) = first.checked_add(i).filter(|_| i < count && self.refused.is_none()) else { break 'run };
+                        self.set(&format!("{class}#{at}.{fname}"), v);
+                        i += 1;
+                    }
                 }
                 return;
             }
