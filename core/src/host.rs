@@ -131,6 +131,22 @@ pub struct State {
     extra: Vec<String>,
     /// the `i` lines of the world view imports a fixture made in the call under way (`world.rs`)
     world_log: Vec<String>,
+    /// the module has had its `Init` call, so it holds a world view (`econworld` answers nothing before it)
+    world_set: bool,
+    /// the module calls on the stack, as `module.slot` from the outermost (`specs/engine-core-transition.md`, section 4.4), and the `nest` call
+    /// form's state: the depth asked for and the nested calls made so far
+    stack: Vec<String>,
+    nest_depth: u32,
+    nest_made: u32,
+}
+
+/// The most module calls on the stack (`docs/module-abi.md`, section 9.3).
+const STACK_CAP: usize = 16;
+
+/// The glue error of a call made with the stack full: `slot` is the slot the refused call names.
+fn stack_refusal(st: &mut State, slot: &str) -> wasmi::Error {
+    let text = format!("slot {slot}: called past the cap of {STACK_CAP} module calls on the stack: {}", st.stack.join(" > "));
+    refuse(st, "glue", text)
 }
 
 impl HasEngine for State {
@@ -700,7 +716,10 @@ fn define_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
         check_str(&mut c, "FatalError", msg)?;
         let mem = c.data().mem.unwrap();
         let m = mem.data(&c);
-        let text = String::from_utf8_lossy(&read_cstr(m, msg as u32 as usize)).into_owned();
+        // the host group's message: up to the first line break, and at most 699 bytes (docs/module-abi.md, section 13)
+        let raw = read_cstr(m, msg as u32 as usize);
+        let end = raw.iter().position(|b| *b == b'\n' || *b == b'\r').unwrap_or(raw.len()).min(699);
+        let text = String::from_utf8_lossy(&raw[..end]).into_owned();
         Result::Err(refuse(c.data_mut(), "fatal", text))
     })?;
     linker.func_wrap("services", "BuildDataPath", |mut c: Caller<'_, State>, buf: i32, d: i32, n: i32, x: i32| -> Result<i32, wasmi::Error> {
@@ -1403,7 +1422,12 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
             }
             continue;
         }
-        if c.name != "replay" {
+        if c.name == "fuel" && c.args.first().map(|a| a.as_str()) == Some("engine") {
+            // the engine module's counter at load: its entry has no `fuel_budget`, so the largest i64 (docs/module-abi.md, section 11.1)
+            out.push(format!("fuel\t{}", i64::MAX));
+            continue;
+        }
+        if c.name != "replay" && c.name != "nest" {
             out.push(format!("{}\tnull", c.name));
             continue;
         }
@@ -1412,7 +1436,10 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
         let sub = text.lines().find_map(|l| l.strip_prefix("subsystem ")).and_then(|l| l.split(' ').next()).unwrap_or(MODULE).to_string();
         let result = match sub.as_str() {
             MODULE => replay(&text, &module, c.args.get(3).map(|a| a.as_str())),
-            "economy" | "pathfinding" => world::replay_world(&text, &module, &sub, c.args.get(4).map(|a| parse_num(a) as u32).unwrap_or(0)),
+            "economy" | "pathfinding" => {
+                let nest = if c.name == "nest" { Some(c.args.get(2).map(|a| parse_num(a) as u32).unwrap_or(0)) } else { None };
+                world::replay_world(&text, &module, &sub, c.args.get(4).map(|a| parse_num(a) as u32).unwrap_or(0), nest)
+            }
             _ => replay_other(&text, &module, &sub),
         };
         match result {
@@ -1421,10 +1448,10 @@ pub fn run(calls: &[crate::Call]) -> Vec<String> {
                     .iter()
                     .map(|l| format!("[{}]", l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",")))
                     .collect();
-                out.push(format!("replay\t[{}]", es.join(",")));
+                out.push(format!("{}\t[{}]", c.name, es.join(",")));
             }
             Result::Err(e) => {
-                out.push(format!("replay\t{}", e.json()));
+                out.push(format!("{}\t{}", c.name, e.json()));
                 break;
             }
         }
@@ -1478,6 +1505,10 @@ fn define_sim_services(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
     })?;
     linker.func_wrap("services", "RecordSimEvent", |mut c: Caller<'_, State>, kind: i32, flags: i32, args: i32, count: i32| -> Result<(), wasmi::Error> {
         check_ptrs(&mut c, "RecordSimEvent", &[(2, args)])?;
+        // a negative count is malformed: nothing is queued and the call returns (docs/module-abi.md, section 9.3)
+        if count < 0 {
+            return Ok(());
+        }
         // the buffer is checked before the call, as the kind is not (docs/module-abi.md, section 13)
         let len = c.data().mem.map(|m| m.data(&c).len()).unwrap_or(0) as u64;
         if count != 0 && args as u32 as u64 + 4 * (count as u32 as u64) > len {

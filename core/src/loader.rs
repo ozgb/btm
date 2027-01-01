@@ -307,7 +307,7 @@ impl<T: 'static> Loader<T> {
             }
             Err::new("layout")
         })?;
-        if tsize > 1 << 24 {
+        if tsize > 1 << 25 {
             return Result::Err(Err::new("layout"));
         }
         let table = Table::new(&mut self.store, TableType::new(RefType::Func, tsize, Some(tsize)), Ref::Func(wasmi::Nullable::Null))
