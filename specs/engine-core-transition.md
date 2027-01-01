@@ -227,7 +227,7 @@ The sim event queue is drained between the phases, as `kit:docs/sim-events.md`, 
 
 Before each slot call the core writes the module's data words. At the first outermost slot call of a tick it
 sets the module's fuel to its `fuel_budget` (`kit:docs/module-abi.md`, sections 5.1, 8.2 and 11.2). A slot call made
-while an import runs is an error (section 13), but for the world view calls of the engine module, which the nest bullet of section 4.4 states. A slot's arguments follow the kinds of `signatures` and the
+while an import runs is an error (section 13), but for the imports the engine module answers, which the nest bullet of section 4.4 states. A slot's arguments follow the kinds of `signatures` and the
 pointer rule (sections 7 and 7.1); handles are valid until the outermost call returns (section 8.1).
 
 ### 4.4 Replaying a recording
