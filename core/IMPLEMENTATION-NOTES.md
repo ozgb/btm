@@ -1120,3 +1120,5 @@ No Cargo.toml or Cargo.lock changed.
 6. nit (`alloc_log` tuple): fixed, `AllocEvent { Alloc, Free }`. `SimAllocTagged` and `SimRealloc` stay unlogged: the two slots import only `SimAlloc` and `SimFree` (module-abi 18.9).
 
 Checks: `tools/gate.py` map_setup 24 of 24 equal; clippy `--locked --all-targets -D warnings` (musl target) clean; core tests with CI's two skips: 151 passed. No Cargo file changed.
+
+Verdict of round 2: req3 (head 8be1bdba, static, 29334032 bytes): `map_setup` 24 of 24 equal; commands 9, console 19, engine_setup 74, fuel 12, hash 9 equal; events, host, loader, rand differ and `files`, `raster`, `raster-made` fail, with the statuses of req2; `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events and trace failed, as req2.
