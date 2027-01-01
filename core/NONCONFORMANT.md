@@ -19,9 +19,9 @@
 ## Scenario reader after `Setup`
 
 - **`screen` is still refused by the core**, after `Setup` accepts the file, with the message the old reader gave (`screen is not a key`): the display size is a separate change and the five `screen-*` scenarios must stay as they are. Without it they would run at 640x480 and differ.
-- **Keys the core does not know, and values it cannot use, are left** (no refusal of the core's own): `Setup` decides them. `block_bytes` that is not 0 or whole pages of the range is taken as 0, as are `steps_per_frame` and `game_type` outside their ranges (1 and 2), which `Setup` refuses anyway.
+- **Keys the core does not know, and values it cannot use, are left** (no refusal of the core's own): `Setup` decides them. Exceptions: a `block_bytes` that is not 0 or whole pages of the manifest's range is refused by the core after `Setup` accepted the file (`plan::refuse_scenario`, exit status 2, line of the key), because `Setup` does not read it in a file with a `load` line (engine.md P1) and engine-core-transition.md 4.4 has the scenario's reading refuse it. `steps_per_frame` and `game_type` outside their ranges are taken as 1 and 2, not refused: `Setup` refuses them in every file but one with a `load` line, and no spec line has the core refuse them there (the old reader's refusal of `game_type` in a load-ahead file is dropped; a load-ahead file takes its game type from the saved game).
 - **`metal`, `energy`, `*_storage` and `share_*` are held as a signed 32-bit number** (4294967296 reads as -1): not stated by a spec; `reader_numbers_wide` judges it.
-- **A byte above 127 in a script line** is kept as the character of that value; in a name, map, campaign or side it is replaced by U+FFFD (outside the contract).
+- **A byte above 127 in an `input` line** is kept as the character of that value (a `console` line keeps its bytes, `Line.raw`; the unit word of `spawn` and `order` is one character per byte, and matches no unit either way); in a name, map, campaign or side it is replaced by U+FFFD (outside the contract).
 
 ## Earlier decisions
 

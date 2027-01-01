@@ -230,7 +230,7 @@ pub fn setup_raw<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i32
     h.mem.write(SCRATCH_BASE, &text[..keep]);
     let lines = h.plan.lines.take();
     h.plan = PlanRun { lines, ..Default::default() };
-    let r = call_i(c, Module::Engine, "Setup", &[SCRATCH_BASE as i32, text.len() as i32, seat]).map_err(|e| engine_err(c, e))?;
+    let r = call_i(c, Module::Engine, "Setup", &[SCRATCH_BASE as i32, i32::try_from(text.len()).unwrap_or(i32::MAX), seat]).map_err(|e| engine_err(c, e))?;
     let h = host(c);
     let line = if r != 0 { h.mem.r32(SCRATCH_BASE) } else { 0 };
     Ok((r, line))
@@ -249,13 +249,17 @@ pub fn call_setup<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i3
     Ok(())
 }
 
-/// The `screen` line is `Setup`'s, and the display size is not the core's yet (a separate change): a file that has one is refused here, after
-/// `Setup` has accepted it, as the core's own reader refused it before.
-pub fn refuse_screen(sc: &Scenario) -> Result<(), String> {
-    match sc.keys.get("screen") {
-        Some(line) => Err(format!("{REFUSED}{} is refused: testmode: scenario line {line}: screen is not a key (status 2)", sc.path)),
-        None => Ok(()),
+/// What the core refuses of a file `Setup` has accepted, as the core's own reader refused it before: the `screen` line (the display size is
+/// not the core's yet: a separate change) and a `block_bytes` out of the manifest's range, which `Setup` does not read in a file with a
+/// `load` line (specs/engine.md, part P1) and which the scenario's reading refuses (specs/engine-core-transition.md, section 4.4).
+pub fn refuse_scenario(sc: &Scenario) -> Result<(), String> {
+    if let Some(line) = sc.keys.get("screen") {
+        return Err(format!("{REFUSED}{} is refused: testmode: scenario line {line}: screen is not a key (status 2)", sc.path));
     }
+    if let Some(line) = sc.block_bad {
+        return Err(format!("{REFUSED}{} is refused: testmode: scenario line {line}: block_bytes is out of range (status 2)", sc.path));
+    }
+    Ok(())
 }
 
 /// Whether the accepted scenario has a plan: its first `Next` returns a batch. (The batch is kept: `Setup` resets it.)
@@ -460,7 +464,7 @@ pub fn setup_part<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &S
     let seat = host(c).plan_seat;
     let text = text_of(sc);
     call_setup(c, &text, seat, &sc.path)?;
-    refuse_screen(sc)?;
+    refuse_scenario(sc)?;
     run_records(c, sc, st, true)?;
     if !host(c).plan.mission {
         // a file with a `load` line (or `frontend 1`) has no plan: its match is a saved game's, or the menus'

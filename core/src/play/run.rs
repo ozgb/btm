@@ -196,7 +196,7 @@ fn run_inner(args: &[String]) -> Result<(), String> {
     if sc.frontend {
         // the file is checked by the engine module's `Setup`, which hands over no plan: the match comes from the menus
         super::plan::call_setup(store, &super::plan::kit_lines(&sc.text), -1, &sc.path)?;
-        super::plan::refuse_screen(&sc)?;
+        super::plan::refuse_scenario(&sc)?;
         let mut trace = format!(
             "bt-trace 10\ncommit unknown\nscenario {}\ngame_seed {}\ncrt_seed {}\nview_seed {}\nfpu_control_word 0x{:05x}\n",
             sc.path, sc.game_seed, sc.crt_seed, sc.view_seed, sc.fpu_control_word
@@ -887,8 +887,8 @@ pub(super) fn scripted_lines<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scena
         cmds::order(c, &l.text).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }
     for l in sc.consoles.iter().filter(|l| l.tick == n) {
-        let t = l.text.strip_prefix('+').unwrap_or(&l.text);
-        cmds::console_line(c, t.as_bytes()).map_err(|e| format!("scenario line {}: {e}", l.line))?;
+        let t = l.raw.strip_prefix(b"+").unwrap_or(&l.raw);
+        cmds::console_line(c, t).map_err(|e| format!("scenario line {}: {e}", l.line))?;
     }
     if let Some(e) = host(c).fatal.clone() {
         return Err(e);

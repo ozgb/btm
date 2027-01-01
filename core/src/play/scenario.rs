@@ -28,6 +28,8 @@ pub struct Line {
     /// the frame part of an `input <tick>.<frame>` line
     pub frame: Option<u32>,
     pub text: String,
+    /// the bytes of the text (a `console` line is bytes, not characters: specs/engine.md, part P1)
+    pub raw: Vec<u8>,
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +61,9 @@ pub struct Scenario {
     pub frames: Vec<u32>,
     pub debug_keys: bool,
     pub block_bytes: u32,
+    /// the line of a `block_bytes` the manifest's range does not allow: `Setup` does not read it in a file with a `load` line, and
+    /// specs/engine-core-transition.md, section 4.4, has the scenario's reading refuse it
+    pub block_bad: Option<usize>,
     pub search_steps: u32,
     pub roundtrip: Vec<u32>,
     pub quirks_tamper: Option<u32>,
@@ -215,6 +220,7 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
         frames: Vec::new(),
         debug_keys: false,
         block_bytes: 0,
+        block_bad: None,
         search_steps: 0,
         roundtrip: Vec::new(),
         quirks_tamper: None,
@@ -277,7 +283,9 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
             // 0 leaves the size to the core
             "block_bytes" => {
                 let n = num();
-                s.block_bytes = if n % 65536 == 0 && (BLOCK_MIN as i64..=BLOCK_MAX as i64).contains(&n) { n as u32 } else { 0 };
+                let ok = n == 0 || (n % 65536 == 0 && (BLOCK_MIN as i64..=BLOCK_MAX as i64).contains(&n));
+                s.block_bytes = if ok { n as u32 } else { 0 };
+                s.block_bad = if ok { None } else { Some(ln) };
             }
             "search_steps" => s.search_steps = num() as u32,
             "quirks_tamper" => s.quirks_tamper = Some(num() as u32),
@@ -292,7 +300,7 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
                     _ => (read_num(tick_word), None),
                 };
                 let Some(tick) = tick else { continue };
-                let l = Line { line: ln, tick: tick as u32, frame: frame.map(|f| f as u32), text: latin1(rest) };
+                let l = Line { line: ln, tick: tick as u32, frame: frame.map(|f| f as u32), text: latin1(rest), raw: rest.to_vec() };
                 match key {
                     "spawn" => s.spawns.push(l),
                     "order" => s.orders.push(l),
@@ -358,9 +366,10 @@ mod tests {
     fn a_block_size_is_0_or_whole_pages_of_the_manifests_range() {
         let read = |v: &str| parse("t", &format!("ticks 10\nblock_bytes {v}\n")).map(|s| s.block_bytes);
         assert_eq!(["0", "33554432", "67108864", "268435456"].map(|v| read(v).unwrap()), [0, 33554432, 67108864, 268435456]);
-        // the module's `Setup` judges the value; the core leaves the size to itself
+        // a value outside the range is kept as 0 and its line noted: the run refuses it (`plan::refuse_scenario`)
         for v in ["-1", "65536", "33554433", "268500992", "4328521728"] {
-            assert_eq!(read(v).unwrap(), 0);
+            let s = parse("t", &format!("ticks 10\nblock_bytes {v}\n")).unwrap();
+            assert_eq!((s.block_bytes, s.block_bad), (0, Some(2)));
         }
     }
 
@@ -371,6 +380,28 @@ mod tests {
         assert_eq!((s.game_seed, s.view_seed, s.ticks), (u32::MAX, u32::MAX, 12));
         assert_eq!(s.map.as_deref(), Some("A"));
         assert_eq!((s.inputs.len(), s.inputs[0].line, s.inputs[0].text.as_str()), (1, 6, "char \u{e9}"));
+    }
+
+    #[test]
+    fn numbers_read_as_32_bits() {
+        let n = |s: &str| read_num(s.as_bytes());
+        assert_eq!([n("-1"), n("-99999999999"), n("+7"), n("010"), n("0x10"), n("12x")], [Some(4294967295), Some(4294967295), Some(7), Some(8), Some(16), Some(12)]);
+        assert_eq!([n("0x"), n("+"), n(""), n("0"), n("08")], [Some(0), None, None, Some(0), Some(0)]);
+    }
+
+    #[test]
+    fn a_console_line_keeps_its_bytes() {
+        let s = parse_bytes("t", b"ticks 5\nconsole 2 +give \xe9\n");
+        assert_eq!(s.consoles[0].raw, b"+give \xe9");
+    }
+
+    #[test]
+    fn a_line_of_511_bytes_and_a_line_without_lf() {
+        let mut t = b"ticks 7\n#".to_vec();
+        t.extend(std::iter::repeat_n(b'x', 509));
+        t.extend(b"\nmap M");
+        let s = parse_bytes("t", &t);
+        assert_eq!((s.ticks, s.map.as_deref(), s.keys["map"]), (7, Some("M"), 3));
     }
 
     #[test]

@@ -1297,7 +1297,7 @@ exit status 2 and `Setup`'s line. The reader takes the lines as `Setup` counts t
 the six white bytes), reads numbers as specs/engine.md part P2 (32 bits unsigned, a magnitude above 4294967295 is 4294967295, `-` negates
 modulo 2^32; `metal`, `energy`, the storages and `share_*` are held as signed 32-bit floats), keeps a script line's bytes above 127 as
 characters of that value (`input ... char`), and splits an `input` line only at the six white bytes. `main.rs` reads the file as bytes. The
-`screen` key stays refused, after `Setup` accepts the file (`plan::refuse_screen`), as the display size is a separate change.
+`screen` key stays refused, after `Setup` accepts the file (`plan::refuse_scenario`), as the display size is a separate change.
 
 **Baseline (req1, `main` unchanged):** `hash` 9/9, `rand` differs (36/37), `events` differs (20/38), `commands` 9/9, `loader` 217/217,
 `fuel` 12/12, `host` differs (135/152), `console` 19/19, `engine_setup` 74/74, `map_setup` 24/24, `runtime` 41/41; `raster`, `raster-made`,
@@ -1320,3 +1320,17 @@ no dynamic section.
 **Unclear in the specs/kit.** The kit's text says numbers wider than 32 bits read "as the largest 32-bit value"; specs/engine.md P2 states 4294967295
 with the sign rule, and only the verdict showed that `metal`/`energy` hold it as a signed int (the seeds are unsigned). Outside this change,
 noticed: `cargo fmt --check` differs on `build.rs` (not part of CI's check for core).
+
+### Round 2: answers to the review (`/srv/inbox/review.md`)
+
+1. bug, bytes of `console`: right. `Line` has `raw` (the bytes); the four consumers of a `console` line (`run.rs`, `live.rs`, `session.rs`, `lockstep_hook.rs`) hand `raw` to `console_line`, so the 79-byte cap and the words are those of the file's bytes (engine.md P1, "the text is bytes"). Test `a_console_line_keeps_its_bytes`. `spawn`/`order` keep `text` (one character per byte): a unit word with a byte above 127 names no unit whichever way it is encoded.
+2. risk, `block_bytes`/`game_type` in a file with a `load` line: `block_bytes` right: engine-core-transition.md 4.4 says any other value is refused when the scenario is read, and `Setup` does not read it in a load-ahead file (P1). The reader notes the line (`block_bad`) and `plan::refuse_scenario` refuses it after `Setup` accepts (status 2; also with `frontend 1`). `game_type`: no spec line has the core refuse it (4.4 names only `block_bytes`; P1 says it is not read in a load-ahead file and the match is the saved game's), so it stays taken as 2, and the task asks the reader to refuse nothing `Setup` accepted. Recorded in NONCONFORMANT.md.
+3. risk, changed test: the old refusal test now checks `block_bytes` 0 and `block_bad == Some(2)` for the out-of-range values; the refusal itself is the same as before the branch, so the assertion's meaning is kept (the text is Unrecorded by 4.4; the spec did not change).
+4. risk, work before `Setup`: the wrapped length is fixed (`i32::try_from(len)` saturates; a length above 327680 is unjudged, P10). The copies and per-line parse stay: the file is read once and the scratch area takes a prefix; a cap would change nothing the specs judge. Outside the contract.
+5. risk, lockstep/mods read a lossy text: outside this change (the mods' reader and the peer's copy are not the play gate's; no spec line). Noted, not changed.
+6. nit, `plan_lines`: fixed, it calls `parse_bytes` directly.
+7. nit, `parse` keeps `Result`: kept, to leave its many callers alone (code the change did not touch); the `f64` fallback of the player keys is reachable only in a file with a `load` line, whose player keys `Setup` does not read and the core does not use. The two number readers (`parse_num`, `read_num`) differ on wide values; `parse_num` serves only `session::parse_input`, whose wide values no spec judges (P10).
+8. nit, tests: added `numbers_read_as_32_bits` (sign, wide, `0x`, octal, `08`) and `a_line_of_511_bytes_and_a_line_without_lf`. The signed-32 hold of `metal` and the rest stays defined by the `reader_numbers_wide` verdict only (NONCONFORMANT.md).
+Not raised items (key lexing, dropped tick checks, `screen`): agreed, no change.
+
+Round 2 checks: debug tests with CI's two skips, `--locked --target x86_64-unknown-linux-musl`: 156 passed (default features), 151 passed (`--no-default-features`); clippy `--locked --all-targets -D warnings` clean for both. Release core sha256 b7e08098..., no dynamic section. Verdicts of round 2 follow.
