@@ -545,7 +545,7 @@ at the end of the frame, after that frame's own scripted input is queued.
 #### The load record
 
 `PresentationLoad` is built before the first frame from the setup: `viewSeed` and `crtSeed` are the scenario's `view_seed`
-and `crt_seed`; `width` 640 and `height` 480; `fromSave`, `cameraX` and `cameraZ` 0 (no saved game is played);
+and `crt_seed`; `width` and `height` the scenario's screen size ("The screen size", below; 640 and 480 without a `screen` line); `fromSave`, `cameraX` and `cameraZ` 0 (no saved game is played);
 `map` is the scenario's `map` as the scenario spells it (256 bytes, empty for a session at the menus); for `game_type 1`
 that is the mission's name in the campaign (`1: Arm Arrives on Hydross` in `mission-cc-skeeters`), not its file's, and the record has no
 field for the campaign, so the core passes the name as it is and the presentation module finds the mission's file itself
@@ -556,6 +556,17 @@ of the side of the viewed player's slot (its `side` key, else the slot's number 
 mission's file gives). The module's `Load` returns 0, or the run ends with `Load returned <n>`. The three values of a
 session that starts in a match are known only after the setup, so the setup (and for game type 1 the mission file) is read
 before frame 1, and the load itself (4.3) runs after frame 1.
+
+#### The screen size
+
+A scenario's `screen <width> <height>` line (`kit:docs/scenario-format.md`, 3.7) sets the size the match is drawn at, (4.2 lists it with the other keys). The size is one of 640 by 480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Any other pair, a value that is not a number, a number that is missing or extra, a second `screen` line, a `screen` line in a scenario with `frontend 1` and a `screen` line in a scenario with a `load` line each end the run with status 2 (4.13). A scenario with no `screen` line is 640 by 480, and every output of it is what this spec says without the size.
+
+The `screen` target the core draws the module's display lists into is 640 by 480 in frames 1 and 2 of a run and the scenario's size from frame 3 on, as the stored display logs of the five screen scenarios show: the rectangle of a `clear` is the whole target (`kit:docs/display-log.md`), the lists of frames 1 and 2 hold `clear` of `0 0 640 480`, and those of frame 3 on hold it over the scenario's size. A scenario with a `screen` line starts in a match, so frame 1 is *F*, frame 2 is *F* + 1 (the frame of the load's events) and frame 3 is *F* + 2, the first frame after it, in the table below; the frame that resizes is frame 3 by number, and a `clear` opens its list, so no pixel of the smaller target is carried over in a judged output. No stored scenario makes the module create its own `screen` target in `Load` before frame 3, so what the core does with such a request is not stated here. What the size changes:
+
+- `width` and `height` of the `PresentationLoad` record (above) and, from frame 3 on, the size of the `screen` target (4.12), so the digests of `display.txt` from frame 3 on follow the size, and those of frames 1 and 2 do not;
+- the window position of a mouse `input` line (`kit:docs/scenario-format.md`, 4.4; a key or character line has none): `x` from 0 to `width - 1` and `y` from 0 to `height - 1`, wherever the `screen` line stands in the file; a position outside the window is refused when the scenario is read, with status 2, as a key error (4.13). The line a refusal names is the number (from 1) of the `screen` line for a bad pair, for `frontend 1` and for a `load` line, of the second `screen` line for a repeat, and of the `input` line for a position outside the window (`kit:docs/core-gate.md`, "engine_setup", the refusal's line); its wording is not judged.
+
+The battle view is the screen less the sidebar and the bars, `128 32 <width> <height - 32>` (right and bottom edges excluded: `kit:docs/presentation-gate.md`, "The four scopes"); the module draws it from `width` and `height` of the record (`specs/presentation-battle.md`), and the core adds nothing to it. The trace and the events of the ticks are the same at every size for a scenario with no input, and the module's outputs (its sound requests, the commands and interface calls that an input at a window position makes, and the display list) follow from the size in the record and from the positions the scenario names. The scenario mode judges the files of 4.1 only, so no host call for the size (a window or a display mode) is judged, and no file of `play` carries the size except through the digests of `display.txt` from frame 3 on and through what the module derives from the record (its `ui.txt`, `sound.txt` and `commands.txt` lines); the core writes no frame dump and no recording. When several refusals apply to one file, the core names first a fault met while the file is read (a bad pair, a second `screen` line), then the first in this order: a `screen` line with `frontend 1`, a `screen` line with a `load` line, an `input` position outside the window, then the keys that `frontend 1` or a `load` line forbids (the stored vectors hold a `screen` line with each of them and both name the `screen` line).
 
 #### The frames before the first pass
 
@@ -1069,7 +1080,7 @@ the module made them, and handed over before the frame is presented:
   `a music track is outside 1 to the track count`, `a music volume is outside 0 to 64` and, for a narration path, `a sound name is longer than 255 bytes` or
   `a sound name has a byte outside 0x20 to 0x7e` (a path that is not inside the module's memory or runs past it is refused with the texts of `kit:docs/module-abi.md`, section 13; the faults of a `StartNarration` path or a sound name are found in the kit's order (an address outside the memory, a string with no 0 byte before the memory's end or within its first 65536 bytes, a byte outside 0x20 to 0x7e, then more than 255 bytes: `kit:docs/presentation-interface.md`, section 4, "What a refusal leaves", with the texts of `kit:docs/module-abi.md`, section 13), a call with one fault has no order, and a core's own order is judged by nothing, since no vector holds a refused music call). A `SetMusicVolume` that repeats the volume is logged: `frontend-menu-settings` asks for `music_volume 32` three times running and stores three lines (`kit:docs/sound-log.md`, "Kinds"). A `SetCategory` to the category the music already has is not logged (the same page), and for a `PlayTrack` of the track last asked for the kit's pages differ (`kit:docs/presentation-interface.md`, section 4, "music", says a second line; `kit:docs/sound-log.md` says a request for the track that already plays is not logged, and a test-mode run plays no track), so a repeated `PlayTrack` is Unrecorded, no stored run asking for one track twice running. (Unrecorded: a `SetCategory` whose `fade` is neither 0 nor 1, which the kit does not define and the module never makes.)
 - **The frame.** The module's `DisplayCalls` make the frame's display list, the lines of `kit:docs/display-log.md`. At the end of
-  `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 640 by 480 8-bit target `screen` (`width` by `height` of `PresentationLoad` in a match at another size),
+  `Frame` the core draws the list with the rasteriser (`specs/host-display.md`), into the 8-bit target `screen`, 640 by 480 (from frame 3 of a scenario with a `screen` line, `width` by `height` of `PresentationLoad`, 4.6 "The screen size"),
   sets the display palette with `host_palette_set` (all 256 entries) when the frame's palette differs from the one last set,
   locks the back frame (`host_frame_lock` with `HOST_FRAME_BACK`), writes the target's pixels to it, unlocks it, and calls
   `host_frame_present` with 1, which swaps it with the frame on the screen. The pointer
@@ -1126,7 +1137,7 @@ per frame`, found when the scenario is read; and, during the run, `names a frame
 game ran tick <t> first` (any undelivered line of a tick below the one that is starting; a line of tick 0 fires when tick 1
 starts) and `names a frame that the game did not draw, the run ended first` (any undelivered line when the run ends)),
 `map "<name>" has fewer start positions than the scenario's <n> players`, and, each with the `scenario line <n>:` prefix of the
-format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A scripted `order`, `spawn` or `console` line the format refuses (`kit:docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
+format, `no map named "<name>"`, `no mission named "<name>"`, `no campaign named "<name>"` and `the game has no side "<name>"`. A `screen` line the format refuses ("The screen size", 4.6) is such a key error. A scripted `order`, `spawn` or `console` line the format refuses (`kit:docs/scenario-format.md`, 4.1 to 4.3: an unknown unit type, a selector with no live match at its tick, a build site the game refuses, a console word that is not allowed, or a position outside the map) fails the run at the tick the line runs; no stored scenario reaches one. The gate does not judge a message or a failed run's
 status, so a core need only end the run with status 2 and some message; the words above are the oracle's. A fatal error of the game's own code (a unit with a player number that names no slot, a start position the map lacks,
 a full sim event queue) ends the run through the module-fatal path with status 2 (`specs/engine-core.md`, 4.8).
 
@@ -1296,6 +1307,8 @@ module calls in the click's frame; the speed record for a request outside 1 to 2
 of `Frame` other than 0 and 1 (a core treats it as 1); an arrow or edge scroll in a live session (4.11).
 
 ## 8. Kit version
+
+The screen size (4.6, "The screen size", and the `width` and `height` of the load record) is stated at `interfaces-v283` and `reference-traces-v139`; the pin below holds for the rest of this spec.
 
 Kit `interfaces-v267` and `reference-traces-v128`. Interfaces `presentation` 1.20, `view` 3.2, `players` 5.5, `features` 5.2,
 `mission` 2.0, `los_radar` 5.1, `services` 4.8, `sim_events` 1.0 and `host` 3.2.
