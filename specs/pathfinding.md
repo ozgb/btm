@@ -107,7 +107,7 @@ hands back, never follows, and never an ABI handle (section 8.1).
 - The gate: the entry is blocked, so the oracle takes its `recordings` route (ABI section 15): it replays
   the module on every recording of `kit:tests/replay/pathfinding/` through the generated glue
   (`kit:docs/replay-format.md`, "Against the WASM module"), with the entry's `engine` slots the native ones
-  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. The one scenario that reaches the slot is `console-units`, in the core gate (ABI section 18.9; section 4, `SetSearchScale`). The oracle's result for this entry has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
+  there. `SetSearchScale` has no recording (it is `unrecorded`), so no recording judges it. The scenarios that reach the slot are `console-units` and the six made scenarios `search_scale_*`, in the core gate (ABI section 18.9; section 4, `SetSearchScale`). The oracle's result for this entry has `scope` `recordings`, `scenarios` `not_judged` and `budgets` `not_judged`, and
   `verdict` `equal` when every recording is equal.
 
 ### Arguments outside the block
@@ -628,8 +628,8 @@ Otherwise `baseScale` becomes `scale`, and nothing else is written. Both the tes
 The engine's handler of SET_SEARCH, not this module, applies the event: a nonzero `steps` sets the match's search
 step limit, which this module reads through `pathworld.SearchStepLimit` at every `Step`, and its scale, when `hasScale` is
 nonzero, is passed to this slot. The module has no inbox. No recording has a `SetSearchScale` call:
-the slot is `unrecorded`, and no recording has it, and the scenario that reaches it is `console-units`, which calls
-it at tick 100 (ABI section 18.9). That scenario passes 0x18000 (1.5 in 16.16), which is the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. Other values, such as 0, a negative number or a large one, are in no scenario and no vector: they follow from this section and the 32-bit rules of section 5.
+the slot is `unrecorded`, and no recording has it, and the scenarios that reach it are `console-units` and the made scenarios `search_scale_*` (ABI section 18.9). `console-units` calls
+it at tick 100 with 0x18000 (1.5 in 16.16), the value `baseScale` has from `Init`, so its traces do not tell the slot from a call that does nothing. The six made scenarios each give the scale by a `search` console line at tick 10, with the scale 1.5, 3.0, 0.5, 0, -1.5 and 20000.0 (0x18000, 0x30000, 0x8000, 0, -0x18000 and 0x4E200000 in 16.16), and order eight kbots across the map from tick 160, after the refresh of the weights at tick 150 (section 4, `Step`, step 4). The scale is stored as given, with no clamp: 0 and a negative scale make the weights of step 4 zero or negative, and 0x4E200000 makes the products 6 × `baseScale` and 3 × `baseScale` wrap in 32 bits. The searches that follow the refresh use those weights, so the traces of each scenario but `search_scale_default` (the scale 1.5) differ from those of `search_scale_default` from the first search after the refresh. A call while the block's `Game.pathfinder` is 0 is judged by no scenario.
 
 ### The engine slots
 
@@ -754,7 +754,7 @@ call ends with 666 for players 0 and 1 (`w region 364:9a0200 368:9a0200`).
 **Not in any recording:** these are stated by this spec alone, and no recording checks them. The gate's
 verdict is on the recordings alone (section 2, "The gate"); the scenarios that would reach more of them are
 judged in the final validation, once the modules are in.
-- The slots `Shutdown`, `WriteState`, `SetSearchScale` (reached only by `console-units` in the core gate, which cannot tell it from a call that does nothing) and `DebugCell`, and `CellsChanged` with the cause 1
+- The slots `Shutdown`, `WriteState` and `DebugCell`, and `CellsChanged` with the cause 1
   (with the cause 2 it is recorded, and does nothing).
 - An event PROGRESS, and the outcomes PARTIAL and FAILED.
 - A start in the goal area or off the grid, and a probe at or above *H*(start).
@@ -792,5 +792,5 @@ records.
 
 ## 8. Kit version
 
-Kit `interfaces-v268` and `reference-traces-v128`, the versions the gate judges against. Interface
+Kit `interfaces-v282` and `reference-traces-v138`, the versions the gate judges against. Interface
 `pathfinding` 4.1. The entry exports `SetSearchScale` from `interfaces-v266` (ABI section 18.9).
