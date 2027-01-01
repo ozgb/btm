@@ -386,8 +386,8 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
     };
     let rec = LoadRecord {
         view_seed: sc.view_seed as i32,
-        width: 640,
-        height: 480,
+        width: sc.screen.0,
+        height: sc.screen.1,
         crt_seed: sc.crt_seed as i32,
         map: sc.map.clone().unwrap_or_default().into_bytes(),
         difficulty: sc.difficulty as i32,
@@ -396,6 +396,9 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
         ..Default::default()
     };
     host(c).present.get_or_insert_with(Default::default).sides = st.sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
+    // the `screen` target is 640 by 480 in frames 1 and 2 and the scenario's size from frame 3 (4.6, "The screen size")
+    let resized = sc.screen != (640, 480);
+    host(c).present.get_or_insert_with(Default::default).disp.hold_screen = resized;
     present::load(c, &rec)?;
     s.draw(c, 0, 0, false, 0)?;
     // the load (4.3): its sim events go to frame F + 1
@@ -403,6 +406,9 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
     load::load_match(c, sc, st, digest)?;
     s.push_outside(c, Outside::Load);
     s.draw(c, 0, 0, false, 0)?;
+    if resized {
+        host(c).present.get_or_insert_with(Default::default).disp.resize_screen(sc.screen.0, sc.screen.1);
+    }
     s.draw(c, 0, 0, false, 0)?;
     passes(c, sc, st, s, digest, trace)
 }

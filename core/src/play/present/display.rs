@@ -243,6 +243,9 @@ pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
 pub struct Display {
     /// Set by a live host, which takes the operations after each frame.
     pub live: Option<Vec<LiveOp>>,
+    /// A scenario's `screen` size is not yet the target's (frames 1 and 2 of a run): the module's own request to make the `screen` target is
+    /// not taken, and `resize_screen` sets the size.
+    pub hold_screen: bool,
     /// The last of them is not to be widened (`mark`).
     sealed: bool,
     pub frame: Frame,
@@ -293,8 +296,22 @@ impl Display {
         self.taken.iter().any(|t| t == name) || self.surfaces.iter().any(|s| s.live && s.log == name)
     }
 
+    /// Makes the `screen` target `w` by `h` and lets the module's requests for it through again.
+    pub fn resize_screen(&mut self, w: i32, h: i32) {
+        self.hold_screen = false;
+        self.ensure();
+        let s = &mut self.surfaces[0];
+        (s.w, s.h) = (w, h);
+        if self.cur == 0 {
+            self.clip = [0, 0, w, h];
+        }
+    }
+
     pub fn target_create(&mut self, name: &[u8], w: i32, h: i32) {
         if name == b"screen" {
+            if self.hold_screen {
+                return;
+            }
             let s = &mut self.surfaces[0];
             if let Some(l) = self.live.as_mut() {
                 (s.w, s.h) = (w, h);

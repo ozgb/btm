@@ -136,9 +136,7 @@ fn parse(m: &mut Machine, text: &[u8]) -> Result<String, String> {
 /// `plan` and `plan-list`: the lines of the plan of a match the file sets up, made as a run of the match makes them, against the game data.
 fn plan_lines(file: &str, seat: i32, game: &Option<String>) -> Result<Vec<String>, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
-    let mut sc = scenario::parse_bytes(file, &bytes);
-    // the plan of a file with a `screen` line is made as before: the display size is not the core's yet, and `Setup` reads the whole text
-    sc.keys.remove("screen");
+    let sc = scenario::parse_bytes(file, &bytes);
     // a file with `frontend 1` or a `load` line has no plan: its match comes from the menus or the saved game
     if sc.frontend || sc.has_load {
         return Ok(Vec::new());
