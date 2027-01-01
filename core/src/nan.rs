@@ -128,12 +128,12 @@ pub fn is_core_module(wasm: &[u8]) -> bool {
 pub fn has_atomic(wasm: &[u8]) -> bool {
     for payload in Parser::new(0).parse_all(wasm) {
         if let Ok(Payload::CodeSectionEntry(body)) = payload {
-            let Ok(reader) = body.get_operators_reader() else { return false };
+            let Ok(reader) = body.get_operators_reader() else { return true };
             for op in reader.into_iter_with_offsets() {
                 match op {
                     Ok((_, offset)) if wasm.get(offset) == Some(&0xfe) => return true,
                     Ok(_) => {}
-                    Err(_) => return false,
+                    Err(_) => return true,
                 }
             }
         }

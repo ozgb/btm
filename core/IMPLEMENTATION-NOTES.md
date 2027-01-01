@@ -1067,3 +1067,15 @@ default features and `--no-default-features`: 605 passed, 0 failed in total. Sta
 
 Checks of round 2: clippy `--locked --all-targets -D warnings` (musl) clean; core tests `--bins`: 152 passed, 1 ignored; static (no dynamic section); local gate `loader` 216/217, `fuel` 12/12.
 Verdict of round 2: req3 (head 93df2f14, 29312080 bytes): every group, vector and `play` kind as req2 (commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 with only `manifest_table_size_32m` differing; `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before); the six feature vectors equal.
+
+## Round 3 (answers to the second review)
+
+1. Fixed: `load_unrunnable` reads the type of a `data` global through `Binary::read` (i32 required, else `export`).
+2. Start function: the module is still `compile` (wasmi cannot run it; recorded as a limit in NONCONFORMANT.md), but only after the imports are checked, so an undefined import is `instantiate`.
+3. Recorded as a limit of wasmi 2.0.3 in NONCONFORMANT.md.
+4. Recorded in NONCONFORMANT.md (no limiter; untested). Adding one would change every module's load, so it is left.
+5. Recorded in NONCONFORMANT.md.
+6. Fixed: the doc comment is back on `export_type_fault`.
+7. `has_atomic` now answers true for code it cannot read (`compile`). The repeated parsing is left as load-time cost only; `load_unrunnable` now shares `Binary::read` for the global types.
+
+Checks of round 3: the 28 feature vectors equal locally and the loader group's 217 vectors give 216 equal (`manifest_table_size_32m` differs, as in req3). Clippy `-D warnings --all-targets` on core: clean. Core tests (`--bins`, CI's two skips): 151 passed.

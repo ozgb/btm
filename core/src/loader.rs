@@ -448,7 +448,7 @@ impl<T: 'static> Loader<T> {
 
     /// Loads a module the runtime cannot compile and the validation accepted (step 7 of the order, without running anything): its imports are
     /// checked against what the host defines, the names of the entry are looked up among the module's exports, and it is kept with no
-    /// instance. Only for a module with no start function (it cannot be run); a module with one is `compile`, as before.
+    /// instance. A module with a start function is `compile` (after the imports are checked): the runtime cannot run it.
     #[allow(clippy::too_many_arguments)]
     fn load_unrunnable(
         &mut self,
@@ -466,6 +466,7 @@ impl<T: 'static> Loader<T> {
         let instantiate = || Err::named("instantiate", name);
         let mut types: Vec<Option<(Vec<wasmparser::ValType>, Vec<wasmparser::ValType>)>> = Vec::new();
         let mut imports = Vec::new();
+        let mut has_start = false;
         for payload in wasmparser::Parser::new(0).parse_all(wasm) {
             match payload.map_err(|_| compile())? {
                 Payload::TypeSection(reader) => {
@@ -489,7 +490,7 @@ impl<T: 'static> Loader<T> {
                         defined.push((export.name.to_string(), export.kind));
                     }
                 }
-                Payload::StartSection { .. } => return Result::Err(compile()),
+                Payload::StartSection { .. } => has_start = true,
                 _ => {}
             }
         }
@@ -528,8 +529,13 @@ impl<T: 'static> Loader<T> {
                 return Result::Err(instantiate());
             }
         }
+        // the start function cannot be run: the module is refused only after its imports were linked, as the order of 5.1 has it
+        if has_start {
+            return Result::Err(compile());
+        }
         let has = |n: &String, k: ExternalKind| defined.iter().any(|(d, dk)| d == n && *dk == k);
-        if !exports.iter().all(|n| has(n, ExternalKind::Func)) || !data.iter().all(|n| has(n, ExternalKind::Global)) {
+        let i32_globals = Binary::read(wasm).globals;
+        if !exports.iter().all(|n| has(n, ExternalKind::Func)) || !data.iter().all(|n| i32_globals.get(n) == Some(&true)) {
             return Result::Err(Err::named("export", name));
         }
         self.modules.insert(name.to_string(), Loaded { adapted, instance: None, data_words: Vec::new(), budget, fuel_pending: true });
@@ -649,7 +655,6 @@ impl<T: 'static> Loader<T> {
     }
 }
 
-/// Whether a function export of the module has a type other than the entry's (section 5.2).
 /// True when the module validates with every feature but not without exceptions, garbage collection and function references: the
 /// runtime lacks those three, so a module it cannot compile for another reason (a shared memory, a limit) stays `compile`.
 fn needs_unsupported_feature(wasm: &[u8]) -> bool {
@@ -658,6 +663,7 @@ fn needs_unsupported_feature(wasm: &[u8]) -> bool {
     wasmparser::Validator::new_with_features(without).validate_all(wasm).is_err()
 }
 
+/// Whether a function export of the module has a type other than the entry's (section 5.2).
 fn export_type_fault(manifest: &Manifest, entry: &Entry, sigs: &HashMap<String, WSig>) -> bool {
     use wasmparser::ValType as V;
     if let Some(s) = sigs.get("__fuel_set") {
