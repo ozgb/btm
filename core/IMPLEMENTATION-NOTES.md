@@ -1349,3 +1349,5 @@ Verdict of round 2, req2 (head `Fix: Keep the plan of a screen scenario`, sha256
 7. nit: the `screen` coupling of `plan_lines` and the three copies of the text stay (outside this change; no spec line).
 
 Round 3 checks: debug tests with CI's two skips (`--target x86_64-unknown-linux-musl`): 159 passed; clippy `--locked --all-targets -D warnings` clean for the default build and `--features mods`. Release core static (no dynamic section, no interpreter).
+
+Verdict of round 3, req1 (head `Fix: Lex scenario lines as P1 says and blank exact keys`, core sha256 c63a9190...): identical to the last verdicts of rounds 1 and 2: commands, console, engine_setup (74), fuel, hash, loader, map_setup, runtime equal; events, host, rand differ as the baseline; files, raster, raster-made failed (no game); play 983 equal, 42 differ, 5 failed (the five `screen-*`, as the baseline); all `reader_*` (trace and events) and `parse_reader` equal. No difference to explain.
