@@ -559,16 +559,16 @@ before frame 1, and the load itself (4.3) runs after frame 1.
 
 #### The screen size
 
-A scenario's `screen <width> <height>` line (`kit:docs/scenario-format.md`, 3.7) sets the size the match is drawn at, and the core reads it as part of the setup, with the other keys (4.2). The size is one of 640 by 480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Any other pair, a number that is missing or extra, a second `screen` line, a `screen` line in a scenario with `frontend 1` and a `screen` line in a scenario with a `load` line each end the run with status 2 (4.13). A scenario with no `screen` line is 640 by 480, and every output of it is what this spec says without the size.
+A scenario's `screen <width> <height>` line (`kit:docs/scenario-format.md`, 3.7) sets the size the match is drawn at, and the core reads it as part of the setup, with the other keys (4.2). The size is one of 640 by 480, 800 by 600, 1024 by 768, 1280 by 1024 and 1600 by 1200. Any other pair, a value that is not a number, a number that is missing or extra, a second `screen` line, a `screen` line in a scenario with `frontend 1` and a `screen` line in a scenario with a `load` line each end the run with status 2 (4.13). A scenario with no `screen` line is 640 by 480, and every output of it is what this spec says without the size.
 
-The size is set once, before the match is set up, and it is the only size the match has: the match is loaded at it, and the loading screen before it stays at 640 by 480. What it changes:
+The size is set once, before the match is set up, and it is the only size the core draws at: the `screen` target is the scenario's size from the first frame, the frames before the match's first battle frame included (a `clear` item of such a frame clears the whole target). The loading screen of the reference's native run is drawn at 640 by 480; the core does not draw that screen, and no judged output carries it. What it changes:
 
 - `width` and `height` of the `PresentationLoad` record (above) and of the `screen` target that the core draws the module's display lists into (4.12);
-- the window positions an `input` line may name: `x` from 0 to `width - 1` and `y` from 0 to `height - 1` (the limits of 4.4 are those of 640 by 480 without the line);
+- the window position of a mouse `input` line (`kit:docs/scenario-format.md`, 4.4; a key or character line has none): `x` from 0 to `width - 1` and `y` from 0 to `height - 1`, and a position outside the window is refused when the scenario is read, with status 2, as a key error (4.13);
 - the size of each frame the run writes (`kit:docs/frame-dump.md`), and of the `draw` and `frame-dump` calls of the raster groups (`kit:docs/core-gate.md`, "The raster group");
 - the header of the run's `presentation.bin` (`kit:docs/presentation-recordings.md`), which holds the width and the height.
 
-The view the module draws, its sidebar and its bars follow from `width` and `height` in the module (`specs/presentation-battle.md`); the core adds nothing to them. No other output of a run changes: the trace, the events, the commands and the sound do not depend on the size.
+The battle view is the screen less the sidebar and the bars, `128 32 <width> <height - 32>` (right and bottom edges excluded: `kit:docs/presentation-gate.md`, "The four scopes"); the module draws it from `width` and `height` of the record (`specs/presentation-battle.md`), and the core adds nothing to it. The core adds no dependence on the size of its own: the trace and the events of the ticks are the same at every size for a scenario with no input, and the module's outputs (its sound requests, the commands and interface calls that an input at a window position makes, and the display list) follow from the size in the record and from the positions the scenario names.
 
 #### The frames before the first pass
 
