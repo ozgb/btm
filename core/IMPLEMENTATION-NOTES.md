@@ -1270,3 +1270,6 @@ Noticed, not changed (outside this change): `events` (18 differ), `rand` (1), `h
 3. risk, cargo outside core/: same test asserts the variable is 64 MiB or more, so a lost file gives a message instead of a crash. CI runs from core/.
 4. nit: comments in `Cargo.toml` and `.cargo/config.toml` now name the setting and the requirement.
 5. nit: scope claim of `[env]` corrected above.
+
+Round 2 checks: tests (debug, musl, CI's two skips) 152 passed in the core's unit binary, 0 failed (the new test included); clippy `--locked --all-targets -D warnings` clean. No Cargo.lock changed.
+Verdict of req3 (head `Fix: Force the test stack and guard it with a test`): the core is byte-identical to req1/req2 (sha256 2af4dfad..., 29504080 bytes), and the verdict is as req1: every group (hash, commands, loader, fuel, console, engine_setup, map_setup, runtime equal; events, rand, host differ; raster, raster-made, files failed) and play kind (commands 165, setup 11 equal; display, sound, ui differ; events, trace failed) as the baseline. The last commit after it changes only these notes.
