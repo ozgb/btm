@@ -12,6 +12,7 @@
 //! (`Game.units`, `Game.defs`, `Game.cells`) when a line first needs one, a linked object (`PlayerInfo#1`) when a line first names it.
 use super::*;
 use crate::play::layout_gen as L;
+use wasmi::{FuncType, Val, ValType};
 
 /// An import of a world view: its name, its arguments (`i` an int, `u` a unit, `c` a movement class, `o` an out pointer, which no `i` line
 /// shows) and its result (`i` an int, `f` a float, `v` none).
@@ -163,10 +164,29 @@ pub fn linear_args(name: &str) -> &'static [usize] {
     }
 }
 
+/// The bytes a world view import writes through its pointer argument: the whole record, or one word of `SeenSize`. The answer must lie
+/// wholly inside the memory (`specs/engine-core-transition.md`, section 4.4, "A world view answer past the module's memory").
+fn answer_size(name: &str) -> u64 {
+    match name {
+        "PlayerInfo" => 36,
+        "UnitInfo" => 60,
+        "TypeInfo" => 44,
+        "UnitState" => 24,
+        _ => 4,
+    }
+}
+
 fn answer(c: &mut Caller<'_, State>, group: &str, name: &str, a: &[i32]) -> Result<i32, wasmi::Error> {
+    if c.data().stack.len() >= super::STACK_CAP {
+        return Err(super::stack_refusal(c.data_mut(), name));
+    }
+    if group == "econworld" && !c.data().world_set {
+        let text = format!("import {group}.{name}: the world view is not set");
+        return Err(super::refuse(c.data_mut(), "import", text));
+    }
     let len = eng::bytes(c).len() as u64;
     for &i in linear_args(name) {
-        if a[i] as u32 as u64 >= len {
+        if a[i] as u32 as u64 + answer_size(name) > len {
             let text = format!("import {group}.{name}: pointer argument {i} is outside the module memory");
             return Err(super::refuse(c.data_mut(), "import", text));
         }
@@ -180,8 +200,37 @@ fn answer(c: &mut Caller<'_, State>, group: &str, name: &str, a: &[i32]) -> Resu
     }
 }
 
+/// `services.SchedPassDeliver` of a `nest` run: the module's own slot again, with unit 0 and the levels still to make, from inside the
+/// import, `nest_depth` times in all. A call of an import the engine module answers counts towards the cap of 16 on the stack.
+fn nested_call(mut c: Caller<'_, State>, _id: i32) -> Result<(), wasmi::Error> {
+    let st = c.data();
+    if st.nest_made >= st.nest_depth {
+        return Ok(());
+    }
+    let levels = st.nest_depth - st.nest_made - 1;
+    let module = st.stack.first().and_then(|s| s.split('.').next()).unwrap_or("").to_string();
+    let slot = st.stack.first().and_then(|s| s.split('.').nth(1)).unwrap_or("").to_string();
+    if st.stack.len() >= super::STACK_CAP {
+        return Err(super::stack_refusal(c.data_mut(), &slot));
+    }
+    let func = match c.get_export(&slot) {
+        Some(wasmi::Extern::Func(f)) => f,
+        _ => return Err(wasmi::Error::new("nest: the module exports no such slot")),
+    };
+    let st = c.data_mut();
+    st.nest_made += 1;
+    st.stack.push(format!("{module}.{slot}"));
+    let ty = func.ty(&c);
+    let mut results: Vec<Val> = ty.results().iter().map(|t| Val::default_for_ty(*t)).collect();
+    // unit 0 and the levels to make, as the slot's own parameters allow (the other arguments are 0)
+    let args: Vec<Val> = ty.params().iter().enumerate().map(|(i, t)| if i == 1 && matches!(t, ValType::I32) { Val::I32(levels as i32) } else { Val::default_for_ty(*t) }).collect();
+    let res = func.call(&mut c, &args, &mut results);
+    c.data_mut().stack.pop();
+    res
+}
+
 fn define_world(linker: &mut Linker<State>) -> Result<(), wasmi::Error> {
-    use wasmi::{FuncType, Val, ValType};
+    linker.func_wrap("services", "SchedPassDeliver", nested_call)?;
     for (group, imports) in [("econworld", ECON), ("pathworld", PATH)] {
         for &(name, kinds, result) in imports {
             let params: Vec<ValType> = kinds.chars().map(|_| ValType::I32).collect();
@@ -274,7 +323,22 @@ fn field(class: &str, name: &str) -> Option<(u32, K)> {
         ("UnitDef", "energystorage") => (L::UnitDef::energystorage, Int(4)),
         ("UnitDef", "metalstorage") => (L::UnitDef::metalstorage, Int(4)),
         ("UnitDef", "makesMetal") => (L::UnitDef::makesMetal, Int(1)),
+        ("Game", "seaLevel") => (L::Game::seaLevel, Int(1)),
+        ("Game", "mapFlags") => (L::Game::mapFlags, Int(2)),
         ("Cell", "metal") => (L::Cell::metal, Int(1)),
+        ("Cell", "high") => (L::Cell::high, Int(1)),
+        ("Cell", "low") => (L::Cell::low, Int(1)),
+        ("Cell", "feature") => (L::Cell::feature, Int(2)),
+        ("Cell", "offsetY") => (L::Cell::offsetY, Int(1)),
+        ("Cell", "offsetX") => (L::Cell::offsetX, Int(1)),
+        ("PassMap", "footprintX") => (L::PassMap::footprintX, Int(2)),
+        ("PassMap", "footprintZ") => (L::PassMap::footprintZ, Int(2)),
+        ("PassMap", "maxWaterDepth") => (L::PassMap::maxWaterDepth, Int(2)),
+        ("PassMap", "minWaterDepth") => (L::PassMap::minWaterDepth, Int(2)),
+        ("PassMap", "maxSlope") => (L::PassMap::maxSlope, Int(1)),
+        ("PassMap", "badSlope") => (L::PassMap::badSlope, Int(1)),
+        ("PassMap", "maxWaterSlope") => (L::PassMap::maxWaterSlope, Int(1)),
+        ("PassMap", "badWaterSlope") => (L::PassMap::badWaterSlope, Int(1)),
         ("PassMap", "width") => (L::PassMap::width, Int(4)),
         ("PassMap", "height") => (L::PassMap::height, Int(4)),
         ("PassMap", "cells") => (L::PassMap::cells, Array(4)),
@@ -394,6 +458,27 @@ impl World<'_> {
     /// One `r` line.
     fn set(&mut self, name: &str, value: &str) {
         let Some((object, fname)) = name.split_once('.') else { return };
+        // `Kind#first+count.field`: the same field of `count` elements from `first`, the values in order, `value*n` repeating one n times
+        // (`docs/replay-format.md`, "Lines")
+        if let Some((class, run)) = object.split_once('#') {
+            if let Some((first, count)) = run.split_once('+') {
+                let (first, count): (u32, u32) = (first.parse().unwrap_or(0), count.parse().unwrap_or(0));
+                let mut i: u32 = 0;
+                'run: for tok in value.split(' ').filter(|t| !t.is_empty()) {
+                    let (v, n) = match tok.rsplit_once('*') {
+                        Some((v, n)) => (v, n.parse::<u64>().unwrap_or(1)),
+                        None => (tok, 1),
+                    };
+                    for _ in 0..n {
+                        // a run ends at its count, at the end of the addresses and at the first element the host refuses
+                        let Some(at) = first.checked_add(i).filter(|_| i < count && self.refused.is_none()) else { break 'run };
+                        self.set(&format!("{class}#{at}.{fname}"), v);
+                        i += 1;
+                    }
+                }
+                return;
+            }
+        }
         let (class, n) = match object.split_once('#') {
             Some((c, n)) => (c, n.parse().unwrap_or(0)),
             None => (object, 0),
@@ -451,12 +536,12 @@ impl World<'_> {
 
 /// A replay of a world view recording against a fixture module (`sub` is `economy` or `pathfinding`), with `search_steps` in the block's
 /// head (0 for none).
-pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search_steps: u32) -> Result<Vec<Vec<String>>, Err> {
+pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search_steps: u32, nest: Option<u32>) -> Result<Vec<Vec<String>>, Err> {
     let mut l = Loader::new(State::default());
     l.set_manifest(MANIFEST.as_bytes())?;
-    let (bb, scratch) = {
+    let (bb, scratch, scratch_size) = {
         let m = l.manifest.as_ref().ok_or_else(|| Err::new("manifest"))?;
-        (m.block_base.ok_or_else(|| Err::new("manifest"))? as u32, m.scratch.map(|s| s.0 as u32).unwrap_or(0))
+        (m.block_base.ok_or_else(|| Err::new("manifest"))? as u32, m.scratch.map(|s| s.0 as u32).unwrap_or(0), m.scratch.map(|s| s.1).unwrap_or(0))
     };
     l.create_memory()?;
     let mem = l.memory.unwrap();
@@ -464,6 +549,7 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
     init_engine(&mut l)?;
     // a replay has no scenario and is no test-mode run: `SharingEnabled` reads the network flag alone (`world_scalars`)
     l.store.data_mut().eng.test_mode = false;
+    l.store.data_mut().nest_depth = nest.unwrap_or(0);
     // the search steps per tick, a word of the block's head the host writes: the fifth argument of the call
     eng::wr32(&mut l.store, bb + eng::HEAD_STEPS, search_steps);
     let wasm = std::fs::read(module_path).map_err(|_| Err::named("compile", sub))?;
@@ -496,6 +582,7 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
         let mut size = 0usize;
         match call.slot.as_str() {
             "Init" => {
+                w.l.store.data_mut().world_set = true;
                 let map: Vec<u32> = find("map").map(|v| v.trim_matches(|c| c == '(' || c == ')').split(',').map(|x| parse_num(x) as u32).collect()).unwrap_or_default();
                 for (i, x) in map.iter().enumerate() {
                     w.put(scratch.wrapping_add(4 * i as u32), &x.to_le_bytes());
@@ -514,7 +601,15 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
                 args.push(unit as i32);
                 args.push(num("resources"));
             }
-            "Poll" => args.extend([0, num("size"), 0, num("capacity")]),
+            "Poll" => {
+                // an argument copy has the scratch area less the last 16384 bytes, which hold the text answers of imports
+                let room = scratch_size.saturating_sub(16384);
+                if num("size") as u32 as u64 > room {
+                    let text = format!("slot {}: the argument does not fit the scratch area", call.slot);
+                    return Result::Err(Err { class: "glue", modules: vec![sub.to_string()], message: Some(text) });
+                }
+                args.extend([0, num("size"), 0, num("capacity")])
+            }
             _ => {}
         }
         if let Some(text) = w.refused.take() {
@@ -524,7 +619,10 @@ pub(super) fn replay_world(recording: &str, module_path: &str, sub: &str, search
         let st = l.store.data_mut();
         st.world_log.clear();
         st.eng.failure = None;
+        l.store.data_mut().stack.push(format!("{sub}.{}", call.slot));
+        l.store.data_mut().nest_made = 0;
         let res = l.call(sub, &call.slot, &args);
+        l.store.data_mut().stack.clear();
         let r = match res {
             Ok(r) => r,
             Result::Err(e) => {
