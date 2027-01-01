@@ -1048,3 +1048,9 @@ the six of this change and `manifest_table_size_32m` (`memory` gives `layout`; n
 
 Clippy `cargo clippy --locked --target x86_64-unknown-linux-musl --all-targets -- -D warnings` on core: clean (only core changed). Core tests with CI's two skips,
 default features and `--no-default-features`: 605 passed, 0 failed in total. Static: `readelf -d` shows no dynamic section.
+
+### Verdicts in order
+
+1. req1 (main, no change): the baseline above.
+2. req2 (head 968a6045): every group, vector and `play` kind as the baseline; the six vectors (`feature_atomics_float`, `feature_threads_float`,
+   `feature_exceptions`, `feature_memory64`, `feature_gc`, `feature_function_references`) `equal`; `loader` still differs only by `manifest_table_size_32m`.
