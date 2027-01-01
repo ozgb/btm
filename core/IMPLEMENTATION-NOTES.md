@@ -1164,3 +1164,23 @@ gate gives `host` 131/148 (the sixteen equal).
 
 Checks: local gate `host` 131/148, `loader` 217/217, `fuel` 12/12 (as req4); clippy `--locked --all-targets -D warnings` (musl) clean;
 core tests with CI's two skips: 151 passed.
+
+## Round 4 (third review): the review answers
+
+1. Fixed: `FatalError` reads at most 700 bytes from the pointer before it cuts at the line break and at 699.
+2. Fixed: the `Kind#first+count.field` run is walked lazily; it ends at `count`, at the end of the addresses and at the first refusal of the
+   host (no vector of values is built; `*n` is a u64).
+3. Not changed: `fuel engine` stays the constant `i64::MAX` the vector `engine_fuel_at_load` and module-abi 11.1 give for an entry without
+   `fuel_budget`; reading `__fuel_get` gives 12 less and the vector then differs. Recorded in NONCONFORMANT.md as a constant.
+4. Not changed: the check in `engine_slot` protects imports that do not go through `answer()`; no vector depends on it.
+5. Fixed: nested call results and the other arguments use `Val::default_for_ty` of the slot's own types; the levels go to parameter 1 only
+   when it is an i32. `(module, slot)` are still recovered from the stack text.
+6. Fixed: `engine_block` answers `manifest` again for a missing or empty `load_data`.
+7. Not changed: no unit tests added; the gate vectors judge the boundaries.
+
+Checks: local gate `host` 131/148, `loader` 217/217, `fuel` 12/12; clippy `--locked --all-targets -D warnings` (musl) clean; core tests
+with CI's two skips: 151 passed.
+
+Verdict of req5 (head `Fix: answer the third review of the host glue`): the sixteen vectors equal; every group and play kind as at req4
+(`loader`, `fuel`, `hash`, `commands`, `console`, `engine_setup` equal; `host`, `events`, `rand` differ; `files`, `raster*`, `map_setup` failed;
+`play`: commands 165 and setup 11 equal, display, sound, ui differ, trace and events failed).
