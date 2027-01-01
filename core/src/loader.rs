@@ -256,7 +256,8 @@ pub fn parse_manifest(text: &[u8]) -> Result<Manifest, Err> {
 
 pub struct Loaded {
     pub adapted: HashMap<String, Adapter>,
-    pub instance: wasmi::Instance,
+    /// `None` for a module the runtime cannot run (`load_unrunnable`): it is validated and its imports are checked, nothing more.
+    pub instance: Option<wasmi::Instance>,
     pub data_words: Vec<(String, u32)>,
     pub budget: Option<i64>,
     pub fuel_pending: bool,
@@ -376,6 +377,9 @@ impl<T: 'static> Loader<T> {
         if !crate::nan::is_core_module(wasm) {
             return Result::Err(Err::named("compile", name));
         }
+        if crate::nan::has_atomic(wasm) {
+            return Result::Err(Err::named("compile", name));
+        }
         let sigs = Binary::read(wasm).funcs;
         let type_fault = export_type_fault(manifest, entry, &sigs);
         // the module as its file holds it: after the validation above and before it is instantiated (so before its start function runs); the
@@ -389,7 +393,13 @@ impl<T: 'static> Loader<T> {
         let module = match Module::new(&self.engine, wasm) {
             Ok(m) => m,
             Err(_) if type_fault => return Result::Err(Err::named("export", name)),
-            Err(_) => return Result::Err(Err::named("compile", name)),
+            Err(_) => {
+                // the validation above took every feature; the runtime's own compile lacks some (exceptions, garbage collection, function references)
+                if !exports.is_empty() || !data.is_empty() {
+                    return Result::Err(Err::named("compile", name));
+                }
+                return self.load_unrunnable(name, wasm, &mut linker, adapted);
+            }
         };
         let instance = linker
             .instantiate_and_start(&mut self.store, &module)
@@ -431,7 +441,77 @@ impl<T: 'static> Loader<T> {
                 }
             }
         }
-        self.modules.insert(name.to_string(), Loaded { adapted, instance, data_words, budget, fuel_pending: true });
+        self.modules.insert(name.to_string(), Loaded { adapted, instance: Some(instance), data_words, budget, fuel_pending: true });
+        Ok(())
+    }
+
+    /// Loads a module the runtime cannot compile and the validation accepted (step 7 of the order, without running anything): its imports are
+    /// checked against what the host defines, and it is kept with no instance. Only for a module with no start function, whose entry
+    /// lists no export and no data word; any other is `compile`, as before.
+    fn load_unrunnable(&mut self, name: &str, wasm: &[u8], linker: &mut Linker<T>, adapted: HashMap<String, Adapter>) -> Result<(), Err> {
+        use wasmparser::{CompositeInnerType, Payload, TypeRef};
+        let compile = || Err::named("compile", name);
+        let instantiate = || Err::named("instantiate", name);
+        let mut types: Vec<Option<(Vec<wasmparser::ValType>, Vec<wasmparser::ValType>)>> = Vec::new();
+        let mut imports = Vec::new();
+        for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+            match payload.map_err(|_| compile())? {
+                Payload::TypeSection(reader) => {
+                    for group in reader {
+                        for ty in group.map_err(|_| compile())?.into_types() {
+                            types.push(match &ty.composite_type.inner {
+                                CompositeInnerType::Func(f) => Some((f.params().to_vec(), f.results().to_vec())),
+                                _ => None,
+                            });
+                        }
+                    }
+                }
+                Payload::ImportSection(reader) => {
+                    for import in reader {
+                        imports.push(import.map_err(|_| compile())?);
+                    }
+                }
+                Payload::StartSection { .. } => return Result::Err(compile()),
+                _ => {}
+            }
+        }
+        let wasmi_type = |t: &wasmparser::ValType| match t {
+            wasmparser::ValType::I32 => Some(ValType::I32),
+            wasmparser::ValType::I64 => Some(ValType::I64),
+            wasmparser::ValType::F32 => Some(ValType::F32),
+            wasmparser::ValType::F64 => Some(ValType::F64),
+            _ => None,
+        };
+        for import in imports {
+            let found = linker.get(&mut self.store, import.module, import.name).ok_or_else(instantiate)?;
+            let fits = match (import.ty, found) {
+                (TypeRef::Func(ti), Extern::Func(f)) => match types.get(ti as usize) {
+                    Some(Some((params, results))) => {
+                        let ty = f.ty(&self.store);
+                        let (p, r): (Vec<_>, Vec<_>) = (params.iter().map(wasmi_type).collect(), results.iter().map(wasmi_type).collect());
+                        p.len() == ty.params().len()
+                            && r.len() == ty.results().len()
+                            && p.iter().zip(ty.params()).all(|(a, b)| a.as_ref() == Some(b))
+                            && r.iter().zip(ty.results()).all(|(a, b)| a.as_ref() == Some(b))
+                    }
+                    _ => false,
+                },
+                (TypeRef::Memory(m), Extern::Memory(real)) => {
+                    let size = real.size(&self.store);
+                    !m.memory64 && !m.shared && m.initial <= size && m.maximum.is_none_or(|max| max >= size)
+                }
+                (TypeRef::Table(t), Extern::Table(real)) => {
+                    let size = real.size(&self.store);
+                    !t.table64 && t.element_type.is_func_ref() && t.initial <= size && t.maximum.is_none_or(|max| max >= size)
+                }
+                _ => false,
+            };
+            if !fits {
+                return Result::Err(instantiate());
+            }
+        }
+        let budget = self.manifest.as_ref().and_then(|m| m.modules.iter().find(|e| e.name == name)).and_then(|e| e.fuel_budget);
+        self.modules.insert(name.to_string(), Loaded { adapted, instance: None, data_words: Vec::new(), budget, fuel_pending: true });
         Ok(())
     }
 
@@ -443,7 +523,7 @@ impl<T: 'static> Loader<T> {
 
     pub fn fuel(&mut self, name: &str) -> Option<i64> {
         let m = self.modules.get(name)?;
-        let f = m.instance.get_func(&self.store, "__fuel_get")?;
+        let f = m.instance?.get_func(&self.store, "__fuel_get")?;
         let mut out = [Val::I64(0)];
         f.call(&mut self.store, &[], &mut out).ok()?;
         match out[0] {
@@ -462,7 +542,7 @@ impl<T: 'static> Loader<T> {
             return Ok(());
         }
         if let Some(b) = budget {
-            if let Some(f) = self.modules[name].instance.get_func(&self.store, "__fuel_set") {
+            if let Some(f) = self.modules[name].instance.and_then(|i| i.get_func(&self.store, "__fuel_set")) {
                 if let Err(e) = f.call(&mut self.store, &[Val::I64(b)], &mut []) {
                     return Result::Err(self.trap_error(name, &e));
                 }
@@ -516,7 +596,7 @@ impl<T: 'static> Loader<T> {
                 Some(m) => m,
                 None => return Result::Err(Err::named("not_in_manifest", name)),
             };
-            match m.instance.get_export(&self.store, export) {
+            match m.instance.and_then(|i| i.get_export(&self.store, export)) {
                 Some(Extern::Func(f)) => f,
                 _ => return Result::Err(Err::named("export", name)),
             }

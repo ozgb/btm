@@ -1018,3 +1018,33 @@ Checks: clippy `--all-targets -D warnings` on core (musl) and `--target wasm32-u
 `sh build.sh` in /work/engine: exit 0, last line `wrapped target/wasm32-unknown-unknown/release/engine.wasm: 62300 -> 60670 bytes`; in /work/units: exit 0, last line `wrapped target/units-raw.wasm: 90816 -> 89365 bytes`.
 Round 5 units module request (req1): equal on all recordings.
 Round 5 core request (req2, the head ba413f37's source, static, no dynamic section): `engine_setup` 73 of 73 equal; commands 9, console 19, fuel 12, hash 9, loader 186, runtime 41 equal; events (20 equal, 18 differ), rand (36 equal, 1 differs), host (107 equal, 17 differ); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events and trace failed as before; 1471 vectors equal, the same as round 4; `files`, `raster`, `raster-made` failed and `map_setup` unknown as the baseline. Nothing worse than round 4 or the baseline.
+
+
+## Session: loader post-MVP features (branch `impl/loader-features`, kit interfaces-v281 / reference-traces-v137)
+
+### Baseline (req1: the core `main` (998e8df7) builds, no change)
+
+`hash` 9/9, `rand` 36/37, `events` 20/38, `commands` 9/9, `loader` 210/217, `fuel` 12/12, `host` 116/148, `console` 19/19,
+`engine_setup` 74/74, `runtime` 41/41; `map_setup` (unknown group), `raster`, `raster-made`, `files` failed whole. `play` (176 vectors):
+kinds `commands` 165 equal, `setup` 11 equal, `display`, `sound`, `ui` differ, `events`, `trace` failed. The seven `loader` vectors that differ:
+the six of this change and `manifest_table_size_32m` (`memory` gives `layout`; not mine, not touched, it fails in the local gate too).
+
+### What changed
+
+- `nan::has_atomic` reads every function body as instructions (wasmparser's operator list, the proposals `threads` and
+  `shared_everything_threads`) and the loader refuses a module with one as `compile` before the canonical-NaN check: `feature_atomics_float` and
+  `feature_threads_float` are `compile`.
+- Cargo feature `memory64` of wasmi (the runtime's feature setting; no other crate, Cargo.lock unchanged in its package set): `feature_memory64` loads.
+- exceptions, gc and function references are not supported by wasmi 2.0.3 (its `Config` has no setting for them), so a module that
+  validates with every feature but that wasmi cannot compile, with no export, data word or start function, is kept without an instance after its imports are
+  checked (`Loader::load_unrunnable`, `Loaded.instance` is an `Option`). See NONCONFORMANT.md.
+- Local gate (`tools/gate.py`) after the change: every group as the baseline, `loader` 216/217 (only `manifest_table_size_32m` differs).
+
+### Unclear
+
+- The spec's "a module that uses the feature loads" for exceptions, gc and function references leaves open what a later call does; nothing judges it.
+
+### Checks
+
+Clippy `cargo clippy --locked --target x86_64-unknown-linux-musl --all-targets -- -D warnings` on core: clean (only core changed). Core tests with CI's two skips,
+default features and `--no-default-features`: 605 passed, 0 failed in total. Static: `readelf -d` shows no dynamic section.

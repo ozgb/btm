@@ -123,6 +123,48 @@ pub fn is_core_module(wasm: &[u8]) -> bool {
     matches!(Parser::new(0).parse_all(wasm).next(), Some(Ok(Payload::Version { encoding: wasmparser::Encoding::Module, .. })))
 }
 
+/// True for the operators of the prefix 0xfe (the proposals `threads` and `shared_everything_threads`).
+fn is_atomic(op: &O) -> bool {
+    macro_rules! prefix_of {
+        (threads) => {
+            true
+        };
+        (shared_everything_threads) => {
+            true
+        };
+        ($other:ident) => {
+            false
+        };
+    }
+    macro_rules! arms {
+        ($( @$proposal:ident $name:ident $({ $($arg:ident: $argty:ty),* })? => $visit:ident ($($ann:tt)*) )*) => {
+            match op {
+                $( O::$name { .. } => prefix_of!($proposal), )*
+                _ => false,
+            }
+        };
+    }
+    wasmparser::for_each_operator!(arms)
+}
+
+/// True when a function the module defines has an instruction of the prefix 0xfe, read as an instruction (an immediate or a data
+/// byte of that value is none). The loader refuses such a module as `compile`, before the canonical-NaN check.
+pub fn has_atomic(wasm: &[u8]) -> bool {
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Ok(Payload::CodeSectionEntry(body)) = payload {
+            let Ok(reader) = body.get_operators_reader() else { return false };
+            for op in reader {
+                match op {
+                    Ok(op) if is_atomic(&op) => return true,
+                    Ok(_) => {}
+                    Err(_) => return false,
+                }
+            }
+        }
+    }
+    false
+}
+
 fn scan(wasm: &[u8]) -> Result<Option<String>, BinaryReaderError> {
     let mut index = 0u32;
     for payload in Parser::new(0).parse_all(wasm) {

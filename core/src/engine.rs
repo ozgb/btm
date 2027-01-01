@@ -137,7 +137,7 @@ pub fn failure_class(msg: &str) -> &'static str {
 /// Takes the engine's slots and data words from the loaded module.
 pub fn attach<T: HasEngine + 'static>(l: &mut Loader<T>) {
     let Some(m) = l.modules.get(NAME) else { return };
-    let instance = m.instance;
+    let Some(instance) = m.instance else { return };
     let words: Vec<(String, u32)> = m.data_words.clone();
     let mut funcs = HashMap::new();
     for e in l.manifest.as_ref().map(|m| m.modules.iter().filter(|e| e.name == NAME).flat_map(|e| e.exports.clone()).collect::<Vec<_>>()).unwrap_or_default() {
