@@ -1081,3 +1081,46 @@ Verdict of round 2: req3 (head 93df2f14, 29312080 bytes): every group, vector an
 Checks of round 3: the 28 feature vectors equal locally and the loader group's 217 vectors give 216 equal (`manifest_table_size_32m` differs, as in req3). Clippy `-D warnings --all-targets` on core: clean. Core tests (`--bins`, CI's two skips): 151 passed.
 
 Verdict of round 3: req4 (head 99643065, static, 29319696 bytes): every group, vector and `play` kind as req3: commands 9, console 19, engine_setup 74, fuel 12, hash 9, runtime 41 equal; events 20/38, rand 36/37, host 116/148, `loader` 216/217 (only `manifest_table_size_32m` differs); `play` kinds commands 165 and setup 11 equal, display, sound, ui differ, events, trace failed; `files`, `raster`, `raster-made`, `map_setup` failed as before; the six feature vectors equal.
+
+## Session: impl/host-glue (interfaces-v281, reference-traces-v137)
+
+### Baseline (req1, the core of `main` 2229d6f5, no change)
+
+`hash` 9/9, `rand` 36/37, `events` 20/38, `commands` 9/9, `loader` 216/217, `fuel` 12/12, `host` 116/148, `console` 19/19,
+`engine_setup` 74/74, `runtime` 41/41; `map_setup`, `raster`, `raster-made`, `files` failed whole (no game directory / no such group);
+`play` 962 of 1016 kind results equal: `commands` equal, `setup` equal, `display`, `sound`, `ui` differs, `events` and `trace` failed
+(as kinds; counts 962 equal, 43 differs, 11 failed).
+
+### What changed
+
+- `host.rs`: `fuel engine` answers 9223372036854775807; `FatalError` of the host group is cut at the first line break and at 699 bytes;
+  `RecordSimEvent` with a negative count returns at once (nothing queued, no line); the `nest` call form (depth as third argument), the
+  stack of module calls and its cap of 16 (`stack_refusal`), `world_set`; `nest` answers under its own name.
+- `host/world.rs`: a world view pointer argument is refused when the whole answer (36/60/44/24 bytes, 4 for each `SeenSize` word) is not inside the
+  memory; `econworld` before `Init` is `the world view is not set`; `services.SchedPassDeliver` of a nest run calls the slot again;
+  the `Poll` argument over scratch size - 16384 is a glue error; `r` lines `Kind#first+count.field` and the cell, sea level, map flags
+  and pass map class fields that `path_terrain` sets (TerrainPass itself is the engine module's).
+- `loader.rs`: a table of up to 2^25 slots (`manifest_table_size_32m`; 135 MB peak in the local gate).
+
+### Verdicts in order
+
+1. req1 (unchanged `main`): the baseline above.
+2. req2 (commit 5b9960c4): the sixteen vectors equal; `host` 131/148, `loader` 217/217; every other group and vector, and all `play`
+   kinds and scenarios, unchanged from req1 (the only 16 vector statuses that differ between req1 and req2 are the sixteen).
+3. req3 (the head, after a clippy-only change `repeat_n`): the same as req2: the same sixteen vectors differ from req1 and are equal, nothing else changed.
+
+Clippy (`cargo clippy --locked --target x86_64-unknown-linux-musl --all-targets -- -D warnings` in core, CI's command on the core crate; the
+other packages are untouched): clean. `cargo test --locked --target x86_64-unknown-linux-musl` with CI's two skips: 151 passed, 0 failed.
+The build uses `--target`, as `.cargo/config.toml` says, because the host default cannot build the proc-macros with the static flags.
+
+### Unclear points
+
+- "Line break" in the fatal text: `\n` only or also `\r`: the vector has `\n`; I cut at either.
+- Whether the unset world view is per replay or per module: one module per replay here, so the same.
+- The stack count of world view imports the host answers itself (walk, `UnitInfo`): counted like the engine's, by the same rule.
+
+### Noticed, not changed
+
+- The 17 other `host` vectors that differ (`free_outside_memory`, `realloc_outside_memory`, `record_event_kind_zero`, `block_word_*`, `alloc_past_block_64m`,
+  `weapon_fire_*`, `script_call_by_name_text`, the `players_*` allocator vectors) belong to other changes.
+- `Cargo.toml` still lists `wasm-encoder`, which cargo reports as unused.
