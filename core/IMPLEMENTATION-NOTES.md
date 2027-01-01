@@ -1184,3 +1184,11 @@ with CI's two skips: 151 passed.
 Verdict of req5 (head `Fix: answer the third review of the host glue`): the sixteen vectors equal; every group and play kind as at req4
 (`loader`, `fuel`, `hash`, `commands`, `console`, `engine_setup` equal; `host`, `events`, `rand` differ; `files`, `raster*`, `map_setup` failed;
 `play`: commands 165 and setup 11 equal, display, sound, ui differ, trace and events failed).
+
+## Round 4 (continuous integration)
+
+The `wasm-encoder` move to `[dev-dependencies]` changed the locked sets of `netplay` and `playtest`; their `Cargo.lock` files are regenerated
+(only the second `wasm-encoder 0.228.0` entry and its two references are removed; no version moves). `cargo metadata --locked` exits 0 for every
+package with a `Cargo.lock` in /work. `tools/lint.sh net netplay playtest host-window` is clean; clippy `--locked --all-targets -D warnings` of the core
+(musl) is clean. No source changed since the head of req5 (f70651a1); the outbox of this round held no earlier core file to compare, so the
+sha256 of the rebuilt core (46651e56...) is recorded here and no new gate request was made: the source and the core's lock are those of req5.
