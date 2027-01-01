@@ -1351,3 +1351,11 @@ Verdict of round 2, req2 (head `Fix: Keep the plan of a screen scenario`, sha256
 Round 3 checks: debug tests with CI's two skips (`--target x86_64-unknown-linux-musl`): 159 passed; clippy `--locked --all-targets -D warnings` clean for the default build and `--features mods`. Release core static (no dynamic section, no interpreter).
 
 Verdict of round 3, req1 (head `Fix: Lex scenario lines as P1 says and blank exact keys`, core sha256 c63a9190...): identical to the last verdicts of rounds 1 and 2: commands, console, engine_setup (74), fuel, hash, loader, map_setup, runtime equal; events, host, rand differ as the baseline; files, raster, raster-made failed (no game); play 983 equal, 42 differ, 5 failed (the five `screen-*`, as the baseline); all `reader_*` (trace and events) and `parse_reader` equal. No difference to explain.
+
+## CI fix: netplay test after `parse` returned a `Scenario`
+
+The only caller outside `core` was `netplay/src/lib.rs` (test `the_players_own_colours_are_taken_from_the_matchs_text`): `parse(..).is_ok()` is now the bare call `parse(..);` (the reader accepts every file it is given, so a call that returns is the acceptance; the test asserts the same about the behaviour). `playtest`, `host-window`, `made-data`, `files` do not call it (searched all packages, with and without features). No core change.
+
+Checks: `sh tools/lint.sh netplay` (default and `--features mods`, `--all-targets`) clean; `playtest` clippy clean; netplay unit tests 27 passed. The `playtest` test binary does not link in this userland (`cc` fails, musl host toolchain; environmental, no test code of it touches the change), so its tests did not run here. Core unchanged, so its tests and clippy are those of round 3.
+
+Verdict, req1 (head `Fix: Follow parse returning a Scenario in netplay`, core sha256 c63a9190..., the same executable as round 3 req1, static, 29389880 bytes): identical to round 3: commands, console, engine_setup (74), fuel, hash, loader, map_setup, runtime equal; events, host, rand differ as the baseline; files, raster, raster-made failed (no game); `play` kinds commands and setup equal, display, sound, ui differ, events and trace failed (per-kind counts are not in the verdict summary; the status per kind is that of round 3).
