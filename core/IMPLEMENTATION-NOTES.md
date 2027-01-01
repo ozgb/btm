@@ -1273,3 +1273,15 @@ Noticed, not changed (outside this change): `events` (18 differ), `rand` (1), `h
 
 Round 2 checks: tests (debug, musl, CI's two skips) 152 passed in the core's unit binary, 0 failed (the new test included); clippy `--locked --all-targets -D warnings` clean. No Cargo.lock changed.
 Verdict of req3 (head `Fix: Force the test stack and guard it with a test`): the core is byte-identical to req1/req2 (sha256 2af4dfad..., 29504080 bytes), and the verdict is as req1: every group (hash, commands, loader, fuel, console, engine_setup, map_setup, runtime equal; events, rand, host differ; raster, raster-made, files failed) and play kind (commands 165, setup 11 equal; display, sound, ui differ; events, trace failed) as the baseline. The last commit after it changes only these notes.
+
+## Round 3 (review of the change, second report)
+
+1. risk, guard cannot report before an overflow: not changed. A fail-fast check before any test needs a `ctor`-style crate or a `build.rs` (a new
+   dependency or file for a build that must stay as `main` builds it), or a second mechanism per test (what this change removes). CI runs
+   `cargo test` with `working-directory: core` (`.github/workflows/lint.yml`, job `test-core`), where the file is read; from elsewhere the
+   tests overflow as they would without any setting, and the guard reports it when it runs first. Accepted limit, stated in the comment of the guard.
+2. risk, dead main-thread assertion: fixed, removed (libtest names its test threads on this toolchain); only the value check remains.
+3. risk, `force`: kept, and the semantics stated: exactly 64 MiB (comment in config.toml and the test, now `assert_eq!`). `[env]` reaches every cargo process; the release executable does not carry it.
+4. risk, guard only in `engine`: not changed, same reason as 1; the setting is one file read by cargo for every test binary, so the guard in one binary
+   checks it for all runs that include it. The dependence is named in `Cargo.toml` at `[profile.dev.package.wasmi]` and in config.toml.
+5. nit, CI citation: the CI file is `.github/workflows/lint.yml` (job `test-core`: `cargo test --locked -- $SKIP`, then `--no-default-features`, from `core/`). The release core is unchanged by this round (only a test and comments changed).

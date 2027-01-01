@@ -300,14 +300,13 @@ pub fn seed_addr<T: HasEngine + 'static>(c: &mut impl AsContextMut<Data = T>) ->
 mod tests {
     use super::*;
 
-    /// The deep stack of the tests comes from `[env] RUST_MIN_STACK` (core/.cargo/config.toml), which sizes only the threads std
-    /// spawns: this turns a lost setting (cargo run outside core/, a runner that uses the main thread) into a message.
+    /// The deep stack of the tests comes from `[env] RUST_MIN_STACK` (core/.cargo/config.toml, `force`: exactly 64 MiB). Cargo
+    /// reads that file only from core/ or below, so this turns a setting lost before this test runs into a message.
     #[test]
     fn test_stack_is_configured() {
         let want = 64usize << 20;
         let got = std::env::var("RUST_MIN_STACK").ok().and_then(|v| v.parse::<usize>().ok());
-        assert!(got.is_some_and(|n| n >= want), "RUST_MIN_STACK is {got:?}, not {want}: run cargo from core/ (.cargo/config.toml)");
-        assert_ne!(std::thread::current().name(), Some("main"), "the test runs on the main thread, whose stack RUST_MIN_STACK does not size: use the default test threads");
+        assert_eq!(got, Some(want), "RUST_MIN_STACK is {got:?}, not {want}: run cargo from core/ (.cargo/config.toml)");
     }
 
     fn rig() -> Loader<Group> {
