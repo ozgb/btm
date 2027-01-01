@@ -1134,3 +1134,5 @@ Verdict of round 2: req3 (head 8be1bdba, static, 29334032 bytes): `map_setup` 24
 7. nit (helper copies): not changed. The other copies are private to modules of different semantics (`mods::hex` is behind the `mods` feature; `unhex` there accepts upper case; the FNV copies are private to `wasm::cache` and `statehash`); sharing them would touch files outside this change.
 
 Checks: `tools/gate.py` map_setup 24 of 24 equal.
+
+Verdict of round 3: req4 (head fix commit after da44e21d, static, 29376224 bytes): `map_setup` 24 of 24 equal; every other group and `play` kind (commands 165, setup 11 equal; display, sound, ui differ; events, trace failed) as req3. Checks: clippy `--locked --all-targets -D warnings` clean; core tests with CI's two skips: 151 passed.
