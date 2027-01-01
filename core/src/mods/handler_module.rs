@@ -1,7 +1,7 @@
 //! The loader's checks of a handler module (`specs/hooks.md`, section 2): what it may export, import and place in its
 //! window and its own function table, and that it meters itself as fuel rule v1 states, since the engine trusts the counter it sets.
 use super::hooks::{DATA_WORDS, SIGNATURES};
-use wasmparser::{BlockType, DataKind, ElementItems, ElementKind, ExternalKind, Operator as O, Parser, Payload, TypeRef, ValType};
+use wasmparser::{BlockType, DataKind, ElementItems, ElementKind, ExternalKind, Operator as O, Parser, Payload, TableInit, TypeRef, ValType};
 
 /// The most slots a handler module's imported table may ask for.
 pub const TABLE_CAP: u64 = 1024;
@@ -48,6 +48,11 @@ struct Parsed<'a> {
     inits: Vec<At>,
     /// The minimum sizes of its tables, imported first.
     tables: Vec<u64>,
+    imported_memories: u32,
+    /// It defines a memory.
+    own_memory: bool,
+    /// The functions that a global, a table or an element segment holds a reference to.
+    refs: Vec<u32>,
     exports: Vec<(String, ExternalKind, u32)>,
     start: bool,
     /// The data segments: their offsets and lengths, None for a passive one.
@@ -66,6 +71,12 @@ fn at(e: &wasmparser::ConstExpr) -> At {
         [O::GlobalGet { global_index }, O::I32Const { value }, O::I32Add, O::End] => At::Global(*global_index, c(value)),
         _ => At::Other,
     }
+}
+
+/// The functions a constant expression refers to.
+fn refs(e: &wasmparser::ConstExpr) -> Vec<u32> {
+    let f = |op| if let O::RefFunc { function_index } = op { Some(function_index) } else { None };
+    e.get_operators_reader().into_iter().map_while(Result::ok).filter_map(f).collect()
 }
 
 fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
@@ -92,6 +103,7 @@ fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
                             p.imported_globals += 1;
                         }
                         TypeRef::Table(t) => p.tables.push(t.initial),
+                        TypeRef::Memory(_) => p.imported_memories += 1,
                         _ => {}
                     }
                     p.imports.push((i.module.to_string(), i.name.to_string(), i.ty));
@@ -107,6 +119,7 @@ fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
                     let g = g.map_err(|e| e.to_string())?;
                     p.globals.push((g.ty.content_type, g.ty.mutable));
                     p.inits.push(at(&g.init_expr));
+                    p.refs.extend(refs(&g.init_expr));
                 }
             }
             Payload::ExportSection(r) => {
@@ -117,9 +130,14 @@ fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
             }
             Payload::TableSection(r) => {
                 for t in r {
-                    p.tables.push(t.map_err(|e| e.to_string())?.ty.initial);
+                    let t = t.map_err(|e| e.to_string())?;
+                    p.tables.push(t.ty.initial);
+                    if let TableInit::Expr(e) = &t.init {
+                        p.refs.extend(refs(e));
+                    }
                 }
             }
+            Payload::MemorySection(r) => p.own_memory = r.count() > 0,
             Payload::StartSection { .. } => p.start = true,
             Payload::DataSection(r) => {
                 for d in r {
@@ -133,11 +151,23 @@ fn parse(wasm: &[u8]) -> Result<Parsed<'_>, String> {
             Payload::ElementSection(r) => {
                 for e in r {
                     let e = e.map_err(|e| e.to_string())?;
+                    let n = match e.items {
+                        ElementItems::Functions(f) => {
+                            let n = f.count();
+                            for f in f {
+                                p.refs.push(f.map_err(|e| e.to_string())?);
+                            }
+                            n
+                        }
+                        ElementItems::Expressions(_, x) => {
+                            let n = x.count();
+                            for e in x {
+                                p.refs.extend(refs(&e.map_err(|e| e.to_string())?));
+                            }
+                            n
+                        }
+                    } as u64;
                     if let ElementKind::Active { table_index, offset_expr } = e.kind {
-                        let n = match e.items {
-                            ElementItems::Functions(f) => f.count(),
-                            ElementItems::Expressions(_, x) => x.count(),
-                        } as u64;
                         p.elements.push((table_index.unwrap_or(0), at(&offset_expr), n));
                     }
                 }
@@ -222,12 +252,20 @@ pub fn check(wasm: &[u8], e: &Entry) -> Result<Shape, String> {
             return Err(not_allowed("element segment", i));
         }
     }
+    if p.own_memory {
+        return Err(not_allowed("memory", p.imported_memories));
+    }
+    if let Some(t) = p.tables.iter().position(|n| *n > TABLE_CAP) {
+        return Err(not_allowed("table", t));
+    }
+    let stack = global_index("__stack_pointer");
     let imported = (p.funcs.len() - p.bodies.len()) as u32;
     for (i, b) in p.bodies.iter().enumerate() {
         let f = imported + i as u32;
         for op in operators(b)?.1 {
             match op {
                 O::MemoryGrow { .. } => return Err(not_allowed("memory.grow in function", f)),
+                O::GlobalSet { global_index: g } if g < p.imported_globals && Some(g) != stack => return Err(not_allowed("a write of an imported global in function", f)),
                 O::TableSet { .. } | O::TableGrow { .. } | O::TableFill { .. } | O::TableCopy { .. } | O::TableInit { .. } => return Err(not_allowed("table write in function", f)),
                 _ => {}
             }
@@ -303,7 +341,9 @@ fn operators<'a>(body: &wasmparser::FunctionBody<'a>) -> Result<(u32, Vec<O<'a>>
 
 /// Fuel rule v1 (`kit:docs/module-abi.md`, section 11.1), as `tools/meter.py` applies it: a mutable i64 global of the module's
 /// own that only `__fuel_set` and the steps write, `__fuel_get` reads, and a step at every function entry and every loop
-/// top. It gives the counter's index; the error is the index of the first function that breaks it.
+/// top. `__fuel_set` is the engine's to call: a module that could reach it, by a call or through a reference, could give
+/// itself fuel without end. It gives the counter's index; the error is the index of the first function that breaks it,
+/// `__fuel_set`'s own when something other than a function refers to it.
 fn fuel(p: &Parsed, imported: u32, fs: u32, fg: u32) -> Result<u32, u32> {
     let ops = |f: u32| f.checked_sub(imported).and_then(|i| p.bodies.get(i as usize)).and_then(|b| operators(b).ok()).ok_or(f);
     let g = match ops(fg)? {
@@ -317,6 +357,9 @@ fn fuel(p: &Parsed, imported: u32, fs: u32, fg: u32) -> Result<u32, u32> {
         return Err(fg);
     }
     if !matches!(ops(fs)?, (0, ref set) if matches!(set.as_slice(), [O::LocalGet { local_index: 0 }, O::GlobalSet { global_index }, O::End] if *global_index == g)) {
+        return Err(fs);
+    }
+    if p.refs.contains(&fs) {
         return Err(fs);
     }
     for f in imported..imported + p.bodies.len() as u32 {
@@ -337,6 +380,7 @@ fn fuel(p: &Parsed, imported: u32, fs: u32, fg: u32) -> Result<u32, u32> {
                     sets.push(k + 4);
                 }
                 O::GlobalSet { global_index } if *global_index == g && !sets.contains(&k) => return Err(f),
+                O::Call { function_index } | O::ReturnCall { function_index } | O::RefFunc { function_index } if *function_index == fs => return Err(f),
                 _ => {}
             }
         }

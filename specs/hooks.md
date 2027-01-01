@@ -162,18 +162,23 @@ The loader refuses a handler module (`specs/mods.md`, section 4.14) that, checke
    that doesn't lie wholly inside its window measured from `__memory_base`; or an element segment that targets a table
    other than its own, whose offset is not a constant or `__table_base` plus a constant, or that runs past the
    table's size;
-6. has a `memory.grow`; a table write (`table.set`, `table.grow`, `table.fill`, `table.copy` or `table.init`); a
-   start function; or a mutable global it defines other than its fuel counter, since the engine can neither reset nor
-   save such a global, so state outside the window and the stores would persist across matches and escape saves;
+6. has a memory it defines itself; a table of more than 1024 slots; a `memory.grow`; a table write (`table.set`, `table.grow`,
+   `table.fill`, `table.copy` or `table.init`); a start function; a write of an imported global other than `__stack_pointer`, which the
+   engine sets before each call; or a mutable global it defines other than its fuel counter, since the engine can neither reset nor
+   save such a memory or global, so state outside the window and the stores would persist across matches and escape saves and
+   the sync hash;
 7. has fuel metering other than rule version 1's (ABI section 11): `__fuel_get` and `__fuel_set` must be exactly a
    read and a write of one mutable `i64` global that the module defines; every other function must take the rule's
-   step at its entry and at the top of every loop; and no other instruction may write that global.
+   step at its entry and at the top of every loop; no other instruction may write that global; and nothing in the module
+   may reach `__fuel_set`, which is the engine's to call: no function calls it (`call` or `return_call`) or takes a
+   reference to it (`ref.func`), and no element segment of any kind, global or table starts with one. A function that
+   does is the one the line names; for a reference held outside the functions the line names `__fuel_set`.
 
 But for item 1, the line names the mod, the part and the first such item: `mods: <mod>: module <part> has <item>, which
 its entry doesn't allow`, where *item* is `export <name>`, `data word <name>`, `import <module>.<name>`, `data segment
-<index>`, `element segment <index>`, `memory.grow in function <index>`, `mutable global <index>`, `table write in function <index>`, `a start
-function`, or `fuel metering in function <index>`, function indices counted as the module's function index space
-counts them. The `__wasm_apply_data_relocs` and `__wasm_call_ctors` calls come after these checks.
+<index>`, `element segment <index>`, `memory <index>`, `table <index>`, `memory.grow in function <index>`, `a write of an imported global in function <index>`, `mutable global <index>`, `table write in function <index>`, `a start
+function`, or `fuel metering in function <index>`, function, memory and table indices counted as the module's own index spaces
+count them. The `__wasm_apply_data_relocs` and `__wasm_call_ctors` calls come after these checks.
 
 ### Events
 
