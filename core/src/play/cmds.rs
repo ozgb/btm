@@ -198,8 +198,8 @@ fn create_unit_event_at<C: AsContextMut<Data = Host>>(c: &mut C, slot: u32, t: u
 thread_local! {
     /// The pointer's ground point of a chat line's frame while the line runs (4.E.8): `(cx, z as 16.16, ch)`. None: the fixed point of a scenario's `console` line.
     pub static CURSOR: std::cell::Cell<Option<(i32, i32, i32)>> = const { std::cell::Cell::new(None) };
-    /// The pointer and scroll `(mx, my, sx, sy)` of a chat line's frame: the point is made from it only when a command reads it.
-    pub static POINTER: std::cell::Cell<Option<(i32, i32, i32, i32)>> = const { std::cell::Cell::new(None) };
+    /// The pointer, scroll and window `(mx, my, sx, sy, W, H)` of a chat line's frame: the point is made from it only when a command reads it.
+    pub static POINTER: std::cell::Cell<Option<(i32, i32, i32, i32, i32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The chat line's ground point, made on the first read (None: a scenario's `console` line, the fixed point).
@@ -208,8 +208,8 @@ fn cursor_point<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<Option<(i32, 
         return Ok(Some(p));
     }
     match POINTER.with(|k| k.get()) {
-        Some((mx, my, sx, sy)) => {
-            let p = pointer_point(c, mx, my, sx, sy)?;
+        Some((mx, my, sx, sy, w, h)) => {
+            let p = pointer_point(c, mx, my, sx, sy, (w, h))?;
             CURSOR.with(|k| k.set(Some(p)));
             Ok(Some(p))
         }
@@ -223,13 +223,13 @@ fn clamp_x16(h: &Host, x: i32) -> i32 {
     x.clamp(0, ((xmax as i64) << 16).min(i32::MAX as i64) as i32)
 }
 
-/// The ground point under the pointer `(mx, my)` with the scroll `(sx, sy)` (presentation spec 4.E.8, outside the minimap): `(cx, z as 16.16, ch)`.
-pub fn pointer_point<C: AsContextMut<Data = Host>>(c: &mut C, mx: i32, my: i32, sx: i32, sy: i32) -> Result<(i32, i32, i32), crate::wasm::Error> {
+/// The ground point under the pointer `(mx, my)` with the scroll `(sx, sy)` in a window `view` of `PresentationLoad`'s width and height, the pointer clamped to `W - 1` and `H - 33` (presentation spec 4.E.8 step 1, 4.A.10; outside the minimap): `(cx, z as 16.16, ch)`.
+pub fn pointer_point<C: AsContextMut<Data = Host>>(c: &mut C, mx: i32, my: i32, sx: i32, sy: i32, (view_w, view_h): (i32, i32)) -> Result<(i32, i32, i32), crate::wasm::Error> {
     let h = host(c);
     let (mw, mh) = (h.g32(L::Game::mapWidth) as i32, h.g32(L::Game::mapHeight) as i32);
     let sea = h.g8(L::Game::seaLevel) as i32;
-    let px = sx.wrapping_add(mx.clamp(128, VIEW_W - 1)).wrapping_sub(128);
-    let ps = sy.wrapping_add(my.clamp(32, VIEW_H - 33)).wrapping_sub(32);
+    let px = sx.wrapping_add(mx.clamp(128, view_w - 1)).wrapping_sub(128);
+    let ps = sy.wrapping_add(my.clamp(32, view_h - 33)).wrapping_sub(32);
     // the map's last pixel; 0 while no map is loaded (mapWidth and mapHeight are 0)
     let (xmax, ymax) = ((16 * mw as i64 - 1).clamp(0, i32::MAX as i64) as i32, (16 * mh as i64 - 1).clamp(0, i32::MAX as i64) as i32);
     let x = px.clamp(0, xmax);
@@ -269,10 +269,6 @@ pub fn pointer_point<C: AsContextMut<Data = Host>>(c: &mut C, mx: i32, my: i32, 
     }
     Ok((x, z16, height))
 }
-
-/// The window of the presentation the core always loads (`session.rs`): the pointer's clamp is `W - 1` and `H - 33` (4.E.8, step 1).
-const VIEW_W: i32 = 640;
-const VIEW_H: i32 = 480;
 
 /// The cell the cursor is on: the chat line's pointer cell, else (40, 16).
 fn cursor_cell<C: AsContextMut<Data = Host>>(c: &mut C) -> Result<(u32, u32), crate::wasm::Error> {
@@ -331,10 +327,10 @@ impl Drop for CursorGuard {
     }
 }
 
-/// A typed chat line at the pointer's ground point (the pointer `(mx, my, sx, sy)`, read by `cursor_point`): the class `ai` is the harness's alone (commands.md, section 3), so it is off.
-pub fn chat_console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], pointer: (i32, i32, i32, i32)) -> Result<(), String> {
+/// A typed chat line at the pointer's ground point (the pointer `(mx, my, sx, sy)` and the window `view`, read by `cursor_point`): the class `ai` is the harness's alone (commands.md, section 3), so it is off.
+pub fn chat_console_line<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], pointer: (i32, i32, i32, i32), view: (i32, i32)) -> Result<(), String> {
     CURSOR.with(|k| k.set(None));
-    POINTER.with(|k| k.set(Some(pointer)));
+    POINTER.with(|k| k.set(Some((pointer.0, pointer.1, pointer.2, pointer.3, view.0, view.1))));
     let _guard = CursorGuard;
     run_console(c, text, false).map_err(|e| e.to_string())
 }

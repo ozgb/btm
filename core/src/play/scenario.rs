@@ -32,6 +32,9 @@ pub struct Line {
     pub raw: Vec<u8>,
 }
 
+/// The display size of a scenario with no `screen` line (engine-play 4.6).
+pub const DEFAULT_SCREEN: (i32, i32) = (640, 480);
+
 #[derive(Clone, Debug)]
 pub struct Scenario {
     pub path: String,
@@ -60,6 +63,8 @@ pub struct Scenario {
     pub after_end: Option<u32>,
     pub frames: Vec<u32>,
     pub debug_keys: bool,
+    /// the display size of the match: the `screen` line's pair, 640 by 480 without one (the module's `Setup` refuses any other pair)
+    pub screen: (i32, i32),
     pub block_bytes: u32,
     /// the line of a `block_bytes` the manifest's range does not allow: `Setup` does not read it in a file with a `load` line, and
     /// specs/engine-core-transition.md, section 4.4, has the scenario's reading refuse it
@@ -243,6 +248,7 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
         after_end: None,
         frames: Vec::new(),
         debug_keys: false,
+        screen: DEFAULT_SCREEN,
         block_bytes: 0,
         block_bad: None,
         search_steps: 0,
@@ -310,6 +316,12 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
             "save" => s.has_save = true,
             "load" => s.has_load = true,
             "debug_keys" => s.debug_keys = num() != 0,
+            "screen" => {
+                let mut w = valb.split(|b| is_blank(*b)).filter(|w| !w.is_empty()).map(|w| read_num(w).unwrap_or(0) as i32);
+                if let (Some(x), Some(y)) = (w.next(), w.next()) {
+                    s.screen = (x, y);
+                }
+            }
             // 0 leaves the size to the core
             "block_bytes" => {
                 let n = num();
@@ -464,11 +476,12 @@ mod tests {
     }
 
     #[test]
-    fn the_refusals_after_setup_are_the_cores_own() {
+    fn block_bytes_is_refused_and_the_screen_line_is_read() {
         let s = parse("t", "ticks 10\nblock_bytes 65536\n");
         assert!(crate::play::plan::refuse_scenario(&s).unwrap_err().ends_with("scenario line 2: block_bytes is out of range (status 2)"));
-        let s = parse("t", "ticks 10\nscreen 640 480\n");
-        assert!(crate::play::plan::refuse_scenario(&s).unwrap_err().ends_with("scenario line 2: screen is not a key (status 2)"));
+        assert_eq!(parse("t", "ticks 10\nscreen 1024 768\n").screen, (1024, 768));
+        assert_eq!(parse("t", "ticks 10\n").screen, DEFAULT_SCREEN);
+        assert!(crate::play::plan::refuse_scenario(&parse("t", "ticks 10\nscreen 640 480\n")).is_ok());
         assert!(crate::play::plan::refuse_scenario(&parse("t", "ticks 10\n")).is_ok());
     }
 

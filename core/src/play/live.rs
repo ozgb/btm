@@ -234,8 +234,9 @@ fn the_time_goes_on_evenly_at_any_speed() {
 }
 
 /// The session of a live match or of its menus.
-fn live_sess(sc: &Scenario) -> Sess<'_> {
+fn live_sess(sc: &Scenario, window: (i32, i32)) -> Sess<'_> {
     let mut s = new_sess(sc);
+    s.window = window;
     s.view.follow_pictures();
     s
 }
@@ -684,7 +685,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
     let rec = LoadRecord { view_seed: sc.view_seed as i32, width, height, crt_seed: sc.crt_seed as i32, ..Default::default() };
     present::load(c, &rec)?;
     (live.clock, live.next) = (Clock::new(), Instant::now());
-    let mut s = live_sess(&sc);
+    let mut s = live_sess(&sc, live.front.display_size());
     let mut last_tick = 0;
     let mut played = false;
     let mut again = again;
@@ -795,7 +796,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         let mut digest = Digest::unread();
         load::load_match(c, &msc, &st, &mut digest)?;
         host(c).present.get_or_insert_with(Default::default).match_started();
-        let mut ms = live_sess(&msc);
+        let mut ms = live_sess(&msc, live.front.display_size());
         ms.frame = s.frame;
         #[cfg(feature = "mods")]
         super::super::client::begin_match(host(c), map.as_deref().unwrap_or(""), live.front.player());
@@ -830,7 +831,7 @@ fn session<F: Front>(c: &mut crate::wasm::Store<Host>, game: &str, live: &mut Li
         present::end_match_colors(host(c), matches!(ended, Played::Over));
         live.sound_orders = vec![SoundOrder::StopAll];
         last_tick = host(c).tick;
-        s = live_sess(&sc);
+        s = live_sess(&sc, live.front.display_size());
         s.frame = ms.frame;
         s.view = ms.view;
     }
@@ -1269,7 +1270,7 @@ impl<F: Front> Live<'_, F> {
             d.ensure();
             d.target_create(b"screen", w, h);
         }
-        let mut s = live_sess(&sc);
+        let mut s = live_sess(&sc, self.front.display_size());
         s.frame = frame;
         s.net = Some(Vec::new());
         let closed = |s: &Sess| Ok(("the player closed the match".to_string(), s.frame));

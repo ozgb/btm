@@ -243,6 +243,11 @@ pub fn picture_keys(name: &[u8], p: &Pic) -> Vec<String> {
 pub struct Display {
     /// Set by a live host, which takes the operations after each frame.
     pub live: Option<Vec<LiveOp>>,
+    /// A scenario's `screen` size is not yet the target's (frames 1 and 2 of a run): the module's own request to make the `screen` target is
+    /// not taken, and `resize_screen` sets the size.
+    pub hold_screen: bool,
+    /// The size `resize_screen` set: a `screen` target made again takes it, not the default.
+    screen_size: Option<(i32, i32)>,
     /// The last of them is not to be widened (`mark`).
     sealed: bool,
     pub frame: Frame,
@@ -268,16 +273,18 @@ pub struct Display {
 impl Display {
     pub fn ensure(&mut self) {
         if self.surfaces.is_empty() {
-            self.surfaces.push(Surface { base: b"screen".to_vec(), log: "screen".to_string(), w: 640, h: 480, live: true, used: false });
+            let (w, h) = self.screen_size.unwrap_or(super::super::scenario::DEFAULT_SCREEN);
+            self.surfaces.push(Surface { base: b"screen".to_vec(), log: "screen".to_string(), w, h, live: true, used: false });
             self.cur = 0;
-            self.clip = [0, 0, 640, 480];
+            self.clip = [0, 0, w, h];
         }
     }
 
     pub fn begin(&mut self, number: i32, tick: i32, steps: i32, has_view: bool) {
         self.surfaces.retain(|s| s.live);
         if self.surfaces.iter().all(|s| s.base.as_slice() != b"screen") {
-            self.surfaces.insert(0, Surface { base: b"screen".to_vec(), log: "screen".to_string(), w: 640, h: 480, live: true, used: false });
+            let (w, h) = self.screen_size.unwrap_or(super::super::scenario::DEFAULT_SCREEN);
+            self.surfaces.insert(0, Surface { base: b"screen".to_vec(), log: "screen".to_string(), w, h, live: true, used: false });
         }
         for s in self.surfaces.iter_mut() {
             s.used = false;
@@ -293,8 +300,23 @@ impl Display {
         self.taken.iter().any(|t| t == name) || self.surfaces.iter().any(|s| s.live && s.log == name)
     }
 
+    /// Makes the `screen` target `w` by `h` and lets the module's requests for it through again.
+    pub fn resize_screen(&mut self, w: i32, h: i32) {
+        self.hold_screen = false;
+        self.screen_size = Some((w, h));
+        self.ensure();
+        let s = &mut self.surfaces[0];
+        (s.w, s.h) = (w, h);
+        if self.cur == 0 {
+            self.clip = [0, 0, w, h];
+        }
+    }
+
     pub fn target_create(&mut self, name: &[u8], w: i32, h: i32) {
         if name == b"screen" {
+            if self.hold_screen {
+                return;
+            }
             let s = &mut self.surfaces[0];
             if let Some(l) = self.live.as_mut() {
                 (s.w, s.h) = (w, h);
@@ -915,6 +937,21 @@ mod tests {
         d.live.as_mut().unwrap().push(LiveOp::Screen(640, 480));
         fill(&mut d, [56, 9, 64, 17], 4);
         assert_eq!(d.live.as_ref().map(Vec::len), Some(apart.len() + 4));
+    }
+
+    #[test]
+    fn the_screen_target_is_held_then_resized_and_keeps_its_size() {
+        let mut d = Display { hold_screen: true, ..Default::default() };
+        d.ensure();
+        d.target_create(b"screen", 1024, 768);
+        assert_eq!((d.surfaces[0].w, d.surfaces[0].h), (640, 480));
+        d.resize_screen(1024, 768);
+        d.begin(3, 0, 0, false);
+        assert_eq!((d.surfaces[0].w, d.surfaces[0].h), (1024, 768));
+        assert_eq!(d.clip, [0, 0, 1024, 768]);
+        d.surfaces.clear();
+        d.begin(4, 0, 0, false);
+        assert_eq!((d.surfaces[0].w, d.surfaces[0].h), (1024, 768));
     }
 
     #[test]
