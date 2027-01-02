@@ -75,6 +75,8 @@ struct Sess<'a> {
     /// Clock units since the last frame; 0 in a test-mode run.
     frame_time: i32,
     sc: &'a Scenario,
+    /// The window the match was loaded at (`PresentationLoad`'s width and height): the one source of the pointer's clamp
+    window: (i32, i32),
     view: ViewCtl,
     frame: u32,
     paused: bool,
@@ -328,7 +330,7 @@ impl Sess<'_> {
                 Request::Console(line) => {
                     let t = line.strip_prefix(b"+").unwrap_or(line);
                     let before = host(c).g16(L::Game::uiOptionFlags);
-                    cmds::chat_console_line(c, t, (self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1), self.sc.screen)?;
+                    cmds::chat_console_line(c, t, (self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1), self.window)?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
                         self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
@@ -354,6 +356,7 @@ fn new_sess(sc: &Scenario) -> Sess<'_> {
     Sess {
         frame_time: 0,
         sc,
+        window: sc.screen,
         view: ViewCtl::new(),
         frame: 0,
         paused: false,

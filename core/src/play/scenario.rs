@@ -476,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_line_is_read_and_its_size_kept() {
+    fn block_bytes_is_refused_and_the_screen_line_is_read() {
         let s = parse("t", "ticks 10\nblock_bytes 65536\n");
         assert!(crate::play::plan::refuse_scenario(&s).unwrap_err().ends_with("scenario line 2: block_bytes is out of range (status 2)"));
         assert_eq!(parse("t", "ticks 10\nscreen 1024 768\n").screen, (1024, 768));

@@ -258,7 +258,7 @@ pub fn call_setup<C: AsContextMut<Data = Host>>(c: &mut C, text: &[u8], seat: i3
     Ok(())
 }
 
-/// What the core refuses of a file `Setup` has accepted, as the core's own reader refused it before: a `block_bytes` out of the manifest's range, which `Setup` does not read in a file with a
+/// What the core refuses of a file `Setup` has accepted: a `block_bytes` out of the manifest's range, which `Setup` does not read in a file with a
 /// `load` line (specs/engine.md, part P1) and which the scenario's reading refuses (specs/engine-core-transition.md, section 4.4).
 pub fn refuse_scenario(sc: &Scenario) -> Result<(), String> {
     if let Some(line) = sc.block_bad {
