@@ -328,7 +328,7 @@ impl Sess<'_> {
                 Request::Console(line) => {
                     let t = line.strip_prefix(b"+").unwrap_or(line);
                     let before = host(c).g16(L::Game::uiOptionFlags);
-                    cmds::chat_console_line(c, t, (self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1))?;
+                    cmds::chat_console_line(c, t, (self.mouse.0, self.mouse.1, scroll_before.0, scroll_before.1), self.sc.screen)?;
                     let after = host(c).g16(L::Game::uiOptionFlags);
                     if (before ^ after) & 2 != 0 {
                         self.host_events.push(FInput { kind: 10, a: (after & 2 != 0) as i32, b: 0 });
@@ -397,7 +397,7 @@ pub fn play<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, st: &Setup, 
     };
     host(c).present.get_or_insert_with(Default::default).sides = st.sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
     // the `screen` target is 640 by 480 in frames 1 and 2 and the scenario's size from frame 3 (4.6, "The screen size")
-    let resized = sc.screen != (640, 480);
+    let resized = sc.screen != super::scenario::DEFAULT_SCREEN;
     host(c).present.get_or_insert_with(Default::default).disp.hold_screen = resized;
     present::load(c, &rec)?;
     s.draw(c, 0, 0, false, 0)?;
@@ -452,12 +452,13 @@ pub fn play_frontend<C: AsContextMut<Data = Host>>(c: &mut C, sc: &Scenario, sid
     host(c).present.get_or_insert_with(Default::default).sides = sides.iter().map(|x| String::from_utf8_lossy(&x.name).into_owned()).collect();
     let rec = LoadRecord {
         view_seed: sc.view_seed as i32,
-        width: 640,
-        height: 480,
+        width: super::scenario::DEFAULT_SCREEN.0,
+        height: super::scenario::DEFAULT_SCREEN.1,
         crt_seed: sc.crt_seed as i32,
         debug_keys: sc.debug_keys as i32,
         ..Default::default()
     };
+    host(c).present.get_or_insert_with(Default::default).disp.hold_screen = false;
     present::load(c, &rec)?;
     let mut started: Option<present::MatchRecord> = None;
     let mut drawn = 0u32;

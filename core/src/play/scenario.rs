@@ -32,6 +32,9 @@ pub struct Line {
     pub raw: Vec<u8>,
 }
 
+/// The display size of a scenario with no `screen` line (engine-play 4.6).
+pub const DEFAULT_SCREEN: (i32, i32) = (640, 480);
+
 #[derive(Clone, Debug)]
 pub struct Scenario {
     pub path: String,
@@ -245,7 +248,7 @@ pub fn parse_bytes(path: &str, text: &[u8]) -> Scenario {
         after_end: None,
         frames: Vec::new(),
         debug_keys: false,
-        screen: (640, 480),
+        screen: DEFAULT_SCREEN,
         block_bytes: 0,
         block_bad: None,
         search_steps: 0,
@@ -473,11 +476,11 @@ mod tests {
     }
 
     #[test]
-    fn the_refusals_after_setup_are_the_cores_own() {
+    fn the_screen_line_is_read_and_its_size_kept() {
         let s = parse("t", "ticks 10\nblock_bytes 65536\n");
         assert!(crate::play::plan::refuse_scenario(&s).unwrap_err().ends_with("scenario line 2: block_bytes is out of range (status 2)"));
         assert_eq!(parse("t", "ticks 10\nscreen 1024 768\n").screen, (1024, 768));
-        assert_eq!(parse("t", "ticks 10\n").screen, (640, 480));
+        assert_eq!(parse("t", "ticks 10\n").screen, DEFAULT_SCREEN);
         assert!(crate::play::plan::refuse_scenario(&parse("t", "ticks 10\nscreen 640 480\n")).is_ok());
         assert!(crate::play::plan::refuse_scenario(&parse("t", "ticks 10\n")).is_ok());
     }

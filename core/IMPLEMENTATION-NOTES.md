@@ -1378,3 +1378,15 @@ Verdict, req1 (head `Fix: Follow parse returning a Scenario in netplay`, core sh
 
 **Unclear in the specs or the kit.** The host calls for the size, the point of the resize and the module making a `screen` target in `Load` are unstated (choices above; the stored outputs are equal). The "order of refusals" of 4.6 is judged only through the module's `Setup` here; the core has no refusal of its own to order.
 3. req3 (the handed-over head, docs only after req2, the same core sha256 c1a6f8d8...): identical to req2, vector by vector. No `push.json` was present when it was submitted.
+
+## Change `impl/screen-size`, round 2 (answers to the review)
+
+1. bug, pointer clamp: right (presentation-battle 4.E.8 step 1 and 4.A.10: `W - 1` and `H - 33`). `pointer_point` takes the window `(W, H)` of the scenario (`Session.sc.screen`, passed through `chat_console_line` and the `POINTER` cell); `VIEW_W`/`VIEW_H` are gone. Without a `screen` line the bounds are 639 and 447 as before. NONCONFORMANT.md's entry is rewritten.
+2. risk, the size in `surfaces[0]` only: right. `Display.screen_size` (set by `resize_screen`) is what `ensure` and `begin` use when they make a `screen` surface again; the literals are gone.
+3. risk, `hold_screen`'s lifetime: `play` sets it at the start of every match (true or false), so a later match on the same `Host` does not inherit it; `play_frontend` now clears it too. The module's larger request before frame 3 is dropped and `resize_screen` sets the pair, the choice already recorded (4.6 does not state it).
+4. nit, `resize_screen` pushes no `LiveOp::Screen`: the live host never reaches this code (`live.rs` does not call `session::play`), so it is left (no vector, no spec line).
+5. nit, the sentinel: `scenario::DEFAULT_SCREEN` is the one constant (scenario, session, display).
+6. nit, lenient `screen` read: `Setup` refuses every bad pair before the core plays (4.6); left, recorded here.
+7. nit, tests: added `the_screen_target_is_held_then_resized_and_keeps_its_size` (display); the test `the_refusals_after_setup_are_the_cores_own` is renamed `the_screen_line_is_read_and_its_size_kept` (it asserts what it asserted in round 1; the old "screen is refused" assertion was replaced in round 1 because the spec changed). No test of `pointer_point` at another size (it needs a loaded map and module; the chat scenario is judged by the gate). The `refuse_scenario` doc line and the order of verdict items in the round-1 section are left (outside the behaviour).
+
+Checks (musl host, `--target x86_64-unknown-linux-musl`): debug tests with CI's two skips: 160 passed, 0 failed (default features). Clippy `--locked --all-targets -D warnings`: core (default, `--features mods`, `--no-default-features`, both), netplay, playtest: no warnings. `cargo fmt --check` differs in files this change does not touch (build.rs, commands.rs; outside this change). Release core static (no dynamic section), sha256 84cf1371...
